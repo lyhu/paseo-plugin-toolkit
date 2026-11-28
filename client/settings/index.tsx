@@ -2,7 +2,7 @@ import { useState, useMemo } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { activitySettings, type ChatViewSettings } from "../../shared/chat-view/settings";
+import { chatViewSettings, type ChatViewSettings } from "../../shared/chat-view/settings";
 import { projectTreeSettings } from "../../shared/project-tree/contracts";
 import { sessionTitleSettings, type TitleSettings } from "../../shared/session-title/contracts";
 import { editorHighlightSettings } from "../../shared/editor-highlight/contracts";
@@ -33,7 +33,7 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
   useLocale();
   const [activeTab, setActiveTab] = useState<SettingsTabId>(props.initialTab ?? "overview");
 
-  const chat = useSettings(activitySettings);
+  const chat = useSettings(chatViewSettings);
   const projectTree = useSettings(projectTreeSettings);
   const sessionTitle = useSettings(sessionTitleSettings);
   const editorHighlight = useSettings(editorHighlightSettings);
@@ -74,8 +74,6 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
   // 模块启用状态映射
   const moduleStatus = useMemo(
     () => ({
-      compact: isChatReady ? chat.values.compactActivityEnabled : false,
-      mermaid: isChatReady ? chat.values.mermaidEnabled : false,
       sticky: isChatReady ? chat.values.stickyEnabled : false,
       readonly: isChatReady ? chat.values.readonlyMessagesEnabled : false,
       workbench: isTreeReady ? projectTree.values.enabled : false,
@@ -98,7 +96,7 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
   const navStatus = useMemo(
     () => ({
       overview: true,
-      chat: moduleStatus.compact || moduleStatus.mermaid || moduleStatus.sticky,
+      chat: moduleStatus.sticky || moduleStatus.readonly,
       workbench: moduleStatus.workbench,
       models: true,
       smart: moduleStatus.naming || (isChatReady ? chat.values.enhanceEnabled : false),
@@ -175,7 +173,7 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
                     Paseo Toolkit
                   </Text>
                   <Text style={{ fontSize: 12, color: props.theme.colors.foregroundMuted }}>
-                    {tr("版本 v{0} · 需 Paseo 0.16.0 及以上", { "0": TOOLKIT_VERSION })}
+                    {tr("版本 v{0} · 需 Paseo 0.18.0 及以上", { "0": TOOLKIT_VERSION })}
                   </Text>
                 </View>
               </View>
@@ -244,11 +242,7 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
                   isChatReady
                     ? chat.values
                     : {
-                        displayMode: "folded",
-                        palette: "vivid",
                         quickQuestionsEnabled: true,
-                        mermaidEnabled: false,
-                        compactActivityEnabled: false,
                         stickyEnabled: true,
                         readonlyMessagesEnabled: true,
                         enhanceEnabled: false,

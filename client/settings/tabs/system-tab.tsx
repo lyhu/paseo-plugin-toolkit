@@ -87,7 +87,7 @@ export function SystemTab({
         <SettingsCard>
           <SettingsSwitch
             label={`${tr("加载时自动检测并修补")} [macOS]`}
-            hint={tr("补充 .env、TOML、Shell、SQL、Dockerfile 等文件的语法着色。升级 Paseo 后重载 Toolkit 即可自动重新修补。")}
+            hint={tr("仅为 Paseo 尚未覆盖的 .env、Shell 点文件与 .gitignore 补充语法着色；INI、TOML、Shell、SQL、Dockerfile 已由 Paseo 0.18 原生提供。升级 Paseo 后重载 Toolkit 即可自动重新修补。")}
             value={highlightSettings.automatic}
             disabled={highlightSettings.saving || unavailable}
             onValueChange={(val) => onUpdateHighlightSettings({ automatic: val })}

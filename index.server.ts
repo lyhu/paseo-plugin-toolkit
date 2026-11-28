@@ -2,7 +2,7 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { registerQuickQuestions } from "./server/quick-questions/register";
 import { registerModels } from "./server/models/register";
 import { createModelStore } from "./server/models/storage";
-import { activitySettings } from "./shared/chat-view/settings";
+import { chatViewSettings } from "./shared/chat-view/settings";
 import { registerEnhance } from "./server/chat-view/enhance";
 import { LocalizedError } from "./shared/chat-view/i18n";
 import { registerProjectTree } from "./server/project-tree/register";
@@ -23,7 +23,7 @@ export default function contribute(server: PluginServerContext) {
   const models = createModelStore();
   registerModels(server, models);
   const disposeTitles = registerSessionTitle(server, models, disposeSearch.removeSession);
-  const settings = server.registerSettings(activitySettings);
+  const settings = server.registerSettings(chatViewSettings);
   const readFeatures = async () => {
     const state = await settings.read();
     if (state.status !== "ready") throw new LocalizedError("settings.error.unavailable");

@@ -44,7 +44,6 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
 }));
 vi.mock("../i18n", () => ({ tr: (value: string) => value, useLocale: () => "zh" }));
 import { WorkbenchScreen } from "./screen";
-import { Markdown } from "../chat-view/mermaid/markdown";
 const model: WorkbenchModel = {
   nativeProjects: [
     {
@@ -212,21 +211,6 @@ it("does not equate an enabled skill with confirmed current-session loading", ()
   );
   expect(html).toContain("当前会话加载状态未知");
   expect(html).toContain("技能变更从新会话生效");
-});
-
-it("reuses native Markdown formatting for headings, emphasis and code", () => {
-  const html = renderToStaticMarkup(
-    <Markdown
-      theme={props.theme}
-      compact={false}
-      text={"# Plan\n\n**Ready** and `code`\n\n```ts\nconst value = 1;\n```"}
-    />,
-  );
-  expect(html).toContain("Plan");
-  expect(html).toContain("Ready");
-  expect(html).toContain("const value = 1;");
-  expect(html).not.toContain("**Ready**");
-  expect(html).not.toContain("```ts");
 });
 
 it("shows the native target workspace and provider before confirming a session plan", () => {

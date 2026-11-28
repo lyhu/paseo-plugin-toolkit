@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { runInThisContext } from "node:vm";
 import * as codeMirror from "@codemirror/language";
 import { highlightTree, classHighlighter } from "@lezer/highlight";
+import { createLanguages } from "../../scripts/editor-highlight/payload";
 import { patchBundle } from "./patch";
 import { fixtureBundle } from "./fixtures/renderer";
 
@@ -14,23 +15,28 @@ export function loadLookup(source: string) {
 }
 
 describe("installed renderer patch", () => {
-  it("adds real editor languages while retaining existing entries", () => {
+  it("adds the languages Paseo does not ship while retaining existing entries", () => {
     const lookup = loadLookup(patchBundle(fixtureBundle));
-    for (const filename of [
-      ".env",
-      ".env.local",
-      "config.ini",
-      "app.toml",
-      "run.sh",
-      ".zshrc",
-      "query.sql",
-      "Dockerfile",
-      "Dockerfile.dev",
-      ".gitignore",
-    ])
+    for (const filename of [".env", ".env.local", ".gitignore", ".zshrc", ".bashrc"])
       expect(lookup(filename)?.parser.parse("# comment")).toBeDefined();
     expect(lookup("file.js")).toEqual({ existing: true });
     expect(lookup("unknown.txt")).toBeNull();
+  });
+
+  it("does not shadow languages the host already implements", () => {
+    // The payload declares exactly the gaps Paseo 0.18 still has. Native languages are resolved by
+    // the host's own table and never overwritten.
+    const { languages, lookup } = createLanguages(codeMirror.StreamLanguage);
+    expect(Object.keys(languages).sort()).toEqual(["env", "gitignore"]);
+    for (const filename of [
+      "run.sh",
+      "config.ini",
+      "app.toml",
+      "query.sql",
+      "Dockerfile",
+      "CMakeLists.txt",
+    ])
+      expect(lookup(filename)).toBeNull();
   });
 
   it("is idempotent", () => {
@@ -69,8 +75,10 @@ describe("installed renderer patch", () => {
   });
 
   it("refuses changed lookup implementations and partial patches", () => {
-    expect(() => patchBundle(fixtureBundle.replace('split(".")', 'split("/")'))).toThrow("不兼容");
-    expect(() => patchBundle(fixtureBundle + "/* toolkit-editor-highlight:v0:start */")).toThrow(
+    expect(() => patchBundle(fixtureBundle.replace(".slice(Math.max(", ".slice(Math.min("))).toThrow(
+      "无法确认",
+    );
+    expect(() => patchBundle(fixtureBundle + "/* toolkit-editor-highlight:v1:start */")).toThrow(
       "补丁",
     );
     expect(() => patchBundle(fixtureBundle + fixtureBundle)).toThrow("不兼容");

@@ -53,9 +53,8 @@
 ### 对话展示增强 (Chat View Enhancements)
 
 - **吸顶提问 (Sticky Questions)**：滚动浏览长对话时，将当前视口对应的用户原始提问常驻停靠在界面顶部的交互组件。
-- **紧凑活动 (Compact Activity)**：将模型深度思考（Thinking/Reasoning）与频繁的工具执行记录聚合为整洁、可展开的折叠卡片组件，支持鲜明 (Vivid)、柔和 (Soft) 与高对比 (High Contrast) 配色。
-- **Mermaid 交互图表 (Mermaid Chart)**：在助手回答的代码块中实时解析并以内联 SVG 呈现的矢量关系图，支持流程图、时序图、缩放、平移与全屏预览。
 - **只读消息保护 (Read-only Message Guard)**：在网页端对话流中隐藏针对已发出用户消息的撤回/回滚入口，防止误触破坏会话分支历史。
+- **原生能力（不再属于插件）**：紧凑活动（折叠推理与工具调用分组）与 Mermaid 图表渲染自 Paseo 0.18 起由主版本原生提供，插件不再实现或提供开关。
 
 ### 共用 AI 模型 (Shared AI Models)
 

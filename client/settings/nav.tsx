@@ -15,7 +15,7 @@ export const SETTINGS_TABS: readonly SettingsTabMeta[] = [
     id: "chat",
     labelKey: "对话交互",
     iconName: "MessageSquare",
-    descriptionKey: "紧凑活动、Mermaid、吸顶提问、只读保护",
+    descriptionKey: "吸顶提问、只读保护与输入框增强",
   },
   {
     id: "workbench",

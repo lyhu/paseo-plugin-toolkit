@@ -12,26 +12,23 @@
 | Sessions           | Automatic titles, right-side session list, and Archive & new                                  | On                     |
 | Quick questions    | Workspace question library, composer popover, manual editing, and AI history suggestions      | On                     |
 | Sticky questions   | Keeps the active user question visible above the composer while scrolling                     | On                     |
-| Compact activity   | Groups model reasoning and tool execution steps into clean, expandable rows                   | Off                    |
-| Mermaid            | Renders supported diagram code blocks as interactive diagrams in assistant responses          | Off                    |
 | Read-only messages | Hides sent-message revert actions in the web UI to avoid accidental branch overwrites         | On                     |
 | Prompt enhancement | Expands brief user drafts into structured prompts using project context                       | Off                    |
 | Shared models      | Configures host-default and workspace-override models for summaries and enhancement           | Requires configuration |
 
 ## Requirements and Platform Support
 
-Requires **Paseo 0.16.0 or later** (`>=0.16.0`), with no upper version limit. Both client and daemon must meet this minimum. Built against Paseo SDK 0.16.0 and verified with 0.16.0.
+Requires **Paseo 0.18.0 or later** (`>=0.18.0`), with no upper version limit. Both client and daemon must meet this minimum. Built against Paseo SDK 0.18.0 and verified with 0.18.0.
 
 | Feature                            | Desktop / Browser                                          | iOS / Android                                                                    |
 | ---------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | Workbench                          | Browser runtime verified; uses native workspace navigation | React Native component tests; simulator and physical-device verification pending |
 | Quick questions and model settings | Available                                                  | Cross-platform components; physical-device verification suggested                |
 | Sticky questions                   | Available in active conversation views                     | Unavailable (relies on web viewport adapter)                                     |
-| Compact activity and Mermaid       | Available                                                  | Cross-platform renderers; physical-device verification suggested                 |
 | Read-only messages                 | Available                                                  | Unavailable (relies on web viewport adapter)                                     |
 | Prompt enhancement                 | Composer button, draft replacement and undo                | `/enhance` slash command and clipboard fallback                                  |
 
-> **Tip**: When using Compact Activity, set tool-call detail to **Detailed** in Paseo settings. Overview mode merges information before plugins receive it, preventing detailed inspection.
+> **Note**: Compact activity (folded reasoning and tool-call groups) and Mermaid diagram rendering are now native in Paseo 0.18, so this plugin no longer ships its own renderers.
 
 ## Install and Manage
 
@@ -167,22 +164,6 @@ Navigate to **Settings → Plugins → toolkit (··· menu) → Toolkit Setting
 
 While scrolling through long conversation threads, the active user question stays pinned above the composer. Long inputs automatically collapse to 3 lines, with options to expand full text or copy with one click. Configure in the **Chat & Interaction** tab.
 
-### Compact Activity
-
-Condenses model reasoning (Thinking) and verbose tool executions into organized, expandable activity blocks.
-
-- Toggle master switch, Folded/Detailed display modes, and visual palettes in the **Chat & Interaction** tab.
-- Choose between Vivid, Soft, and High Contrast visual themes.
-- Expand activity items to inspect tool parameters, unified diffs, search output, and subagent call traces.
-
-### Mermaid Interactive Diagrams
-
-Renders Mermaid code blocks in assistant responses as interactive SVG diagrams:
-
-- Pan and zoom (25% to 400%), fit-to-view, source code view, and full-screen modes.
-- Supports `flowchart` / `graph`, `sequenceDiagram`, and top-level subgraphs.
-- Easily toggle in the **Chat & Interaction** tab.
-
 ### Read-Only Sent Messages
 
 Hides the revert/rollback action on sent user messages in web and desktop clients, preventing accidental clicks from breaking conversation branches.
@@ -197,18 +178,18 @@ Click **Enhance** above the composer or trigger `/enhance`:
 
 ## Editor highlighting
 
-Navigate to **Settings → Plugins → toolkit (··· menu) → Toolkit Settings → System & Environment**. Patches the native editor for `.env` / `.env.*`, INI, TOML, Shell, SQL, Dockerfile and `.gitignore`. On macOS, Toolkit checks `/Applications/Paseo.app` on its Host whenever the plugin loads and applies the patch automatically by default. The settings panel provides environment status detection, automatic patch toggle, Apply highlighting now, and Restore original app.
+Navigate to **Settings → Plugins → toolkit (··· menu) → Toolkit Settings → System & Environment**. Fills the editor gaps Paseo still has: `.env` / `.env.*`, shell dotfiles such as `.bashrc` / `.zshrc` (no extension), and `.gitignore`. INI, TOML, Shell (.sh/.bash/.zsh), SQL and Dockerfile are highlighted natively by Paseo 0.18, so the patch leaves them untouched. On macOS, Toolkit checks `/Applications/Paseo.app` on its Host whenever the plugin loads and applies the patch automatically by default. The settings panel provides environment status detection, automatic patch toggle, Apply highlighting now, and Restore original app.
 
-Only compatible Paseo 0.13.x, 0.14.x, 0.15.x and 0.16.x frontend builds are modified. Backups are stored in `$PASEO_HOME/toolkit/editor-highlight/` and verified before restore; a backup from an older app cannot overwrite an upgraded app. Turn off automatic patching before restoring if you want the original files to remain. Reload the entire Paseo interface after applying or restoring; reopening a file tab is not enough. The daemon is not restarted. A remote Host cannot patch the app on your computer.
+Only compatible Paseo 0.18.x frontend builds are modified. Backups are stored in `$PASEO_HOME/toolkit/editor-highlight/` and verified before restore; a backup from an older app cannot overwrite an upgraded app. Turn off automatic patching before restoring if you want the original files to remain. Reload the entire Paseo interface after applying or restoring; reopening a file tab is not enough. The daemon is not restarted. A remote Host cannot patch the app on your computer.
 
-This modifies resources covered by the macOS app signature and invalidates the original signature. Toolkit does not re-sign the app. Updates can replace the patch; reload Toolkit to detect and patch a compatible update again. Unrecognized builds and write permission failures are shown in settings. The patch affects only editor language registration, and uses Shell syntax for basic dotenv highlighting and standard SQL syntax for `.sql` files.
+This modifies resources covered by the macOS app signature and invalidates the original signature. Toolkit does not re-sign the app. Updates can replace the patch; reload Toolkit to detect and patch a compatible update again. Unrecognized builds and write permission failures are shown in settings. The patch affects only editor language registration, and reuses Shell syntax for dotenv and shell dotfiles.
 
 ## Unified Settings Console & Internationalization
 
 All configuration properties are now consolidated into a unified settings dashboard (**Settings → Plugins → toolkit → Toolkit Settings**), eliminating scattered menu entries and providing a professional Master-Detail two-pane console:
 
 - **1. Overview & Controls**: Displays plugin version, active host, submodules status matrix with quick navigation links, and global language preference (Simplified Chinese / English / Follow Client).
-- **2. Chat & Interaction**: Master toggle for compact activity (cascading into display mode and palette options), Mermaid diagram rendering, sticky questions, and read-only message protection.
+- **2. Chat & Interaction**: Sticky question toggle and read-only message protection. Compact activity and Mermaid rendering are native in Paseo 0.18 and no longer appear here.
 - **3. Workbench**: Cross-host workbench master switch, custom tree view alias, and usage guidelines.
 - **4. AI & Models**: Host default shared model endpoint and API credentials, connection testing, and workspace-level overrides.
 - **5. Smart Features**: Session title automatic naming controls (master toggle, turns 1~20, max characters 1~100, quick link to model configuration) and prompt enhancement toggle.
@@ -237,7 +218,7 @@ Data is managed centrally under the host `PASEO_HOME` directory:
 
 ## Compatibility
 
-If your environment includes other plugins that modify the Paseo conversation timeline (e.g., third-party compact activity or Mermaid formatters), disable overlapping toggles in settings to prevent conflicting view transformations.
+If your environment includes other plugins that modify the Paseo conversation timeline, disable overlapping toggles in settings to prevent conflicting view transformations. Paseo 0.18 already provides folded activity groups and Mermaid rendering natively.
 
 ## Architecture and Development
 
@@ -260,7 +241,7 @@ shared/
   project-tree/        Workbench data model, pure action reducers & RPC contracts
   quick-questions/     Quick questions RPC contracts & summary prompt templates
   models/              Model definitions and contracts
-  chat-view/           Display enhancement settings, Mermaid parsers & activity stream transformers
+  chat-view/           Display enhancement settings & prompt-enhancement contracts
   i18n.ts              Internationalization dictionaries and formatters
 ```
 
@@ -283,6 +264,4 @@ npm run test -- run
 This project incorporates and references components under the following license notices:
 
 - [LICENSE.chat-view](LICENSE.chat-view)
-- [LICENSE.compact-agent-activity](LICENSE.compact-agent-activity)
-- [LICENSE.mermaid](LICENSE.mermaid)
 - [LICENSE.editor-highlight](LICENSE.editor-highlight)

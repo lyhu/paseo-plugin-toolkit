@@ -25,8 +25,6 @@ interface OverviewTabProps {
   onSaveLanguage: (lang: string) => void;
   onNavigateTab: (tab: SettingsTabId) => void;
   moduleStatus: {
-    compact: boolean;
-    mermaid: boolean;
     sticky: boolean;
     readonly: boolean;
     workbench: boolean;
@@ -54,20 +52,6 @@ export function OverviewTab({
 }: OverviewTabProps) {
   const cards = useMemo(
     () => [
-      {
-        tabId: "chat" as SettingsTabId,
-        title: "紧凑活动",
-        enabled: moduleStatus.compact,
-        desc: "折叠推理与工具调用，提升阅读流畅度",
-        scope: "host" as const,
-      },
-      {
-        tabId: "chat" as SettingsTabId,
-        title: "Mermaid 图表",
-        enabled: moduleStatus.mermaid,
-        desc: "在回答中渲染交互式流程图与序列图",
-        scope: "host" as const,
-      },
       {
         tabId: "chat" as SettingsTabId,
         title: "吸顶提问",
@@ -100,7 +84,7 @@ export function OverviewTab({
         tabId: "system" as SettingsTabId,
         title: "编辑器高亮补丁",
         enabled: moduleStatus.highlight,
-        desc: "扩展 Paseo 本地应用的语法着色能力",
+        desc: "补齐 .env、Shell 点文件与 .gitignore 着色（其余语言已原生支持）",
         scope: "macos" as const,
       },
     ],

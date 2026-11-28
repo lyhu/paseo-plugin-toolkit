@@ -1,21 +1,14 @@
 import { settingsRpc } from "@getpaseo/plugin";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import type { PaseoAgent } from "@getpaseo/client";
-import { activitySettings, type ChatViewSettings } from "../../shared/chat-view/settings";
-import { createActivityDomain } from "./activity";
+import { chatViewSettings, type ChatViewSettings } from "../../shared/chat-view/settings";
 import { createEnhanceDomain } from "./enhance";
 import type { FeatureDomain } from "./feature";
-import { createMermaidDomain } from "./mermaid";
 import { setLocalePreference } from "./locale";
 import { createReadonlyDomain } from "./readonly";
 import { createStickyDomain } from "./sticky";
 
-type SwitchKey =
-  | "mermaidEnabled"
-  | "compactActivityEnabled"
-  | "stickyEnabled"
-  | "enhanceEnabled"
-  | "readonlyMessagesEnabled";
+type SwitchKey = "stickyEnabled" | "enhanceEnabled" | "readonlyMessagesEnabled";
 
 /**
  * Owns the host settings subscription and the domain fan-out, and nothing else: every domain
@@ -41,8 +34,6 @@ export function createFeatureController(
     for (const domain of domains) domain.setEnabled(values[domain.settingKey]);
   }
   domains.push(
-    createMermaidDomain(client),
-    createActivityDomain(client),
     createStickyDomain(client, apply),
     createEnhanceDomain(client),
     createReadonlyDomain(),
@@ -52,9 +43,9 @@ export function createFeatureController(
   async function refresh() {
     const started = generation;
     try {
-      const result = await client.rpc(settingsRpc(activitySettings.id).read, {});
+      const result = await client.rpc(settingsRpc(chatViewSettings.id).read, {});
       if (!stopped && generation === started && result.status === "ready") {
-        const parsed = activitySettings.schema.safeParse(result.values);
+        const parsed = chatViewSettings.schema.safeParse(result.values);
         if (parsed.success) apply(parsed.data);
       }
     } catch {

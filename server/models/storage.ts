@@ -10,7 +10,7 @@ import {
   type ModelScope,
   type ModelState,
 } from "../../shared/models/contracts";
-import { activitySettings } from "../../shared/chat-view/settings";
+import { chatViewSettings } from "../../shared/chat-view/settings";
 import { LocalizedError } from "../../shared/chat-view/i18n";
 
 export function paseoHome() {
@@ -83,11 +83,11 @@ export function createModelStore(home = paseoHome()) {
     create: () => ({ revision: 0, defaultModel: emptyModel, overrides: {} }),
     concurrencyError: new LocalizedError("models.error.stale").message,
   });
-  const displayPath = join(home, "plugin-settings", "toolkit", `${activitySettings.id}.json`);
+  const displayPath = join(home, "plugin-settings", "toolkit", `${chatViewSettings.id}.json`);
   if (!existsSync(displayPath))
     writePrivateJsonFile(displayPath, {
-      version: activitySettings.version,
-      values: activitySettings.schema.parse(legacyDisplayValues(home)),
+      version: chatViewSettings.version,
+      values: chatViewSettings.schema.parse(legacyDisplayValues(home)),
     });
   function read(): Registry {
     return store.read();

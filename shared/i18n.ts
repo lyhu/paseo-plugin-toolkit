@@ -4,8 +4,6 @@ const english: Record<string, string> = {
   编辑器高亮: "Editor highlighting",
   "当前高亮补丁无法匹配备份，请先恢复原始安装包。":
     "This highlight patch has no matching backup. Restore the original app first.",
-  "补充 .env、INI、TOML、Shell、SQL、Dockerfile 和 .gitignore 的语法高亮。":
-    "Add syntax highlighting for .env, INI, TOML, Shell, SQL, Dockerfile and .gitignore.",
   "作用于当前 Host 的 /Applications/Paseo.app；远程 Host 无法修改你电脑上的应用。":
     "Applies to /Applications/Paseo.app on this Host. A remote Host cannot modify the app on your computer.",
   "此功能会修改应用签名覆盖的前端资源，使原签名校验失败；不重新签名，也不重启 daemon。":
@@ -592,11 +590,13 @@ const english: Record<string, string> = {
   "系统与环境": "System & Environment",
   "功能设置导航": "Settings Navigation",
   "插件概览、子模块健康度与语言偏好": "Overview, module health and language preferences",
-  "紧凑活动、Mermaid、吸顶提问、只读保护": "Compact activity, Mermaid, sticky questions, readonly protection",
+  "吸顶提问、只读保护与输入框增强": "Sticky questions, readonly protection and composer enhancement",
   "项目多主机管理、分组视图与别名": "Cross-host projects, group tree and custom alias",
   "Host 级默认共享模型与工作区覆盖": "Host-level shared model and workspace overrides",
   "会话智能命名与提示词增强": "Smart session naming and prompt enhance",
   "编辑器高亮补丁与快捷提问库": "Editor highlight patch and quick questions library",
+  "补齐 .env、Shell 点文件与 .gitignore 着色（其余语言已原生支持）":
+    "Fill in .env, shell dotfile and .gitignore coloring (other languages are native)",
   "界面语言与多语言": "Language & Localization",
   "Toolkit 语言偏好": "Toolkit Language Preference",
   "选择 Toolkit 界面显示语言，也可跟随 Paseo 客户端默认设置。":
@@ -606,28 +606,12 @@ const english: Record<string, string> = {
   "功能模块状态一览": "Module Status Overview",
   "已启用": "Enabled",
   "版本 v{0} · 需 Paseo 0.16.0 及以上": "Version v{0} · Requires Paseo 0.16.0+",
+  "版本 v{0} · 需 Paseo 0.18.0 及以上": "Version v{0} · Requires Paseo 0.18.0+",
   "当前连接主机：{0}。所有子模块配置均在此统一管理，保障全局体验一致。":
     "Connected host: {0}. All submodules are configured here for a unified experience.",
-  "紧凑推理与活动记录": "Compact Reasoning & Activity",
-  "紧凑活动总开关": "Compact Activity Master Switch",
-  "将推理过程和工具调用归并为可展开的紧凑记录，减少滚动篇幅。":
-    "Consolidate reasoning and tool calls into compact expandable records.",
-  "活动展示模式": "Activity Display Mode",
-  "默认将推理与工具折叠或展开显示。": "Default display state for reasoning and tool calls.",
-  "折叠": "Folded",
-  "展开": "Detailed",
-  "配色方案": "Palette Scheme",
-  "活动记录边框与状态指示的主题色系。": "Theme colors for activity borders and status badges.",
-  "鲜艳": "Vivid",
-  "柔和": "Soft",
-  "高对比度": "High Contrast",
-  "推荐设置": "Recommended Settings",
-  "使用紧凑活动时，建议在 Paseo 设置中将工具调用详情设为“详细 (Detailed)”。Overview 模式会在插件收到数据前归并内容，导致细节无法恢复。":
-    "When using compact activity, setting tool details in Paseo to 'Detailed' is recommended.",
   "对话渲染与交互增强": "Chat Rendering & Interaction Enhancements",
-  "Mermaid 交互图表": "Mermaid Interactive Diagrams",
-  "在助手回答中自动检测并渲染流程图、时序图等，支持缩放和平移。":
-    "Detect and render flowcharts, sequence diagrams in responses with zoom and pan.",
+  "推理与工具调用的折叠、分组和摘要由 Paseo 原生“聊天显示”设置提供，Toolkit 不再重复渲染。":
+    "Paseo's native Chat display settings now fold, group and summarize reasoning and tool calls; Toolkit no longer renders them.",
   "吸顶提问 (Sticky Questions)": "Sticky Questions",
   "在长会话向上滚动时，将当前回答对应的用户提问固定在视口顶部。":
     "Pin the corresponding user question to viewport top when scrolling up.",
@@ -667,8 +651,8 @@ const english: Record<string, string> = {
     "Floating workspace prompt library in composer with manual edit and history recommendations.",
   "macOS 编辑器语法高亮增强": "macOS Editor Syntax Highlighting",
   "加载时自动检测并修补": "Check and apply automatically on load",
-  "补充 .env、TOML、Shell、SQL、Dockerfile 等文件的语法着色。升级 Paseo 后重载 Toolkit 即可自动重新修补。":
-    "Add syntax coloring for .env, TOML, Shell, SQL, Dockerfile. Reload Toolkit to re-patch after upgrade.",
+  "仅为 Paseo 尚未覆盖的 .env、Shell 点文件与 .gitignore 补充语法着色；INI、TOML、Shell、SQL、Dockerfile 已由 Paseo 0.18 原生提供。升级 Paseo 后重载 Toolkit 即可自动重新修补。":
+    "Adds syntax coloring only for what Paseo still lacks: .env, shell dotfiles and .gitignore. INI, TOML, Shell, SQL and Dockerfile ship natively in Paseo 0.18. Reload Toolkit to re-patch after an upgrade.",
   "环境检测状态": "Environment Detection Status",
   "检测中…": "Checking…",
   "正在修补…": "Applying patch…",

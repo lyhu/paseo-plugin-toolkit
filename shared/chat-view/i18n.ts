@@ -23,32 +23,11 @@ export const messages = {
     "settings.sectionProjectTree": "工作台",
     "settings.showSessionsLabel": "默认显示会话",
     "settings.showSessionsHint": "默认隐藏工作空间下的会话；项目菜单中的单独设置优先于此默认值。",
-    "settings.mermaidLabel": "Mermaid 图表",
-    "settings.mermaidHint": "绘制助手回答中的流程图和时序图；关闭后恢复 Paseo 原生显示。",
-    "settings.compactActivityLabel": "紧凑活动展示",
-    "settings.compactActivityHint": "增强思考和工具调用的摘要与详情；关闭后恢复原生时间线。",
     "settings.stickyLabel": "吸顶提问",
     "settings.stickyHint": "仅支持桌面和浏览器；关闭后所有对话都不显示吸顶。",
     "settings.readonlyLabel": "锁定已发送消息",
     "settings.readonlyHint":
       "发送后隐藏「回退到此消息」，消息内容即不可再改写。仅支持桌面和浏览器，原生 App 无效；关闭后恢复原生回退入口。",
-    "settings.sectionCompact": "紧凑活动显示",
-    "settings.displayModeLabel": "展示模式 (Display mode)",
-    "settings.displayModeFolded": "折叠为单行 (Folded)",
-    "settings.displayModeDetailed": "逐项卡片 (Detailed)",
-    "settings.displayModeFoldedDesc":
-      "把一轮内的思考、命令与文件改动聚合成一行摘要，点击展开详情。",
-    "settings.displayModeDetailedDesc": "每条工具调用与思考各占一行，逐项展示。",
-    "settings.paletteLabel": "配色方案 (Palette)",
-    "settings.paletteVivid": "鲜明 (Vivid)",
-    "settings.paletteSoft": "柔和 (Soft)",
-    "settings.paletteHighContrast": "高对比 (High contrast)",
-    "settings.paletteVividDesc": "克制的分类色，活动行保持中性。",
-    "settings.paletteSoftDesc": "图标以中性色为主，颜色只留给状态。",
-    "settings.paletteHighContrastDesc": "更强的分隔线与状态色，便于快速扫读。",
-    "settings.behaviorLabel": "交互说明 (Behavior)",
-    "settings.behaviorDesc":
-      "Folded 模式在单行摘要中紧凑聚合一轮内的全部思考、命令与文件修改，点击展开详情；Detailed 模式逐项显示单独卡片。",
     "settings.sectionLanguage": "多语言设置 (Language)",
     "settings.languageLabel": "界面语言",
     "settings.languageHint":
@@ -191,17 +170,6 @@ export const messages = {
       "模型已连接，但未返回要求的 JSON 测试结果。请检查模型是否支持 JSON 输出。",
     "models.error.baseUrl": "请使用不含凭据的 HTTP(S) API 地址。",
     "settings.error.unavailable": "Toolkit 功能设置无法读取。",
-
-    // 图表 (Mermaid)
-    "mermaid.skipped": "有 {count} 行未绘制：部分子图或样式语法暂不支持。",
-    "mermaid.unsupported": "支持 flowchart 和 sequenceDiagram，当前内容显示源码。",
-    "mermaid.diagram": "图表",
-    "mermaid.zoomIn": "放大",
-    "mermaid.zoomOut": "缩小",
-    "mermaid.fit": "适应宽度",
-    "mermaid.popOut": "全屏浏览",
-    "mermaid.showCode": "源码",
-    "mermaid.showDiagram": "图表",
   },
   "en-US": {
     "settings.quickQuestionsLabel": "Quick questions",
@@ -219,36 +187,12 @@ export const messages = {
     "settings.showSessionsLabel": "Show sessions by default",
     "settings.showSessionsHint":
       "Workspace sessions are hidden by default. Individual project menu settings override this default.",
-    "settings.mermaidLabel": "Mermaid Diagrams",
-    "settings.mermaidHint":
-      "Renders flowcharts and sequence diagrams in assistant messages; disable to restore native display.",
-    "settings.compactActivityLabel": "Compact Activity",
-    "settings.compactActivityHint":
-      "Enhances summaries and details for reasoning and tool calls; disable to restore native timeline.",
     "settings.stickyLabel": "Sticky Questions",
     "settings.stickyHint":
       "Desktop and web only; disable to remove sticky question bar from all conversations.",
     "settings.readonlyLabel": "Lock Sent Messages",
     "settings.readonlyHint":
       "Hides 'Revert to this message' once sent, making message content immutable. Web & desktop only; disable to restore native revert.",
-    "settings.sectionCompact": "Compact Activity Display",
-    "settings.displayModeLabel": "Display mode",
-    "settings.displayModeFolded": "Folded (Claude style: > Thought · Ran X commands)",
-    "settings.displayModeDetailed": "Separate cards (IDE style)",
-    "settings.displayModeFoldedDesc":
-      "Group and fold all intermediate steps into a single compact line with click-to-expand details.",
-    "settings.displayModeDetailedDesc":
-      "Display each tool call and reasoning block as a separate row.",
-    "settings.paletteLabel": "Palette",
-    "settings.paletteVivid": "Vivid",
-    "settings.paletteSoft": "Soft",
-    "settings.paletteHighContrast": "High contrast",
-    "settings.paletteVividDesc": "Restrained category accents with neutral activity rows.",
-    "settings.paletteSoftDesc": "Mostly neutral icons with color reserved for status.",
-    "settings.paletteHighContrastDesc": "Stronger dividers and status colors for easier scanning.",
-    "settings.behaviorLabel": "Behavior",
-    "settings.behaviorDesc":
-      "Folded mode groups all thoughts, shell commands, and file edits within a turn into a single clickable summary line (> Thought · Ran X commands · Edited Y files). Detailed mode shows individual cards per tool call.",
     "settings.sectionLanguage": "Language",
     "settings.languageLabel": "UI Language",
     "settings.languageHint":
@@ -417,19 +361,6 @@ export const messages = {
       "The model connected but did not return the required JSON test result. Check JSON output support.",
     "models.error.baseUrl": "Use an HTTP(S) API URL without embedded credentials.",
     "settings.error.unavailable": "Could not load Toolkit feature settings.",
-
-    // Mermaid
-    "mermaid.skipped":
-      "{count} lines were not drawn: some subgraph or styling syntax is unsupported.",
-    "mermaid.unsupported":
-      "This plugin draws flowchart and sequenceDiagram. Showing the source instead.",
-    "mermaid.diagram": "Diagram",
-    "mermaid.zoomIn": "Zoom in",
-    "mermaid.zoomOut": "Zoom out",
-    "mermaid.fit": "Fit to view",
-    "mermaid.popOut": "Pop out",
-    "mermaid.showCode": "Show code",
-    "mermaid.showDiagram": "Show diagram",
   },
 } as const;
 

@@ -6,18 +6,16 @@ import * as Plugin from "@getpaseo/plugin";
 import * as ReactNative from "react-native-web";
 import { expect, it, vi } from "vitest";
 import { join, resolve } from "node:path";
-import { readFile } from "node:fs/promises";
-import { activitySettings } from "../../shared/chat-view/settings";
+import { chatViewSettings } from "../../shared/chat-view/settings";
 import { projectTreeSettings } from "../../shared/project-tree/contracts";
 import { sessionTitleSettings } from "../../shared/session-title/contracts";
 import { editorHighlightSettings } from "../../shared/editor-highlight/contracts";
 import { pathToFileURL, fileURLToPath } from "node:url";
-import { paseoToolLeafName } from "../../shared/chat-view/activity/paseo-tools";
 
 const defaultPaseoSource = resolve(fileURLToPath(new URL("../../", import.meta.url)), "../paseo");
 
 // Compiling the plugin through Paseo's own pipeline takes seconds and varies with host load.
-it("loads sticky questions, activity and Mermaid while preserving native user messages", async () => {
+it("loads sticky questions and sent-message protection while preserving native user messages", async () => {
   const paseoSource = process.env.PASEO_SOURCE_DIR ?? defaultPaseoSource;
   const { compilePlugin } = await import(
     pathToFileURL(join(paseoSource, "packages/server/src/server/plugins/compiler.ts")).href
@@ -28,12 +26,8 @@ it("loads sticky questions, activity and Mermaid while preserving native user me
   });
   const save = vi.fn(async () => true);
   const saveProjectTree = vi.fn(async () => true);
-  const savedValues = activitySettings.schema.parse({ palette: "soft", displayMode: "detailed" });
-  const enabledValues = {
-    ...activitySettings.schema.parse({}),
-    mermaidEnabled: true,
-    compactActivityEnabled: true,
-  };
+  const savedValues = chatViewSettings.schema.parse({});
+  const enabledValues = { ...savedValues };
   const switches: Array<{
     label: string;
     value: boolean;
@@ -135,10 +129,7 @@ it("loads sticky questions, activity and Mermaid while preserving native user me
   const remove = vi.fn();
   const release = vi.fn(async () => {});
   const unsubscribe = vi.fn();
-  const removedTransformers: string[] = [];
-  const addTimelineTransformer = vi.fn((registration) => () => {
-    removedTransformers.push(registration.id);
-  });
+  const addTimelineTransformer = vi.fn(() => vi.fn());
   const addTimelineRenderer = vi.fn(() => vi.fn());
   const addComposerPill = vi.fn((pill) => {
     expect(typeof pill.button.icon).toBe("function");
@@ -201,15 +192,9 @@ it("loads sticky questions, activity and Mermaid while preserving native user me
   );
   expect(addComposerPill).toHaveBeenCalledTimes(1);
   expect(addComposerPill.mock.calls[0]![0].agentId).toBe("active");
-  expect(
-    addTimelineTransformer.mock.calls.map(([registration]) => registration.query.itemType),
-  ).toEqual(["assistant_message", "reasoning", "tool_call"]);
-  expect(addTimelineRenderer).toHaveBeenCalledTimes(4);
-  const mermaid = addTimelineTransformer.mock.calls[0]![0];
-  expect(mermaid.transform({ item: { text: "ordinary answer" } })).toBeUndefined();
-  expect(
-    mermaid.transform({ item: { text: "```mermaid\nflowchart TD\nA --> B\n```" } }).items[0].kind,
-  ).toBe("chat-view-mermaid-diagram");
+  // Timeline rendering is native in Paseo 0.18: the plugin contributes no transformer or renderer.
+  expect(addTimelineTransformer).not.toHaveBeenCalled();
+  expect(addTimelineRenderer).not.toHaveBeenCalled();
   expect(addSettingsScreen).toHaveBeenCalledTimes(1);
   expect(addSettingsScreen).toHaveBeenCalledWith(
     expect.objectContaining({ id: "toolkit-settings", title: "Toolkit 设置", icon: "Settings" }),
@@ -226,7 +211,7 @@ it("loads sticky questions, activity and Mermaid while preserving native user me
       layout: { compact: false },
     }),
   );
-  expect(markup).toContain("Toolkit 版本 v0.3.1");
+  expect(markup).toContain("Toolkit 版本 v0.4.0");
   expect(markup).toContain("Paseo Toolkit");
   expect(markup).toContain("概览与主控");
   expect(markup).toContain("功能设置导航");
@@ -240,10 +225,12 @@ it("loads sticky questions, activity and Mermaid while preserving native user me
       initialTab: "chat",
     }),
   );
-  expect(chatMarkup).toContain("紧凑活动总开关");
-  expect(chatMarkup).toContain("Mermaid 交互图表");
+  expect(chatMarkup).toContain("吸顶提问 (Sticky Questions)");
+  expect(chatMarkup).toContain("只读消息保护");
+  expect(chatMarkup).not.toContain("紧凑活动总开关");
+  expect(chatMarkup).not.toContain("Mermaid 交互图表");
 
-  const defaults = activitySettings.schema.parse({});
+  const defaults = chatViewSettings.schema.parse({});
   expect(defaults.language).toBe("zh-CN");
   expect(quickPills).toHaveBeenCalledTimes(1);
   page.props.onSettingsChange({ ...enabledValues, quickQuestionsEnabled: false });
@@ -263,16 +250,6 @@ it("loads sticky questions, activity and Mermaid while preserving native user me
   expect(addSlashCommand).toHaveBeenCalledWith(expect.objectContaining({ name: "session-title" }));
   page.props.onSettingsChange({ ...enabledValues, enhanceEnabled: false });
   expect(addComposerPill).toHaveBeenCalledTimes(3);
-  page.props.onSettingsChange({ ...enabledValues, mermaidEnabled: false });
-  expect(removedTransformers).toEqual(["mermaid-assistant"]);
-  page.props.onSettingsChange({
-    ...enabledValues,
-    mermaidEnabled: false,
-    compactActivityEnabled: false,
-  });
-  expect(removedTransformers).toEqual(["mermaid-assistant", "reasoning", "tool-calls"]);
-  page.props.onSettingsChange(enabledValues);
-  expect(addTimelineTransformer).toHaveBeenCalledTimes(6);
   // Everything registered in the old language is registered again in the new one: the settings
   // screen's title, the composer pill and the slash command.
   const pillsBefore = addComposerPill.mock.calls.length;
@@ -300,20 +277,3 @@ it("loads sticky questions, activity and Mermaid while preserving native user me
   expect(unsubscribe).not.toHaveBeenCalled();
   expect(release).toHaveBeenCalledOnce();
 }, 30_000);
-
-it("covers every tool the host registers, or admits it by the browser family pattern", async () => {
-  const paseoSource = process.env.PASEO_SOURCE_DIR ?? defaultPaseoSource;
-  const sources = [
-    "packages/server/src/server/agent/tools/paseo-tools.ts",
-    "packages/server/src/server/browser-tools/tools.ts",
-  ];
-  const registered = new Set<string>();
-  for (const source of sources) {
-    const text = await readFile(join(paseoSource, source), "utf8");
-    for (const match of text.matchAll(/registerTool\(\s*"([a-z0-9_]+)"/g)) registered.add(match[1]);
-  }
-  // 宿主换了注册写法时先让这条断言炸掉，而不是静默地什么都验不到。
-  expect(registered.size).toBeGreaterThan(50);
-  const unsupported = [...registered].filter((name) => !paseoToolLeafName(`paseo_${name}`));
-  expect(unsupported).toEqual([]);
-});

@@ -65,11 +65,14 @@ describe("shared host models", () => {
       join(root, "plugin-settings", "toolkit", "chat-view-display.json"),
       "utf8",
     );
-    expect(JSON.parse(raw).values).toMatchObject({
+    const migrated = JSON.parse(raw).values;
+    expect(migrated).toMatchObject({
       enhanceEnabled: true,
       stickyEnabled: false,
-      palette: "soft",
     });
+    // v6 dropped the removed Mermaid and compact-activity keys instead of carrying them forward.
+    expect(migrated).not.toHaveProperty("palette");
+    expect(migrated).not.toHaveProperty("mermaidEnabled");
     expect(raw).not.toContain("private-key");
     expect(raw).not.toContain("enhanceBaseUrl");
   });

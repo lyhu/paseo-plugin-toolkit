@@ -1,14 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { activitySettings } from "../../shared/chat-view/settings";
+import { chatViewSettings } from "../../shared/chat-view/settings";
 import { createFeatureController } from "./features";
-import { registerMermaid } from "./mermaid/registration";
 import { cleanupStickyMessages } from "./sticky/StickyBar";
 
-vi.mock("./activity/Activity", () => ({
-  ColorfulReasoning: () => null,
-  ColorfulToolCall: () => null,
-}));
-vi.mock("./activity/history", () => ({ cleanupActivityHistory: vi.fn() }));
 vi.mock("./enhance/controller", () => ({
   requireComposerText: () => "",
   runEnhance: vi.fn(),
@@ -22,19 +16,14 @@ vi.mock("./sticky/pill", () => ({
   createStickyPill: (client: { addComposerPill(contribution: unknown): unknown }, agent: unknown) =>
     client.addComposerPill({ agent }),
 }));
-vi.mock("./activity/dom", () => ({
-  setupCompactActivityStyles: () => vi.fn(),
-}));
-vi.mock("./mermaid/registration", () => ({ registerMermaid: vi.fn(() => vi.fn()) }));
 vi.mock("./readonly/dom", () => ({ setupReadonlyStyles: () => vi.fn() }));
-const defaults = activitySettings.schema.parse({});
-const enabled = { ...defaults, mermaidEnabled: true, compactActivityEnabled: true };
+const defaults = chatViewSettings.schema.parse({});
+const enabled = { ...defaults, stickyEnabled: true, readonlyMessagesEnabled: true };
 const disabled = {
   ...defaults,
-  mermaidEnabled: false,
-  compactActivityEnabled: false,
   stickyEnabled: false,
   readonlyMessagesEnabled: false,
+  enhanceEnabled: false,
 };
 let controller: ReturnType<typeof createFeatureController> | undefined;
 const ready = (values = defaults) => ({ status: "ready", revision: "1", values });
@@ -61,45 +50,30 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("preserves existing palette and display mode while defaulting opt-in features off", () => {
-  expect(activitySettings.schema.parse({ palette: "soft", displayMode: "detailed" })).toEqual({
-    ...defaults,
-    palette: "soft",
-    displayMode: "detailed",
-  });
+it("defaults the remaining conversation features on and enhancement off", () => {
   expect(defaults).toMatchObject({
-    displayMode: "folded",
-    mermaidEnabled: false,
-    compactActivityEnabled: false,
     stickyEnabled: true,
     readonlyMessagesEnabled: true,
+    enhanceEnabled: false,
   });
+  expect(defaults).not.toHaveProperty("mermaidEnabled");
+  expect(defaults).not.toHaveProperty("compactActivityEnabled");
 });
-it("migrates the former Codex preference to the upstream Folded mode", () => {
-  expect(activitySettings.schema.parse({ displayMode: "codex", palette: "soft" })).toMatchObject({
-    displayMode: "folded",
-    palette: "soft",
-  });
-});
-it("honors persisted disabled switches before registering any transformers", async () => {
+it("honors persisted disabled switches before registering any contributions", async () => {
   const { client } = setup(vi.fn(async () => ready(disabled)));
   await Promise.resolve();
-  expect(registerMermaid).not.toHaveBeenCalled();
-  expect(client.addTimelineTransformer).not.toHaveBeenCalled();
   expect(cleanupStickyMessages).toHaveBeenCalled();
+  expect(client.addTimelineTransformer).not.toHaveBeenCalled();
 });
-it("removes contributions when disabled and does not duplicate unchanged registrations", async () => {
-  const { client, controller: controls, remove } = setup();
+it("does not duplicate unchanged registrations", async () => {
+  const { client, controller: controls } = setup();
   await Promise.resolve();
   controls.apply(enabled);
   controls.apply(enabled);
-  expect(registerMermaid).toHaveBeenCalledOnce();
-  expect(client.addTimelineTransformer).toHaveBeenCalledTimes(2);
+  expect(client.addTimelineTransformer).not.toHaveBeenCalled();
+  expect(cleanupStickyMessages).not.toHaveBeenCalled();
   controls.apply(disabled);
-  expect(remove).toHaveBeenCalledTimes(4);
-  controls.apply(enabled);
-  expect(registerMermaid).toHaveBeenCalledTimes(2);
-  expect(client.addTimelineTransformer).toHaveBeenCalledTimes(4);
+  expect(cleanupStickyMessages).toHaveBeenCalled();
 });
 it("does not let an old initial read overwrite a newer change from the settings page", async () => {
   let resolve!: (value: ReturnType<typeof ready>) => void;
@@ -114,7 +88,6 @@ it("does not let an old initial read overwrite a newer change from the settings 
   controls.apply(disabled);
   resolve(ready(enabled));
   await Promise.resolve();
-  expect(registerMermaid).not.toHaveBeenCalled();
   expect(client.addTimelineTransformer).not.toHaveBeenCalled();
 });
 it("refreshes changes from another client and stops refreshing after cleanup", async () => {
@@ -122,11 +95,11 @@ it("refreshes changes from another client and stops refreshing after cleanup", a
     .fn(async () => ready())
     .mockResolvedValueOnce(ready(enabled))
     .mockResolvedValueOnce(ready(disabled));
-  const { controller: controls, remove } = setup(rpc);
+  setup(rpc);
   await Promise.resolve();
   await vi.advanceTimersByTimeAsync(2000);
-  expect(remove).toHaveBeenCalledTimes(4);
-  controls.cleanup();
+  expect(cleanupStickyMessages).toHaveBeenCalled();
+  controller?.cleanup();
   controller = undefined;
   await vi.advanceTimersByTimeAsync(4000);
   expect(rpc).toHaveBeenCalledTimes(2);

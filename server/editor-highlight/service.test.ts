@@ -22,7 +22,7 @@ function setup(source = fixtureBundle) {
   writeFileSync(bundle, source);
   writeFileSync(
     join(contents, "Info.plist"),
-    "<plist><dict><key>CFBundleShortVersionString</key><string>0.13.0</string></dict></plist>",
+    "<plist><dict><key>CFBundleShortVersionString</key><string>0.18.0</string></dict></plist>",
   );
   writeFileSync(join(appDist, "index.html"), `<script src="/${relative}" defer></script>`);
   const options = { appPath, platform: "darwin", stateDirectory: join(directory, "backups") };
@@ -102,43 +102,15 @@ describe("editor highlight patch lifecycle", () => {
     ).toBe("missing");
   });
 
-  it("applies to a verified 0.14.0 application", () => {
+  it("applies to a verified 0.18.x application", () => {
     const { service, contents, bundle } = setup();
     writeFileSync(
       join(contents, "Info.plist"),
-      "<key>CFBundleShortVersionString</key><string>0.14.0</string>",
+      "<key>CFBundleShortVersionString</key><string>0.18.4</string>",
     );
     const result = service.apply();
     expect(result.status).toBe("applied");
-    expect(result.version).toBe("0.14.0");
-    expect(readFileSync(bundle, "utf8")).not.toBe(fixtureBundle);
-    expect(service.restore().status).toBe("restored");
-    expect(readFileSync(bundle, "utf8")).toBe(fixtureBundle);
-  });
-
-  it("applies to a verified 0.15.3 application", () => {
-    const { service, contents, bundle } = setup();
-    writeFileSync(
-      join(contents, "Info.plist"),
-      "<key>CFBundleShortVersionString</key><string>0.15.3</string>",
-    );
-    const result = service.apply();
-    expect(result.status).toBe("applied");
-    expect(result.version).toBe("0.15.3");
-    expect(readFileSync(bundle, "utf8")).not.toBe(fixtureBundle);
-    expect(service.restore().status).toBe("restored");
-    expect(readFileSync(bundle, "utf8")).toBe(fixtureBundle);
-  });
-
-  it("applies to a verified 0.16.0 application", () => {
-    const { service, contents, bundle } = setup();
-    writeFileSync(
-      join(contents, "Info.plist"),
-      "<key>CFBundleShortVersionString</key><string>0.16.0</string>",
-    );
-    const result = service.apply();
-    expect(result.status).toBe("applied");
-    expect(result.version).toBe("0.16.0");
+    expect(result.version).toBe("0.18.4");
     expect(readFileSync(bundle, "utf8")).not.toBe(fixtureBundle);
     expect(service.restore().status).toBe("restored");
     expect(readFileSync(bundle, "utf8")).toBe(fixtureBundle);
@@ -148,11 +120,11 @@ describe("editor highlight patch lifecycle", () => {
     const { service, contents, bundle } = setup();
     writeFileSync(
       join(contents, "Info.plist"),
-      "<key>CFBundleShortVersionString</key><string>0.17.0</string>",
+      "<key>CFBundleShortVersionString</key><string>0.19.0</string>",
     );
     const result = service.apply();
-    expect(result.error).toContain("比已支持的 0.16.x 更新");
-    expect(result.version).toBe("0.17.0");
+    expect(result.error).toContain("比已支持的 0.18.x 更新");
+    expect(result.version).toBe("0.19.0");
     expect(readFileSync(bundle, "utf8")).toBe(fixtureBundle);
   });
 
@@ -160,7 +132,7 @@ describe("editor highlight patch lifecycle", () => {
     const { service, contents, bundle } = setup();
     writeFileSync(
       join(contents, "Info.plist"),
-      "<key>CFBundleShortVersionString</key><string>0.12.1</string>",
+      "<key>CFBundleShortVersionString</key><string>0.17.5</string>",
     );
     const result = service.apply();
     expect(result.error).toContain("版本尚未验证");

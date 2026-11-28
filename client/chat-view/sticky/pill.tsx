@@ -10,7 +10,7 @@ import {
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { useStickyMessage } from "./StickyBar";
 
-import { activitySettings, type ChatViewSettings } from "../../../shared/chat-view/settings";
+import { chatViewSettings, type ChatViewSettings } from "../../../shared/chat-view/settings";
 import { tr } from "../locale";
 
 const disabled = new Set<string>();
@@ -48,7 +48,7 @@ export function createStickyPill(
 export function StickyIcon(
   props: PluginButtonIconProps & { onSettingsChange: (values: ChatViewSettings) => void },
 ) {
-  const settings = useSettings(activitySettings);
+  const settings = useSettings(chatViewSettings);
   const values = settings.status === "ready" ? settings.values : undefined;
   useEffect(() => {
     if (values) props.onSettingsChange(values);
