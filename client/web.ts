@@ -88,8 +88,27 @@ const compactDiffFormatter = new Intl.NumberFormat("en-US", {
 });
 
 const COMPOSER_INPUT_SELECTOR = "textarea[data-composer-input]";
-const SEND_BUTTON_SELECTOR =
-  '[role="button"][aria-label="发送消息"], [role="button"][aria-label="Send message"]';
+/**
+ * Paseo renames this button with agent state: an idle agent sends, a running turn steers,
+ * interrupts or queues. Paseo counts background work as running even when `agent.status` still
+ * reads idle, so matching only the idle label made「归档新建」fail with a per-composer error.
+ * `/clear` stays a host command whichever label the button carries.
+ */
+const SEND_BUTTON_LABELS = [
+  "发送消息",
+  "发送并引导",
+  "发送并中断",
+  "消息排队",
+  "中断 Agent",
+  "Send message",
+  "Send and steer",
+  "Send and interrupt",
+  "Queue message",
+  "Interrupt agent",
+] as const;
+const SEND_BUTTON_SELECTOR = SEND_BUTTON_LABELS.map(
+  (label) => `[role="button"][aria-label="${label}"]`,
+).join(", ");
 const TITLE_MARKER_SELECTOR = '[data-testid^="session-title-composer-"]';
 /**
  * How far up from a title marker its pane may sit before we call the composer unreachable. Paseo

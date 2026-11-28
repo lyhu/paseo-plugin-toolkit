@@ -68,6 +68,27 @@ it("submits /clear through the host send button after committing its input value
   expect(submitted).toEqual(["/clear"]);
 });
 
+it("submits /clear when a running turn renames the send button", async () => {
+  for (const label of [
+    "发送并引导",
+    "发送并中断",
+    "消息排队",
+    "中断 Agent",
+    "Send and steer",
+    "Send and interrupt",
+    "Queue message",
+    "Interrupt agent",
+  ]) {
+    const { input, dom } = fixture();
+    const button = dom.window.document.querySelector("button")!;
+    button.setAttribute("aria-label", label);
+    const submitted: string[] = [];
+    button.addEventListener("click", () => submitted.push(input.value));
+    expect(await getTitleComposer("a")!.submitClear(new AbortController().signal)).toBe(true);
+    expect(submitted).toEqual(["/clear"]);
+  }
+});
+
 it("refuses to submit with attachments, so /clear cannot fall through to an agent prompt", async () => {
   const { input, dom } = fixture();
   const tray = dom.window.document.createElement("div");
