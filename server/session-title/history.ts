@@ -83,8 +83,11 @@ export async function readConversation(
     cursor = next ?? undefined;
   } while (cursor);
   messages.sort((a, b) => a.seq - b.seq);
-  const fingerprint = createHash("sha256")
+  const fingerprint = historyFingerprint(epoch ?? "", messages);
+  return { messages, fingerprint, epoch: epoch ?? "", through };
+}
+export function historyFingerprint(epoch: string, messages: HistoryMessage[]) {
+  return createHash("sha256")
     .update(JSON.stringify([epoch, messages]))
     .digest("hex");
-  return { messages, fingerprint, epoch: epoch ?? "", through };
 }

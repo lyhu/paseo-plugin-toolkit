@@ -367,6 +367,14 @@ describe("session title lifecycle", () => {
     const f = fixture();
     for (let index = 0; index < 6; index++) {
       f.round(`会员需求 ${index}`);
+      f.complete.mockResolvedValueOnce({
+        content: JSON.stringify({
+          title: `会员需求${index}`,
+          summary: "摘要",
+          changed: true,
+          reason: "新目标",
+        }),
+      });
       await f.service.automatic(f.paseo, "a");
       await f.service.automatic(f.paseo, "a");
       if (index === 1) await f.reopen();
@@ -397,6 +405,14 @@ describe("session title lifecycle", () => {
     const f = fixture();
     f.agent.title = "修复会员权益同步";
     f.round();
+    f.complete.mockResolvedValueOnce({
+      content: JSON.stringify({
+        title: "会员权益同步修复",
+        summary: "摘要",
+        changed: false,
+        reason: "明确首名",
+      }),
+    });
     await f.service.automatic(f.paseo, "a");
     expect(f.rename).toHaveBeenCalledOnce();
   });
@@ -797,4 +813,223 @@ describe("session title lifecycle", () => {
     expect(f.archive).toHaveBeenCalledOnce();
     expect(f.rename).toHaveBeenCalledOnce();
   });
+});
+
+describe("title write policy", () => {
+  it.each([1, 2])("keeps an external rename during history read %i", async (read) => {
+    const f = fixture();
+    f.round();
+    const original = f.refetch.getMockImplementation()!;
+    f.refetch.mockImplementation(async () => {
+      if (f.refetch.mock.calls.length === read) f.agent.title = "人工新标题";
+      return original();
+    });
+    await f.service.automatic(f.paseo, "a");
+    expect(f.agent.title).toBe("人工新标题");
+    expect(f.rename).not.toHaveBeenCalled();
+  });
+  it("recovers first naming after failure without losing round deduplication", async () => {
+    const f = fixture();
+    f.round();
+    f.complete.mockRejectedValueOnce(new Error("timeout"));
+    await f.service.automatic(f.paseo, "a");
+    await f.reopen();
+    f.round();
+    f.complete.mockResolvedValue({
+      content: JSON.stringify({
+        title: "补充会员权益",
+        summary: "摘要",
+        changed: false,
+        reason: "同一目标",
+      }),
+    });
+    await f.service.automatic(f.paseo, "a");
+    await f.service.automatic(f.paseo, "a");
+    expect(f.agent.title).toBe("补充会员权益");
+    expect(f.rename).toHaveBeenCalledOnce();
+    expect(f.store.read("a").rounds).toBe(2);
+  });
+  it("does not lock automatic naming after a failed manual write", async () => {
+    const f = fixture();
+    f.rename.mockRejectedValueOnce(new Error("failed"));
+    await expect(f.service.rename(f.paseo, "a", "w", null, "人工标题")).rejects.toThrow();
+    expect(f.store.read("a").protected).toBe(false);
+  });
+  it.each(["clear", "archive"])(
+    "protects manual titles on %s and blocks bypass via apply",
+    async (mode) => {
+      const f = fixture();
+      f.round();
+      await f.service.rename(f.paseo, "a", "w", null, "人工验收标题");
+      if (mode === "clear") {
+        await f.service.queueClear(f.paseo, "a");
+        await f.archive();
+      } else await f.service.archive(f.paseo, "a");
+      await f.service.settled("a");
+      expect(f.agent.title).toBe("人工验收标题");
+      const result = f.store.read("a").result!;
+      expect(result.analysis.summary).toContain("会员");
+      await expect(f.service.apply(f.paseo, "a", result.id)).rejects.toThrow();
+      expect(f.rename).toHaveBeenCalledOnce();
+    },
+  );
+});
+
+it("confirms provisional title once and avoids duplicate writes across reload", async () => {
+  const f = fixture();
+  f.agent.title = "修复会员权益同步";
+  f.round();
+  await f.service.automatic(f.paseo, "a");
+  await f.reopen();
+  expect(f.store.read("a").establishedTitle).toBe(f.agent.title);
+  f.round();
+  await f.service.automatic(f.paseo, "a");
+  expect(f.rename).not.toHaveBeenCalled();
+  expect(f.service.read("a").job?.feedback).toBe("unchanged");
+  await expect(f.service.apply(f.paseo, "a", f.store.read("a").result!.id)).rejects.toThrow();
+});
+it("checks the title seen by the initiating client", async () => {
+  const f = fixture();
+  f.round();
+  f.agent.title = "外部修改";
+  await f.service.start(f.paseo, "a", { expectedTitle: null, workspaceId: "w" });
+  await f.service.settled("a");
+  expect(f.complete).not.toHaveBeenCalled();
+  expect(f.rename).not.toHaveBeenCalled();
+  expect(f.service.read("a").job?.feedback).toBe("changed");
+});
+it("keeps an established title after a model outage and a refinement", async () => {
+  const f = fixture();
+  f.round();
+  await f.service.automatic(f.paseo, "a");
+  f.round();
+  f.complete.mockRejectedValueOnce(new Error("timeout"));
+  await f.service.automatic(f.paseo, "a");
+  f.round();
+  f.complete.mockResolvedValueOnce({
+    content: JSON.stringify({
+      summary: "摘要",
+      reason: "相同",
+      changed: false,
+      title: "会员变更测试",
+    }),
+  });
+  await f.service.automatic(f.paseo, "a");
+  expect(f.rename).toHaveBeenCalledOnce();
+  expect(f.agent.title).toBe("修复会员权益同步");
+});
+it("confirms lost manual acknowledgements without issuing a second write", async () => {
+  const f = fixture();
+  f.rename.mockImplementationOnce(async (_, title) => {
+    f.agent.title = title;
+    throw new Error("timeout");
+  });
+  await f.service.rename(f.paseo, "a", "w", null, "测试人工命名");
+  expect(f.rename).toHaveBeenCalledOnce();
+  expect(f.store.read("a").protected).toBe(true);
+});
+it("retains legacy protection through archive recovery without repairing an unused candidate", async () => {
+  const f = fixture();
+  f.round();
+  f.agent.title = "旧人工标题";
+  f.store.update("a", (s) => ({ ...s, title: f.agent.title, protected: true }));
+  await f.service.queueClear(f.paseo, "a");
+  await f.reopen();
+  f.complete.mockResolvedValueOnce({
+    content: JSON.stringify({ title: "", summary: "归档摘要", changed: true, reason: "收尾" }),
+  });
+  await f.archive();
+  await f.service.settled("a");
+  expect(f.complete).toHaveBeenCalledOnce();
+  expect(f.rename).not.toHaveBeenCalled();
+  expect(f.store.read("a").result?.analysis.summary).toBe("归档摘要");
+});
+it("reuses only a verified summary prefix", async () => {
+  const f = fixture();
+  f.round();
+  await f.service.automatic(f.paseo, "a");
+  f.round();
+  await f.service.automatic(f.paseo, "a");
+  const prompt = () => JSON.parse(f.complete.mock.calls.at(-1)![0][1]!.content);
+  expect(prompt().previousSummary).toContain("会员");
+  f.store.update("a", (s) => ({ ...s, result: { ...s.result!, fingerprint: "bad" } }));
+  await f.service.start(f.paseo, "a");
+  await f.service.settled("a");
+  expect(prompt().previousSummary).toBeUndefined();
+});
+it("skips assistant-only sessions", async () => {
+  const f = fixture();
+  f.add("assistant_message", "自动消息");
+  await f.service.start(f.paseo, "a");
+  await f.service.settled("a");
+  expect(f.complete).not.toHaveBeenCalled();
+  expect(f.service.read("a").job?.feedback).toBe("empty");
+});
+it("honors a reduced title length before committing", async () => {
+  const f = fixture();
+  f.round();
+  const original = f.complete.getMockImplementation()!;
+  f.complete.mockImplementationOnce(async (...args) => {
+    f.settings.maxLength = 3;
+    return original(...args);
+  });
+  await f.service.automatic(f.paseo, "a");
+  expect(f.rename).not.toHaveBeenCalled();
+});
+
+it("makes an explicit command authoritative even when automatic naming is off", async () => {
+  const f = fixture();
+  f.round();
+  f.settings.enabled = false;
+  await f.service.rename(f.paseo, "a", "w", null, "人工验收标题");
+  f.complete.mockResolvedValueOnce({
+    content: JSON.stringify({
+      title: "更新验收标题",
+      summary: "摘要",
+      changed: false,
+      reason: "相同目标",
+    }),
+  });
+  await f.service.start(f.paseo, "a", { expectedTitle: "人工验收标题", workspaceId: "w" });
+  await f.service.settled("a");
+  expect(f.agent.title).toBe("更新验收标题");
+  expect(f.store.read("a").protectionReason).toBe("command");
+});
+it("does not reapply a failed candidate after a manual same-title confirmation", async () => {
+  const f = fixture();
+  f.round();
+  f.agent.title = "人工验收标题";
+  f.rename.mockRejectedValueOnce(new Error("write failed"));
+  await f.service.start(f.paseo, "a");
+  await f.service.settled("a");
+  const result = f.store.read("a").result!;
+  expect(result.retryable).toBe(true);
+  await f.service.rename(f.paseo, "a", "w", f.agent.title, f.agent.title);
+  await expect(f.service.apply(f.paseo, "a", result.id)).rejects.toThrow();
+  expect(f.rename).toHaveBeenCalledOnce();
+});
+it("checks an unknown write on the next turn", async () => {
+  const f = fixture();
+  f.round();
+  f.rename.mockImplementationOnce(async () => {
+    f.refresh.mockRejectedValueOnce(new Error("offline"));
+    throw new Error("timeout");
+  });
+  await expect(f.service.rename(f.paseo, "a", "w", null, "人工命名")).rejects.toThrow();
+  expect(f.store.read("a").pendingManual).toBeDefined();
+  await f.reopen();
+  f.agent.title = "人工命名";
+  await f.service.automatic(f.paseo, "a");
+  expect(f.store.read("a").protectionReason).toBe("manual");
+  expect(f.complete).not.toHaveBeenCalled();
+});
+it.each([1, 20])("limits automatic work to %i turns with no duplicate writes", async (limit) => {
+  const f = fixture();
+  f.settings.rounds = limit;
+  for (let i = 0; i <= limit; i++) {
+    f.round();
+    await f.service.automatic(f.paseo, "a");
+  }
+  expect(f.complete).toHaveBeenCalledTimes(limit);
+  expect(f.rename).toHaveBeenCalledOnce();
 });

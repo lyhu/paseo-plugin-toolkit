@@ -26,6 +26,13 @@ const stateSchema = z.object({
   epoch: z.string().nullable(),
   lastRequest: z.string().nullable(),
   title: z.string().nullable(),
+  establishedTitle: z.string().nullable().optional(),
+  pendingManual: z
+    .object({ previousTitle: z.string().nullable(), title: z.string(), workspaceId: z.string() })
+    .optional(),
+  protectionReason: z
+    .enum(["manual", "command", "external", "history", "rounds", "archive", "legacy-unknown"])
+    .optional(),
   protected: z.boolean(),
   result: resultSchema.nullable(),
   error: z.string().nullable(),
@@ -64,6 +71,10 @@ export function createTitleStore(home = paseoHome()) {
       }),
       concurrencyError: "会话总结已变化，请刷新后重试。",
     });
+  function compatible(state: TitleState) {
+    if (state.protected && !state.protectionReason) state.protectionReason = "legacy-unknown";
+    return state;
+  }
   return {
     remove(id: string) {
       rmSync(join(directory, `${createHash("sha256").update(id).digest("hex")}.json`), {
@@ -74,12 +85,14 @@ export function createTitleStore(home = paseoHome()) {
       if (!existsSync(directory)) return [];
       return readdirSync(directory)
         .filter((name) => /^[a-f0-9]{64}\.json$/.test(name))
-        .map((name) => stateSchema.parse(JSON.parse(readFileSync(join(directory, name), "utf8"))));
+        .map((name) =>
+          compatible(stateSchema.parse(JSON.parse(readFileSync(join(directory, name), "utf8")))),
+        );
     },
-    read: (id: string) => store(id).read(),
+    read: (id: string) => compatible(store(id).read()),
     update(id: string, change: (state: TitleState) => TitleState) {
       const document = store(id);
-      return document.update(document.read().revision, change);
+      return document.update(document.read().revision, (state) => change(compatible(state)));
     },
   };
 }

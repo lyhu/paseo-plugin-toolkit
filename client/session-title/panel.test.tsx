@@ -255,7 +255,11 @@ it("starts silent naming from the trailing icon without opening a conversation o
   const { node, openAgent } = await mount();
   await openActions(node);
   await act(async () => textButton(node, "生成标题").click());
-  expect(api.call).toHaveBeenCalledWith("session-title.start", { agentId: "old" });
+  expect(api.call).toHaveBeenCalledWith("session-title.start", {
+    agentId: "old",
+    expectedTitle: "会员续费",
+    workspaceId: "w",
+  });
   expect(node.querySelector('[role="menu"]')).toBeNull();
   expect(openAgent).not.toHaveBeenCalled();
   expect(node.textContent).not.toContain("会话摘要");
@@ -460,4 +464,17 @@ it("emphasizes a hovered row and restores its background when the pointer leaves
     ),
   );
   expect(row.style.backgroundColor).toBe(original);
+});
+it("uses a known failure code instead of displaying provider details", async () => {
+  const status = {
+    agentId: "old",
+    at: new Date().toISOString(),
+    phase: "error",
+    feedback: "timeout",
+    error: "secret",
+  };
+  api.statuses = [status];
+  const { node } = await mount();
+  expect(node.textContent).toContain("生成标题超时，请重试。");
+  expect(node.textContent).not.toContain("secret");
 });

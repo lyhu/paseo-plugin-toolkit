@@ -72,7 +72,7 @@ export function registerSessionTitle(
   server.handle(queueClearTitle, ({ agentId }, { paseo }) => service.queueClear(paseo, agentId));
   server.handle(resumeTitles, (_input, { paseo }) => service.recover(paseo));
   server.handle(readTitle, ({ agentId }) => service.read(agentId));
-  server.handle(startTitle, ({ agentId }, { paseo }) => service.start(paseo, agentId));
+  server.handle(startTitle, (input, { paseo }) => service.start(paseo, input.agentId, input));
   server.handle(cancelTitle, ({ agentId, jobId }) => ({
     canceled: service.cancel(agentId, jobId),
   }));

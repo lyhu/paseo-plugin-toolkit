@@ -20,7 +20,7 @@ function excerpt(text: string, limit: number): string {
 }
 
 /** Bounded evidence for naming, not a full archival summary. Never mutates the history. */
-export function titleContext(messages: HistoryMessage[]) {
+export function titleContext(messages: HistoryMessage[], reserve = 0) {
   const users = messages.filter((message) => message.role === "user");
   const full = messages.map(({ role, text, seq }) => ({ role, text, seq }));
   const messagesBySeq = new Map(messages.map((message) => [message.seq, message]));
@@ -35,7 +35,8 @@ export function titleContext(messages: HistoryMessage[]) {
     messages: selected,
   });
   const fullContext = build(full, "full");
-  if (users.length <= 20 && JSON.stringify(fullContext).length <= CONTEXT_LIMIT) return fullContext;
+  if (users.length <= 20 && JSON.stringify(fullContext).length <= CONTEXT_LIMIT - reserve)
+    return fullContext;
 
   const assistants = messages.filter((message) => message.role === "assistant");
   const selected = users.length
@@ -54,6 +55,6 @@ export function titleContext(messages: HistoryMessage[]) {
     );
     // Budget the serialized evidence too: quotes, newlines and control characters expand in JSON.
     limit = Math.floor(limit / 2);
-  } while (JSON.stringify(context).length > CONTEXT_LIMIT);
+  } while (JSON.stringify(context).length > CONTEXT_LIMIT - reserve);
   return context;
 }

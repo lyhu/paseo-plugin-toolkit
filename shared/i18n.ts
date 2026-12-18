@@ -138,8 +138,13 @@ const english: Record<string, string> = {
     "Archive & new runs /clear immediately; smart naming continues in the background. Find sessions on the right and use the trailing icon to generate a title.",
   自动总结调试: "Summary diagnostics",
   自动总结: "Auto summary",
-  后台全量总结并自动设置会话标题:
-    "Summarize in the background and automatically set the session title",
+  根据会话内容生成标题: "Generate a title from the conversation",
+  "会话已变化，已停止改名。": "The session changed. Renaming stopped.",
+  "生成标题超时，请重试。": "Title generation timed out. Retry.",
+  "生成的标题不合适，请重试。": "The generated title was unsuitable. Retry.",
+  "标题写入失败，请重试。": "Could not save the title. Retry.",
+  "当前标题已合适。": "The current title already fits.",
+  "已更新摘要，原标题已保留。": "Summary updated. Title unchanged.",
   "会话 ID：{0}": "Session ID: {0}",
   "已处理自动轮数：{0}": "Automatic turns processed: {0}",
   "最近触发：轮次结束": "Last trigger: turn completed",
@@ -637,7 +642,8 @@ const english: Record<string, string> = {
     "Applies to new sessions with recognized turns; manual renaming stops further updates.",
   "在前几轮会话中逐步总结提炼标题。": "Progressively summarize titles during initial conversation turns.",
   "标题最大字符数（1–100）": "Max Title Length (1–100)",
-  "自动生成标题的最大字符限制。": "Maximum character limit for automatically generated titles.",
+  "适用于自动命名、手动生成和归档命名。":
+    "Applies to automatic, on-demand and archive title generation.",
   "智能命名复用 Toolkit 模型服务，若需更换请前往配置":
     "Smart naming shares Toolkit model service. Go to AI & Models tab to configure.",
   "AI 模型配置": "AI Model Settings",

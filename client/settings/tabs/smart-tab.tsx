@@ -122,10 +122,10 @@ export function SmartTab({
 
           <NumberField
             label={tr("标题最大字符数（1–100）")}
-            hint={tr("自动生成标题的最大字符限制。")}
+            hint={tr("适用于自动命名、手动生成和归档命名。")}
             value={sessionTitle.maxLength}
             max={100}
-            disabled={sessionTitle.saving || !sessionTitle.enabled}
+            disabled={sessionTitle.saving}
             theme={theme}
             onChange={(maxLength) => onUpdateSessionTitle({ maxLength })}
           />

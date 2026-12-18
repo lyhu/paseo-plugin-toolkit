@@ -14,6 +14,7 @@ import {
   type ViewToken,
 } from "react-native";
 import {
+  isWorkingPhase as busyPhase,
   countSessionTurns,
   listTitles,
   startTitle,
@@ -21,6 +22,7 @@ import {
   deleteSession,
   type TitleJob,
 } from "../../shared/session-title/contracts";
+import { validManualTitle } from "../../shared/session-title/title";
 import { tr, useLocale } from "../i18n";
 import { Button, Field, Label, Surface } from "../quick-questions/ui";
 import {
@@ -31,9 +33,24 @@ import {
 } from "./sessions";
 
 type Filter = "all" | "active" | "archived";
-type NamingStatus = { agentId: string; at: string | null; phase: TitleJob["phase"] | null };
-const busyPhase = (phase?: TitleJob["phase"] | null) =>
-  phase === "queued" || phase === "reading" || phase === "summarizing" || phase === "applying";
+type NamingStatus = {
+  agentId: string;
+  at: string | null;
+  phase: TitleJob["phase"] | null;
+  feedback?: TitleJob["feedback"];
+  source?: TitleJob["source"];
+  jobId?: string;
+};
+const messages = {
+  changed: "会话已变化，已停止改名。",
+  config: "请先配置 Toolkit 共用 AI 模型。",
+  timeout: "生成标题超时，请重试。",
+  empty: "会话没有可总结的文本。",
+  invalid: "生成的标题不合适，请重试。",
+  write: "标题写入失败，请重试。",
+  unchanged: "当前标题已合适。",
+  summary: "已更新摘要，原标题已保留。",
+} as const;
 export function SessionTitlePanel(props: PluginWorkspacePanelProps) {
   const locale = useLocale();
   const paseo = usePaseo();
@@ -42,12 +59,7 @@ export function SessionTitlePanel(props: PluginWorkspacePanelProps) {
   const statusKey = ["toolkit", "session-naming-status", props.host.id, props.workspaceId];
   const status = useQuery({
     queryKey: statusKey,
-    queryFn: async (): Promise<NamingStatus[]> =>
-      (await listStatus({ workspaceId: props.workspaceId })).map(({ agentId, at, phase }) => ({
-        agentId,
-        at,
-        phase,
-      })),
+    queryFn: async (): Promise<NamingStatus[]> => listStatus({ workspaceId: props.workspaceId }),
     refetchInterval: (query) =>
       query.state.data?.some((entry) => busyPhase(entry.phase)) ? 600 : 3000,
     refetchIntervalInBackground: false,
@@ -174,7 +186,7 @@ export function SessionTitlePanel(props: PluginWorkspacePanelProps) {
         }
         renderItem={({ item, index }) => (
           <SessionRow
-            key={`${props.host.id}:${item.id}`}
+            key={`${props.host.id}:${props.workspaceId}:${item.id}`}
             agent={item}
             index={index}
             props={props}
@@ -183,7 +195,14 @@ export function SessionTitlePanel(props: PluginWorkspacePanelProps) {
             started={(job) => {
               cache.setQueryData<NamingStatus[]>(statusKey, (old = []) => [
                 ...old.filter((entry) => entry.agentId !== item.id),
-                { agentId: item.id, at: job.at ?? new Date().toISOString(), phase: job.phase },
+                {
+                  agentId: item.id,
+                  at: job.at ?? new Date().toISOString(),
+                  phase: job.phase,
+                  jobId: job.id,
+                  feedback: job.feedback,
+                  source: job.source,
+                },
               ]);
               void status.refetch();
             }}
@@ -275,7 +294,8 @@ function SessionRow({
     retry: false,
   });
   const naming = useMutation({
-    mutationFn: () => start({ agentId: agent.id }),
+    mutationFn: () =>
+      start({ agentId: agent.id, workspaceId: props.workspaceId, expectedTitle: agent.title }),
     onSuccess: started,
   });
   const phase =
@@ -444,12 +464,7 @@ function SessionRow({
                   </Button>
                   <Button
                     primary
-                    disabled={
-                      action.isPending ||
-                      !draft.trim() ||
-                      draft.trim().length > 200 ||
-                      /[\r\n]/.test(draft)
-                    }
+                    disabled={action.isPending || !validManualTitle(draft)}
                     onPress={() => action.mutate("rename")}
                   >
                     {tr(action.isPending ? "正在处理…" : "保存")}
@@ -575,9 +590,21 @@ function SessionRow({
       {action.isError && !dialog ? (
         <Text style={{ color: colors.statusDanger, padding: 8 }}>{tr("操作失败，请重试。")}</Text>
       ) : null}
+      {!busy &&
+      !naming.isError &&
+      phase === "done" &&
+      status?.source === "command" &&
+      status.feedback === "unchanged" &&
+      naming.data?.id === status.jobId ? (
+        <Text style={{ color: colors.foregroundMuted, paddingHorizontal: 12, paddingBottom: 8 }}>
+          {tr(messages.unchanged)}
+        </Text>
+      ) : null}
       {!busy && (naming.isError || phase === "error") ? (
         <Text style={{ color: colors.statusDanger, paddingHorizontal: 12, paddingBottom: 8 }}>
-          {tr("命名失败，请重试。")}
+          {tr(
+            !naming.isError && status?.feedback ? messages[status.feedback] : "命名失败，请重试。",
+          )}
         </Text>
       ) : null}
     </View>

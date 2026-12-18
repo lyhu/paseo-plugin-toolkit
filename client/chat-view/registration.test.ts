@@ -267,7 +267,7 @@ it("loads sticky questions and sent-message protection while preserving native u
     addSlashCommand.mock.calls.slice(commandsBefore).map(([command]) => command.description),
   ).toEqual([
     "Enhance prompt: expands vague request into actionable prompt",
-    "Summarize in the background and automatically set the session title",
+    "Generate a title from the conversation",
   ]);
   await cleanup();
   // sticky removed on disable, enhance removed on disable, sticky removed again for the new

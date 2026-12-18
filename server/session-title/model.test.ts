@@ -175,3 +175,26 @@ it("does not retry timeouts or invalid responses", async () => {
   await expect(run()).rejects.toThrow("总结格式无效");
   expect(complete).toHaveBeenCalledTimes(1);
 });
+
+it.each([null, undefined, "", "  ", "\u200b", "!!!", "新会话", "好", "\u0000", "A".repeat(401)])(
+  "repairs invalid candidate %# with a title-only reply",
+  async (title) => {
+    const complete = vi
+      .fn()
+      .mockResolvedValueOnce({
+        content: JSON.stringify({ ...JSON.parse(output("初始标题").content), title }),
+      })
+      .mockResolvedValueOnce({ content: '{"title":"会员权益修复"}' });
+    const result = await analyzeConversation({
+      history,
+      previousTitle: null,
+      maxLength: 30,
+      client: { complete, listModels: vi.fn() },
+      signal: new AbortController().signal,
+      progress: vi.fn(),
+    });
+    expect(result.title).toBe("会员权益修复");
+    expect(result.changed).toBe(false);
+    expect(complete).toHaveBeenCalledTimes(2);
+  },
+);

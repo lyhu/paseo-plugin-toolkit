@@ -1,4 +1,6 @@
 import { defineRpc, defineSettings } from "@getpaseo/plugin";
+import { validManualTitle } from "./title";
+export { titleLength, validTitle } from "./title";
 import { z } from "zod";
 
 export const sessionTitleSettings = defineSettings({
@@ -28,28 +30,42 @@ export const resultSchema = z.object({
   messages: z.number().int(),
   through: z.number().int(),
   at: z.string(),
+  epoch: z.string().optional(),
+  archivedAt: z.string().nullable().optional(),
+  retryable: z.boolean().optional(),
   applied: z.boolean().default(false),
   analysis: analysisSchema,
 });
 export type TitleResult = z.infer<typeof resultSchema>;
+const feedbackSchema = z.enum([
+  "unchanged",
+  "summary",
+  "changed",
+  "empty",
+  "config",
+  "timeout",
+  "write",
+  "invalid",
+]);
 export const jobSchema = z.object({
   id: z.string(),
   source: z.enum(["automatic", "command", "archive"]).default("command"),
   phase: z.enum(["queued", "reading", "summarizing", "applying", "done", "error", "canceled"]),
   at: z.string().optional(),
+  feedback: feedbackSchema.optional(),
   completed: z.number(),
   total: z.number(),
   error: z.string().nullable(),
   result: resultSchema.nullable(),
 });
 export type TitleJob = z.infer<typeof jobSchema>;
-export function working(job: TitleJob | null | undefined) {
+export function isWorkingPhase(phase?: TitleJob["phase"] | null) {
   return (
-    job?.phase === "queued" ||
-    job?.phase === "reading" ||
-    job?.phase === "summarizing" ||
-    job?.phase === "applying"
+    phase === "queued" || phase === "reading" || phase === "summarizing" || phase === "applying"
   );
+}
+export function working(job: TitleJob | null | undefined) {
+  return isWorkingPhase(job?.phase);
 }
 const scope = z.object({ agentId: z.string().min(1) });
 const workspaceScope = scope.extend({ workspaceId: z.string().min(1) });
@@ -59,10 +75,8 @@ export const renameTitle = defineRpc({
     previousTitle: z.string().nullable(),
     title: z
       .string()
-      .trim()
-      .min(1)
-      .max(200)
-      .refine((value) => !/[\r\n]/.test(value)),
+      .refine(validManualTitle)
+      .transform((value) => value.trim()),
   }),
   output: z.object({ renamed: z.boolean() }),
 });
@@ -76,7 +90,10 @@ export const deleteSession = defineRpc({
 });
 export const startTitle = defineRpc({
   name: "session-title.start",
-  input: scope,
+  input: scope.extend({
+    expectedTitle: z.string().nullable().optional(),
+    workspaceId: z.string().nullable().optional(),
+  }),
   output: jobSchema,
 });
 export const readTitle = defineRpc({
@@ -132,20 +149,9 @@ export const listTitles = defineRpc({
       runs: z.number(),
       at: z.string().nullable(),
       phase: jobSchema.shape.phase.nullable(),
+      jobId: z.string().optional(),
+      source: jobSchema.shape.source.optional(),
+      feedback: feedbackSchema.optional(),
     }),
   ),
 });
-
-export function titleLength(title: string) {
-  return Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(title))
-    .length;
-}
-export function validTitle(title: string, limit: number) {
-  // Paseo's explicit title contract also uses a 200 UTF-16 unit limit.
-  return (
-    Boolean(title.trim()) &&
-    !/[\r\n]/.test(title) &&
-    title.length <= 200 &&
-    titleLength(title) <= limit
-  );
-}

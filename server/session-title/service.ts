@@ -13,7 +13,9 @@ import {
   type TitleFailureReason,
   type TitleFailureStage,
 } from "./errors";
-import { checkCanceled, readConversation, type History } from "./history";
+import { preserveArchiveTitle, titleDecision } from "./policy";
+import { isSameTitle, validManualTitle } from "../../shared/session-title/title";
+import { historyFingerprint, checkCanceled, readConversation, type History } from "./history";
 import { renameSession } from "./rename";
 import type { TitleStore } from "./storage";
 import { ProviderFailure } from "../../shared/models/failure";
@@ -194,19 +196,27 @@ export function createTitleService(options: {
     tasks.set(id, { controller, done });
     return done;
   }
-  async function fresh(
+  type Expected = {
+    expectedTitle?: string | null;
+    workspaceId?: string | null;
+    archivedAt?: string | null;
+  };
+  async function verify(
     paseo: PaseoApi,
-    result: TitleResult,
+    id: string,
+    expected: Expected,
     signal: AbortSignal,
-    allowArchived = false,
+    allowArchived: boolean,
   ) {
-    const agent = await ensureIdle(paseo, result.agentId, allowArchived);
-    if ((agent.workspaceId ?? null) !== result.workspaceId || agent.title !== result.previousTitle)
-      throw new TitleFailureError("session.titleChanged", TITLE_MESSAGES.titleChanged);
-    const history = await readConversation(paseo.agents.ref(result.agentId).timeline, signal);
-    if (history.fingerprint !== result.fingerprint)
-      throw new TitleFailureError("session.contentChanged", TITLE_MESSAGES.contentChanged);
+    const agent = await ensureIdle(paseo, id, allowArchived);
     checkCanceled(signal);
+    if (
+      (expected.workspaceId !== undefined &&
+        (agent.workspaceId ?? null) !== expected.workspaceId) ||
+      (expected.expectedTitle !== undefined && agent.title !== expected.expectedTitle) ||
+      (expected.archivedAt !== undefined && (agent.archivedAt ?? null) !== expected.archivedAt)
+    )
+      throw new TitleFailureError("session.titleChanged", TITLE_MESSAGES.titleChanged);
     return agent;
   }
   async function generate(
@@ -214,41 +224,61 @@ export function createTitleService(options: {
     id: string,
     signal: AbortSignal,
     settings: TitleSettings,
-    job?: TitleJob,
-    allowArchived = false,
+    job: TitleJob,
+    agent: PaseoAgent,
+    trace: TitleTrace,
     existingHistory?: History,
-    trace?: TitleTrace,
   ) {
-    const agent = await ensureIdle(paseo, id, allowArchived);
-    options.store.update(id, (state) => ({
-      ...state,
-      agentId: id,
-      workspaceId: agent.workspaceId ?? null,
-      archivedAt: agent.archivedAt ?? null,
-      title: agent.title,
-    }));
+    const workspaceId = agent.workspaceId ?? null;
+    const archivedAt = agent.archivedAt ?? null;
+    const previousTitle = agent.title;
     const history =
       existingHistory ?? (await readConversation(paseo.agents.ref(id).timeline, signal));
-    if (trace) trace.history = { messages: history.messages.length, through: history.through };
-    if (job) job.phase = "summarizing";
+    await verify(
+      paseo,
+      id,
+      { expectedTitle: previousTitle, workspaceId, archivedAt },
+      signal,
+      job.source !== "automatic",
+    );
+    const state = options.store.read(id);
+    const prior = state.result;
+    const previousSummary =
+      prior &&
+      prior.agentId === id &&
+      prior.workspaceId === workspaceId &&
+      prior.epoch === history.epoch &&
+      prior.through <= history.through &&
+      historyFingerprint(
+        history.epoch,
+        history.messages.filter((m) => m.seq <= prior.through),
+      ) === prior.fingerprint
+        ? prior.analysis.summary
+        : undefined;
+    const summaryOnly =
+      job.source === "archive" && !!previousTitle && preserveArchiveTitle(state, previousTitle);
+    trace.history = { messages: history.messages.length, through: history.through };
+    job.phase = "summarizing";
     const analysis = await analyzeConversation({
       history,
-      previousTitle: agent.title,
+      previousTitle,
+      previousSummary,
+      summaryOnly,
       maxLength: settings.maxLength,
       client: client(agent.workspaceId ?? null, trace),
       signal,
       progress: (completed, total) => {
-        if (job) {
-          job.completed = completed;
-          job.total = total;
-        }
+        job.completed = completed;
+        job.total = total;
       },
     });
     return {
       id: randomUUID(),
       agentId: id,
       workspaceId: agent.workspaceId ?? null,
-      previousTitle: agent.title,
+      previousTitle,
+      epoch: history.epoch,
+      archivedAt,
       fingerprint: history.fingerprint,
       messages: history.messages.length,
       through: history.through,
@@ -258,10 +288,11 @@ export function createTitleService(options: {
     } satisfies TitleResult;
   }
   async function checkArchive(paseo: PaseoApi, id: string) {
-    const request = options.store.read(id).archiveRequest;
+    const { archiveRequest: request, workspaceId } = options.store.read(id);
     const agent = await ensureIdle(paseo, id, true);
     if (
       !request ||
+      workspaceId !== (agent.workspaceId ?? null) ||
       !agent.archivedAt ||
       agent.archivedAt !== request.archivedAt ||
       agent.title !== request.title ||
@@ -269,7 +300,98 @@ export function createTitleService(options: {
     )
       throw new TitleFailureError("archive.changed", TITLE_MESSAGES.archivedChanged);
   }
-  function runTitle(paseo: PaseoApi, id: string, job: TitleJob) {
+  async function commitTitle(
+    paseo: PaseoApi,
+    job: TitleJob,
+    result: TitleResult,
+    signal: AbortSignal,
+    retry = false,
+  ) {
+    const id = result.agentId;
+    const history = await readConversation(paseo.agents.ref(id).timeline, signal);
+    if (history.fingerprint !== result.fingerprint)
+      throw new TitleFailureError("session.contentChanged", TITLE_MESSAGES.contentChanged);
+    if (job.source === "archive" && !retry) await checkArchive(paseo, id);
+    const settings = await options.settings();
+    await verify(
+      paseo,
+      id,
+      {
+        expectedTitle: result.previousTitle,
+        workspaceId: result.workspaceId,
+        archivedAt: result.archivedAt,
+      },
+      signal,
+      job.source !== "automatic",
+    );
+    const state = options.store.read(id);
+    if (
+      retry &&
+      (state.result?.id !== result.id ||
+        state.jobs.at(-1)?.id !== job.id ||
+        (state.protectionReason === "manual" && job.source !== "command"))
+    )
+      throw new TitleFailureError("session.changed", TITLE_MESSAGES.changed);
+    if (
+      job.source === "automatic" &&
+      (!settings.enabled || state.rounds > settings.rounds || state.protected)
+    ) {
+      job.phase = "canceled";
+      return false;
+    }
+    const decision = titleDecision(state, job.source, result);
+    const title = result.analysis.title;
+    if (decision !== "summary" && !validTitle(title, settings.maxLength))
+      throw new InvalidTitleError(title, settings.maxLength);
+    if (retry && decision !== "write")
+      throw new TitleFailureError("session.changed", TITLE_MESSAGES.changed);
+    if (decision === "write") {
+      job.phase = "applying";
+      try {
+        await (options.rename ?? renameSession)(id, title, signal);
+      } catch (error) {
+        checkCanceled(signal);
+        const actual = await paseo.agents
+          .ref(id)
+          .refresh()
+          .catch(() => null);
+        checkCanceled(signal);
+        if (
+          !actual ||
+          actual.agent.title !== title ||
+          actual.agent.workspaceId !== result.workspaceId
+        ) {
+          job.result = { ...result, retryable: true };
+          options.store.update(id, (v) => ({ ...v, result: job.result }));
+          throw error;
+        }
+      }
+      await verify(
+        paseo,
+        id,
+        { expectedTitle: title, workspaceId: result.workspaceId, archivedAt: result.archivedAt },
+        signal,
+        job.source !== "automatic",
+      );
+    } else job.feedback = decision;
+    const applied = decision === "write";
+    job.result = { ...result, applied, retryable: false };
+    const finalTitle = applied ? title : result.previousTitle;
+    options.store.update(id, (v) => ({
+      ...v,
+      title: finalTitle,
+      result: job.result,
+      error: null,
+      establishedTitle: decision === "summary" ? v.establishedTitle : finalTitle,
+      ...(job.source !== "automatic" && decision !== "summary"
+        ? { protected: true, pendingManual: undefined, protectionReason: job.source }
+        : {}),
+    }));
+    job.phase = "done";
+    job.error = null;
+    return applied;
+  }
+  function runTitle(paseo: PaseoApi, id: string, job: TitleJob, expected: Expected = {}) {
     let reported = false;
     return enqueue(id, async (signal) => {
       const trace: TitleTrace = {};
@@ -278,36 +400,31 @@ export function createTitleService(options: {
         if (job.source === "archive") await checkArchive(paseo, id);
         job.phase = "reading";
         currentSettings = await options.settings();
-        const result = await generate(
+        const state = options.store.read(id);
+        const request = state.archiveRequest;
+        if (job.source === "archive" && request?.jobId !== job.id)
+          throw new TitleFailureError("archive.changed", TITLE_MESSAGES.archivedChanged);
+        const agent = await verify(
           paseo,
           id,
+          job.source === "archive" && request
+            ? {
+                expectedTitle: request.title,
+                workspaceId: state.workspaceId,
+                archivedAt: request.archivedAt,
+              }
+            : expected,
           signal,
-          currentSettings,
-          job,
           true,
-          undefined,
-          trace,
         );
-        checkCanceled(signal);
-        options.store.update(id, (state) => ({ ...state, result, error: null }));
-        job.result = result;
-        job.phase = "applying";
-        await fresh(paseo, result, signal, true);
-        if (job.source === "archive") await checkArchive(paseo, id);
-        const settings = await options.settings();
-        currentSettings = settings;
-        if (!validTitle(result.analysis.title, settings.maxLength))
-          throw new InvalidTitleError(result.analysis.title, settings.maxLength);
-        await (options.rename ?? renameSession)(id, result.analysis.title, signal);
-        job.result = { ...result, applied: true };
-        options.store.update(id, (state) => ({
-          ...state,
-          title: result.analysis.title,
-          protected: true,
-          result: job.result,
-          error: null,
+        options.store.update(id, (v) => ({
+          ...v,
+          workspaceId: agent.workspaceId ?? null,
+          archivedAt: agent.archivedAt ?? null,
         }));
-        job.phase = "done";
+        const result = await generate(paseo, id, signal, currentSettings, job, agent, trace);
+        checkCanceled(signal);
+        await commitTitle(paseo, job, result, signal);
       } catch (error) {
         const stage = titleStage(job.phase, "start");
         const aborted = signal.aborted;
@@ -318,6 +435,28 @@ export function createTitleService(options: {
             : "canceled"
           : "error";
         job.error = message;
+        if (error instanceof ProviderFailure && error.kind === "timeout") job.feedback = "timeout";
+        if (error instanceof TitleFailureError) {
+          switch (error.reason) {
+            case "session.titleChanged":
+            case "session.contentChanged":
+            case "archive.changed":
+              job.feedback = "changed";
+              break;
+            case "config.model":
+              job.feedback = "config";
+              break;
+            case "history.empty":
+              job.feedback = "empty";
+              break;
+            case "paseo.writeFailed":
+              job.feedback = "write";
+              break;
+            case "model.invalidTitle":
+              job.feedback = "invalid";
+              break;
+          }
+        }
         if (!aborted) {
           reported = true;
           report(
@@ -389,13 +528,13 @@ export function createTitleService(options: {
       previousTitle: string | null,
       title: string,
     ) {
-      if (!validTitle(title, 200))
+      if (!validManualTitle(title))
         throw new TitleFailureError("input.invalidTitle", TITLE_MESSAGES.invalidInputTitle);
       const agent = await ensureIdle(paseo, id, true);
       if (agent.workspaceId !== workspaceId || agent.title !== previousTitle)
         throw new TitleFailureError("session.titleChanged", TITLE_MESSAGES.titleOrWorkspaceChanged);
       invalidate(id);
-      options.store.update(id, (state) => ({ ...state, protected: true, archiveRequest: null }));
+      options.store.update(id, (state) => ({ ...state, archiveRequest: null }));
       await enqueue(id, async (signal) => {
         const current = await ensureIdle(paseo, id, true);
         if (current.workspaceId !== workspaceId || current.title !== previousTitle)
@@ -403,13 +542,55 @@ export function createTitleService(options: {
             "session.titleChanged",
             TITLE_MESSAGES.titleOrWorkspaceChanged,
           );
-        await (options.rename ?? renameSession)(id, title, signal);
+        checkCanceled(signal);
+        const same = isSameTitle(previousTitle, title);
+        if (!same) {
+          try {
+            await (options.rename ?? renameSession)(id, title, signal);
+          } catch (error) {
+            const actual = await paseo.agents
+              .ref(id)
+              .refresh()
+              .catch(() => null);
+            if (
+              !actual ||
+              actual.agent.workspaceId !== workspaceId ||
+              actual.agent.title !== title
+            ) {
+              if (!actual)
+                options.store.update(id, (v) => ({
+                  ...v,
+                  pendingManual: { previousTitle, title, workspaceId },
+                }));
+              else if (
+                actual.agent.title !== previousTitle ||
+                actual.agent.workspaceId !== workspaceId
+              )
+                options.store.update(id, (v) => ({
+                  ...v,
+                  protected: true,
+                  protectionReason: "external",
+                }));
+              throw error;
+            }
+          }
+        }
+        await verify(
+          paseo,
+          id,
+          { expectedTitle: same ? previousTitle : title, workspaceId },
+          signal,
+          true,
+        );
         options.store.update(id, (state) => ({
           ...state,
           agentId: id,
           workspaceId,
-          title,
+          result: state.result?.retryable ? { ...state.result, retryable: false } : state.result,
+          pendingManual: undefined,
+          title: same ? previousTitle : title,
           protected: true,
+          protectionReason: "manual",
           error: null,
         }));
       });
@@ -450,6 +631,9 @@ export function createTitleService(options: {
             runs: state.jobs.length,
             at: job?.at ?? state.result?.at ?? null,
             phase: job?.phase ?? null,
+            jobId: job?.id,
+            feedback: job?.feedback,
+            source: job?.source,
           };
         })
         .sort(
@@ -499,16 +683,37 @@ export function createTitleService(options: {
         if (!initial.observedCreation) return;
         return enqueue(id, async (signal, version) => {
           let job: TitleJob | undefined;
-          let currentSettings: TitleSettings | undefined = settings;
           const trace: TitleTrace = {};
           try {
             const state = options.store.read(id);
             if (state.rounds >= settings.rounds || state.protected) return;
             const agent = await ensureIdle(paseo, id);
             if (agent.archivedAt) return;
+            const pending = state.pendingManual;
+            if (pending) {
+              const changed =
+                agent.workspaceId !== pending.workspaceId || agent.title !== pending.previousTitle;
+              options.store.update(id, (v) => ({
+                ...v,
+                pendingManual: undefined,
+                ...(changed
+                  ? {
+                      protected: true,
+                      protectionReason:
+                        agent.title === pending.title ? ("manual" as const) : ("external" as const),
+                    }
+                  : {}),
+              }));
+              if (changed) return;
+            }
+            if (state.workspaceId !== null && state.workspaceId !== agent.workspaceId) return;
             const history = await readConversation(paseo.agents.ref(id).timeline, signal);
             if (state.epoch && state.epoch !== history.epoch) {
-              options.store.update(id, (value) => ({ ...value, protected: true }));
+              options.store.update(id, (value) => ({
+                ...value,
+                protected: true,
+                protectionReason: "history",
+              }));
               return;
             }
             const users = history.messages.filter((message) => message.role === "user");
@@ -527,7 +732,11 @@ export function createTitleService(options: {
                 ? -1
                 : users.findIndex((message) => message.key === state.lastRequest);
             if ((state.lastRequest !== null && previous < 0) || users.length - previous - 1 !== 1) {
-              options.store.update(id, (value) => ({ ...value, protected: true }));
+              options.store.update(id, (value) => ({
+                ...value,
+                protected: true,
+                protectionReason: "rounds",
+              }));
               return;
             }
             const provisional = users[0]!.text
@@ -537,17 +746,21 @@ export function createTitleService(options: {
               ?.replace(/\s+/g, " ")
               .slice(0, 60)
               .trim();
-            const firstDefaultTitle =
-              state.rounds === 0 && (agent.title === null || agent.title === provisional);
+            const firstDefaultTitle = !agent.title?.trim() || agent.title === provisional;
             if (
               (!firstDefaultTitle && state.rounds === 0 && agent.title !== null) ||
               (state.rounds > 0 && agent.title !== state.title)
             ) {
-              options.store.update(id, (value) => ({ ...value, protected: true }));
+              options.store.update(id, (value) => ({
+                ...value,
+                protected: true,
+                protectionReason: "external",
+              }));
               return;
             }
             options.store.update(id, (value) => ({
               ...value,
+              workspaceId: agent.workspaceId ?? null,
               rounds: value.rounds + 1,
               epoch: history.epoch,
               lastRequest: request.key,
@@ -555,51 +768,13 @@ export function createTitleService(options: {
               error: null,
             }));
             job = newJob(id, "automatic");
-            const result = await generate(paseo, id, signal, settings, job, false, history, trace);
+            const result = await generate(paseo, id, signal, settings, job, agent, trace, history);
             checkCanceled(signal);
             if (versions.get(id) !== undefined && versions.get(id) !== version) {
               job.phase = "canceled";
               return;
             }
-            // 模型返回后重读设置：关闭功能必须取消待写入的标题。
-            const updated = await options.settings();
-            currentSettings = updated;
-            if (!updated.enabled) {
-              job.phase = "canceled";
-              return;
-            }
-            if (!validTitle(result.analysis.title, updated.maxLength)) {
-              job.phase = "canceled";
-              report(
-                failure({
-                  id,
-                  job,
-                  stage: "summarizing",
-                  error: new InvalidTitleError(result.analysis.title, updated.maxLength),
-                  message: TITLE_MESSAGES.invalidTitle,
-                  outcome: "skipped",
-                  settings: updated,
-                  trace,
-                  title: { source: "rejected", value: result.analysis.title },
-                }),
-              );
-              return;
-            }
-            await fresh(paseo, result, signal);
-            job.result = result;
-            options.store.update(id, (value) => ({ ...value, result, error: null }));
-            if (result.analysis.changed || state.rounds === 0) {
-              job.phase = "applying";
-              await (options.rename ?? renameSession)(id, result.analysis.title, signal);
-              job.result = { ...result, applied: true };
-              options.store.update(id, (value) => ({
-                ...value,
-                title: result.analysis.title,
-                result: { ...result, applied: true },
-                error: null,
-              }));
-            }
-            job.phase = "done";
+            await commitTitle(paseo, job, result, signal);
           } catch (error) {
             const stage = job ? titleStage(job.phase, "automatic") : "automatic";
             const aborted = signal.aborted;
@@ -618,7 +793,7 @@ export function createTitleService(options: {
                   error,
                   message: message!,
                   outcome: rejected ? "skipped" : "failed",
-                  settings: currentSettings,
+                  settings,
                   trace,
                   title: rejected ? { source: "rejected", value: error.title } : null,
                 }),
@@ -635,7 +810,7 @@ export function createTitleService(options: {
         throw error;
       }
     },
-    async start(paseo: PaseoApi, id: string) {
+    async start(paseo: PaseoApi, id: string, expected: Expected = {}) {
       try {
         if (blocked.has(id))
           throw new TitleFailureError("session.deleting", TITLE_MESSAGES.deleting);
@@ -643,7 +818,7 @@ export function createTitleService(options: {
         if (working(jobs.get(id)) && jobs.get(id)?.source !== "automatic") return jobs.get(id)!;
         invalidate(id);
         const job = newJob(id, "command");
-        void runTitle(paseo, id, job);
+        void runTitle(paseo, id, job, expected);
         return job;
       } catch (error) {
         const message = safeError(error);
@@ -759,6 +934,7 @@ export function createTitleService(options: {
           const agent = await ensureIdle(paseo, id, true);
           inspected = true;
           if (
+            state.workspaceId !== (agent.workspaceId ?? null) ||
             !agent.archivedAt ||
             (state.archiveRequest.archivedAt &&
               state.archiveRequest.archivedAt !== agent.archivedAt) ||
@@ -813,28 +989,21 @@ export function createTitleService(options: {
       if (!result || result.id !== resultId)
         throw new TitleFailureError("session.changed", TITLE_MESSAGES.changed);
       if (result.applied) throw new TitleFailureError("title.applied", TITLE_MESSAGES.applied);
+      const job = jobs.get(id) ?? options.store.read(id).jobs.at(-1);
+      if (!job || job.phase !== "error" || job.result?.id !== result.id || !result.retryable)
+        throw new TitleFailureError("session.changed", TITLE_MESSAGES.changed);
       let applied = false;
       await enqueue(id, async (signal) => {
-        const settings = await options.settings();
-        if (!validTitle(result.analysis.title, settings.maxLength))
-          throw new InvalidTitleError(result.analysis.title, settings.maxLength);
-        await fresh(paseo, result, signal, true);
-        await (options.rename ?? renameSession)(id, result.analysis.title, signal);
-        options.store.update(id, (state) => ({
-          ...state,
-          title: result.analysis.title,
-          protected: true,
-          result: { ...result, applied: true },
-          error: null,
-        }));
-        const job = jobs.get(id);
-        if (job?.result?.id === result.id) {
-          job.result = { ...result, applied: true };
-          job.phase = "done";
-          job.error = null;
+        try {
+          applied = await commitTitle(paseo, job, result, signal, true);
+        } catch (error) {
+          job.phase = "error";
+          throw error;
+        }
+        if (applied) {
+          job.feedback = undefined;
           saveJob(id, job);
         }
-        applied = true;
       });
       return { applied };
     },

@@ -20,15 +20,19 @@ export function registerSessionTitle(client: PluginClientContext) {
     }),
     client.addSlashCommand({
       name: "session-title",
-      description: tr("后台全量总结并自动设置会话标题"),
+      description: tr("根据会话内容生成标题"),
       argumentHint: "",
       context: "agent",
       async onSubmit({ args, agent, rpc }) {
         if (args) throw new Error(tr("用法：/session-title（无需参数）"));
         try {
-          await rpc(startTitle, { agentId: agent.id });
+          await rpc(startTitle, {
+            agentId: agent.id,
+            expectedTitle: agent.title,
+            workspaceId: agent.workspaceId,
+          });
         } catch {
-          console.error("[Toolkit] Session title request could not reach this host");
+          throw new Error(tr("命名失败，请重试。"));
         }
       },
     }),

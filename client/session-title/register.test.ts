@@ -42,7 +42,7 @@ it("runs naming silently and registers one workspace session list", async () => 
   expect(rpc).toHaveBeenCalledWith(startTitle, { agentId: "a" });
   const error = vi.spyOn(console, "error").mockImplementation(() => {});
   rpc.mockRejectedValueOnce(new Error("transport unavailable"));
-  await expect(command.onSubmit(context)).resolves.toBeUndefined();
+  await expect(command.onSubmit(context)).rejects.toThrow("命名失败，请重试。");
   expect(openPanel).not.toHaveBeenCalled();
   error.mockRestore();
   await expect(
