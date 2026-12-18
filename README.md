@@ -13,7 +13,7 @@
 | Quick questions    | Workspace question library, composer popover, manual editing, and AI history suggestions      | On                     |
 | Sticky questions   | Keeps the active user question visible above the composer while scrolling                     | On                     |
 | Read-only messages | Hides sent-message revert actions in the web UI to avoid accidental branch overwrites         | On                     |
-| Prompt enhancement | Rewrites a draft into a clearer, more executable prompt using project context                 | Off                    |
+| Prompt enhancement | Rewrites a draft into a clearer, more executable prompt using project context                 | On                     |
 | Shared models      | Configures host-default and workspace-override models for summaries and enhancement           | Requires configuration |
 
 ## Requirements and Platform Support
@@ -26,9 +26,9 @@ Requires **Paseo 0.18.0 or later** (`>=0.18.0`), with no upper version limit. Bo
 | Quick questions and model settings | Available                                                  | Cross-platform components; physical-device verification suggested                |
 | Sticky questions                   | Available in active conversation views                     | Unavailable (relies on web viewport adapter)                                     |
 | Read-only messages                 | Available                                                  | Unavailable (relies on web viewport adapter)                                     |
-| Prompt enhancement                 | Composer action, in-place rewrite and undo                | Composer action, in-place rewrite and undo                                       |
+| Prompt enhancement                 | Composer action, in-place rewrite and undo                 | Composer action, in-place rewrite and undo                                       |
 
-> Enable [Compact agent activity](https://github.com/cnaron/compact-agent-activity) in Chat & Interaction for folded summaries or individual cards with three palettes. Off by default.
+> [Compact agent activity](https://github.com/cnaron/compact-agent-activity) in Chat & Interaction is on by default: folded summaries or individual cards with three palettes, and can be turned off in settings.
 
 ## Install and Manage
 
@@ -189,7 +189,7 @@ This modifies resources covered by the macOS app signature and invalidates the o
 All configuration properties are now consolidated into a unified settings dashboard (**Settings → Plugins → toolkit → Toolkit Settings**), eliminating scattered menu entries and providing a professional Master-Detail two-pane console:
 
 - **1. Overview & Controls**: Displays plugin version, active host, submodules status matrix with quick navigation links, and global language preference (Simplified Chinese / English / Follow Client).
-- **2. Chat & Interaction**: Sticky question toggle and read-only message protection. Optional compact activity.
+- **2. Chat & Interaction**: Sticky question toggle, read-only message protection and compact activity (on by default).
 - **3. Workbench**: Cross-host workbench master switch, custom tree view alias, and usage guidelines.
 - **4. AI & Models**: Host default shared model endpoint and API credentials, connection testing, and workspace-level overrides.
 - **5. Smart Features**: Session title automatic naming controls (master toggle, turns 1~20, max characters 1~100, quick link to model configuration) and prompt enhancement toggle.

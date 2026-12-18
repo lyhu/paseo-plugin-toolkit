@@ -11,13 +11,12 @@ export const chatViewSettings = defineSettings({
   version: 7,
   schema: z.object({
     quickQuestionsEnabled: z.boolean().default(true),
-    compactEnabled: z.boolean().default(false),
+    compactEnabled: z.boolean().default(true),
     compactDisplayMode: displayModeSchema.default("folded"),
     compactPalette: paletteModeSchema.default("vivid"),
     stickyEnabled: z.boolean().default(true),
     readonlyMessagesEnabled: z.boolean().default(true),
-    // Off until a model endpoint is configured: an unconfigured button must not look actionable.
-    enhanceEnabled: z.boolean().default(false),
+    enhanceEnabled: z.boolean().default(true),
     language: languageModeSchema.default("zh-CN"),
   }),
   migrate: (values) => values,

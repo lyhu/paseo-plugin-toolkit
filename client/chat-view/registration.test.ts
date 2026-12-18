@@ -27,7 +27,12 @@ it("loads sticky questions and sent-message protection while preserving native u
   });
   const save = vi.fn(async () => true);
   const saveProjectTree = vi.fn(async () => true);
-  const savedValues = chatViewSettings.schema.parse({});
+  // 本用例验证显式关闭后的开关切换，固定关闭紧凑活动与提示词增强以隔离默认值变化。
+  const savedValues = {
+    ...chatViewSettings.schema.parse({}),
+    compactEnabled: false,
+    enhanceEnabled: false,
+  };
   const enabledValues = { ...savedValues };
   const switches: Array<{
     label: string;
@@ -236,6 +241,8 @@ it("loads sticky questions and sent-message protection while preserving native u
 
   const defaults = chatViewSettings.schema.parse({});
   expect(defaults.language).toBe("zh-CN");
+  expect(defaults.compactEnabled).toBe(true);
+  expect(defaults.enhanceEnabled).toBe(true);
   expect(quickPills).toHaveBeenCalledTimes(1);
   page.props.onSettingsChange({ ...enabledValues, quickQuestionsEnabled: false });
   expect(quickRemove).toHaveBeenCalledTimes(1);

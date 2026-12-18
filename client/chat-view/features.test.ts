@@ -17,12 +17,13 @@ vi.mock("./sticky/pill", () => ({
 }));
 vi.mock("./readonly/dom", () => ({ setupReadonlyStyles: () => vi.fn() }));
 const defaults = chatViewSettings.schema.parse({});
-const enabled = { ...defaults, stickyEnabled: true, readonlyMessagesEnabled: true };
+const enabled = { ...defaults };
 const disabled = {
   ...defaults,
   stickyEnabled: false,
   readonlyMessagesEnabled: false,
   enhanceEnabled: false,
+  compactEnabled: false,
 };
 let controller: ReturnType<typeof createFeatureController> | undefined;
 const ready = (values = defaults) => ({ status: "ready", revision: "1", values });
@@ -35,6 +36,7 @@ function setup(rpc = vi.fn(async () => ready())) {
     addTimelineRenderer: vi.fn(() => remove),
     addSlashCommand: vi.fn(() => vi.fn()),
     addComposerPill: vi.fn(() => ({ remove: pillRemove, update: vi.fn() })),
+    addComposerItem: vi.fn(() => remove),
   };
   controller = createFeatureController(client as never, vi.fn());
   return { client, controller, remove, pillRemove };
@@ -49,14 +51,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("defaults the remaining conversation features on and enhancement off", () => {
+it("defaults all conversation features on", () => {
   expect(defaults).toMatchObject({
     stickyEnabled: true,
     readonlyMessagesEnabled: true,
-    enhanceEnabled: false,
+    enhanceEnabled: true,
+    compactEnabled: true,
   });
   expect(defaults).not.toHaveProperty("mermaidEnabled");
-  expect(defaults.compactEnabled).toBe(false);
 });
 it("honors persisted disabled switches before registering any contributions", async () => {
   const { client } = setup(vi.fn(async () => ready(disabled)));
@@ -67,9 +69,12 @@ it("honors persisted disabled switches before registering any contributions", as
 it("does not duplicate unchanged registrations", async () => {
   const { client, controller: controls } = setup();
   await Promise.resolve();
+  const transformers = client.addTimelineTransformer.mock.calls.length;
+  const composerItems = client.addComposerItem.mock.calls.length;
   controls.apply(enabled);
   controls.apply(enabled);
-  expect(client.addTimelineTransformer).not.toHaveBeenCalled();
+  expect(client.addTimelineTransformer).toHaveBeenCalledTimes(transformers);
+  expect(client.addComposerItem).toHaveBeenCalledTimes(composerItems);
   expect(cleanupStickyMessages).not.toHaveBeenCalled();
   controls.apply(disabled);
   expect(cleanupStickyMessages).toHaveBeenCalled();
