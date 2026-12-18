@@ -80,9 +80,11 @@ export const catalogCacheSchema = z.object({
     }),
   ),
 });
+export type HostCoverage = "loading" | "ready" | "stale" | "error";
 export interface CatalogSnapshot {
   hosts: readonly PluginHostSummary[];
   catalogs: Record<string, HostCatalog>;
+  coverage: Record<string, HostCoverage>;
   tree: Tree;
   errors: Record<string, string>;
   editable: boolean;
@@ -197,6 +199,9 @@ export function createCatalog(cache?: z.infer<typeof catalogCacheSchema>) {
   let snapshot: CatalogSnapshot = {
     hosts: [],
     catalogs: cache?.catalogs ?? {},
+    coverage: Object.fromEntries(
+      Object.keys(cache?.catalogs ?? {}).map((id) => [id, "stale" as const]),
+    ),
     tree: organized,
     errors: {},
     editable: false,
@@ -235,10 +240,30 @@ export function createCatalog(cache?: z.infer<typeof catalogCacheSchema>) {
     },
     hosts(hosts: readonly PluginHostSummary[]) {
       const retained = new Set(hosts.map((host) => host.serverId));
+      const previousHosts = new Map(snapshot.hosts.map((host) => [host.serverId, host]));
       const catalogs = Object.fromEntries(
         Object.entries(snapshot.catalogs).filter(([id]) => retained.has(id)),
       );
-      publish({ ...snapshot, hosts, catalogs });
+      const errors = Object.fromEntries(
+        Object.entries(snapshot.errors).filter(([id]) => retained.has(id)),
+      );
+      const coverage: Record<string, HostCoverage> = {};
+      for (const host of hosts) {
+        const id = host.serverId;
+        const hadCatalog = catalogs[id] !== undefined;
+        const prevHost = previousHosts.get(id);
+        const prevCoverage = snapshot.coverage[id];
+        if (prevHost && prevHost.status === host.status && prevCoverage) {
+          coverage[id] = prevCoverage;
+        } else if (host.status === "online") {
+          coverage[id] = hadCatalog ? "stale" : "loading";
+        } else if (hadCatalog) {
+          coverage[id] = "stale";
+        } else {
+          coverage[id] = "loading";
+        }
+      }
+      publish({ ...snapshot, hosts, catalogs, errors, coverage });
     },
     restore(cache?: z.infer<typeof catalogCacheSchema>) {
       organized = cache?.tree ?? emptyTree();
@@ -246,30 +271,41 @@ export function createCatalog(cache?: z.infer<typeof catalogCacheSchema>) {
       const catalogs = Object.fromEntries(
         Object.entries(cache?.catalogs ?? {}).filter(([id]) => retained.has(id)),
       );
-      publish({ ...snapshot, catalogs, tree: organized, initialized: true });
+      const coverage: Record<string, HostCoverage> = {};
+      for (const host of snapshot.hosts) {
+        coverage[host.serverId] = catalogs[host.serverId] !== undefined ? "stale" : "loading";
+      }
+      publish({ ...snapshot, catalogs, coverage, tree: organized, initialized: true });
     },
     update(serverId: string, catalog: HostCatalog) {
       if (
         !snapshot.errors[serverId] &&
+        snapshot.coverage[serverId] === "ready" &&
         JSON.stringify(snapshot.catalogs[serverId]) === JSON.stringify(catalog)
       )
         return;
       const catalogs = { ...snapshot.catalogs, [serverId]: catalog };
       const errors = { ...snapshot.errors };
       delete errors[serverId];
+      const coverage = { ...snapshot.coverage, [serverId]: "ready" as const };
       const projects = Object.values(catalogs).flatMap((entry) => entry.projects);
       publish({
         ...snapshot,
         catalogs,
+        coverage,
         errors,
         tree: applyTreeCommand(organized, { type: "discover", projects }),
       });
     },
     error(serverId: string, error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
-      if (snapshot.errors[serverId] === message) return;
+      if (snapshot.errors[serverId] === message && snapshot.coverage[serverId] === "error") return;
       publish({
         ...snapshot,
+        coverage: {
+          ...snapshot.coverage,
+          [serverId]: "error",
+        },
         errors: {
           ...snapshot.errors,
           [serverId]: message,

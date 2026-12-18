@@ -1,8 +1,11 @@
 import type { PaseoApi, PaseoAgent } from "@getpaseo/client";
 
-interface Listener {
+export type AgentDirectoryPhase = "loading" | "ready" | "error";
+
+export interface Listener {
   upsert(agent: PaseoAgent): void;
   remove(id: string): void;
+  phase?(value: AgentDirectoryPhase): void;
 }
 const directories = new WeakMap<PaseoApi, ReturnType<typeof createDirectory>>();
 
@@ -11,7 +14,17 @@ function createDirectory(paseo: PaseoApi) {
   const agents = new Map<string, PaseoAgent>();
   const lifetime = new AbortController();
   let generation = 0;
+  let currentPhase: AgentDirectoryPhase = "loading";
   let changes: Map<string, PaseoAgent | null> | undefined;
+  const setPhase = (next: AgentDirectoryPhase) => {
+    if (lifetime.signal.aborted || next === currentPhase) return;
+    currentPhase = next;
+    for (const listener of listeners) listener.phase?.(next);
+  };
+  const markError = () => {
+    setPhase("error");
+    if (directories.get(paseo) === api) directories.delete(paseo);
+  };
   const upsert = (agent: PaseoAgent) => {
     agents.set(agent.id, agent);
     for (const listener of listeners) listener.upsert(agent);
@@ -62,9 +75,13 @@ function createDirectory(paseo: PaseoApi) {
             }
             for (const id of agents.keys()) if (!seen.has(id)) remove(id);
             changes = undefined;
+            setPhase("ready");
           };
           void remaining().catch((error) => {
-            if (!lifetime.signal.aborted) console.error("[Toolkit] Agent directory failed", error);
+            if (!lifetime.signal.aborted) {
+              console.error("[Toolkit] Agent directory failed", error);
+              markError();
+            }
           });
         },
         update(message) {
@@ -79,16 +96,23 @@ function createDirectory(paseo: PaseoApi) {
           }
         },
         error(error) {
-          if (!lifetime.signal.aborted) console.error("[Toolkit] Agent observation failed", error);
+          if (!lifetime.signal.aborted) {
+            console.error("[Toolkit] Agent observation failed", error);
+            markError();
+          }
         },
       });
     })
     .catch((error) => {
-      if (!lifetime.signal.aborted) console.error("[Toolkit] Agent directory failed", error);
+      if (!lifetime.signal.aborted) {
+        console.error("[Toolkit] Agent directory failed", error);
+        markError();
+      }
     });
-  return {
+  const api = {
     subscribe(listener: Listener) {
       listeners.add(listener);
+      listener.phase?.(currentPhase);
       for (const agent of agents.values()) listener.upsert(agent);
       let stopped = false;
       return () => {
@@ -100,11 +124,12 @@ function createDirectory(paseo: PaseoApi) {
         generation++;
         agents.clear();
         changes?.clear();
-        directories.delete(paseo);
+        if (directories.get(paseo) === api) directories.delete(paseo);
         void listing.then(({ subscription }) => subscription.release()).catch(() => {});
       };
     },
   };
+  return api;
 }
 
 /** One owned directory per host connection, shared by the actual entry-point consumers. */

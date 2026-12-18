@@ -269,6 +269,7 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
             {activeTab === "workbench" && isTreeReady ? (
               <WorkbenchTab
                 theme={props.theme}
+                hostId={props.host.id}
                 enabled={projectTree.values.enabled}
                 viewName={projectTree.values.viewName}
                 saving={projectTree.saving}

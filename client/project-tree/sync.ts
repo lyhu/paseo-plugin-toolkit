@@ -19,8 +19,10 @@ export function createWorkbenchSync(
       },
     ): Promise<HostCatalog>;
     sessionDemand(serverId: string): ReadonlyMap<string, number>;
+    hostTimeoutMs?: number;
   },
 ) {
+  const hostTimeoutMs = adapter.hostTimeoutMs ?? 15_000;
   let enabled = false;
   let stopped = false;
   let users = 0;
@@ -32,12 +34,15 @@ export function createWorkbenchSync(
   let polling: Promise<void> | undefined;
   let syncing: Promise<void> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const activeTimers = new Set<ReturnType<typeof setTimeout>>();
   const active = (started = generation) =>
     !stopped && enabled && users > 0 && started === generation;
   const invalidate = () => {
     generation++;
     clearTimeout(timer);
     timer = undefined;
+    for (const handle of activeTimers) clearTimeout(handle);
+    activeTimers.clear();
   };
   async function synchronize() {
     if (!active() || busy) return;
@@ -73,34 +78,46 @@ export function createWorkbenchSync(
           catalog
             .read()
             .hosts.some((host) => host.serverId === serverId && host.status === "online");
-        const results = await Promise.all(
+        await Promise.all(
           catalog
             .read()
             .hosts.filter((host) => host.status === "online")
             .map(async (host) => {
+              let timedOut = false;
+              const roundActive = () => !timedOut && hostActive(host.serverId);
+              const limits = historyUsers
+                ? adapter.sessionDemand(host.serverId)
+                : new Map<string, number>();
+              let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+              const timeoutPromise = new Promise<never>((_resolve, reject) => {
+                timeoutHandle = setTimeout(() => {
+                  timedOut = true;
+                  reject(new Error(`Host ${host.serverId} catalog read timed out`));
+                }, hostTimeoutMs);
+                activeTimers.add(timeoutHandle);
+              });
+              const readPromise = adapter.readHost(host.serverId, {
+                sessions: workbenchUsers > 0 || limits.size > 0,
+                ...(workbenchUsers ? { maxSessionPages: 2 } : { sessionLimits: limits }),
+                active: roundActive,
+              });
+              // 防止超时后晚到的 reject 变成 unhandledRejection
+              void readPromise.catch(() => {});
               try {
-                const limits = historyUsers
-                  ? adapter.sessionDemand(host.serverId)
-                  : new Map<string, number>();
-                const result = await adapter.readHost(host.serverId, {
-                  sessions: workbenchUsers > 0 || limits.size > 0,
-                  ...(workbenchUsers ? { maxSessionPages: 2 } : { sessionLimits: limits }),
-                  active: () => hostActive(host.serverId),
-                });
-                return { serverId: host.serverId, result };
+                const result = await Promise.race([readPromise, timeoutPromise]);
+                if (!roundActive()) return;
+                catalog.update(host.serverId, result);
               } catch (error) {
-                return { serverId: host.serverId, error };
+                if (!hostActive(host.serverId)) return;
+                catalog.error(host.serverId, error);
+              } finally {
+                if (timeoutHandle !== undefined) {
+                  clearTimeout(timeoutHandle);
+                  activeTimers.delete(timeoutHandle);
+                }
               }
             }),
         );
-        if (active(started))
-          catalog.batch(() => {
-            for (const entry of results) {
-              if (!hostActive(entry.serverId)) continue;
-              if (entry.result) catalog.update(entry.serverId, entry.result);
-              else catalog.error(entry.serverId, entry.error);
-            }
-          });
         if (active(started) && !busy) {
           try {
             await synchronize();

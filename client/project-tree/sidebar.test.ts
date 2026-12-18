@@ -1933,3 +1933,39 @@ it("refuses a list whose footer is too far away to identify the sidebar", () => 
       .parentElement!.style.display,
   ).not.toBe("none");
 });
+
+it("renders the optional scope switcher bar above the list and forwards selections", () => {
+  const { document } = setup();
+  const tree = document.querySelector("[data-toolkit-project-tree]")!;
+  const select = vi.fn();
+  const catalog = createCatalog();
+  catalog.hosts([{ serverId: "a", label: "170", status: "online" }]);
+  catalog.restore();
+  renderProjectSidebar(tree as never, {
+    snapshot: catalog.read(),
+    theme: {
+      colors: {
+        foreground: "#111",
+        foregroundMuted: "#666",
+        surface0: "#fff",
+        surface1: "#f5f5f5",
+        surface2: "#e5e5e5",
+        border: "#ddd",
+        accent: "#06c",
+      },
+    } as never,
+    collapsed: new Set(),
+    toggle() {},
+    open() {},
+    native() {},
+    scope: { active: "all", allCount: 7, select },
+  });
+  const allBtn = tree.querySelector('[data-toolkit-scope-option="all"]') as HTMLButtonElement;
+  const groupsBtn = tree.querySelector('[data-toolkit-scope-option="groups"]') as HTMLButtonElement;
+  expect(allBtn.textContent).toBe("全部项目 7");
+  expect(allBtn.getAttribute("aria-pressed")).toBe("true");
+  expect(groupsBtn.textContent).toBe("分组");
+  expect(groupsBtn.getAttribute("aria-pressed")).toBe("false");
+  groupsBtn.click();
+  expect(select).toHaveBeenCalledWith("groups");
+});

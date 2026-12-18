@@ -453,8 +453,8 @@ const workspaceRouteWatches = new WeakMap<
 >();
 
 /** Paseo encodes path-shaped workspace ids as `b64_` on `/h/:server/workspace/:id`. */
-function activeWorkspaceFromLocation(): { serverId: string; workspaceId: string } | null {
-  if (Platform.OS !== "web") return null;
+export function activeWorkspaceFromLocation(): { serverId: string; workspaceId: string } | null {
+  if (Platform.OS !== "web" || typeof window === "undefined") return null;
   const path = window.location.pathname.split(/[?#]/)[0] ?? "";
   const match = /^\/h\/([^/]+)\/workspace\/([^/]+)\/?$/.exec(path);
   if (!match?.[1] || !match[2]) return null;
@@ -1523,6 +1523,11 @@ export function renderProjectSidebar(
     viewName?: string;
     readOnly?: boolean;
     knowledgeSpace?: { open(): void };
+    scope?: {
+      active: "all" | "groups";
+      allCount: number;
+      select(scope: "all" | "groups"): void;
+    };
     projectSourceId?(id: string): string;
     isFavoriteProject?(id: string): boolean;
     groupDisplay?(
@@ -2097,6 +2102,44 @@ export function renderProjectSidebar(
     Object.assign(name.style, { flex: "1", fontWeight: "600", textAlign: "left" });
     const pin = element("span", pinned, tr("固定"));
     Object.assign(pin.style, { fontSize: "11px", color: colors.foregroundMuted });
+  }
+  if (options.scope) {
+    const scope = options.scope;
+    const bar = element("div", container);
+    if (scrollBody) container.insertBefore(bar, scrollBody);
+    bar.setAttribute("data-toolkit-sidebar-scope", "true");
+    bar.setAttribute("role", "group");
+    bar.setAttribute("aria-label", tr("工作台视图"));
+    Object.assign(bar.style, {
+      display: "flex",
+      alignItems: "center",
+      gap: "4px",
+      margin: "0 8px 6px",
+      padding: "2px",
+      borderRadius: "8px",
+      background: colors.surface1,
+      flexShrink: "0",
+    });
+    const tabs: Array<{ id: "all" | "groups"; label: string }> = [
+      { id: "all", label: tr("全部项目 {0}", { "0": scope.allCount }) },
+      { id: "groups", label: tr("分组") },
+    ];
+    for (const tab of tabs) {
+      const selected = scope.active === tab.id;
+      const item = button(bar, tab.label, () => scope.select(tab.id), false);
+      item.setAttribute("data-toolkit-scope-option", tab.id);
+      item.setAttribute("aria-pressed", String(selected));
+      Object.assign(item.style, {
+        flex: "1",
+        textAlign: "center",
+        fontSize: "12px",
+        fontWeight: selected ? "600" : "500",
+        padding: "5px 8px",
+        borderRadius: "6px",
+        background: selected ? colors.surface2 : "transparent",
+        color: selected ? colors.foreground : colors.foregroundMuted,
+      });
+    }
   }
   const body = scrollBody ?? element("div", container);
   body.textContent = "";

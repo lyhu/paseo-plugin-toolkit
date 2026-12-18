@@ -1,0 +1,237 @@
+import type { CatalogSnapshot, CatalogWorkspace } from "./catalog";
+import type { Directory } from "./navigation";
+import { countLiveStates, type LiveAgent, type LiveState, workspaceKey } from "./agent-state";
+import { projectsInGroup } from "../workbench/groups";
+import type { WorkbenchPreferences, WorkbenchProject } from "../workbench/types";
+
+export interface Filters {
+  text: string;
+  hosts: string[];
+  groupId: string | null;
+  favoritesOnly: boolean;
+  connection: "all" | "online" | "offline";
+  state: LiveState | "none" | null;
+}
+
+export interface SearchInput {
+  directory: Directory;
+  snapshot: CatalogSnapshot;
+  preferences: WorkbenchPreferences;
+  agents: ReadonlyMap<string, LiveAgent>;
+  readyHosts: ReadonlySet<string>;
+}
+
+export interface Hit {
+  kind: "project" | "workspace" | "agent";
+  hostId: string;
+  id: string;
+  projectKey: string;
+}
+
+export interface SearchOutput {
+  hits: Hit[];
+  counts: Record<LiveState, number>;
+  matchedProjectIds: Set<string>;
+  workspacesByProject: Map<string, CatalogWorkspace[]>;
+  agentsByWorkspace: Map<string, LiveAgent[]>;
+  revealAgents: Set<string>;
+}
+
+export const clearFilters = (): Filters => ({
+  text: "",
+  hosts: [],
+  groupId: null,
+  favoritesOnly: false,
+  connection: "all",
+  state: null,
+});
+
+export function foldText(value: string): string {
+  return value.normalize("NFKC").trim().toLocaleLowerCase();
+}
+
+export function searchNavigation(input: SearchInput, filters: Filters): SearchOutput {
+  const { directory, snapshot, preferences, agents, readyHosts } = input;
+  const terms = foldText(filters.text).split(/\s+/).filter(Boolean);
+
+  const hostStatus = new Map<string, string>();
+  const hostLabel = new Map<string, string>();
+  for (const host of snapshot.hosts) {
+    hostStatus.set(host.serverId, host.status);
+    hostLabel.set(host.serverId, host.label || host.serverId);
+  }
+
+  const favoriteSet = new Set(preferences.favorites);
+
+  // 收集每个项目所属的所有组名，以及 groupId 筛选集合
+  const projectGroupNames = new Map<string, string[]>();
+  const nonFavoriteGrouped = new Set<string>();
+  let allowedByGroup: Set<string> | null = null;
+
+  for (const tab of preferences.tabs) {
+    if (tab.id === "all") continue;
+    const members = projectsInGroup(directory.projects, preferences, tab);
+    const memberIds = new Set(members.map((p) => p.id));
+    if (tab.kind !== "favorites") {
+      for (const id of memberIds) nonFavoriteGrouped.add(id);
+    }
+    for (const id of memberIds) {
+      const list = projectGroupNames.get(id) ?? [];
+      list.push(tab.name);
+      projectGroupNames.set(id, list);
+    }
+    if (filters.groupId && tab.id === filters.groupId) {
+      allowedByGroup = memberIds;
+    }
+  }
+  if (filters.groupId === "ungrouped") {
+    allowedByGroup = new Set(
+      directory.projects.filter((p) => !nonFavoriteGrouped.has(p.id)).map((p) => p.id),
+    );
+  } else if (filters.groupId && !allowedByGroup) {
+    allowedByGroup = new Set();
+  }
+
+  // 按工作区索引可见 Agent
+  const agentsByWorkspace = new Map<string, LiveAgent[]>();
+  for (const agent of agents.values()) {
+    if (!readyHosts.has(agent.hostId) || hostStatus.get(agent.hostId) !== "online") continue;
+    const key = workspaceKey(agent.hostId, agent.workspaceId);
+    const list = agentsByWorkspace.get(key) ?? [];
+    list.push(agent);
+    agentsByWorkspace.set(key, list);
+  }
+
+  // 按项目索引工作区
+  const workspacesByProject = new Map<string, CatalogWorkspace[]>();
+  for (const catalog of Object.values(snapshot.catalogs)) {
+    for (const ws of catalog.workspaces) {
+      const pKey = JSON.stringify([ws.serverId, ws.projectId]);
+      const list = workspacesByProject.get(pKey) ?? [];
+      list.push(ws);
+      workspacesByProject.set(pKey, list);
+    }
+  }
+
+  const hostFilterSet = filters.hosts.length > 0 ? new Set(filters.hosts) : null;
+
+  // 保持浏览顺序
+  const projectById = new Map<string, WorkbenchProject>(directory.projects.map((p) => [p.id, p]));
+  const orderedProjects: WorkbenchProject[] = [];
+  const seenProjects = new Set<string>();
+  for (const branch of directory.branches) {
+    for (const id of branch.ids) {
+      if (seenProjects.has(id)) continue;
+      const project = projectById.get(id);
+      if (!project) continue;
+      seenProjects.add(id);
+      orderedProjects.push(project);
+    }
+  }
+  for (const project of directory.projects) {
+    if (!seenProjects.has(project.id)) orderedProjects.push(project);
+  }
+
+  const matchedAgentsForCounts = new Map<string, LiveAgent>();
+  const matchedProjectIds = new Set<string>();
+  const hits: Hit[] = [];
+  const visibleWorkspaces = new Map<string, CatalogWorkspace[]>();
+  const visibleAgents = new Map<string, LiveAgent[]>();
+  const revealAgents = new Set<string>();
+
+  for (const project of orderedProjects) {
+    const instance = project.instances[0];
+    if (!instance) continue;
+    const hostId = instance.serverId;
+    const isOnline = hostStatus.get(hostId) === "online";
+
+    if (hostFilterSet && !hostFilterSet.has(hostId)) continue;
+    if (filters.favoritesOnly && !favoriteSet.has(project.id)) continue;
+    if (allowedByGroup && !allowedByGroup.has(project.id)) continue;
+    if (filters.connection === "online" && !isOnline) continue;
+    if (filters.connection === "offline" && isOnline) continue;
+
+    const groupNames = projectGroupNames.get(project.id) ?? [];
+    const baseFields = [
+      project.name,
+      instance.path,
+      hostId,
+      hostLabel.get(hostId) ?? "",
+      ...groupNames,
+    ].map(foldText);
+
+    const workspaces = workspacesByProject.get(project.id) ?? [];
+
+    if (workspaces.length === 0) {
+      const missing = terms.filter((t) => !baseFields.some((f) => f.includes(t)));
+      if (missing.length > 0) continue;
+      if (filters.state !== null) continue;
+      matchedProjectIds.add(project.id);
+      hits.push({ kind: "project", hostId, id: instance.projectId, projectKey: project.id });
+      continue;
+    }
+
+    for (const ws of workspaces) {
+      const wsFields = [
+        ...baseFields,
+        foldText(ws.name),
+        foldText(ws.cwd ?? ""),
+        foldText(ws.currentBranch ?? ""),
+      ];
+      const missing = terms.filter((t) => !wsFields.some((f) => f.includes(t)));
+      const wsAgents = agentsByWorkspace.get(workspaceKey(hostId, ws.id)) ?? [];
+      const matchedAgents =
+        missing.length === 0
+          ? wsAgents
+          : wsAgents.filter((agent) =>
+              missing.every((t) => foldText(agent.title ?? "").includes(t)),
+            );
+
+      const matches = missing.length === 0 || matchedAgents.length > 0;
+      if (!matches) continue;
+
+      // 除 state 外的条件均通过，计入去重 Agent 数
+      for (const agent of matchedAgents) {
+        matchedAgentsForCounts.set(JSON.stringify([agent.hostId, agent.id]), agent);
+      }
+
+      const key = workspaceKey(hostId, ws.id);
+      const showAgents = missing.length > 0 || (filters.state !== null && filters.state !== "none");
+      const shown =
+        filters.state === null
+          ? matchedAgents
+          : matchedAgents.filter((agent) => agent.state === filters.state);
+      if (
+        filters.state === "none" &&
+        (!isOnline || !readyHosts.has(hostId) || wsAgents.length || missing.length)
+      )
+        continue;
+      if (showAgents && !shown.length) continue;
+
+      // 父节点用于恢复原来的目录路径，不重复计入命中数量。
+      const siblings = visibleWorkspaces.get(project.id) ?? [];
+      siblings.push(ws);
+      visibleWorkspaces.set(project.id, siblings);
+      visibleAgents.set(key, shown);
+      matchedProjectIds.add(project.id);
+      if (showAgents) {
+        revealAgents.add(key);
+        for (const agent of shown)
+          hits.push({ kind: "agent", hostId, id: agent.id, projectKey: project.id });
+      } else if (terms.length || filters.state === "none") {
+        hits.push({ kind: "workspace", hostId, id: ws.id, projectKey: project.id });
+      } else if (siblings.length === 1) {
+        hits.push({ kind: "project", hostId, id: instance.projectId, projectKey: project.id });
+      }
+    }
+  }
+
+  return {
+    hits,
+    counts: countLiveStates(matchedAgentsForCounts.values()),
+    matchedProjectIds,
+    workspacesByProject: visibleWorkspaces,
+    agentsByWorkspace: visibleAgents,
+    revealAgents,
+  };
+}

@@ -304,3 +304,42 @@ it("bounds recent-session paging and marks partial counts", async () => {
   expect(result.sessionsTruncated).toBe(true);
   expect(result.sessionCounts).toEqual({ w: 1 });
 });
+
+it("tracks per-host coverage across cache restore, identical refresh, empty result, error and host removal", () => {
+  const catalog = createCatalog();
+  catalog.hosts([
+    { serverId: "a", label: "A", status: "online" },
+    { serverId: "b", label: "B", status: "online" },
+  ]);
+  const cachedA = {
+    projects: [{ serverId: "a", projectId: "p", name: "P", root: "/p" }],
+    workspaces: [],
+  };
+  catalog.restore({ tree: { revision: 0, nodes: [] }, catalogs: { a: cachedA } });
+  expect(catalog.read().coverage).toEqual({ a: "stale", b: "loading" });
+
+  const notify = vi.fn();
+  catalog.subscribe(notify);
+  // 与缓存完全相同的成功结果仍需将 coverage 从 stale 变为 ready
+  catalog.update("a", cachedA);
+  expect(catalog.read().coverage.a).toBe("ready");
+  expect(notify).toHaveBeenCalledTimes(1);
+  // 已经 ready 且内容相同，稳定刷新不重复通知
+  catalog.update("a", cachedA);
+  expect(notify).toHaveBeenCalledTimes(1);
+
+  // 空结果覆盖后标为 ready
+  catalog.update("b", { projects: [], workspaces: [] });
+  expect(catalog.read().coverage.b).toBe("ready");
+
+  // 错误保留旧目录并标为 error
+  catalog.error("a", new Error("Network down"));
+  expect(catalog.read().coverage.a).toBe("error");
+  expect(catalog.read().catalogs.a).toEqual(cachedA);
+
+  // 移除 Host 清除对应快照、错误与 coverage
+  catalog.hosts([{ serverId: "b", label: "B", status: "online" }]);
+  expect(catalog.read().catalogs.a).toBeUndefined();
+  expect(catalog.read().coverage.a).toBeUndefined();
+  expect(catalog.read().errors.a).toBeUndefined();
+});

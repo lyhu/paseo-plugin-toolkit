@@ -661,6 +661,21 @@ const english: Record<string, string> = {
   "提示：此补丁直接作用于当前 Host 的 /Applications/Paseo.app；远程 Host 无法修改你本地电脑上的应用。应用后请重新加载 Paseo 界面生效。":
     "Note: Directly patches /Applications/Paseo.app on this Host. Reload Paseo interface to take effect.",
   "Toolkit 版本 v{0} · 全局统一配置控制台": "Toolkit Version v{0} · Unified Settings Console",
+  待确认: "Needs input",
+  运行中: "Running",
+  空闲: "Idle",
+  异常: "Error",
+  已完成: "Finished",
+  启动中: "Starting",
+  同步中: "Syncing",
+  状态未知: "Unknown",
+  未分组: "Ungrouped",
+  "{0} 台": "{0} hosts",
+  "{0} 个项目": "{0} projects",
+  全部项目: "All projects",
+  "{0} 项结果": "{0} results",
+  "全部项目 {0}": "All projects {0}",
+  分组: "Groups",
 };
 export type TranslationValues = Record<string, string | number>;
 function render(template: string, values: TranslationValues) {

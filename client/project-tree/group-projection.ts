@@ -50,3 +50,35 @@ export function groupSidebarSnapshot(
     groupIds,
   };
 }
+
+/** 全部非系统物理项目平铺为根节点，不依赖收藏、手工分组或旧 all.projectIds。 */
+export function allSidebarSnapshot(
+  snapshot: CatalogSnapshot,
+  projects: WorkbenchProject[],
+): CatalogSnapshot & {
+  projectSources: ReadonlyMap<string, string>;
+  groupIds: ReadonlyMap<string, string>;
+} {
+  const projectSources = new Map<string, string>();
+  const nodes: TreeNode[] = projects
+    .filter((project) => !project.system)
+    .map((project) => {
+      const id = JSON.stringify(["all-project", project.id]);
+      projectSources.set(id, project.id);
+      return {
+        kind: "project",
+        id,
+        parentId: null,
+        name: project.name,
+        hidden: false,
+        flattened: false,
+        members: project.instances.map(({ serverId, projectId }) => ({ serverId, projectId })),
+      };
+    });
+  return {
+    ...snapshot,
+    tree: { ...snapshot.tree, nodes, workspacePlacements: [] },
+    projectSources,
+    groupIds: new Map<string, string>(),
+  };
+}

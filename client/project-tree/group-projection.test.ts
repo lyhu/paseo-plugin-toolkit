@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { createCatalog, projectWorkspaces } from "./catalog";
-import { groupSidebarSnapshot } from "./group-projection";
+import { allSidebarSnapshot, groupSidebarSnapshot } from "./group-projection";
+import { navigationFixture } from "./navigation-fixture";
 import type { WorkbenchPreferences, WorkbenchProject } from "../workbench/types";
 import { nativeWorkbenchProjects } from "../workbench/native-projects";
 import { visibleTreeRows } from "../../shared/project-tree/projection";
@@ -67,4 +68,30 @@ it("projects custom groups with independent repeated projects and native workspa
   ).toBe(true);
   expect(rows.find((row) => row.node.parentId === folders[1]!.id)?.showContainer).toBe(true);
   expect(original.tree.nodes.map((n) => n.id)).toEqual([a!.id, b!.id]);
+});
+
+it("projects all non-system physical projects at root regardless of favorites or groups", () => {
+  const { snapshot, projects, prefs } = navigationFixture();
+  // 复现旧分组快照会漏掉 b/empty、c/p、e/cold，仅覆盖 4 个不同物理项目
+  const grouped = groupSidebarSnapshot(snapshot, prefs, projects);
+  expect(new Set(grouped.projectSources.values()).size).toBe(4);
+
+  const view = allSidebarSnapshot(snapshot, projects);
+  const ids = [...view.projectSources.values()];
+  expect(ids.sort()).toEqual(
+    [
+      ["a", "p"],
+      ["a", "t"],
+      ["b", "p"],
+      ["b", "empty"],
+      ["c", "p"],
+      ["d", "g"],
+      ["e", "cold"],
+    ]
+      .map((pair) => JSON.stringify(pair))
+      .sort(),
+  );
+  expect(view.tree.nodes.filter((node) => node.kind === "project")).toHaveLength(7);
+  expect(view.tree.nodes.every((node) => node.parentId === null)).toBe(true);
+  expect(view.groupIds.size).toBe(0);
 });

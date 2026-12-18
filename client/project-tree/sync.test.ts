@@ -180,3 +180,72 @@ it("loads bounded workbench history then returns to visible sidebar session dema
   sidebar();
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it("publishes a fast host immediately without waiting for a slow host", async () => {
+  const { catalog, adapter, sync } = fixture();
+  const slow = deferred<HostCatalog>();
+  sync.hosts(
+    ["pro", "mini"].map((serverId) => ({ serverId, label: serverId, status: "online" as const })),
+  );
+  adapter.readHost.mockImplementation(async (id) =>
+    id === "mini" ? slow.promise : { projects: [], workspaces: [] },
+  );
+  const release = sync.acquire();
+  await flush();
+  expect(catalog.read().catalogs.pro).toBeDefined();
+  expect(catalog.read().coverage.pro).toBe("ready");
+  expect(catalog.read().catalogs.mini).toBeUndefined();
+  expect(catalog.read().coverage.mini).toBe("loading");
+  slow.resolve({ projects: [], workspaces: [] });
+  await flush();
+  expect(catalog.read().coverage.mini).toBe("ready");
+  release();
+});
+
+it("times out a stalled host read and discards its late response without blocking synchronization", async () => {
+  const { catalog, adapter, sync } = fixture();
+  const slow = deferred<HostCatalog>();
+  sync.hosts(
+    ["pro", "mini"].map((serverId) => ({ serverId, label: serverId, status: "online" as const })),
+  );
+  adapter.readHost.mockImplementation(async (id) =>
+    id === "mini" ? slow.promise : { projects: [], workspaces: [] },
+  );
+  const release = sync.acquire();
+  await flush();
+  expect(catalog.read().coverage.pro).toBe("ready");
+  expect(catalog.read().coverage.mini).toBe("loading");
+
+  // 推进超过默认 15s 超时，mini 应标为 error 且不阻塞本轮同步
+  await vi.advanceTimersByTimeAsync(15_000);
+  await flush();
+  expect(catalog.read().coverage.mini).toBe("error");
+  expect(catalog.read().editable).toBe(true);
+
+  // 晚到的旧响应必须被丢弃
+  slow.resolve({
+    projects: [{ serverId: "mini", projectId: "late", name: "Late", root: "/late" }],
+    workspaces: [],
+  });
+  await flush();
+  expect(catalog.read().catalogs.mini).toBeUndefined();
+  release();
+});
+
+it("drops late responses across host disconnect and reconnect", async () => {
+  const { catalog, adapter, sync } = fixture();
+  const oldRead = deferred<HostCatalog>();
+  adapter.readHost.mockReturnValueOnce(oldRead.promise);
+  const release = sync.acquire();
+  await flush();
+  sync.hosts([{ serverId: "pro", label: "Pro", status: "offline" }]);
+  sync.hosts([{ serverId: "pro", label: "Pro", status: "online" }]);
+  await flush();
+  oldRead.resolve({
+    projects: [{ serverId: "pro", projectId: "ghost", name: "Ghost", root: "/ghost" }],
+    workspaces: [],
+  });
+  await flush();
+  expect(catalog.read().catalogs.pro?.projects).toEqual([]);
+  release();
+});

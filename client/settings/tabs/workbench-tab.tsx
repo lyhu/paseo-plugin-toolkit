@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 import {
   SettingsCard,
@@ -13,12 +13,18 @@ import {
   projectTreeViewName,
   projectTreeSettings,
 } from "../../../shared/project-tree/contracts";
+import {
+  readSidebarTrial,
+  subscribeSidebarTrial,
+  writeSidebarTrial,
+} from "../../project-tree/navigation-device";
 import type { z } from "zod";
 
 type TreeValues = z.infer<typeof projectTreeSettings.schema>;
 
 interface WorkbenchTabProps {
   theme: PluginSurfaceProps["theme"];
+  hostId: string;
   enabled: boolean;
   viewName: string;
   saving: boolean;
@@ -28,6 +34,7 @@ interface WorkbenchTabProps {
 
 export function WorkbenchTab({
   theme,
+  hostId,
   enabled,
   viewName,
   saving,
@@ -35,6 +42,11 @@ export function WorkbenchTab({
   onUpdate,
 }: WorkbenchTabProps) {
   const draft = useRef(viewName);
+  const trialEnabled = useSyncExternalStore(
+    (listener) => subscribeSidebarTrial(hostId, listener),
+    () => readSidebarTrial(hostId),
+    () => readSidebarTrial(hostId),
+  );
 
   const commit = () => {
     const next = projectTreeViewName(draft.current);
@@ -52,6 +64,13 @@ export function WorkbenchTab({
             value={enabled}
             disabled={saving}
             onValueChange={(val) => onUpdate({ enabled: val })}
+          />
+          <SettingsSwitch
+            label={`${tr("试用新版侧栏")} [设备]`}
+            hint={tr("开启后通过公开侧栏视图提供全部项目优先的四维导航与实时 Agent 状态；请在「设置 → 侧边栏 → 侧边栏视图」选择对应工作台名称。")}
+            value={trialEnabled}
+            disabled={!enabled}
+            onValueChange={(val) => writeSidebarTrial(hostId, val)}
           />
         </SettingsCard>
       </SettingsSection>

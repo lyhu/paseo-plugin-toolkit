@@ -1,0 +1,52 @@
+{
+  "hosts": [
+    {"serverId":"a","label":"170","status":"online"},
+    {"serverId":"b","label":"mini","status":"online"},
+    {"serverId":"c","label":"pro","status":"online"},
+    {"serverId":"d","label":"dev-02","status":"online"},
+    {"serverId":"e","label":"lab","status":"offline"}
+  ],
+  "system": {"serverId":"a","projectId":"ai"},
+  "projects": [
+    {"serverId":"a","projectId":"p","name":"tom-product","root":"/a/tom","key":"repo-tom"},
+    {"serverId":"a","projectId":"t","name":"toolkit","root":"/a/tools"},
+    {"serverId":"a","projectId":"ai","name":"knowledge","root":"/a/system"},
+    {"serverId":"b","projectId":"p","name":"tom-product","root":"/b/tom","key":"repo-tom"},
+    {"serverId":"b","projectId":"empty","name":"blank","root":"/b/blank"},
+    {"serverId":"c","projectId":"p","name":"tom-product","root":"/c/other","key":"repo-unrelated"},
+    {"serverId":"d","projectId":"g","name":"gateway","root":"/d/gateway"},
+    {"serverId":"e","projectId":"cold","name":"archive","root":"/e/archive"}
+  ],
+  "workspaces":[
+    {"serverId":"a","projectId":"p","id":"w1","name":"main","cwd":"/a/tom/api/main","currentBranch":"main"},
+    {"serverId":"a","projectId":"p","id":"w2","name":"main","cwd":"/a/tom/web/main","currentBranch":"main"},
+    {"serverId":"a","projectId":"t","id":"w3","name":"sidebar","cwd":"/a/tools/sidebar","currentBranch":"feat/nav"},
+    {"serverId":"b","projectId":"p","id":"w1","name":"release","cwd":"/b/tom/release","currentBranch":"release/2.1"},
+    {"serverId":"c","projectId":"p","id":"w1","name":"docs","cwd":"/c/other/docs"},
+    {"serverId":"d","projectId":"g","id":"w1","name":"staging","cwd":"/d/gateway/staging"},
+    {"serverId":"e","projectId":"cold","id":"w1","name":"backup","cwd":"/e/archive/backup"}
+  ],
+  "preferences":{
+    "layout":"A","focusTasks":[],"hostOrder":["a","b","c","d","e"],
+    "favorites":["[\"a\",\"p\"]"],
+    "tabs":[
+      {"id":"all","kind":"manual","name":"全部项目","projectIds":["[\"a\",\"p\"]"]},
+      {"id":"fav","kind":"favorites","name":"收藏","workspacesOnly":true},
+      {"id":"dev","kind":"manual","name":"产品开发","projectIds":["[\"a\",\"p\"]","[\"b\",\"p\"]"],"workspacesOnly":true},
+      {"id":"ops","kind":"manual","name":"维护","projectIds":["[\"a\",\"p\"]","[\"a\",\"t\"]"],"projectOrder":["[\"a\",\"t\"]","[\"a\",\"p\"]"]},
+      {"id":"host-d","kind":"host","name":"开发机","hostId":"d"}
+    ]
+  },
+  "agents":[
+    {"hostId":"a","workspaceId":"w1","id":"1","title":"申请迁移","status":"running","attentionReason":"permission","requiresAttention":true},
+    {"hostId":"a","workspaceId":"w1","id":"2","title":"接口文档","status":"idle"},
+    {"hostId":"a","workspaceId":"w2","id":"3","title":"构建前端","status":"running"},
+    {"hostId":"a","workspaceId":"w3","id":"4","title":"侧栏回归","status":"error","attentionReason":"error","requiresAttention":true},
+    {"hostId":"b","workspaceId":"w1","id":"1","title":"验证发布包","status":"idle","backgroundWork":{"count":2}},
+    {"hostId":"c","workspaceId":"w1","id":"1","title":"更新说明","status":"idle"},
+    {"hostId":"d","workspaceId":"w1","id":"1","title":"检查路由","status":"running"},
+    {"hostId":"d","workspaceId":"w1","id":"2","title":"隐藏助手","status":"running","background":true},
+    {"hostId":"d","workspaceId":"w1","id":"3","title":"已关闭","status":"closed"},
+    {"hostId":"e","workspaceId":"w1","id":"1","title":"失效快照","status":"running"}
+  ]
+}

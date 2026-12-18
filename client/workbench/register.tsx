@@ -1,13 +1,8 @@
-import type {
-  PluginClientContext,
-  PluginScreenProps,
-  PluginSidebarItemProps,
-} from "@getpaseo/plugin/client";
-import { SidebarRow } from "@getpaseo/plugin/client/ui";
+import type { PluginClientContext, PluginScreenProps } from "@getpaseo/plugin/client";
 import { WorkbenchScreen } from "./screen";
 import { workbenchThemes } from "./themes";
 import type { WorkbenchModelHook } from "./types";
-import { tr, useLocale } from "../i18n";
+import { tr } from "../i18n";
 import { KnowledgeSpaceEntry, KnowledgeContextPanel } from "./knowledge-space";
 export function registerWorkbench(client: PluginClientContext, useModel: WorkbenchModelHook) {
   function BoundScreen(props: PluginScreenProps) {
@@ -24,19 +19,6 @@ export function registerWorkbench(client: PluginClientContext, useModel: Workben
   function Screen(props: PluginScreenProps) {
     return <BoundScreen key={props.host.id} {...props} />;
   }
-  function Sidebar(props: PluginSidebarItemProps) {
-    useLocale();
-    return (
-      <SidebarRow
-        {...props}
-        id="home"
-        icon="House"
-        label={tr("工作台")}
-        active={props.currentScreen?.screenId === "workbench"}
-        onPress={() => props.openScreen({ screenId: "workbench", params: { page: "home" } })}
-      />
-    );
-  }
   const cleanups = [
     client.addWorkspacePanel({
       id: "knowledge-context",
@@ -48,7 +30,6 @@ export function registerWorkbench(client: PluginClientContext, useModel: Workben
       ),
     }),
     client.addScreen({ id: "workbench", title: "Workbench", Component: Screen }),
-    client.addSidebarHeaderItem({ id: "workbench", title: "Workbench", Component: Sidebar }),
     ...workbenchThemes.map((theme) => client.addTheme(theme)),
   ];
   return async () => {

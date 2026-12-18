@@ -5,6 +5,8 @@ import { LocalizedError, localized, renderMessage } from "./chat-view/i18n";
 it("translates labels in both directions after a language change", () => {
   expect(translate("en-US", "快捷提问")).toBe("Quick questions");
   expect(translate("zh-CN", "Quick questions")).toBe("快捷提问");
+  expect(translate("en-US", "全部项目 {0}", { "0": 7 })).toBe("All projects 7");
+  expect(translate("zh-CN", "All projects {0}", { "0": 7 })).toBe("全部项目 7");
 });
 
 it("interpolates UI labels without translating user-supplied values", () => {

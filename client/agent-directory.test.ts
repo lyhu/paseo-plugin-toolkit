@@ -50,3 +50,52 @@ it("shares a subscription and preserves live updates while reconciling paginated
   observer.update({ type: "agent_update", payload: { kind: "upsert", agent: b } });
   expect(second.upsert).toHaveBeenCalledTimes(before);
 });
+
+it("reports loading -> ready -> error phases and allows reconnect after error", async () => {
+  let observer: any;
+  const release = vi.fn();
+  const phases: string[] = [];
+  const list = vi
+    .fn()
+    .mockResolvedValueOnce({
+      subscription: {
+        release,
+        subscribe(next: unknown) {
+          observer = next;
+        },
+      },
+    })
+    .mockResolvedValueOnce({
+      subscription: {
+        release,
+        subscribe(next: unknown) {
+          observer = next;
+        },
+      },
+    });
+  const paseo = { agents: { list } } as never;
+  const stop1 = observeAgents(paseo, {
+    upsert: vi.fn(),
+    remove: vi.fn(),
+    phase: (value) => phases.push(value),
+  });
+  expect(phases).toEqual(["loading"]);
+  await Promise.resolve();
+  observer.snapshot({ entries: [], pageInfo: { nextCursor: null } });
+  await Promise.resolve();
+  expect(phases).toEqual(["loading", "ready"]);
+  observer.error(new Error("boom"));
+  expect(phases).toEqual(["loading", "ready", "error"]);
+  stop1();
+
+  // 错误后再次订阅应重新建立连接，而不是复用失败实例
+  const phases2: string[] = [];
+  const stop2 = observeAgents(paseo, {
+    upsert: vi.fn(),
+    remove: vi.fn(),
+    phase: (value) => phases2.push(value),
+  });
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(phases2).toEqual(["loading"]);
+  stop2();
+});

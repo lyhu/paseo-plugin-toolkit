@@ -39,7 +39,6 @@ vi.mock("react-native", () => {
 });
 vi.mock("@getpaseo/plugin/client/ui", () => ({
   Icon: () => null,
-  SidebarRow: ({ label, onPress }: any) => createElement("button", { onClick: onPress }, label),
 }));
 vi.mock("../i18n", () => ({ tr: (value: string) => value, useLocale: () => "zh" }));
 let root: ReturnType<typeof createRoot> | undefined;
@@ -253,26 +252,23 @@ it("opens skill content as a native file instead of expanding a copy in the cont
   window.removeEventListener("popstate", consumeEmptyIntent);
 });
 
-it("keeps only Workbench in the sidebar while retaining the context-panel registration", async () => {
+it("registers the workbench screen and context panel without a sidebar header", async () => {
   const addSidebarHeaderItem = vi.fn(() => () => {}),
+    addScreen = vi.fn(() => () => {}),
     addWorkspacePanel = vi.fn(() => () => {});
   const dispose = registerWorkbench(
     {
       addSidebarHeaderItem,
       addWorkspacePanel,
-      addScreen: () => () => {},
+      addScreen,
       addTheme: () => () => {},
     } as never,
     (() => model) as never,
   );
-  const Sidebar = (addSidebarHeaderItem.mock.calls[0] as unknown as [any])[0].Component;
-  const openScreen = vi.fn();
-  await render(<Sidebar {...props} currentScreen={null} openScreen={openScreen} />);
-  expect([...document.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
-    "工作台",
-  ]);
-  await click("工作台");
-  expect(openScreen).toHaveBeenCalledWith({ screenId: "workbench", params: { page: "home" } });
-  expect((addWorkspacePanel.mock.calls[0] as unknown as [any])[0].id).toBe("knowledge-context");
+  expect(addSidebarHeaderItem).not.toHaveBeenCalled();
+  expect(addScreen).toHaveBeenCalledWith(expect.objectContaining({ id: "workbench" }));
+  expect(addWorkspacePanel).toHaveBeenCalledWith(
+    expect.objectContaining({ id: "knowledge-context" }),
+  );
   await dispose();
 });

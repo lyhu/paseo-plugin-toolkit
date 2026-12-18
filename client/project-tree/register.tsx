@@ -4,13 +4,19 @@ import {
   type PluginClientContext,
   type PluginScreenProps,
   type PluginSidebarItemProps,
+  type PluginSidebarViewProps,
 } from "@getpaseo/plugin/client";
 import { settingsRpc } from "@getpaseo/plugin";
 import { SidebarRow, Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { catalogCacheSchema, createCatalog, readHostCatalog } from "./catalog";
-import { mountProjectSidebar, renderProjectSidebar, type WorkspaceMenuExtra } from "../web";
+import {
+  activeWorkspaceFromLocation,
+  mountProjectSidebar,
+  renderProjectSidebar,
+  type WorkspaceMenuExtra,
+} from "../web";
 import { loadDevicePreferences, readDevicePreference, writeDevicePreference } from "./device";
 import { tr, useLocale } from "../i18n";
 import { subscribeLocale } from "../chat-view/locale";
@@ -26,10 +32,16 @@ import { registerWorkbench } from "../workbench/register";
 import { useWorkbenchModel } from "../workbench/data";
 import { projectsInGroup, toggleFavoriteGroup } from "../workbench/groups";
 import type { WorkbenchProject } from "../workbench/types";
-import { groupSidebarSnapshot } from "./group-projection";
+import { allSidebarSnapshot, groupSidebarSnapshot } from "./group-projection";
 import { mountSidebarViewSwitcher } from "./view-switcher";
 import { useKnowledgeSpaceHeader } from "../workbench/knowledge-space";
 import { FAVORITES_GROUP_NAME } from "../../shared/workbench/names";
+import { NavigationView } from "./navigation-view";
+import {
+  clearNavigationMemoryContext,
+  readSidebarTrial,
+  subscribeSidebarTrial,
+} from "./navigation-device";
 
 /** Lucide star, matching the workbench project card's favorite affordance. */
 const STAR_GLYPH =
@@ -154,12 +166,48 @@ export function registerProjectTree(client: PluginClientContext) {
     const displayBusy = useRef(false);
     const [displayPending, setDisplayPending] = useState(false),
       [displayError, setDisplayError] = useState("");
+    const [sidebarScope, setSidebarScope] = useState<"all" | "groups">("all");
+    const allExpanded = useRef(new Set<string>());
+    const allManuallyCollapsed = useRef(new Set<string>());
     const selectedMode = useSyncExternalStore(
       subscribeMode,
       () => mode,
       () => mode,
     );
-    const projected = groupSidebarSnapshot(snapshot, model.preferences, model.projects);
+    const nonSystemProjects = model.projects.filter((project) => !project.system);
+    const projected =
+      sidebarScope === "all"
+        ? allSidebarSnapshot(snapshot, model.projects)
+        : groupSidebarSnapshot(snapshot, model.preferences, model.projects);
+    const activeWorkspace = activeWorkspaceFromLocation();
+    const activeAllProjectNodeId = (() => {
+      if (!activeWorkspace) return null;
+      const hostCatalog = snapshot.catalogs[activeWorkspace.serverId];
+      const workspace = hostCatalog?.workspaces.find((w) => w.id === activeWorkspace.workspaceId);
+      if (!workspace) return null;
+      const owner = nonSystemProjects.find((project) =>
+        project.instances.some(
+          (instance) =>
+            instance.serverId === workspace.serverId && instance.projectId === workspace.projectId,
+        ),
+      );
+      return owner ? JSON.stringify(["all-project", owner.id]) : null;
+    })();
+    const effectiveCollapsed =
+      sidebarScope === "all"
+        ? new Set(
+            projected.tree.nodes
+              .filter(
+                (node) =>
+                  node.kind === "project" &&
+                  !allExpanded.current.has(node.id) &&
+                  !(
+                    node.id === activeAllProjectNodeId && !allManuallyCollapsed.current.has(node.id)
+                  ),
+              )
+              .map((node) => node.id),
+          )
+        : collapsed;
     const mounted = useRef<ReturnType<typeof mountProjectSidebar> | null>(null);
     const selector = useRef<ReturnType<typeof mountSidebarViewSwitcher> | null>(null);
     const selectorOptions = {
@@ -175,7 +223,12 @@ export function registerProjectTree(client: PluginClientContext) {
         knowledgeSpace: {
           open: () => props.openScreen({ screenId: "workbench", params: { page: "ai" } }),
         },
-        collapsed,
+        scope: {
+          active: sidebarScope,
+          allCount: nonSystemProjects.length,
+          select: (next) => setSidebarScope(next),
+        },
+        collapsed: effectiveCollapsed,
         workspaceMenuExtras(workspace) {
           const extras: WorkspaceMenuExtra[] = [];
           const current = latestModel.current;
@@ -235,6 +288,18 @@ export function registerProjectTree(client: PluginClientContext) {
           };
         },
         toggle(id) {
+          if (sidebarScope === "all") {
+            const currentlyCollapsed = effectiveCollapsed.has(id);
+            if (currentlyCollapsed) {
+              allExpanded.current.add(id);
+              allManuallyCollapsed.current.delete(id);
+            } else {
+              allExpanded.current.delete(id);
+              if (id === activeAllProjectNodeId) allManuallyCollapsed.current.add(id);
+            }
+            mounted.current?.update(render);
+            return;
+          }
           if (collapsed.has(id)) collapsed.delete(id);
           else collapsed.add(id);
           writeDevicePreference(preferenceKey("collapsed"), JSON.stringify([...collapsed]));
@@ -394,8 +459,11 @@ export function registerProjectTree(client: PluginClientContext) {
     );
     const [menuGroup, setMenuGroup] = useState<string | null>(null);
     const [displayPending, setDisplayPending] = useState(false);
+    const [screenScope, setScreenScope] = useState<"all" | "groups">("all");
     const [closed, setClosed] = useState(new Set<string>());
+    const [allOpened, setAllOpened] = useState(new Set<string>());
     const [error, setError] = useState("");
+    const nonSystemProjects = model.projects.filter((project) => !project.system);
     const { serverId, workspaceId, agentId } = props.params;
     useEffect(() => {
       try {
@@ -515,10 +583,84 @@ export function registerProjectTree(client: PluginClientContext) {
             <Text style={{ color: colors.foreground, fontWeight: "600" }}>{tr("知行空间")}</Text>
           </Pressable>
         )}
+        {selectedMode === "custom" && (
+          <View style={{ flexDirection: "row", gap: 6 }}>
+            {(
+              [
+                ["all", tr("全部项目 {0}", { "0": nonSystemProjects.length })],
+                ["groups", tr("分组")],
+              ] as const
+            ).map(([scopeId, label]) => (
+              <Pressable
+                key={scopeId}
+                accessibilityRole="button"
+                accessibilityLabel={label}
+                accessibilityState={{ selected: screenScope === scopeId }}
+                onPress={() => setScreenScope(scopeId)}
+                style={{
+                  flex: 1,
+                  padding: 8,
+                  borderRadius: 8,
+                  backgroundColor: screenScope === scopeId ? colors.surface2 : colors.surface1,
+                }}
+              >
+                <Text style={{ color: colors.foreground, textAlign: "center" }}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
         {error && <Text style={{ color: colors.statusDanger }}>{error}</Text>}
         {selectedMode === "native"
           ? model.nativeProjects.map((project) => renderProject(project, project.id))
-          : model.preferences.tabs
+          : screenScope === "all"
+            ? nonSystemProjects.map((project) => {
+                const key = JSON.stringify(["all-project", project.id]);
+                const isActiveOwner = Boolean(
+                  serverId &&
+                  workspaceId &&
+                  model.workspaces.some(
+                    (w) =>
+                      w.serverId === serverId &&
+                      w.id === workspaceId &&
+                      project.instances.some(
+                        (instance) =>
+                          instance.serverId === w.serverId && instance.projectId === w.projectId,
+                      ),
+                  ),
+                );
+                const expanded = allOpened.has(key) || (isActiveOwner && !closed.has(key));
+                return (
+                  <View key={key} style={{ gap: 6 }}>
+                    <Pressable
+                      onPress={() => {
+                        if (expanded) {
+                          setAllOpened((previous) => {
+                            const next = new Set(previous);
+                            next.delete(key);
+                            return next;
+                          });
+                          if (isActiveOwner) {
+                            setClosed((previous) => new Set(previous).add(key));
+                          }
+                        } else {
+                          setAllOpened((previous) => new Set(previous).add(key));
+                          setClosed((previous) => {
+                            const next = new Set(previous);
+                            next.delete(key);
+                            return next;
+                          });
+                        }
+                      }}
+                    >
+                      <Text style={{ color: colors.foreground, fontSize: 16 }}>
+                        {expanded ? "⌄" : "›"} {project.name}
+                      </Text>
+                    </Pressable>
+                    {expanded && renderWorkspaces(project, key)}
+                  </View>
+                );
+              })
+            : model.preferences.tabs
               .filter((group) => group.id !== "all")
               .map((group) => {
                 const key = JSON.stringify(["workbench-group", group.id]);
@@ -595,22 +737,119 @@ export function registerProjectTree(client: PluginClientContext) {
       </ScrollView>
     );
   }
-  const register = () => [
+  let configurationHost: string | null = null;
+  let configurationLabel = "";
+  let trialCleanup: (() => void) | null = null;
+  let trialEnabled = false;
+
+  async function resolveConfigurationHost(): Promise<string | null> {
+    if (configurationHost) return configurationHost;
+    if (sourceId) {
+      configurationHost = sourceId;
+      return configurationHost;
+    }
+    try {
+      const result = await (
+        client as unknown as {
+          paseo?: { hosts?: { list(): Promise<{ self?: { serverId?: string; label?: string } }> } };
+        }
+      ).paseo?.hosts?.list?.();
+      if (result?.self?.serverId) {
+        configurationHost = result.self.serverId;
+        configurationLabel = result.self.label || result.self.serverId;
+        return configurationHost;
+      }
+    } catch {
+      /* 未解析时保留旧入口 */
+    }
+    return null;
+  }
+
+  function bindTrialSubscription(hostId: string) {
+    if (trialCleanup) return;
+    trialEnabled = readSidebarTrial(hostId);
+    trialCleanup = subscribeSidebarTrial(hostId, () => {
+      const nextTrial = readSidebarTrial(hostId);
+      if (nextTrial === trialEnabled) return;
+      trialEnabled = nextTrial;
+      if (!trialEnabled) clearNavigationMemoryContext(hostId);
+      if (enabled && !stopped) void applyRegistrations();
+    });
+  }
+
+  function BoundView(props: PluginSidebarViewProps) {
+    useLocale();
+    const hostId = configurationHost!;
+    const snapshot = useCatalog(hostId, false);
+    const model = useWorkbenchModel(
+      client,
+      { host: { id: hostId, label: configurationLabel || hostId } } as never,
+      snapshot,
+      refreshCatalog,
+    );
+    useKnowledgeSpaceHeader(client, model.ai);
+    return (
+      <NavigationView
+        {...props}
+        configurationHost={hostId}
+        model={model}
+        snapshot={snapshot}
+        client={client}
+      />
+    );
+  }
+
+  const registerCommon = () => [
     registerWorkbench(client, (props) =>
       useWorkbenchModel(client, props, useCatalog(props.host.id, "all"), refreshCatalog),
     ),
     client.addScreen({ id: "project-tree", title: viewName, Component: Screen }),
-    client.addSidebarHeaderItem({
-      id: "project-tree",
-      title: viewName,
-      Component: Sidebar,
-    }),
   ];
+
+  const registerSidebar = () => {
+    const canUseSdkView =
+      trialEnabled && Boolean(configurationHost) && typeof client.addSidebarView === "function";
+    if (canUseSdkView) {
+      try {
+        return [
+          client.addSidebarView({
+            id: "workbench-navigation",
+            title: viewName,
+            Component: BoundView,
+          }),
+        ];
+      } catch {
+        /* 失败时回退旧入口 */
+      }
+    }
+    return [
+      client.addSidebarHeaderItem({
+        id: "project-tree",
+        title: viewName,
+        Component: Sidebar,
+      }),
+    ];
+  };
+
   let registrations: Array<() => void | Promise<void>> = [];
   let enabled = false;
   let registeredViewName = viewName;
+  let registeredTrial = false;
   let stopped = false;
   let settingsTimer: ReturnType<typeof setTimeout> | undefined;
+
+  async function applyRegistrations() {
+    for (const remove of registrations) await remove();
+    if (stopped || !enabled) {
+      registrations = [];
+      registeredTrial = false;
+      return;
+    }
+    registrations = [...registerCommon(), ...registerSidebar()];
+    registeredViewName = viewName;
+    registeredTrial = trialEnabled;
+  }
+
   async function refreshSettings() {
     try {
       const settings = await client.rpc(settingsRpc(projectTreeSettings.id).read, {});
@@ -623,12 +862,17 @@ export function registerProjectTree(client: PluginClientContext) {
         viewName = nextViewName;
         for (const listener of listeners) listener();
       }
-      if (next !== enabled || (enabled && viewName !== registeredViewName)) {
+      if (next) {
+        const hostId = await resolveConfigurationHost();
+        if (hostId && !stopped) bindTrialSubscription(hostId);
+      }
+      if (
+        next !== enabled ||
+        (enabled && (viewName !== registeredViewName || trialEnabled !== registeredTrial))
+      ) {
         enabled = next;
         sync.setEnabled(next);
-        for (const remove of registrations) await remove();
-        registrations = !stopped && enabled ? register() : [];
-        registeredViewName = viewName;
+        await applyRegistrations();
       }
     } catch {
       /* Keep the last view while its configuration Host reconnects. */
@@ -641,13 +885,15 @@ export function registerProjectTree(client: PluginClientContext) {
   }
   void refreshSettings();
   const localeCleanup = subscribeLocale(() => {
-    for (const remove of registrations) void remove();
-    registrations = enabled ? register() : [];
+    if (enabled && !stopped) void applyRegistrations();
   });
   return async () => {
     stopped = true;
     sync.dispose();
     clearTimeout(settingsTimer);
+    trialCleanup?.();
+    trialCleanup = null;
+    if (configurationHost) clearNavigationMemoryContext(configurationHost);
     localeCleanup();
     removeCache();
     for (const cleanup of cleanups) cleanup();

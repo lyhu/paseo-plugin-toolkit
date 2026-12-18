@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+import {
+  bucket,
+  countLiveStates,
+  createLiveAgentTracker,
+  workspaceKey,
+} from "./agent-state";
+import { navigationFixture } from "./navigation-fixture";
+
+describe("agent live state", () => {
+  it("maps agent fields into six live state buckets", () => {
+    expect(bucket({ status: "running", attentionReason: "permission" })).toBe("permission");
+    expect(bucket({ status: "idle", backgroundWork: { count: 2 } })).toBe("running");
+    expect(bucket({ status: "error", requiresAttention: false })).toBe("error");
+    expect(bucket({ status: "initializing" })).toBe("starting");
+    expect(bucket({ status: "idle", requiresAttention: true, attentionReason: "finished" })).toBe(
+      "finished",
+    );
+    expect(bucket({ status: "idle", backgroundWork: {count: 2, runningCount: 0} })).toBe("idle");
+    expect(bucket({ status: "idle" })).toBe("idle");
+  });
+
+  it("tracks fixture agents, excludes hidden/internal/archived/system ones, and reconciles moves", () => {
+    const { snapshot, sample } = navigationFixture();
+    const visibleWorkspaces = new Set<string>();
+    const onlineHosts = new Set(
+      snapshot.hosts.filter((h) => h.status === "online").map((h) => h.serverId),
+    );
+    for (const catalog of Object.values(snapshot.catalogs)) {
+      for (const workspace of catalog.workspaces) {
+        // 排除系统项目的工作区
+        if (workspace.serverId === sample.system.serverId && workspace.projectId === sample.system.projectId) {
+          continue;
+        }
+        visibleWorkspaces.add(workspaceKey(workspace.serverId, workspace.id));
+      }
+    }
+
+    const tracker = createLiveAgentTracker();
+    for (const agent of sample.agents) {
+      if (!onlineHosts.has(agent.hostId)) continue;
+      tracker.upsert(agent.hostId, agent as never, visibleWorkspaces);
+    }
+
+    const counts = countLiveStates(tracker.agents.values());
+    expect(counts).toMatchObject({
+      permission: 1,
+      running: 3,
+      error: 1,
+      idle: 2,
+    });
+
+    // 运行中移组：先撤旧工作区再计入新工作区
+    tracker.upsert(
+      "a",
+      { id: "a3", workspaceId: "w1", title: "Moved", status: "running" },
+      visibleWorkspaces,
+    );
+    expect(tracker.forWorkspace("a", "w3").some((a) => a.id === "a3")).toBe(false);
+    expect(tracker.forWorkspace("a", "w1").some((a) => a.id === "a3")).toBe(true);
+
+    // 离线清空该机实时状态
+    tracker.clearHost("a");
+    expect(tracker.forWorkspace("a", "w1")).toHaveLength(0);
+    expect(tracker.forWorkspace("b", "w1").length).toBeGreaterThan(0);
+  });
+});
