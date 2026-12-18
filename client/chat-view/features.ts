@@ -1,3 +1,4 @@
+import { createCompactActivity } from "../compact/register";
 import { settingsRpc } from "@getpaseo/plugin";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import type { PaseoAgent } from "@getpaseo/client";
@@ -21,6 +22,7 @@ export function createFeatureController(
   client: PluginClientContext,
   onSettingsChange: (values: ChatViewSettings) => void,
 ) {
+  const compact = createCompactActivity(client);
   const domains: FeatureDomain<SwitchKey>[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
@@ -29,6 +31,7 @@ export function createFeatureController(
     if (stopped) return;
     generation += 1;
     onSettingsChange(values);
+    compact.apply(values.compactEnabled ? values.compactDisplayMode : undefined);
     // The single writer of the running language: every other module reads it from `client/locale`.
     setLocalePreference(values.language);
     for (const domain of domains) domain.setEnabled(values[domain.settingKey]);
@@ -71,6 +74,7 @@ export function createFeatureController(
     cleanup() {
       if (stopped) return;
       stopped = true;
+      compact.dispose();
       if (timer !== undefined) clearTimeout(timer);
       for (const domain of domains) domain.dispose();
     },

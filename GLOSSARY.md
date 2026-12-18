@@ -46,9 +46,9 @@
 
 ### 提示词增强 (Prompt Enhancement)
 
-- **定义**：在用户发送对话前，提取当前项目元数据（package.json、Cargo.toml、Git 状态、README 等有限摘录），交由 AI 模型将简短模糊的草稿扩展为包含背景、约束与验收标准的结构化 Prompt 的能力。
+- **定义**：在用户发送对话前，读取当前项目的有限上下文（`package.json`、`Cargo.toml`、Git 状态、README 等摘录），交由 AI 模型把草稿重写为更清晰、可执行的提示词；保留原意、原文语言与技术细节，不做长度截断。
 - **英文对照**：`Prompt Enhancement`
-- **降级机制**：移动端或不支持 DOM 回填的宿主环境提供 `/enhance` 斜杠命令与系统剪贴板降级机制。
+- **入口与回填**：输入框的公开 Composer 项与 `/enhance` 斜杠命令共用同一处理流程；仅在输入框文本仍与发起时一致时回填，成功后可还原，不自动发送、不改动附件，不使用 DOM 改写或剪贴板降级。
 
 ### 对话展示增强 (Chat View Enhancements)
 

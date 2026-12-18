@@ -38,7 +38,7 @@ export const messages = {
     "settings.sectionEnhance": "提示词增强",
     "settings.enhanceEnableLabel": "启用提示词增强",
     "settings.enhanceEnableHint":
-      "开关打开后才出现入口：输入框上方的「增强」按钮，以及 /enhance 命令。关闭时所有入口一并隐藏，因此需要先在下方填写模型端点再打开。",
+      "开关打开后才出现入口：输入框工具区的「增强提示词」按钮，以及 /enhance 命令。关闭时所有入口一并隐藏，因此需要先在下方填写模型端点再打开。",
     "settings.apiEndpointLabel": "API 地址",
     "settings.apiEndpointHint":
       "兼容 OpenAI Chat Completions 的任意端点。可填基础地址（如 https://api.deepseek.com）、带 /v1 的地址或完整端点。",
@@ -74,26 +74,16 @@ export const messages = {
     "sticky.ariaCopied": "已复制当前提问",
 
     // 提示词增强 (Prompt Enhancement)
-    "enhance.pillTitle": "增强提示词",
-    "enhance.pillLabel": "增强",
+    "enhance.actionTitle": "增强提示词",
+    "enhance.loadingTitle": "正在增强提示词…",
+    "enhance.undoTitle": "还原增强前的提示词",
+    "enhance.retryTitle": "增强失败，点击重试",
     "enhance.commandDesc": "增强提示词：把诉求改写为可直接执行的完整提示词",
     "enhance.commandArgHint": "<原始提示词>",
     "enhance.commandUsage": "用法：/enhance <原始提示词>",
-    "enhance.noComposerWeb": "未找到输入框，请刷新页面后重试；或改用 /enhance 命令",
-    "enhance.noComposerNative": "当前平台无法读取输入框，请改用 /enhance <原始提示词> 命令",
-    "enhance.emptyPrompt": "请先在输入框写下要增强的提示词",
-    "enhance.unchanged": "原文已足够清晰，未做改写",
-    "enhance.clipboardFallback": "当前平台无法回填输入框，增强结果已复制到剪贴板",
-    "enhance.truncatedNote": "{summary}（已截断至 {limit} 字）",
-    // 未改写的原因：服务端按请求语言渲染，直接作为提示条文案
-    "enhance.skip.tooShort": "原文过短，没有可补全的内容",
-    "enhance.skip.alreadyStructured": "原文动作明确、维度齐备，保持原样",
-    "enhance.skip.missingDimensions": "原文已具备明确动作，仅缺{items}，保持原样",
-    "enhance.skip.tooLong": "原文已超过 {limit} 字，保持原样",
-    "enhance.dimension.goal": "目标与成功判据",
-    "enhance.dimension.scope": "范围与边界",
-    "enhance.dimension.constraints": "约束",
-    "enhance.dimension.acceptance": "验收标准",
+    "enhance.composerUnavailable": "当前输入框已不可用，请重新打开后再试",
+    "enhance.staleNotice": "输入已变化，已丢弃这次增强结果",
+    "enhance.tooLongInput": "提示词最多 {limit} 个字符",
     "enhance.reason.workspaceUnavailable": "工作区已不可用，请重新打开后增强。",
     "enhance.reason.disabled": "提示词增强已在设置中关闭",
     "enhance.reason.notConfigured": "未配置模型端点，请在 Toolkit 模型设置中配置主机默认模型",
@@ -102,7 +92,7 @@ export const messages = {
     "enhance.reason.providerFailed": "模型调用失败：{detail}",
     "enhance.failure.http": "模型返回 {status}：{detail}",
     "enhance.failure.timeout": "模型调用超时（{ms}ms）",
-    "enhance.failure.truncatedOutput": "模型输出被长度上限截断，请调小输入后重试",
+    "enhance.failure.truncatedOutput": "模型输出达到长度上限，原文未改动，请缩短输入后重试",
     "enhance.failure.emptyResponse": "模型返回空内容",
     "enhance.failure.invalidResponse": "模型返回了无法解析的响应",
     "enhance.probe.ok": "连接成功",
@@ -203,7 +193,7 @@ export const messages = {
     "settings.sectionEnhance": "Prompt Enhancement",
     "settings.enhanceEnableLabel": "Enable Prompt Enhancement",
     "settings.enhanceEnableHint":
-      "Shows composer action pill and /enhance command once enabled. Configure model endpoint below before enabling.",
+      "Shows the Enhance prompt control in the composer toolbar and the /enhance command once enabled. Configure the model endpoint below before enabling.",
     "settings.apiEndpointLabel": "API Endpoint",
     "settings.apiEndpointHint":
       "Any OpenAI Chat Completions compatible endpoint. Supports base URL (e.g. https://api.deepseek.com) or full path.",
@@ -242,29 +232,16 @@ export const messages = {
     "sticky.ariaCopied": "Copied current question",
 
     // Prompt Enhancement
-    "enhance.pillTitle": "Enhance Prompt",
-    "enhance.pillLabel": "Enhance",
+    "enhance.actionTitle": "Enhance prompt",
+    "enhance.loadingTitle": "Enhancing prompt…",
+    "enhance.undoTitle": "Restore the prompt before enhancement",
+    "enhance.retryTitle": "Enhancement failed — retry",
     "enhance.commandDesc": "Enhance prompt: expands vague request into actionable prompt",
     "enhance.commandArgHint": "<original prompt>",
     "enhance.commandUsage": "Usage: /enhance <original prompt>",
-    "enhance.noComposerWeb": "Composer not found, please refresh page or use /enhance command",
-    "enhance.noComposerNative":
-      "Current platform cannot access composer, please use /enhance <original prompt>",
-    "enhance.emptyPrompt": "Please enter a prompt in the composer first",
-    "enhance.unchanged": "Prompt is already clear, kept unchanged",
-    "enhance.clipboardFallback":
-      "Cannot fill composer on current platform, result copied to clipboard",
-    "enhance.truncatedNote": "{summary} (truncated to {limit} characters)",
-    "enhance.skip.tooShort": "The prompt is too short to expand",
-    "enhance.skip.alreadyStructured": "The prompt is already specific — kept as written",
-    "enhance.skip.missingDimensions":
-      "The prompt already names the action; {items} still missing — kept as written",
-    "enhance.skip.tooLong":
-      "The prompt is already longer than {limit} characters — kept as written",
-    "enhance.dimension.goal": "goal",
-    "enhance.dimension.scope": "scope",
-    "enhance.dimension.constraints": "constraints",
-    "enhance.dimension.acceptance": "acceptance",
+    "enhance.composerUnavailable": "This composer is unavailable. Open it again and retry.",
+    "enhance.staleNotice": "The prompt changed, so this enhancement was discarded",
+    "enhance.tooLongInput": "Prompts can be at most {limit} characters",
     "enhance.reason.workspaceUnavailable":
       "The workspace is unavailable. Open it again before enhancing.",
     "enhance.reason.disabled": "Prompt enhancement is turned off in settings",
@@ -276,7 +253,7 @@ export const messages = {
     "enhance.failure.http": "The model returned {status}: {detail}",
     "enhance.failure.timeout": "The model call timed out after {ms} ms",
     "enhance.failure.truncatedOutput":
-      "The model output hit the length ceiling; shorten the input and retry",
+      "The model output hit the token limit, so the original prompt was kept. Shorten the input and retry.",
     "enhance.failure.emptyResponse": "The model returned an empty response",
     "enhance.failure.invalidResponse": "The model returned an unreadable response",
     "enhance.probe.ok": "Connected",

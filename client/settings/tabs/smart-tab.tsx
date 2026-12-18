@@ -172,7 +172,7 @@ export function SmartTab({
         <SettingsCard>
           <SettingsSwitch
             label={`${tr("启用输入框提示词增强")} [Host]`}
-            hint={tr("在输入框提供增强按钮，结合当前项目上下文扩展简短草稿。")}
+            hint={tr("在输入框提供提示词增强操作，结合项目上下文改写草稿并支持还原。")}
             value={chatSettings.enhanceEnabled}
             disabled={chatSettings.saving}
             onValueChange={(val) => onUpdateChatSettings({ enhanceEnabled: val })}

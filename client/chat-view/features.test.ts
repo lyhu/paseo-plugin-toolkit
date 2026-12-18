@@ -3,12 +3,11 @@ import { chatViewSettings } from "../../shared/chat-view/settings";
 import { createFeatureController } from "./features";
 import { cleanupStickyMessages } from "./sticky/StickyBar";
 
-vi.mock("./enhance/controller", () => ({
-  requireComposerText: () => "",
-  runEnhance: vi.fn(),
-  undoEnhance: () => false,
+vi.mock("./enhance/item", () => ({ createEnhanceComposerItem: () => () => null }));
+vi.mock("../compact/activity", () => ({
+  ColorfulReasoning: () => null,
+  ColorfulToolCall: () => null,
 }));
-vi.mock("./enhance/pill", () => ({ EnhanceIcon: () => null }));
 vi.mock("./sticky/StickyBar", () => ({ cleanupStickyMessages: vi.fn() }));
 vi.mock("./sticky/pill", () => ({
   StickyIcon: () => null,
@@ -57,7 +56,7 @@ it("defaults the remaining conversation features on and enhancement off", () => 
     enhanceEnabled: false,
   });
   expect(defaults).not.toHaveProperty("mermaidEnabled");
-  expect(defaults).not.toHaveProperty("compactActivityEnabled");
+  expect(defaults.compactEnabled).toBe(false);
 });
 it("honors persisted disabled switches before registering any contributions", async () => {
   const { client } = setup(vi.fn(async () => ready(disabled)));
@@ -120,4 +119,18 @@ it("fans agent updates out to the domains that carry composer pills", async () =
   controls.cleanup();
   expect(controls.registerAgent(agent as never)).toBeUndefined();
   expect(client.addComposerPill).toHaveBeenCalledOnce();
+});
+
+it("紧凑活动仅注册一次，切换模式和关闭时释放旧注册", () => {
+  const { client, controller, remove } = setup();
+  const folded = { ...defaults, compactEnabled: true };
+  controller.apply(folded);
+  controller.apply(folded);
+  expect(client.addTimelineTransformer).toHaveBeenCalledTimes(4);
+  expect(client.addTimelineRenderer).toHaveBeenCalledTimes(2);
+  controller.apply({ ...folded, compactDisplayMode: "detailed" });
+  expect(remove).toHaveBeenCalledTimes(6);
+  controller.apply(defaults);
+  controller.apply(defaults);
+  expect(remove).toHaveBeenCalledTimes(12);
 });

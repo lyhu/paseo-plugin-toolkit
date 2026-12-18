@@ -1,16 +1,28 @@
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
-import { resolveLocale, t } from "../../../shared/chat-view/i18n";
 import {
   enhancePromptRpc,
-  notConfiguredResult,
+  notAppliedResult,
   runEnhancement,
-  unchangedResult,
+  type EnvironmentProfile,
 } from "../../../shared/chat-view/enhance";
 import type { ChatViewSettings } from "../../../shared/chat-view/settings";
 import { collectEnvironmentProfile } from "./probe";
 import { createProvider } from "./provider";
 
 import type { ModelStore } from "../../models/storage";
+
+const EMPTY_PROFILE: EnvironmentProfile = {
+  root: "",
+  projectKind: "unknown",
+  languages: [],
+  packageManagers: [],
+  frameworks: [],
+  commands: {},
+  conventions: [],
+  constraints: [],
+  hotspots: [],
+  references: [],
+};
 
 export function registerEnhance(
   server: PluginServerContext,
@@ -19,30 +31,34 @@ export function registerEnhance(
 ): void {
   server.handle(enhancePromptRpc, async (input, context) => {
     const settings = await readSettings();
-    // Resolved once: every reason string this call may return is written in the caller's language.
-    const locale = resolveLocale(input.locale);
-    if (!settings.enhanceEnabled)
-      return unchangedResult(input.raw, t(locale, "enhance.reason.disabled"));
+    if (!settings.enhanceEnabled) return notAppliedResult(input.raw, { code: "disabled" });
+    // 输入框可能是草稿或新建工作区页面，它们没有可查询的 agent，也拿不到工作区上下文。
+    // 只有已知工作区才采集项目画像并走工作区模型覆盖；其余仍用插件自己配置的默认模型。
     const { baseUrl, apiKey, model } = models.resolve(input.workspaceId);
-    if (!baseUrl || !model) return notConfiguredResult(input.raw, locale);
-    const profile = collectEnvironmentProfile(
-      await resolveRoot(context, input.workspaceId, locale),
-    );
+    if (!baseUrl || !model) return notAppliedResult(input.raw, { code: "notConfigured" });
+    let profile = EMPTY_PROFILE;
+    if (input.workspaceId) {
+      const root = await resolveRoot(context, input.workspaceId);
+      if (root === undefined) return notAppliedResult(input.raw, { code: "workspaceUnavailable" });
+      profile = collectEnvironmentProfile(root);
+    }
     return runEnhancement({
       raw: input.raw,
       profile,
-      locale,
       provider: createProvider({ baseUrl, apiKey, model }),
     });
   });
 }
 
+/** 工作区查不到（或刷新失败）时返回 undefined，由调用方转成机器可读原因。 */
 async function resolveRoot(
   context: PluginHandlerContext,
   workspaceId: string,
-  locale: "zh-CN" | "en-US",
-): Promise<string> {
-  const workspace = await context.paseo.workspaces.ref(workspaceId).refresh();
-  if (!workspace) throw new Error(t(locale, "enhance.reason.workspaceUnavailable"));
-  return workspace.workspaceDirectory;
+): Promise<string | undefined> {
+  try {
+    const workspace = await context.paseo.workspaces.ref(workspaceId).refresh();
+    return workspace?.workspaceDirectory;
+  } catch {
+    return undefined;
+  }
 }

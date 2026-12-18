@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, Text, type TextInput, View } from "react-native";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Platform, Pressable, ScrollView, Text, type TextInput, View } from "react-native";
 import {
   getPaseoClient,
   useAgents,
@@ -43,6 +43,57 @@ export interface NavigationViewProps extends PluginSidebarViewProps {
   model: WorkbenchModel;
   snapshot: CatalogSnapshot;
   client: PluginClientContext;
+}
+
+function RunningAgentBorder() {
+  const gradient = useId();
+  return (
+    <svg
+      data-toolkit-running-border=""
+      aria-hidden="true"
+      focusable="false"
+      style={{
+        position: "absolute",
+        left: 1,
+        top: 1,
+        width: "calc(100% - 2px)",
+        height: "calc(100% - 2px)",
+        overflow: "visible",
+        pointerEvents: "none",
+      }}
+      fill="none"
+      stroke={`url(#${gradient})`}
+    >
+      <style>{`
+        @keyframes toolkit-agent-orbit { to { stroke-dashoffset: -100; } }
+        @media (prefers-reduced-motion: no-preference) {
+          [data-toolkit-running-border] .toolkit-agent-light {
+            stroke-dasharray: 23 77;
+            animation: toolkit-agent-orbit 3.6s linear infinite;
+          }
+        }
+      `}</style>
+      <defs>
+        <linearGradient id={gradient} x1="0%" y1="0%" x2="100%" y2="35%">
+          <stop stopColor="#58dfdc" />
+          <stop offset="36%" stopColor="#69aaff" />
+          <stop offset="70%" stopColor="#ad8aff" />
+          <stop offset="100%" stopColor="#f38ec8" />
+        </linearGradient>
+      </defs>
+      <rect width="100%" height="100%" rx="5" strokeOpacity="0.28" />
+      <rect
+        className="toolkit-agent-light"
+        width="100%"
+        height="100%"
+        rx="5"
+        pathLength="100"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        style={{ filter: "drop-shadow(0 0 2px #908aff99)" }}
+      />
+    </svg>
+  );
 }
 
 function WorkspaceLine({
@@ -859,6 +910,9 @@ export function NavigationView({
                                             opacity: agentEnabled ? 1 : 0.5,
                                           }}
                                         >
+                                          {Platform.OS === "web" && agent.state === "running" && (
+                                            <RunningAgentBorder />
+                                          )}
                                           <Icon
                                             name="MessageSquare"
                                             size={13}

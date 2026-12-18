@@ -11,7 +11,7 @@ import { readManifestFacts, readPackageManifest, type ManifestFacts } from "./ma
  */
 const GIT_TIMEOUT_MS = 1500;
 const REFERENCES = ["README.md", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md"];
-const REFERENCE_EXCERPT = 1200;
+const REFERENCE_EXCERPT = 4096;
 const MONOREPO_MARKERS = ["pnpm-workspace.yaml", "lerna.json", "nx.json", "turbo.json"];
 const SOURCE_DIRECTORIES = ["src", "app", "packages", "lib"];
 const TEST_DIRECTORIES = new Set(["__tests__", "test", "tests", "spec"]);

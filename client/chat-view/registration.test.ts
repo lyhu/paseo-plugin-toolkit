@@ -10,6 +10,7 @@ import { chatViewSettings } from "../../shared/chat-view/settings";
 import { projectTreeSettings } from "../../shared/project-tree/contracts";
 import { sessionTitleSettings } from "../../shared/session-title/contracts";
 import { editorHighlightSettings } from "../../shared/editor-highlight/contracts";
+import { TOOLKIT_VERSION } from "../../shared/version";
 import { pathToFileURL, fileURLToPath } from "node:url";
 
 const defaultPaseoSource = resolve(fileURLToPath(new URL("../../", import.meta.url)), "../paseo");
@@ -141,6 +142,8 @@ it("loads sticky questions and sent-message protection while preserving native u
   const removeSettings = vi.fn();
   const addSettingsScreen = vi.fn(() => removeSettings);
   const addSlashCommand = vi.fn(() => vi.fn());
+  const removeComposerItem = vi.fn();
+  const addComposerItem = vi.fn(() => removeComposerItem);
   const cleanup = exports.default({
     addWorkspacePanel: vi.fn(() => vi.fn()),
     addHeaderButton: vi.fn(() => ({ remove: vi.fn(), update: vi.fn() })),
@@ -182,6 +185,7 @@ it("loads sticky questions and sent-message protection while preserving native u
           ? archivePills(pill)
           : addComposerPill(pill),
     addSlashCommand,
+    addComposerItem,
   });
   await Promise.resolve();
   expect(archivePills).toHaveBeenCalledWith(
@@ -211,7 +215,7 @@ it("loads sticky questions and sent-message protection while preserving native u
       layout: { compact: false },
     }),
   );
-  expect(markup).toContain("Toolkit 版本 v0.4.0");
+  expect(markup).toContain(`Toolkit 版本 v${TOOLKIT_VERSION}`);
   expect(markup).toContain("Paseo Toolkit");
   expect(markup).toContain("概览与主控");
   expect(markup).toContain("功能设置导航");
@@ -244,12 +248,15 @@ it("loads sticky questions and sent-message protection while preserving native u
   page.props.onSettingsChange(enabledValues);
   expect(addComposerPill).toHaveBeenCalledTimes(2);
   page.props.onSettingsChange({ ...enabledValues, enhanceEnabled: true });
-  expect(addComposerPill).toHaveBeenCalledTimes(3);
-  expect(addComposerPill.mock.calls[2]![0].id).toBe("enhance-active");
+  expect(addComposerPill).toHaveBeenCalledTimes(2);
+  expect(addComposerItem).toHaveBeenCalledOnce();
+  expect(addComposerItem.mock.calls[0]![0].id).toBe("enhance-prompt");
+  expect(typeof addComposerItem.mock.calls[0]![0].Component).toBe("function");
   expect(addSlashCommand).toHaveBeenCalledTimes(2);
   expect(addSlashCommand).toHaveBeenCalledWith(expect.objectContaining({ name: "session-title" }));
   page.props.onSettingsChange({ ...enabledValues, enhanceEnabled: false });
-  expect(addComposerPill).toHaveBeenCalledTimes(3);
+  expect(removeComposerItem).toHaveBeenCalledOnce();
+  expect(addComposerPill).toHaveBeenCalledTimes(2);
   // Everything registered in the old language is registered again in the new one: the settings
   // screen's title, the composer pill and the slash command.
   const pillsBefore = addComposerPill.mock.calls.length;
@@ -265,14 +272,11 @@ it("loads sticky questions and sent-message protection while preserving native u
   ]);
   expect(
     addSlashCommand.mock.calls.slice(commandsBefore).map(([command]) => command.description),
-  ).toEqual([
-    "Enhance prompt: expands vague request into actionable prompt",
-    "Generate a title from the conversation",
-  ]);
+  ).toEqual(["Generate a title from the conversation"]);
   await cleanup();
-  // sticky removed on disable, enhance removed on disable, sticky removed again for the new
-  // language, then removed once more on cleanup.
-  expect(remove).toHaveBeenCalledTimes(4);
+  // sticky removed on disable, sticky removed again for the new language, then removed once
+  // more on cleanup. The composer item was already released when enhancement was disabled.
+  expect(remove).toHaveBeenCalledTimes(3);
   expect(removeSettings).toHaveBeenCalledTimes(2);
   expect(unsubscribe).not.toHaveBeenCalled();
   expect(release).toHaveBeenCalledOnce();

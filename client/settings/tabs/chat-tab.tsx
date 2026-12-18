@@ -1,9 +1,10 @@
-import { useMemo } from "react";
+import { displayModeSchema, paletteModeSchema } from "../../../shared/compact/settings";
 import { Text, View } from "react-native";
 import {
   SettingsCard,
   SettingsSection,
   SettingsSwitch,
+  SettingsSelect,
 } from "@getpaseo/plugin/client/ui";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { tr } from "../../i18n";
@@ -18,11 +19,6 @@ interface ChatTabProps {
 }
 
 export function ChatTab({ theme, settings, saving, saveError, onUpdate }: ChatTabProps) {
-  const descriptionStyle = useMemo(
-    () => ({ color: theme.colors.foregroundMuted, fontSize: 13, lineHeight: 18 }),
-    [theme.colors.foregroundMuted],
-  );
-
   return (
     <View style={{ gap: 20 }}>
       <SettingsSection title={tr("对话渲染与交互增强")}>
@@ -42,14 +38,43 @@ export function ChatTab({ theme, settings, saving, saveError, onUpdate }: ChatTa
             disabled={saving}
             onValueChange={(val) => onUpdate({ readonlyMessagesEnabled: val })}
           />
-        </SettingsCard>
-
-        <Text style={descriptionStyle}>
-          {tr(
-            "推理与工具调用的折叠、分组和摘要由 Paseo 原生“聊天显示”设置提供，Toolkit 不再重复渲染。",
+          <SettingsSwitch
+            label={tr("紧凑活动 [Host]")}
+            hint={tr("按轮折叠推理与工具调用，关闭后使用 Paseo 原生显示。")}
+            disabled={saving}
+            value={settings.compactEnabled}
+            onValueChange={(compactEnabled) => onUpdate({ compactEnabled })}
+          />
+          {settings.compactEnabled && (
+            <>
+              <SettingsSelect
+                label={tr("活动显示方式")}
+                disabled={saving}
+                value={settings.compactDisplayMode}
+                options={[
+                  { value: "folded", label: tr("按轮折叠") },
+                  { value: "detailed", label: tr("逐条展示") },
+                ]}
+                onValueChange={(value) =>
+                  onUpdate({ compactDisplayMode: displayModeSchema.parse(value) })
+                }
+              />
+              <SettingsSelect
+                label={tr("活动配色")}
+                disabled={saving}
+                value={settings.compactPalette}
+                options={[
+                  { value: "vivid", label: tr("鲜明") },
+                  { value: "soft", label: tr("柔和") },
+                  { value: "high_contrast", label: tr("高对比度") },
+                ]}
+                onValueChange={(value) =>
+                  onUpdate({ compactPalette: paletteModeSchema.parse(value) })
+                }
+              />
+            </>
           )}
-        </Text>
-
+        </SettingsCard>
         {saveError ? (
           <Text style={{ color: theme.colors.statusDanger, fontSize: 13, marginTop: 4 }}>
             {saveError}

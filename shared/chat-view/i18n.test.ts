@@ -50,12 +50,12 @@ describe("shared/i18n", () => {
   });
 
   it("fills in the placeholders a key declares", () => {
-    expect(t("zh-CN", "enhance.skip.tooLong", { limit: 200 })).toBe("原文已超过 200 字，保持原样");
-    expect(t("en-US", "enhance.skip.tooLong", { limit: 200 })).toBe(
-      "The prompt is already longer than 200 characters — kept as written",
+    expect(t("zh-CN", "enhance.tooLongInput", { limit: 200 })).toBe("提示词最多 200 个字符");
+    expect(t("en-US", "enhance.tooLongInput", { limit: 200 })).toBe(
+      "Prompts can be at most 200 characters",
     );
     // An unfilled placeholder stays visible rather than printing "undefined".
-    expect(t("zh-CN", "enhance.skip.tooLong")).toContain("{limit}");
+    expect(t("zh-CN", "enhance.tooLongInput")).toContain("{limit}");
   });
 
   it("has parity between zh-CN and en-US keys", () => {

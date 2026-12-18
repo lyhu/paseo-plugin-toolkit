@@ -9,7 +9,7 @@ export interface ProviderConfig {
 }
 
 /** Below the host's fixed 60s plugin RPC timeout so a slow model surfaces as our own error. */
-const DEFAULT_TIMEOUT_MS = 20_000;
+const DEFAULT_TIMEOUT_MS = 30_000;
 
 export function createProvider(config: ProviderConfig): EnhanceProvider {
   const client = createChatClient(config);
@@ -18,10 +18,9 @@ export function createProvider(config: ProviderConfig): EnhanceProvider {
       const completion = await client.complete(messages, {
         timeoutMs: config.timeoutMs ?? DEFAULT_TIMEOUT_MS,
         temperature: 0.3,
-        // Sized for the 200-character body plus the two short sibling blocks. CJK costs
-        // roughly 1.5 tokens per character, and a budget well past the target is what let a
-        // runaway completion reach the parser before the ceiling could trim it.
-        maxTokens: 600,
+        // The target length is soft guidance, not a hard ceiling, so leave enough room for a
+        // complete rewrite (including headings and lists) instead of truncating a useful answer.
+        maxTokens: 2048,
       });
       return completion.content;
     },

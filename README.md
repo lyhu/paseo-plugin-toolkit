@@ -1,6 +1,6 @@
 # Paseo Toolkit
 
-[English](README.md) | [简体中文](README_zh.md) | [Product PRD (zh)](docs/product/prd.md) | [Docs Center](docs/README.md) | [Glossary](GLOSSARY.md)
+[English](README.md) | [简体中文](README_zh.md) | [Product PRD (zh)](docs/product/prd.md) | [Docs Center](docs/README.md) | [Glossary](GLOSSARY.md) | [Changelog](CHANGELOG.md) | [Contributing](CONTRIBUTING.md)
 
 `paseo-plugin-toolkit` provides a cross-Host workbench, personal AI sessions, a workspace quick-question library, conversation display tools, and shared AI model configuration for Paseo. The plugin installation ID is `toolkit`.
 
@@ -13,7 +13,7 @@
 | Quick questions    | Workspace question library, composer popover, manual editing, and AI history suggestions      | On                     |
 | Sticky questions   | Keeps the active user question visible above the composer while scrolling                     | On                     |
 | Read-only messages | Hides sent-message revert actions in the web UI to avoid accidental branch overwrites         | On                     |
-| Prompt enhancement | Expands brief user drafts into structured prompts using project context                       | Off                    |
+| Prompt enhancement | Rewrites a draft into a clearer, more executable prompt using project context                 | Off                    |
 | Shared models      | Configures host-default and workspace-override models for summaries and enhancement           | Requires configuration |
 
 ## Requirements and Platform Support
@@ -26,9 +26,9 @@ Requires **Paseo 0.18.0 or later** (`>=0.18.0`), with no upper version limit. Bo
 | Quick questions and model settings | Available                                                  | Cross-platform components; physical-device verification suggested                |
 | Sticky questions                   | Available in active conversation views                     | Unavailable (relies on web viewport adapter)                                     |
 | Read-only messages                 | Available                                                  | Unavailable (relies on web viewport adapter)                                     |
-| Prompt enhancement                 | Composer button, draft replacement and undo                | `/enhance` slash command and clipboard fallback                                  |
+| Prompt enhancement                 | Composer action, in-place rewrite and undo                | Composer action, in-place rewrite and undo                                       |
 
-> **Note**: Compact activity (folded reasoning and tool-call groups) and Mermaid diagram rendering are now native in Paseo 0.18, so this plugin no longer ships its own renderers.
+> Enable [Compact agent activity](https://github.com/cnaron/compact-agent-activity) in Chat & Interaction for folded summaries or individual cards with three palettes. Off by default.
 
 ## Install and Manage
 
@@ -170,11 +170,11 @@ Hides the revert/rollback action on sent user messages in web and desktop client
 
 ### Prompt Enhancement
 
-Click **Enhance** above the composer or trigger `/enhance`:
+Click the **Enhance prompt** action in the composer or run `/enhance <original prompt>`:
 
-- Analyzes current project metadata, manifests, Git status, and key repository guidance documents (e.g., README, AGENTS, CLAUDE, CONTRIBUTING excerpts).
-- Expands short or ambiguous drafts into clear, structured prompts with explicit objectives, scope, technical constraints, and acceptance criteria.
-- Automatically replaces the draft upon success, with a one-click restore option to revert to the original text.
+- Rewrites the draft into a clearer, more specific prompt: the goal, scope, constraints and expected result are made explicit where they follow from the request. Wording stays in the request's language and every technical detail and constraint is kept.
+- On agent composers it also reads lightweight project context: manifests, scripts, Git status, and key guidance documents (e.g., README, AGENTS, CLAUDE, CONTRIBUTING excerpts). Draft and new-workspace composers have no workspace to look up, so they use the host default model without project context. Drafts are limited to 20,000 characters; empty or over-limit input is not sent to the model.
+- Never sends the message. The enhanced text replaces the draft only if it is still exactly what you started from: editing while it runs cancels the pending result, and **Restore** is offered only while the text is still the enhanced version. The action stays in the composer, so it works on desktop, web and mobile alike.
 
 ## Editor highlighting
 
@@ -189,7 +189,7 @@ This modifies resources covered by the macOS app signature and invalidates the o
 All configuration properties are now consolidated into a unified settings dashboard (**Settings → Plugins → toolkit → Toolkit Settings**), eliminating scattered menu entries and providing a professional Master-Detail two-pane console:
 
 - **1. Overview & Controls**: Displays plugin version, active host, submodules status matrix with quick navigation links, and global language preference (Simplified Chinese / English / Follow Client).
-- **2. Chat & Interaction**: Sticky question toggle and read-only message protection. Compact activity and Mermaid rendering are native in Paseo 0.18 and no longer appear here.
+- **2. Chat & Interaction**: Sticky question toggle and read-only message protection. Optional compact activity.
 - **3. Workbench**: Cross-host workbench master switch, custom tree view alias, and usage guidelines.
 - **4. AI & Models**: Host default shared model endpoint and API credentials, connection testing, and workspace-level overrides.
 - **5. Smart Features**: Session title automatic naming controls (master toggle, turns 1~20, max characters 1~100, quick link to model configuration) and prompt enhancement toggle.
@@ -258,6 +258,8 @@ npm run format:check
 # Automated unit tests
 npm run test -- run
 ```
+
+Before submitting changes, read [Contributing](CONTRIBUTING.md) and record user-facing changes under `## [未发布]` in [CHANGELOG.md](CHANGELOG.md). Versioning rules and the release process are defined in [docs/release.md](docs/release.md).
 
 ## Licenses
 

@@ -615,8 +615,15 @@ const english: Record<string, string> = {
   "当前连接主机：{0}。所有子模块配置均在此统一管理，保障全局体验一致。":
     "Connected host: {0}. All submodules are configured here for a unified experience.",
   "对话渲染与交互增强": "Chat Rendering & Interaction Enhancements",
-  "推理与工具调用的折叠、分组和摘要由 Paseo 原生“聊天显示”设置提供，Toolkit 不再重复渲染。":
-    "Paseo's native Chat display settings now fold, group and summarize reasoning and tool calls; Toolkit no longer renders them.",
+  "紧凑活动 [Host]": "Compact activity [Host]",
+  "按轮折叠推理与工具调用，关闭后使用 Paseo 原生显示。": "Group reasoning and tool calls by turn. Turn off to restore Paseo’s native display.",
+  "活动显示方式": "Activity layout",
+  "按轮折叠": "Fold by turn",
+  "逐条展示": "Separate cards",
+  "活动配色": "Activity palette",
+  "鲜明": "Vivid",
+  "柔和": "Soft",
+  "高对比度": "High contrast",
   "吸顶提问 (Sticky Questions)": "Sticky Questions",
   "在长会话向上滚动时，将当前回答对应的用户提问固定在视口顶部。":
     "Pin the corresponding user question to viewport top when scrolling up.",
@@ -649,8 +656,8 @@ const english: Record<string, string> = {
   "AI 模型配置": "AI Model Settings",
   "提示词增强 (Prompt Enhance)": "Prompt Enhance",
   "启用输入框提示词增强": "Enable Prompt Enhance",
-  "在输入框提供增强按钮，结合当前项目上下文扩展简短草稿。":
-    "Provide an enhance button in composer to expand short drafts with project context.",
+  "在输入框提供提示词增强操作，结合项目上下文改写草稿并支持还原。":
+    "Adds a prompt enhance action to the composer that rewrites drafts with project context and supports restoring the original.",
   "快捷提问库 (Quick Questions)": "Quick Questions Library",
   "启用快捷提问浮层与话术库": "Enable Quick Questions Floating Layer",
   "在输入框提供工作区话术浮层、手动维护常用提问、历史总结推荐。":

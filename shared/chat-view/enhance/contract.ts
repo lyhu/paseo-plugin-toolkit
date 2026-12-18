@@ -1,6 +1,5 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
-import { localeSchema } from "../i18n";
 
 export const PROJECT_KINDS = [
   "frontend",
@@ -15,8 +14,8 @@ export const projectKindSchema = z.enum(PROJECT_KINDS);
 export type ProjectKind = z.output<typeof projectKindSchema>;
 
 /**
- * Facts read from disk. The probe never records a conclusion it could not read: a missing
- * manifest means "unknown", not a guess. The model draws conclusions; this carries evidence.
+ * 从磁盘读到的事实。探针不记录读不到的结论：缺少清单表示 `unknown`，不是猜测。
+ * 结论由模型给出，这里只承载证据。
  */
 export const environmentProfileSchema = z.object({
   root: z.string(),
@@ -48,33 +47,52 @@ export const environmentProfileSchema = z.object({
 export type EnvironmentProfile = z.output<typeof environmentProfileSchema>;
 
 export const MAX_RAW_CHARS = 20_000;
+/** 只给模型的软提示。解析出的正文整段交付，永不被截断。 */
+export const ENHANCE_TARGET_CHARS = 800;
+
+/** 模型调用失败里可以稳定分类的那几类；其余失败统一走 `providerFailed` 的默认文案。 */
+export const enhanceFailureKindSchema = z.enum([
+  "http",
+  "timeout",
+  "truncatedOutput",
+  "emptyResponse",
+  "invalidResponse",
+]);
+export type EnhanceFailureKind = z.output<typeof enhanceFailureKindSchema>;
+
 /**
- * A hard ceiling on the enhanced body, deliberately not a multiple of the input. Scaling the cap by
- * input length was what made short prompts come back as stubs — a four-character request was held to
- * twelve characters — and a floor would fight this ceiling, so the body is simply held to one size.
- * Four dimensions fit in 200 characters if the model is told to spend them on substance.
+ * 未增强结果的机器可读原因。服务端只回传数据，文案由客户端按当前语言渲染，
+ * 这样同一条原因在两端只有一处措辞。
  */
-export const MAX_ENHANCED_CHARS = 200;
+export const enhanceReasonSchema = z.discriminatedUnion("code", [
+  z.object({ code: z.literal("disabled") }),
+  z.object({ code: z.literal("notConfigured") }),
+  z.object({ code: z.literal("workspaceUnavailable") }),
+  z.object({ code: z.literal("noBody") }),
+  z.object({ code: z.literal("equivalent") }),
+  z.object({ code: z.literal("requestFailed"), detail: z.string() }),
+  z.object({
+    code: z.literal("providerFailed"),
+    detail: z.string(),
+    kind: enhanceFailureKindSchema.optional(),
+    status: z.number().optional(),
+  }),
+]);
+export type EnhanceReason = z.output<typeof enhanceReasonSchema>;
 
 export const enhanceRequestSchema = z.object({
   raw: z.string().min(1).max(MAX_RAW_CHARS),
-  agentId: z.string().min(1),
-  workspaceId: z.string().min(1),
-  /** The caller's UI language; plugin-authored text in the result comes back in it. */
-  locale: localeSchema.optional(),
+  /** 输入框属于运行中的 Agent 时存在。 */
+  agentId: z.string().min(1).optional(),
+  /** 草稿与新建工作区输入框没有工作区；此时使用主机默认模型。 */
+  workspaceId: z.string().min(1).optional(),
 });
 export type EnhanceRequest = z.output<typeof enhanceRequestSchema>;
 
-export const enhanceResultSchema = z.object({
-  enhanced: z.string(),
-  deltaSummary: z.string(),
-  openQuestions: z.array(z.string()),
-  applied: z.boolean(),
-  degraded: z.boolean(),
-  degradedReason: z.string(),
-  /** The body was shortened to `MAX_ENHANCED_CHARS`, so `deltaSummary` says less than it wanted to. */
-  truncated: z.boolean(),
-});
+export const enhanceResultSchema = z.union([
+  z.object({ enhanced: z.string(), applied: z.literal(true) }),
+  z.object({ enhanced: z.string(), applied: z.literal(false), reason: enhanceReasonSchema }),
+]);
 export type EnhanceResult = z.output<typeof enhanceResultSchema>;
 
 export const enhancePromptRpc = defineRpc({

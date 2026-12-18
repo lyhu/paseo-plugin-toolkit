@@ -1,7 +1,7 @@
 import type { EnvironmentProfile, ProjectKind } from "./contract";
 
 export interface EnhancePolicy {
-  /** Environment-specific dimensions appended to the four required ones. */
+  /** Environment-specific things to consider when they are relevant to the request. */
   focus: string[];
   /** Acceptance guidance limited to commands the probe actually found. */
   acceptance: string;

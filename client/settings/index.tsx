@@ -96,7 +96,7 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
   const navStatus = useMemo(
     () => ({
       overview: true,
-      chat: moduleStatus.sticky || moduleStatus.readonly,
+      chat: (isChatReady && chat.values.compactEnabled) || moduleStatus.sticky || moduleStatus.readonly,
       workbench: moduleStatus.workbench,
       models: true,
       smart: moduleStatus.naming || (isChatReady ? chat.values.enhanceEnabled : false),
@@ -241,13 +241,7 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
                 chatSettings={
                   isChatReady
                     ? chat.values
-                    : {
-                        quickQuestionsEnabled: true,
-                        stickyEnabled: true,
-                        readonlyMessagesEnabled: true,
-                        enhanceEnabled: false,
-                        language: "auto",
-                      }
+                    : chatViewSettings.schema.parse({ language: "auto" })
                 }
                 saving={chat.saving}
                 onSaveLanguage={(language) => handleUpdateChat({ language: language as any })}

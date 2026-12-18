@@ -217,6 +217,24 @@ describe("NavigationView", () => {
     await dispose();
   });
 
+  it("只为运行中的会话行显示不拦截点击的环绕边框", async () => {
+    const { container, clickButton, navigation, dispose } = await renderView();
+    await clickButton("运行中 3");
+    const rings = container.querySelectorAll<SVGSVGElement>("svg[data-toolkit-running-border]");
+    expect(rings).toHaveLength(3);
+    for (const ring of rings) {
+      expect(ring.closest("button")?.textContent).toMatch(/构建前端|验证发布包|检查路由/);
+      expect(ring.getAttribute("aria-hidden")).toBe("true");
+      expect(ring.style.pointerEvents).toBe("none");
+    }
+    await clickButton("验证发布包 · mini · tom-product · release");
+    expect(navigation.openAgent).toHaveBeenCalledWith(miniAgentRef);
+    await clickButton("待确认 1");
+    expect(container.textContent).toContain("申请迁移");
+    expect(container.querySelector("svg[data-toolkit-running-border]")).toBeNull();
+    await dispose();
+  });
+
   it("filters live running agents, opens exact host-scoped ref, and resets to all projects", async () => {
     const { container, clickButton, navigation, dispose } = await renderView();
     expect(container.textContent).toContain("空闲");
