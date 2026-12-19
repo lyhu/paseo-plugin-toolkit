@@ -445,7 +445,7 @@ export function NavigationView({
     setLocateKey(JSON.stringify([branch.key, workspaceKey(ws.serverId, ws.id)]));
   };
 
-  const compactWidth = Boolean(layout?.compact) || width < 320;
+  const compactWidth = Boolean(layout?.compact) || width < 260;
 
   return (
     <View
@@ -574,14 +574,21 @@ export function NavigationView({
               ? tr("{0} 个项目", { "0": visibleIds.length })
               : visibleIds.length > 1
                 ? tr("{0} 台", { "0": visibleIds.length })
-                : firstHost?.label;
-            const branchAgents = visibleIds.flatMap((id) =>
-              (workspacesByProject.get(id) ?? []).flatMap(
-                (ws) => agentsByWorkspace.get(workspaceKey(ws.serverId, ws.id)) ?? [],
-              ),
-            );
+                : isCollapsed
+                  ? firstHost?.label
+                  : undefined;
+            const branchAgents = !isCollapsed
+              ? []
+              : visibleIds.flatMap((id) =>
+                  (workspacesByProject.get(id) ?? []).flatMap(
+                    (ws) => agentsByWorkspace.get(workspaceKey(ws.serverId, ws.id)) ?? [],
+                  ),
+                );
             const summary = LIVE_STATE_ORDER.slice(0, 3)
-              .map((state) => ({ state, n: branchAgents.filter((a) => a.state === state).length }))
+              .map((state) => ({
+                state,
+                n: branchAgents.filter((a) => a.state === state).length,
+              }))
               .filter((item) => item.n)
               .slice(0, 2);
 
@@ -619,7 +626,7 @@ export function NavigationView({
                             : "FolderOpen"
                     }
                     size={16}
-                    color={isCollapsed ? colors.foregroundMuted : palette.blue}
+                    color={colors.foregroundMuted}
                   />
                   <Text
                     numberOfLines={1}
@@ -665,7 +672,10 @@ export function NavigationView({
                           <View
                             key={JSON.stringify([branch.key, project.id])}
                             style={{
-                              paddingLeft: 12,
+                              marginLeft: 12,
+                              borderLeftWidth: 1,
+                              borderLeftColor: palette.guide,
+                              paddingLeft: 17,
                               flexDirection: "row",
                               alignItems: "center",
                               gap: 6,
@@ -685,7 +695,7 @@ export function NavigationView({
                               }}
                             >
                               <Text style={{ color: colors.foreground, fontSize: 13 }}>
-                                {project.name} · {hostLabel}
+                                {projectMode ? hostLabel : project.name + " · " + hostLabel}
                               </Text>
                               <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>
                                 {tr("暂无工作区")}
@@ -700,7 +710,7 @@ export function NavigationView({
                           key={JSON.stringify([branch.key, project.id])}
                           style={{
                             marginLeft: 12,
-                            paddingLeft: 9,
+                            paddingLeft: 7,
                             borderLeftWidth: 1,
                             borderLeftColor: palette.guide,
                             gap: 3,
@@ -828,16 +838,23 @@ export function NavigationView({
                                         gap: 3,
                                       }}
                                     >
+                                      {topState === "idle" && (
+                                        <Icon
+                                          name="MessageSquare"
+                                          size={12}
+                                          color={colors.foregroundMuted}
+                                        />
+                                      )}
                                       <Text style={{ color: stateColor(topState), fontSize: 12 }}>
-                                        {status}
+                                        {topState === "idle" ? n : status}
                                       </Text>
                                       <Icon
-                                        name={wsExpanded ? "ChevronUp" : "ChevronDown"}
+                                        name={wsExpanded ? "ChevronDown" : "ChevronRight"}
                                         color={colors.foregroundMuted}
                                         size={12}
                                       />
                                     </NavButton>
-                                  ) : host?.status === "online" ? (
+                                  ) : host?.status === "online" && !readyHosts.has(ws.serverId) ? (
                                     <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>
                                       {status}
                                     </Text>
@@ -928,11 +945,16 @@ export function NavigationView({
                                           >
                                             {agent.title || agent.id}
                                           </Text>
-                                          <Text
-                                            style={{ color: stateColor(agent.state), fontSize: 11 }}
-                                          >
-                                            {stateText(agent.state)}
-                                          </Text>
+                                          {agent.state !== "idle" && (
+                                            <Text
+                                              style={{
+                                                color: stateColor(agent.state),
+                                                fontSize: 11,
+                                              }}
+                                            >
+                                              {stateText(agent.state)}
+                                            </Text>
+                                          )}
                                         </NavButton>
                                       );
                                     })

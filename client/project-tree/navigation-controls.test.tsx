@@ -31,7 +31,7 @@ vi.mock("react-native", async () => {
       onChange: (e: any) => onChangeText?.(e.target.value),
     }),
   );
-  return { Platform: {OS:"web"}, Pressable, View, Text, TextInput };
+  return { Platform: { OS: "web" }, Pressable, View, Text, TextInput };
 });
 
 const theme = {
@@ -47,7 +47,7 @@ const theme = {
 } as any;
 
 describe("NavigationControls", () => {
-  it("renders all-projects button, mode tabs, state pills and compact selector under 320px", async () => {
+  it("renders all-projects button, mode tabs, state pills and compact selector", async () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -90,7 +90,7 @@ describe("NavigationControls", () => {
     await act(async () => runningBtn.click());
     expect(onChangeFilters).toHaveBeenCalledWith(expect.objectContaining({ state: "running" }));
 
-    // 低于 320px 时收成单一浏览方式选择器
+    // 紧凑布局下收成单一浏览方式选择器
     await act(async () => {
       root.render(
         <NavigationControls
@@ -115,6 +115,7 @@ describe("NavigationControls", () => {
       );
     });
 
+    expect(container.querySelector('button[aria-label="运行中 0"]')).toBeNull();
     expect(container.textContent).toContain("已发现 7 项目 · 同步中");
     const switcher = container.querySelector(
       'button[aria-label="切换浏览方式"]',

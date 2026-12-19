@@ -237,7 +237,8 @@ describe("NavigationView", () => {
 
   it("filters live running agents, opens exact host-scoped ref, and resets to all projects", async () => {
     const { container, clickButton, navigation, dispose } = await renderView();
-    expect(container.textContent).toContain("空闲");
+    expect(container.textContent).not.toContain("空闲");
+    expect(container.querySelector('button[aria-label="docs · ○ 空闲"]')?.textContent).toBe("1");
     expect(container.textContent).not.toContain("idle");
     expect(container.textContent).toContain("待确认 +1");
     await clickButton("运行中 3");

@@ -176,12 +176,15 @@ export function NavigationControls({
   ]
     .filter(Boolean)
     .join(" · ");
+  const visibleStates = PRIMARY_STATES.filter(
+    (state) => filterOpen || counts[state] > 0 || state === filters.state,
+  );
   const allLabel = syncing
     ? tr("已发现 {0} 项目 · 同步中", { "0": totalProjects })
     : tr("全部项目 {0}", { "0": totalProjects });
 
   return (
-    <View style={{ gap: 7 }}>
+    <View style={{ gap: 5 }}>
       {/* 顶部栏：全部项目 N + 定位当前 */}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
         <NavButton
@@ -201,8 +204,10 @@ export function NavigationControls({
             gap: 8,
           }}
         >
-          <Icon name="PanelsTopLeft" size={17} color={palette.blue} />
-          <Text style={{ color: colors.foreground, fontWeight: "600", fontSize: 15 }}>
+          <Text
+            numberOfLines={1}
+            style={{ flexShrink: 1, color: colors.foreground, fontWeight: "600", fontSize: 16 }}
+          >
             {syncing ? allLabel : tr("全部项目")}
           </Text>
           {!syncing && (
@@ -239,42 +244,40 @@ export function NavigationControls({
           }}
         >
           <Icon name="LocateFixed" size={15} color={colors.foregroundMuted} />
-          <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{tr("定位当前")}</Text>
         </NavButton>
       </View>
 
       {/* 搜索框 + 筛选 */}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <View
+      <View
+        style={{
+          minHeight: 38,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 7,
+          backgroundColor: colors.surface1,
+          borderWidth: 1,
+          borderColor: colors.border,
+          borderRadius: 8,
+          paddingLeft: 10,
+          paddingRight: 3,
+        }}
+      >
+        <Icon name="Search" size={15} color={colors.foregroundMuted} />
+        <TextInput
+          ref={searchInputRef}
+          accessibilityLabel={tr("搜索项目、工作区或会话")}
+          value={filters.text}
+          onChangeText={(text) => onChangeFilters({ ...filters, text })}
+          placeholder={tr("搜索项目、Host、分支或会话")}
+          placeholderTextColor={colors.foregroundMuted}
           style={{
             flex: 1,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 7,
-            backgroundColor: colors.surface1,
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: 8,
-            paddingHorizontal: 10,
+            minHeight: 36,
+            minWidth: 0,
+            color: colors.foreground,
+            fontSize: 13,
           }}
-        >
-          <Icon name="Search" size={15} color={colors.foregroundMuted} />
-          <TextInput
-            ref={searchInputRef}
-            accessibilityLabel={tr("搜索项目、工作区或会话")}
-            value={filters.text}
-            onChangeText={(text) => onChangeFilters({ ...filters, text })}
-            placeholder={tr("搜索项目、Host、分支或会话")}
-            placeholderTextColor={colors.foregroundMuted}
-            style={{
-              flex: 1,
-              minHeight: 36,
-              minWidth: 0,
-              color: colors.foreground,
-              fontSize: 13,
-            }}
-          />
-        </View>
+        />
         <NavButton
           palette={palette}
           accessibilityRole="button"
@@ -282,16 +285,11 @@ export function NavigationControls({
           accessibilityState={{ expanded: filterOpen, selected: filterOpen }}
           onPress={onToggleFilterOpen}
           style={{
-            minHeight: 36,
+            minHeight: 30,
+            width: 32,
             justifyContent: "center",
-            paddingHorizontal: 10,
-            paddingVertical: 6,
-            borderRadius: 6,
-            flexDirection: "row",
             alignItems: "center",
-            gap: 5,
-            borderWidth: 1,
-            borderColor: colors.border,
+            borderRadius: 6,
             backgroundColor: filterOpen ? palette.selected : colors.surface1,
           }}
         >
@@ -300,7 +298,6 @@ export function NavigationControls({
             color={filterOpen ? palette.blue : colors.foregroundMuted}
             size={14}
           />
-          <Text style={{ color: colors.foreground, fontSize: 12 }}>{tr("筛选")}</Text>
         </NavButton>
       </View>
 
@@ -331,10 +328,8 @@ export function NavigationControls({
         <View
           style={{
             flexDirection: "row",
-            gap: 2,
-            padding: 3,
-            borderRadius: 9,
-            backgroundColor: colors.surface1,
+            borderBottomWidth: 1,
+            borderBottomColor: colors.border,
           }}
         >
           {MODES.map((entry) => {
@@ -349,11 +344,10 @@ export function NavigationControls({
                 onPress={() => onSelectMode(entry.id)}
                 style={{
                   flex: 1,
-                  minHeight: 29,
+                  minHeight: 34,
                   justifyContent: "center",
                   alignItems: "center",
                   borderRadius: 6,
-                  backgroundColor: selected ? palette.selected : "transparent",
                 }}
               >
                 <Text
@@ -365,6 +359,18 @@ export function NavigationControls({
                 >
                   {tr(entry.label)}
                 </Text>
+                {selected && (
+                  <View
+                    style={{
+                      position: "absolute",
+                      bottom: -1,
+                      height: 2,
+                      width: 26,
+                      borderRadius: 1,
+                      backgroundColor: palette.blue,
+                    }}
+                  />
+                )}
               </NavButton>
             );
           })}
@@ -372,67 +378,61 @@ export function NavigationControls({
       )}
 
       {/* 实时状态筛选：待确认 / 运行中 / 异常 */}
-      <View
-        style={{
-          flexDirection: "row",
-          gap: 3,
-          paddingBottom: 6,
-          borderBottomWidth: 1,
-          borderBottomColor: colors.border,
-        }}
-      >
-        {PRIMARY_STATES.map((state) => {
-          const selected = filters.state === state;
-          const color = palette[state];
-          const label = tr(stateLabels[state]) + " " + counts[state];
-          return (
-            <NavButton
-              palette={palette}
-              key={state}
-              hoverColor={color + (selected ? "38" : "16")}
-              accessibilityRole="button"
-              accessibilityLabel={label}
-              accessibilityState={{ selected }}
-              onPress={() => onChangeFilters({ ...filters, state: selected ? null : state })}
-              style={{
-                flex: 1,
-                minHeight: 31,
-                justifyContent: "center",
-                alignItems: "center",
-                borderRadius: 7,
-                backgroundColor: selected ? color + "20" : "transparent",
-                borderWidth: 1,
-                borderColor: selected ? color : "transparent",
-              }}
-            >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                <Icon
-                  name={
-                    state === "permission"
-                      ? "Diamond"
-                      : state === "running"
-                        ? "Play"
-                        : "CircleAlert"
-                  }
-                  size={13}
-                  color={color}
-                />
-                <Text
-                  style={{
-                    color: selected || counts[state] ? color : colors.foregroundMuted,
-                    fontSize: 12,
-                    fontWeight: "500",
-                    flexShrink: 1,
-                  }}
-                >
-                  {tr(stateLabels[state])}
-                </Text>
-                <Text style={{ color, fontWeight: "600", fontSize: 12 }}>{counts[state]}</Text>
-              </View>
-            </NavButton>
-          );
-        })}
-      </View>
+      {visibleStates.length > 0 && (
+        <View style={{ flexDirection: "row", gap: 4, flexWrap: "wrap" }}>
+          {visibleStates.map((state) => {
+            const selected = filters.state === state;
+            const color = selected || counts[state] ? palette[state] : colors.foregroundMuted;
+            const label = tr(stateLabels[state]) + " " + counts[state];
+            return (
+              <NavButton
+                palette={palette}
+                key={state}
+                hoverColor={palette[state] + (selected ? "38" : "16")}
+                accessibilityRole="button"
+                accessibilityLabel={label}
+                accessibilityState={{ selected }}
+                onPress={() => onChangeFilters({ ...filters, state: selected ? null : state })}
+                style={{
+                  paddingHorizontal: 5,
+                  minHeight: 28,
+                  justifyContent: "center",
+                  alignItems: "center",
+                  borderRadius: 7,
+                  backgroundColor: selected ? color + "20" : "transparent",
+                  borderWidth: 1,
+                  borderColor: selected ? color : "transparent",
+                }}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                  <Icon
+                    name={
+                      state === "permission"
+                        ? "Diamond"
+                        : state === "running"
+                          ? "Play"
+                          : "CircleAlert"
+                    }
+                    size={13}
+                    color={color}
+                  />
+                  <Text
+                    style={{
+                      color,
+                      fontSize: 12,
+                      fontWeight: "500",
+                      flexShrink: 1,
+                    }}
+                  >
+                    {tr(stateLabels[state])}
+                  </Text>
+                  <Text style={{ color, fontWeight: "600", fontSize: 12 }}>{counts[state]}</Text>
+                </View>
+              </NavButton>
+            );
+          })}
+        </View>
+      )}
 
       {/* 筛选面板 */}
       {filterOpen ? (
