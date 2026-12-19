@@ -32,6 +32,9 @@ import {
   NavigationControls,
   NavButton,
   navigationPalette,
+  navMetrics,
+  StateMark,
+  stateLabels,
   stateText,
 } from "./navigation-controls";
 import { groupLabel, reorderIds } from "../workbench/groups";
@@ -142,6 +145,40 @@ function useRowActivity() {
   return { active: hovered || focused, hovered, props };
 }
 
+/** 行尾操作按钮（置顶 / 归档 / 更多）的统一尺寸。 */
+const rowActionStyle = {
+  width: navMetrics.height.action,
+  height: navMetrics.height.action,
+  alignItems: "center",
+  justifyContent: "center",
+} as const;
+
+/**
+ * 子级缩进：子行从折叠箭头右侧开始，行首状态点与上一级标题文字左缘对齐，
+ * 用留白而非引导线表达层级，与 README 示意图的视觉保持一致。
+ */
+const indentStyle = { marginLeft: navMetrics.indent } as const;
+
+/** workspace 行首状态点：有 Agent 时为状态色实心点，空闲为空心圈，无 Agent 时为弱化小点。 */
+function StatusDot({ color, hollow, faint }: { color: string; hollow?: boolean; faint?: boolean }) {
+  const size = faint ? 5 : 7;
+  return (
+    <View style={{ width: 8, alignItems: "center", justifyContent: "center" }}>
+      <View
+        style={{
+          width: size,
+          height: size,
+          borderRadius: size,
+          backgroundColor: hollow ? "transparent" : color,
+          borderWidth: hollow ? 1.5 : 0,
+          borderColor: color,
+          opacity: faint ? 0.6 : 1,
+        }}
+      />
+    </View>
+  );
+}
+
 function ProjectLine({
   children,
   pinned,
@@ -162,7 +199,8 @@ function ProjectLine({
       style={{
         flexDirection: "row",
         alignItems: "center",
-        borderRadius: 7,
+        paddingRight: 2,
+        borderRadius: navMetrics.radius.row,
         backgroundColor: row.hovered ? palette.hover : "transparent",
       }}
     >
@@ -174,7 +212,7 @@ function ProjectLine({
           accessibilityLabel={tr(pinned ? "取消置顶项目" : "置顶项目")}
           disabled={!onToggle}
           onPress={onToggle}
-          style={{ paddingHorizontal: 5, paddingVertical: 8 }}
+          style={rowActionStyle}
         >
           <WorkspacePin color={pinned ? palette.blue : muted} />
         </NavButton>
@@ -211,7 +249,7 @@ function WorkspaceLine({
   const row = useRowActivity();
   const over = enabled && row.active;
   const highlighted = enabled && row.hovered;
-  const actionStyle = { paddingHorizontal: 5, paddingVertical: 8 };
+  const actionStyle = rowActionStyle;
   return (
     <View
       {...row.props}
@@ -220,7 +258,8 @@ function WorkspaceLine({
         flexDirection: "row",
         alignItems: "center",
         gap: 2,
-        borderRadius: 8,
+        paddingRight: 2,
+        borderRadius: navMetrics.radius.row,
         backgroundColor: active
           ? highlighted
             ? palette.selectedHover
@@ -237,15 +276,19 @@ function WorkspaceLine({
             position: "absolute",
             left: 0,
             width: 3,
-            top: 9,
-            bottom: 9,
+            top: 8,
+            bottom: 8,
             borderRadius: 2,
             backgroundColor: palette.blue,
           }}
         />
       )}
       {children}
-      {!over && status && <Text style={{ color: muted, fontSize: 11 }}>{status}</Text>}
+      {!over && status && (
+        <Text style={{ color: muted, fontSize: navMetrics.font.meta, paddingRight: 6 }}>
+          {status}
+        </Text>
+      )}
       {(pinned || (over && onTogglePin)) && (
         <NavButton
           palette={palette}
@@ -309,11 +352,12 @@ function SessionLine({
       {...row.props}
       style={{
         ...hoverTransition,
-        marginLeft: 16,
-        minHeight: 34,
+        marginLeft: navMetrics.sessionIndent,
+        minHeight: navMetrics.height.session,
         flexDirection: "row",
         alignItems: "center",
-        borderRadius: 6,
+        paddingRight: 2,
+        borderRadius: navMetrics.radius.row,
         backgroundColor: active
           ? highlighted
             ? palette.selectedHover
@@ -331,7 +375,7 @@ function SessionLine({
           accessibilityRole="button"
           accessibilityLabel={tr("更多：{0}", { "0": label })}
           onPress={(event) => onOpenMenu(pointerAnchor(event))}
-          style={{ paddingHorizontal: 5, paddingVertical: 8 }}
+          style={{ ...rowActionStyle, height: navMetrics.height.session - 4 }}
         >
           <Icon name="MoreHorizontal" size={15} color={muted} />
         </NavButton>
@@ -817,11 +861,16 @@ export function NavigationView({
         {...webContextMenu(target)}
         onLongPress={(event) => openLongPressMenu(event, target)}
         onPress={(event) => openLongPressMenu(event, target)}
-        style={{ flex: 1, paddingLeft: 8, minHeight: 30, justifyContent: "center" }}
+        style={{
+          flex: 1,
+          paddingLeft: navMetrics.space.md,
+          minHeight: navMetrics.height.header,
+          justifyContent: "center",
+        }}
       >
         <Text
           numberOfLines={1}
-          style={{ color: colors.foreground, fontSize: 13, fontWeight: "600" }}
+          style={{ color: colors.foreground, fontSize: navMetrics.font.body, fontWeight: "600" }}
         >
           {project.name}
         </Text>
@@ -891,7 +940,14 @@ export function NavigationView({
   return (
     <View
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-      style={{ flex: 1, backgroundColor: colors.surface0, padding: 10, gap: 6 }}
+      style={{
+        flex: 1,
+        backgroundColor: colors.surface0,
+        paddingHorizontal: navMetrics.space.md,
+        paddingTop: navMetrics.space.md,
+        paddingBottom: navMetrics.space.sm,
+        gap: navMetrics.space.sm,
+      }}
     >
       <NavigationControls
         theme={theme}
@@ -940,15 +996,22 @@ export function NavigationView({
       {locateNotice === "filtered" ? (
         <View
           style={{
-            padding: 8,
-            borderRadius: 6,
+            paddingVertical: navMetrics.space.xs,
+            paddingLeft: navMetrics.space.md,
+            paddingRight: navMetrics.space.xs,
+            gap: navMetrics.space.sm,
+            borderRadius: navMetrics.radius.box,
+            borderWidth: 1,
+            borderColor: colors.border,
             backgroundColor: colors.surface1,
             flexDirection: "row",
             justifyContent: "space-between",
             alignItems: "center",
           }}
         >
-          <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>
+          <Text
+            style={{ flexShrink: 1, color: colors.foregroundMuted, fontSize: navMetrics.font.meta }}
+          >
             {tr("当前位置被筛选隐藏")}
           </Text>
           <NavButton
@@ -956,8 +1019,15 @@ export function NavigationView({
             accessibilityRole="button"
             accessibilityLabel={tr("清除条件并定位")}
             onPress={() => handleLocateActive(true)}
+            style={{
+              minHeight: navMetrics.height.action - 4,
+              justifyContent: "center",
+              paddingHorizontal: navMetrics.space.sm,
+            }}
           >
-            <Text style={{ color: colors.accent ?? colors.foreground, fontSize: 12 }}>
+            <Text
+              style={{ color: palette.blue, fontSize: navMetrics.font.meta, fontWeight: "500" }}
+            >
               {tr("清除条件并定位")}
             </Text>
           </NavButton>
@@ -965,22 +1035,38 @@ export function NavigationView({
       ) : null}
 
       {locateNotice === "missing" ? (
-        <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{tr("当前目标已失效")}</Text>
+        <Text
+          style={{
+            color: colors.foregroundMuted,
+            fontSize: navMetrics.font.meta,
+            paddingHorizontal: navMetrics.space.xs,
+          }}
+        >
+          {tr("当前目标已失效")}
+        </Text>
       ) : null}
 
       {pinError && (
-        <Text accessibilityRole="alert" style={{ color: palette.error, fontSize: 12 }}>
+        <Text
+          accessibilityRole="alert"
+          style={{
+            color: palette.error,
+            fontSize: navMetrics.font.meta,
+            paddingHorizontal: navMetrics.space.xs,
+          }}
+        >
           {tr("置顶设置保存失败，请刷新后重试。")}
         </Text>
       )}
       <ScrollView
         ref={listRef}
         style={{ flex: 1 }}
-        contentContainerStyle={{ gap: 5, paddingBottom: 16 }}
+        contentContainerStyle={{ gap: navMetrics.space.xs, paddingBottom: navMetrics.space.md }}
       >
         {filtering && searchResult.hits.length === 0 ? (
-          <View style={{ padding: 16, gap: 8, alignItems: "center" }}>
-            <Text style={{ color: colors.foregroundMuted, fontSize: 13 }}>
+          <View style={{ padding: 16, gap: navMetrics.space.sm, alignItems: "center" }}>
+            <Icon name="SearchX" size={20} color={colors.foregroundMuted} />
+            <Text style={{ color: colors.foregroundMuted, fontSize: navMetrics.font.body }}>
               {tr("没有匹配的结果")}
             </Text>
             <NavButton
@@ -994,8 +1080,15 @@ export function NavigationView({
                     : clearFilters(),
                 )
               }
+              style={{
+                minHeight: navMetrics.height.action,
+                justifyContent: "center",
+                paddingHorizontal: navMetrics.space.md,
+              }}
             >
-              <Text style={{ color: colors.accent ?? colors.foreground, fontSize: 12 }}>
+              <Text
+                style={{ color: palette.blue, fontSize: navMetrics.font.meta, fontWeight: "500" }}
+              >
                 {tr("清筛选")}
               </Text>
             </NavButton>
@@ -1083,40 +1176,28 @@ export function NavigationView({
                 delayLongPress={450}
                 style={{
                   flex: projectBranch ? 1 : undefined,
-                  minHeight: 36,
                   flexDirection: "row",
                   alignItems: "center",
+                  minHeight: pinned ? navMetrics.height.action : navMetrics.height.header,
                   gap: 6,
-                  paddingHorizontal: 5,
-                  paddingVertical: 5,
-                  borderRadius: 7,
+                  paddingLeft: navMetrics.space.sm,
+                  paddingRight: navMetrics.space.sm,
+                  paddingVertical: navMetrics.space.xs,
                 }}
               >
                 <Icon
                   name={isCollapsed ? "ChevronRight" : "ChevronDown"}
                   color={colors.foregroundMuted}
-                  size={14}
+                  size={pinned ? 13 : 14}
                 />
-                {pinned ? (
-                  <WorkspacePin color={colors.foregroundMuted} />
-                ) : (
-                  <Icon
-                    name={
-                      !branch.shortcut && mode === "host"
-                        ? "Server"
-                        : !branch.shortcut && mode === "group"
-                          ? "Layers"
-                          : isCollapsed
-                            ? "Folder"
-                            : "FolderOpen"
-                    }
-                    size={16}
-                    color={colors.foregroundMuted}
-                  />
-                )}
                 <Text
                   numberOfLines={1}
-                  style={{ flex: 1, color: colors.foreground, fontWeight: "600", fontSize: 14 }}
+                  style={{
+                    flex: 1,
+                    color: pinned ? colors.foregroundMuted : colors.foreground,
+                    fontWeight: "600",
+                    fontSize: pinned ? navMetrics.font.meta : navMetrics.font.body,
+                  }}
                 >
                   {branch.key === JSON.stringify(["group", "ungrouped"])
                     ? tr("未分组")
@@ -1125,14 +1206,16 @@ export function NavigationView({
                 <Text
                   numberOfLines={1}
                   ellipsizeMode="middle"
-                  style={{ maxWidth: "30%", color: colors.foregroundMuted, fontSize: 12 }}
+                  style={{
+                    maxWidth: "30%",
+                    color: colors.foregroundMuted,
+                    fontSize: navMetrics.font.meta,
+                  }}
                 >
                   {meta}
                 </Text>
                 {summary.map(({ state, n }) => (
-                  <Text key={state} style={{ color: stateColor(state), fontSize: 12 }}>
-                    {stateText(state).split(" ")[0]} {n}
-                  </Text>
+                  <StateMark key={state} state={state} color={stateColor(state)} label={n} />
                 ))}
               </NavButton>
             );
@@ -1141,7 +1224,18 @@ export function NavigationView({
                 key={branch.key}
                 ref={pinned ? pinRoot : undefined}
                 testID={branch.shortcut ? "pin-row-" + branch.key : "nav-branch-" + branch.key}
-                style={{ gap: 1, marginLeft: branch.shortcut ? 12 : 0 }}
+                style={{
+                  gap: 2,
+                  ...(branch.shortcut ? indentStyle : null),
+                  ...(pinned
+                    ? {
+                        paddingBottom: navMetrics.space.sm,
+                        marginBottom: navMetrics.space.xs,
+                        borderBottomWidth: 1,
+                        borderBottomColor: colors.border,
+                      }
+                    : null),
+                }}
               >
                 {projectBranch ? projectLine(projectBranch, header) : header}
                 {!isCollapsed
@@ -1187,16 +1281,28 @@ export function NavigationView({
                             delayLongPress={450}
                             style={{
                               flex: 1,
-                              minHeight: 40,
-                              justifyContent: "center",
+                              minHeight: navMetrics.height.row,
+                              flexDirection: "row",
+                              alignItems: "center",
+                              gap: navMetrics.space.sm,
+                              paddingLeft: navMetrics.space.md,
+                              paddingRight: navMetrics.space.sm,
                               opacity: enabled ? 1 : 0.5,
                             }}
                           >
-                            <Text style={{ color: colors.foreground, fontSize: 13 }}>
+                            <StatusDot color={colors.foregroundMuted} hollow faint />
+                            <Text
+                              numberOfLines={1}
+                              style={{
+                                flex: 1,
+                                color: colors.foreground,
+                                fontSize: navMetrics.font.body,
+                              }}
+                            >
                               {projectMode ? hostLabel : project.name + " · " + hostLabel}
-                            </Text>
-                            <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>
-                              {tr("暂无工作区")}
+                              <Text style={{ color: colors.foregroundMuted }}>
+                                {" · " + tr("暂无工作区")}
+                              </Text>
                             </Text>
                           </NavButton>
                         );
@@ -1204,13 +1310,9 @@ export function NavigationView({
                           <View
                             key={JSON.stringify([branch.key, project.id])}
                             style={{
-                              marginLeft: 12,
-                              borderLeftWidth: 1,
-                              borderLeftColor: palette.guide,
-                              paddingLeft: 17,
+                              ...indentStyle,
                               flexDirection: "row",
                               alignItems: "center",
-                              gap: 6,
                             }}
                           >
                             {!projectMode && !branch.workspacesOnly && emptyBranch
@@ -1224,13 +1326,7 @@ export function NavigationView({
                         <View
                           key={pinKey ?? JSON.stringify([branch.key, project.id])}
                           testID={pinKey ? "pin-row-" + pinKey : undefined}
-                          style={{
-                            marginLeft: 12,
-                            paddingLeft: 7,
-                            borderLeftWidth: 1,
-                            borderLeftColor: palette.guide,
-                            gap: 3,
-                          }}
+                          style={{ ...indentStyle, gap: 2 }}
                         >
                           {!projectMode && !branch.workspacesOnly ? projectLabel(project) : null}
                           {workspaces.map((ws) => {
@@ -1321,43 +1417,52 @@ export function NavigationView({
                                     delayLongPress={450}
                                     style={{
                                       flex: 1,
-                                      minHeight: 44,
-                                      justifyContent: "center",
-                                      paddingHorizontal: 10,
-                                      paddingVertical: 6,
-                                      borderRadius: 6,
+                                      minHeight: navMetrics.height.row,
+                                      flexDirection: "row",
+                                      alignItems: "center",
+                                      gap: navMetrics.space.sm,
+                                      paddingLeft: navMetrics.space.md,
+                                      paddingRight: navMetrics.space.xs,
+                                      borderRadius: navMetrics.radius.row,
                                       opacity: enabled ? 1 : 0.5,
                                     }}
                                   >
+                                    <StatusDot
+                                      color={
+                                        topState && topState !== "idle"
+                                          ? stateColor(topState)
+                                          : colors.foregroundMuted
+                                      }
+                                      hollow={topState === "idle" || host?.status !== "online"}
+                                      faint={!topState}
+                                    />
                                     <Text
                                       numberOfLines={1}
-                                      ellipsizeMode="middle"
                                       style={{
+                                        flex: 1,
                                         color: isActive ? palette.blue : colors.foreground,
-                                        fontSize: 13,
+                                        fontSize: navMetrics.font.body,
                                         fontWeight: isActive ? "600" : "400",
                                       }}
                                     >
                                       {ws.name}
-                                    </Text>
-                                    <Text
-                                      numberOfLines={1}
-                                      ellipsizeMode="middle"
-                                      style={{
-                                        color: colors.foregroundMuted,
-                                        fontSize: 11,
-                                        marginTop: 2,
-                                      }}
-                                    >
-                                      {hint && hostLabel.length > 12
-                                        ? hostLabel.slice(0, 5) + "…" + hostLabel.slice(-6)
-                                        : hostLabel}
-                                      {host?.status !== "online" ? ` · ${tr("离线")}` : ""}
-                                      {hint
-                                        ? " · " + hint
-                                        : ws.currentBranch && ws.currentBranch !== ws.name
-                                          ? " · " + ws.currentBranch
-                                          : ""}
+                                      <Text
+                                        style={{
+                                          color: colors.foregroundMuted,
+                                          fontWeight: "400",
+                                        }}
+                                      >
+                                        {" · "}
+                                        {hint && hostLabel.length > 12
+                                          ? hostLabel.slice(0, 5) + "…" + hostLabel.slice(-6)
+                                          : hostLabel}
+                                        {host?.status !== "online" ? ` · ${tr("离线")}` : ""}
+                                        {hint
+                                          ? " · " + hint
+                                          : ws.currentBranch && ws.currentBranch !== ws.name
+                                            ? " · " + ws.currentBranch
+                                            : ""}
+                                      </Text>
                                     </Text>
                                   </Pressable>
 
@@ -1374,25 +1479,49 @@ export function NavigationView({
                                           : setExpandedWorkspaces((prev) => toggleKey(prev, wsKey))
                                       }
                                       style={{
-                                        minHeight: 32,
+                                        minHeight: navMetrics.height.action,
                                         justifyContent: "center",
-                                        paddingHorizontal: 3,
-                                        borderRadius: 6,
+                                        paddingLeft: 6,
+                                        paddingRight: navMetrics.space.xs,
                                         flexDirection: "row",
                                         alignItems: "center",
-                                        gap: 3,
+                                        gap: navMetrics.space.xs,
                                       }}
                                     >
-                                      {topState === "idle" && (
-                                        <Icon
-                                          name="MessageSquare"
-                                          size={12}
-                                          color={colors.foregroundMuted}
+                                      {topState === "idle" ? (
+                                        <View
+                                          style={{
+                                            flexDirection: "row",
+                                            alignItems: "center",
+                                            gap: 3,
+                                          }}
+                                        >
+                                          <Icon
+                                            name="MessageSquare"
+                                            size={12}
+                                            color={colors.foregroundMuted}
+                                          />
+                                          <Text
+                                            style={{
+                                              color: stateColor(topState),
+                                              fontSize: navMetrics.font.meta,
+                                            }}
+                                          >
+                                            {n}
+                                          </Text>
+                                        </View>
+                                      ) : (
+                                        <StateMark
+                                          state={topState}
+                                          color={stateColor(topState)}
+                                          weight="500"
+                                          label={
+                                            tr(stateLabels[topState]) +
+                                            (n > 1 ? " " + n : "") +
+                                            (others ? " +" + others : "")
+                                          }
                                         />
                                       )}
-                                      <Text style={{ color: stateColor(topState), fontSize: 12 }}>
-                                        {topState === "idle" ? n : status}
-                                      </Text>
                                       <Icon
                                         name={wsExpanded ? "ChevronDown" : "ChevronRight"}
                                         color={colors.foregroundMuted}
@@ -1452,12 +1581,11 @@ export function NavigationView({
                                             delayLongPress={450}
                                             style={{
                                               flex: 1,
-                                              minHeight: 34,
+                                              minHeight: navMetrics.height.session,
                                               flexDirection: "row",
                                               alignItems: "center",
-                                              gap: 7,
-                                              paddingHorizontal: 8,
-                                              borderRadius: 6,
+                                              gap: 6,
+                                              paddingHorizontal: navMetrics.space.sm,
                                             }}
                                           >
                                             {Platform.OS === "web" && agent.state === "running" && (
@@ -1472,21 +1600,21 @@ export function NavigationView({
                                               numberOfLines={1}
                                               style={{
                                                 flex: 1,
-                                                color: colors.foreground,
-                                                fontSize: 12,
+                                                color: sessionActive
+                                                  ? palette.blue
+                                                  : colors.foreground,
+                                                fontSize: navMetrics.font.meta,
+                                                fontWeight: sessionActive ? "600" : "400",
                                               }}
                                             >
                                               {sessionLabel}
                                             </Text>
                                             {agent.state !== "idle" && (
-                                              <Text
-                                                style={{
-                                                  color: stateColor(agent.state),
-                                                  fontSize: 11,
-                                                }}
-                                              >
-                                                {stateText(agent.state)}
-                                              </Text>
+                                              <StateMark
+                                                state={agent.state}
+                                                color={stateColor(agent.state)}
+                                                label={tr(stateLabels[agent.state])}
+                                              />
                                             )}
                                           </NavButton>
                                         </SessionLine>
@@ -1505,7 +1633,13 @@ export function NavigationView({
           })
         )}
         {!filtering && hiddenEntries.length > 0 ? (
-          <View testID="nav-hidden-projects" style={{ gap: 2, marginTop: 6 }}>
+          <View
+            testID="nav-hidden-projects"
+            style={{
+              gap: 2,
+              marginTop: navMetrics.space.sm,
+            }}
+          >
             <NavButton
               palette={palette}
               accessibilityRole="button"
@@ -1513,12 +1647,12 @@ export function NavigationView({
               accessibilityState={{ expanded: showHidden }}
               onPress={() => setShowHidden((value) => !value)}
               style={{
-                minHeight: 32,
+                minHeight: navMetrics.height.header,
                 flexDirection: "row",
                 alignItems: "center",
                 gap: 6,
-                paddingHorizontal: 5,
-                borderRadius: 7,
+                paddingLeft: 5,
+                paddingRight: navMetrics.space.sm,
               }}
             >
               <Icon
@@ -1526,8 +1660,10 @@ export function NavigationView({
                 color={colors.foregroundMuted}
                 size={14}
               />
-              <Icon name="EyeOff" size={14} color={colors.foregroundMuted} />
-              <Text style={{ flex: 1, color: colors.foregroundMuted, fontSize: 12 }}>
+              <Icon name="EyeOff" size={16} color={colors.foregroundMuted} />
+              <Text
+                style={{ flex: 1, color: colors.foregroundMuted, fontSize: navMetrics.font.meta }}
+              >
                 {tr("已隐藏的项目（{0}）", { "0": hiddenEntries.length })}
               </Text>
             </NavButton>
@@ -1538,11 +1674,9 @@ export function NavigationView({
                     <View
                       key={entry.key}
                       style={{
-                        marginLeft: 12,
-                        borderLeftWidth: 1,
-                        borderLeftColor: palette.guide,
-                        paddingLeft: 12,
-                        minHeight: 32,
+                        ...indentStyle,
+                        minHeight: navMetrics.height.header,
+                        paddingLeft: navMetrics.space.md,
                         flexDirection: "row",
                         alignItems: "center",
                         gap: 6,
@@ -1553,7 +1687,7 @@ export function NavigationView({
                         style={{
                           flex: 1,
                           color: entry.label ? colors.foreground : colors.foregroundMuted,
-                          fontSize: 12,
+                          fontSize: navMetrics.font.meta,
                         }}
                       >
                         {label}
@@ -1566,12 +1700,17 @@ export function NavigationView({
                         })}
                         disabled={!model.editable}
                         onPress={() => restoreHidden(entry.aliases)}
-                        style={{ paddingHorizontal: 8, paddingVertical: 5, borderRadius: 6 }}
+                        style={{
+                          minHeight: navMetrics.height.action - 4,
+                          justifyContent: "center",
+                          paddingHorizontal: navMetrics.space.sm,
+                        }}
                       >
                         <Text
                           style={{
-                            color: colors.accent ?? colors.foreground,
-                            fontSize: 12,
+                            color: palette.blue,
+                            fontSize: navMetrics.font.meta,
+                            fontWeight: "500",
                             opacity: model.editable ? 1 : 0.45,
                           }}
                         >
@@ -1583,7 +1722,14 @@ export function NavigationView({
                 })
               : null}
             {hiddenError ? (
-              <Text accessibilityRole="alert" style={{ color: palette.error, fontSize: 12 }}>
+              <Text
+                accessibilityRole="alert"
+                style={{
+                  color: palette.error,
+                  fontSize: navMetrics.font.meta,
+                  paddingHorizontal: navMetrics.space.xs,
+                }}
+              >
                 {tr("恢复项目失败，请稍后重试。")}
               </Text>
             ) : null}
@@ -1607,10 +1753,10 @@ export function NavigationView({
       <View
         style={{
           flexDirection: "row",
-          gap: 6,
+          gap: navMetrics.space.xs,
           borderTopWidth: 1,
           borderTopColor: colors.border,
-          paddingTop: 6,
+          paddingTop: navMetrics.space.sm,
         }}
       >
         <NavButton
@@ -1623,16 +1769,18 @@ export function NavigationView({
           }}
           style={{
             flex: 1,
-            minHeight: 36,
+            minHeight: navMetrics.height.control,
             justifyContent: "center",
             alignItems: "center",
-            borderRadius: 6,
             flexDirection: "row",
             gap: 6,
+            backgroundColor: colors.surface1,
           }}
         >
           <Icon name="Layers" size={14} color={colors.foregroundMuted} />
-          <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{tr("管理分组")}</Text>
+          <Text style={{ color: colors.foregroundMuted, fontSize: navMetrics.font.meta }}>
+            {tr("管理分组")}
+          </Text>
         </NavButton>
         <NavButton
           palette={palette}
@@ -1644,16 +1792,18 @@ export function NavigationView({
           }}
           style={{
             flex: 1,
-            minHeight: 36,
+            minHeight: navMetrics.height.control,
             justifyContent: "center",
             alignItems: "center",
-            borderRadius: 6,
             flexDirection: "row",
             gap: 6,
+            backgroundColor: colors.surface1,
           }}
         >
           <Icon name="Brain" size={14} color={colors.foregroundMuted} />
-          <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{tr("知行空间")}</Text>
+          <Text style={{ color: colors.foregroundMuted, fontSize: navMetrics.font.meta }}>
+            {tr("知行空间")}
+          </Text>
         </NavButton>
       </View>
     </View>

@@ -66,8 +66,10 @@ export function WorkbenchTab({
             onValueChange={(val) => onUpdate({ enabled: val })}
           />
           <SettingsSwitch
-            label={`${tr("试用新版侧栏")} [设备]`}
-            hint={tr("开启后通过公开侧栏视图提供全部项目优先的四维导航与实时 Agent 状态；请在「设置 → 侧边栏 → 侧边栏视图」选择对应工作台名称。")}
+            label={`${tr("启用新版侧栏")} [设备]`}
+            hint={tr(
+              "开启后通过公开侧栏视图提供全部项目优先的四维导航与实时 Agent 状态；请在「设置 → 侧边栏 → 侧边栏视图」选择对应工作台名称。",
+            )}
             value={trialEnabled}
             disabled={!enabled}
             onValueChange={(val) => writeSidebarTrial(hostId, val)}

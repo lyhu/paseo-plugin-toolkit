@@ -486,7 +486,7 @@ export function NavigationActionMenu({
           }}
         />
         {target.kind === "project" ? (
-          <Text style={{ color: colors.foregroundMuted, fontSize: 11, lineHeight: 16 }}>
+          <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 16 }}>
             {tr("仅影响当前插件视图，不影响 Paseo 原生项目。留空可恢复原名。")}
           </Text>
         ) : null}
@@ -529,7 +529,7 @@ export function NavigationActionMenu({
           numberOfLines={1}
           style={{
             color: colors.foregroundMuted,
-            fontSize: 11,
+            fontSize: 12,
             paddingHorizontal: 8,
             paddingTop: 4,
             paddingBottom: 5,
@@ -621,7 +621,7 @@ export function NavigationActionMenu({
           <Text
             style={{
               color: danger,
-              fontSize: 11,
+              fontSize: 12,
               lineHeight: 16,
               paddingHorizontal: 8,
               paddingTop: 5,
@@ -635,7 +635,7 @@ export function NavigationActionMenu({
           <Text
             style={{
               color: colors.foregroundMuted,
-              fontSize: 11,
+              fontSize: 12,
               lineHeight: 16,
               paddingHorizontal: 8,
               paddingTop: 5,
