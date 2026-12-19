@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import { paseoHome } from "../models/storage";
 import { TITLE_MESSAGES, TitleFailureError } from "./errors";
 
@@ -40,7 +41,12 @@ export async function localAgentCommand(args: string[], signal: AbortSignal) {
         listen?: string;
         connectedDaemon?: string;
       };
-      if (status.home !== home || !status.listen || status.connectedDaemon !== "reachable")
+      if (
+        !status.home ||
+        resolve(status.home) !== resolve(home) ||
+        !status.listen ||
+        status.connectedDaemon !== "reachable"
+      )
         throw new Error("daemon");
       // Use the status-reported local address, never the user's selected remote CLI target.
       listen = status.listen.replace(/^0\.0\.0\.0:/, "127.0.0.1:").replace(/^\[::\]:/, "[::1]:");

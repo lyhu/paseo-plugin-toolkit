@@ -108,4 +108,47 @@ describe("shared host models", () => {
     models.save({ revision: 4, scope: "host", ...model, apiKey: "", clearKey: true });
     expect(models.resolve().apiKey).toBe("");
   });
+  it("never inherits stored apiKey when switching to a different baseUrl origin", () => {
+    const models = createModelStore(fixture());
+    models.save({ revision: 0, scope: "host", ...model, clearKey: false });
+    expect(
+      models.resolveDraft({
+        scope: "host",
+        baseUrl: "https://example.com/v2",
+        model: "other-model",
+        apiKey: "",
+        clearKey: false,
+      }).apiKey,
+    ).toBe(model.apiKey);
+    expect(
+      models.resolveDraft({
+        scope: "host",
+        baseUrl: "https://attacker.example/v1",
+        model: "other-model",
+        apiKey: "",
+        clearKey: false,
+      }).apiKey,
+    ).toBe("");
+    models.save({
+      revision: 1,
+      scope: "host",
+      baseUrl: "https://other.example/v1",
+      model: "other-model",
+      apiKey: "",
+      clearKey: false,
+    });
+    expect(models.resolve().apiKey).toBe("");
+  });
+  it("ignores corrupted legacy files during migration instead of crashing startup", () => {
+    const root = fixture();
+    const displayDir = join(root, "plugin-settings", "chat-view");
+    mkdirSync(displayDir, { recursive: true });
+    writeFileSync(join(displayDir, "display.json"), "{broken json");
+    const qqDir = join(root, "toolkit", "quick-questions");
+    mkdirSync(qqDir, { recursive: true });
+    writeFileSync(join(qqDir, `${createHash("sha256").update("bad").digest("hex")}.json`), "nope");
+    legacyWorkspace(root, "good");
+    const models = createModelStore(root);
+    expect(models.resolve()).toEqual(model);
+  });
 });

@@ -49,8 +49,11 @@ export function createSkillStore(root: string) {
   function safe(path: string) {
     let current = path;
     while (current !== dirname(root)) {
-      if (existsSync(current) && lstatSync(current).isSymbolicLink())
-        throw new Error("技能目录不能是符号链接");
+      try {
+        if (lstatSync(current).isSymbolicLink()) throw new Error("技能目录不能是符号链接");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") throw error;
+      }
       if (current === root) break;
       current = dirname(current);
     }

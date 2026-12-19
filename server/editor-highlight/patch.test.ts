@@ -75,9 +75,9 @@ describe("installed renderer patch", () => {
   });
 
   it("refuses changed lookup implementations and partial patches", () => {
-    expect(() => patchBundle(fixtureBundle.replace(".slice(Math.max(", ".slice(Math.min("))).toThrow(
-      "无法确认",
-    );
+    expect(() =>
+      patchBundle(fixtureBundle.replace(".slice(Math.max(", ".slice(Math.min(")),
+    ).toThrow("无法确认");
     expect(() => patchBundle(fixtureBundle + "/* toolkit-editor-highlight:v1:start */")).toThrow(
       "补丁",
     );

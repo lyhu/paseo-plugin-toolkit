@@ -141,7 +141,7 @@ async function requestSummary({
   }
   const json = content
     .trim()
-    .replace(/^```(?:json)?\s*/, "")
+    .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/, "");
   let parsed: unknown;
   try {

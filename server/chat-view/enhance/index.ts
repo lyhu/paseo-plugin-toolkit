@@ -40,7 +40,7 @@ export function registerEnhance(
     if (input.workspaceId) {
       const root = await resolveRoot(context, input.workspaceId);
       if (root === undefined) return notAppliedResult(input.raw, { code: "workspaceUnavailable" });
-      profile = collectEnvironmentProfile(root);
+      profile = await collectEnvironmentProfile(root);
     }
     return runEnhancement({
       raw: input.raw,

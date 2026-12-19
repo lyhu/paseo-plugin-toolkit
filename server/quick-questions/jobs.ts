@@ -62,7 +62,9 @@ export function createJobs() {
             .filter((agent) => agent.workspaceId === workspaceId)
             .map((agent) => ({ id: agent.id, title: agent.title })),
         );
-        cursor = result.pageInfo.nextCursor ?? undefined;
+        const nextCursor = result.pageInfo.nextCursor ?? undefined;
+        if (nextCursor === cursor) break;
+        cursor = nextCursor;
       } while (cursor);
       state.total = agents.length;
       report(localized("quickQuestions.activity.found", { count: agents.length }));
@@ -186,6 +188,7 @@ export function createJobs() {
         for (let i = 0; i < levels.length; i += 2) {
           checkCanceled(signal);
           const pair = levels.slice(i, i + 2).flat();
+          if (pair.length === 0) continue;
           const evidence = pair.map((q, index) => ({
             id: `group-${index}`,
             text: q.text,

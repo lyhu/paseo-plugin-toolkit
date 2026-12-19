@@ -135,14 +135,21 @@ export function readManifestFacts(root: string): ManifestFacts {
   const runner = detectRunner(root, manifest);
   pushUnique(facts.packageManagers, runner);
   const scripts = manifest.scripts ?? {};
+  const typecheckName = scripts.typecheck
+    ? "typecheck"
+    : scripts["type-check"]
+      ? "type-check"
+      : scripts.tsc
+        ? "tsc"
+        : undefined;
   const declared: [CommandName, string | undefined][] = [
-    ["build", scripts.build],
-    ["test", scripts.test],
-    ["lint", scripts.lint],
-    ["typecheck", scripts.typecheck ?? scripts["type-check"] ?? scripts.tsc],
+    ["build", scripts.build ? "build" : undefined],
+    ["test", scripts.test ? "test" : undefined],
+    ["lint", scripts.lint ? "lint" : undefined],
+    ["typecheck", typecheckName],
   ];
-  for (const [name, script] of declared)
-    if (script && !facts.commands[name]) facts.commands[name] = qualify(runner, script);
+  for (const [name, scriptName] of declared)
+    if (scriptName && !facts.commands[name]) facts.commands[name] = qualify(runner, scriptName);
   for (const name of Object.keys({ ...manifest.dependencies, ...manifest.devDependencies })) {
     if (FRONTEND_PACKAGES.has(name)) facts.hasFrontend = true;
     else if (BACKEND_PACKAGES.has(name)) facts.hasBackend = true;

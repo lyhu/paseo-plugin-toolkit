@@ -72,7 +72,7 @@ describe("revisioned JSON store", () => {
     writeFileSync(filename, "not json");
     expect(() => store.read()).toThrow("unreadable");
   });
-  it("returns cached snapshot when underlying file mtime and size are unchanged", () => {
+  it("returns an isolated clone of the cached snapshot so caller mutations cannot poison cache", () => {
     const { filename } = fixture();
     const store = createRevisionedJsonStore({
       filename,
@@ -82,7 +82,9 @@ describe("revisioned JSON store", () => {
       seed: true,
     });
     const first = store.read();
+    first.value = "mutated";
     const second = store.read();
-    expect(first).toBe(second);
+    expect(second).toEqual({ revision: 0, value: "default" });
+    expect(first).not.toBe(second);
   });
 });

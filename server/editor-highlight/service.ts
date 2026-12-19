@@ -47,7 +47,11 @@ function replaceFile(filename: string, expected: string, next: string) {
       throw new Error("Paseo 文件已变化，已取消修改，请重新检测。");
     renameSync(temporary, filename);
   } finally {
-    if (existsSync(temporary)) unlinkSync(temporary);
+    try {
+      if (existsSync(temporary)) unlinkSync(temporary);
+    } catch {
+      // 清理临时文件失败时不掩盖原始异常。
+    }
   }
 }
 
@@ -120,6 +124,9 @@ export function createHighlightService({
   function read(): HighlightState {
     try {
       const { state } = inspect();
+      if (lastVersion && state.version && state.version !== lastVersion) {
+        lastError = null;
+      }
       return lastError ? { ...state, status: "error", error: lastError } : state;
     } catch (error) {
       return failure(error);

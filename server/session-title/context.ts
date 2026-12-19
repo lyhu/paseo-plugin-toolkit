@@ -13,10 +13,14 @@ function sample(messages: HistoryMessage[]): HistoryMessage[] {
 }
 
 function excerpt(text: string, limit: number): string {
+  if (limit <= 0) return "";
   if (text.length <= limit) return text;
   const marker = "\n[…省略中间内容…]\n";
-  const head = Math.ceil((limit - marker.length) * 0.65);
-  return text.slice(0, head) + marker + text.slice(-(limit - marker.length - head));
+  if (limit <= marker.length) return text.slice(0, limit);
+  const budget = limit - marker.length;
+  const head = Math.ceil(budget * 0.65);
+  const tail = budget - head;
+  return tail > 0 ? text.slice(0, head) + marker + text.slice(-tail) : text.slice(0, head) + marker;
 }
 
 /** Bounded evidence for naming, not a full archival summary. Never mutates the history. */
@@ -42,11 +46,12 @@ export function titleContext(messages: HistoryMessage[], reserve = 0) {
   const selected = users.length
     ? [...sample(users), ...assistants.slice(-2)].sort((a, b) => a.seq - b.seq)
     : sample(assistants);
+  let pool = [...selected];
   let limit = 600;
   let context;
-  do {
+  for (;;) {
     context = build(
-      selected.map(({ role, text, seq }) => ({
+      pool.map(({ role, text, seq }) => ({
         role,
         seq,
         text: excerpt(text, role === "user" ? limit : Math.min(limit, 400)),
@@ -54,7 +59,23 @@ export function titleContext(messages: HistoryMessage[], reserve = 0) {
       "user-focused",
     );
     // Budget the serialized evidence too: quotes, newlines and control characters expand in JSON.
-    limit = Math.floor(limit / 2);
-  } while (JSON.stringify(context).length > CONTEXT_LIMIT - reserve);
+    if (JSON.stringify(context).length <= CONTEXT_LIMIT - reserve) break;
+    if (limit > 16) {
+      limit = Math.max(16, Math.floor(limit / 2));
+    } else if (pool.length > 1) {
+      // 消息条数过多且单条已很短时，保留首尾并逐步裁剪中间消息以确保循环收敛。
+      const keep = Math.max(1, Math.floor(pool.length / 2));
+      const headCount = Math.ceil(keep / 2);
+      const tailCount = keep - headCount;
+      pool =
+        tailCount > 0
+          ? [...pool.slice(0, headCount), ...pool.slice(-tailCount)]
+          : pool.slice(0, headCount);
+    } else if (limit > 0) {
+      limit = Math.floor(limit / 2);
+    } else {
+      break;
+    }
+  }
   return context;
 }

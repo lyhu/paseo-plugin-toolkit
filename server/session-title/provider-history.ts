@@ -99,8 +99,11 @@ function safePath(root: string, path: string) {
   if (lstatSync(root).isSymbolicLink()) throw new Error("历史目录是符号链接，已停止删除。");
   for (const part of rel.split(/[\\/]/)) {
     current = join(current, part);
-    if (existsSync(current) && lstatSync(current).isSymbolicLink())
-      throw new Error("历史文件是符号链接，已停止删除。");
+    try {
+      if (lstatSync(current).isSymbolicLink()) throw new Error("历史文件是符号链接，已停止删除。");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") throw error;
+    }
   }
   return path;
 }
@@ -159,6 +162,7 @@ export function codexHistory(env: NodeJS.ProcessEnv) {
   };
   child.on("error", fail);
   child.on("exit", fail);
+  child.stdin.on("error", fail);
   lines.on("line", (line) => {
     try {
       const message = JSON.parse(line);
@@ -210,7 +214,9 @@ export function codexHistory(env: NodeJS.ProcessEnv) {
         clientInfo: { name: "toolkit-session-delete", version: "1" },
         capabilities: { experimentalApi: true },
       });
-      child.stdin.write(JSON.stringify({ method: "initialized", params: {} }) + "\n");
+      child.stdin.write(JSON.stringify({ method: "initialized", params: {} }) + "\n", (error) => {
+        if (error) fail();
+      });
     },
     close() {
       if (closed) return;
@@ -218,6 +224,11 @@ export function codexHistory(env: NodeJS.ProcessEnv) {
       lines.close();
       child.stdin.end();
       child.kill();
+      const killTimer = setTimeout(() => {
+        if (!child.killed && child.exitCode === null) child.kill("SIGKILL");
+      }, 2000);
+      killTimer.unref?.();
+      child.once("exit", () => clearTimeout(killTimer));
       fail();
     },
   };

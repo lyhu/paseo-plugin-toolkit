@@ -1,8 +1,11 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { EnvironmentProfile, ProjectKind } from "../../../shared/chat-view/enhance";
 import { readManifestFacts, readPackageManifest, type ManifestFacts } from "./manifest";
+
+const execFileAsync = promisify(execFile);
 
 /**
  * Read-only evidence collection. Every value answers "what did I actually read"; the project kind
@@ -16,7 +19,7 @@ const MONOREPO_MARKERS = ["pnpm-workspace.yaml", "lerna.json", "nx.json", "turbo
 const SOURCE_DIRECTORIES = ["src", "app", "packages", "lib"];
 const TEST_DIRECTORIES = new Set(["__tests__", "test", "tests", "spec"]);
 
-export function collectEnvironmentProfile(root: string): EnvironmentProfile {
+export async function collectEnvironmentProfile(root: string): Promise<EnvironmentProfile> {
   const profile: EnvironmentProfile = {
     root,
     projectKind: "unknown",
@@ -38,7 +41,7 @@ export function collectEnvironmentProfile(root: string): EnvironmentProfile {
     profile.conventions = facts.conventions;
     profile.constraints = facts.constraints;
     profile.projectKind = detectKind(root, facts);
-    profile.hotspots = collectHotspots(root);
+    profile.hotspots = await collectHotspots(root);
     profile.references = readReferences(root);
     if (safeEntries(root).some((entry) => entry.isDirectory() && TEST_DIRECTORIES.has(entry.name)))
       profile.conventions.push("\u6d4b\u8bd5\u4e0e\u6e90\u7801\u540c\u76ee\u5f55\u5e76\u7f6e");
@@ -65,8 +68,8 @@ function detectKind(root: string, facts: ManifestFacts): ProjectKind {
   return "unknown";
 }
 
-function collectHotspots(root: string): EnvironmentProfile["hotspots"] {
-  const changed = readChangedFiles(root);
+async function collectHotspots(root: string): Promise<EnvironmentProfile["hotspots"]> {
+  const changed = await readChangedFiles(root);
   if (changed.length)
     return changed.map((path) => ({ path, reason: "\u5de5\u4f5c\u533a\u5df2\u6539\u52a8" }));
   return safeEntries(root)
@@ -76,15 +79,16 @@ function collectHotspots(root: string): EnvironmentProfile["hotspots"] {
 }
 
 /** Git is consulted only for a worktree view; any failure leaves the profile without hotspots. */
-function readChangedFiles(root: string): string[] {
+async function readChangedFiles(root: string): Promise<string[]> {
   if (!existsSync(join(root, ".git"))) return [];
   try {
-    return execFileSync("git", ["status", "--porcelain"], {
+    const { stdout } = await execFileAsync("git", ["status", "--porcelain"], {
       cwd: root,
       encoding: "utf8",
       timeout: GIT_TIMEOUT_MS,
-      stdio: ["ignore", "pipe", "ignore"],
-    })
+      maxBuffer: 2 * 1024 * 1024,
+    });
+    return stdout
       .split("\n")
       .map((line) => line.slice(3).trim())
       .filter((line) => line.length > 0)

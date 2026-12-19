@@ -83,11 +83,19 @@ export function createTitleStore(home = paseoHome()) {
     },
     list() {
       if (!existsSync(directory)) return [];
-      return readdirSync(directory)
-        .filter((name) => /^[a-f0-9]{64}\.json$/.test(name))
-        .map((name) =>
-          compatible(stateSchema.parse(JSON.parse(readFileSync(join(directory, name), "utf8")))),
-        );
+      const states: TitleState[] = [];
+      for (const name of readdirSync(directory).filter((name) =>
+        /^[a-f0-9]{64}\.json$/.test(name),
+      )) {
+        try {
+          states.push(
+            compatible(stateSchema.parse(JSON.parse(readFileSync(join(directory, name), "utf8")))),
+          );
+        } catch (error) {
+          console.warn(`[toolkit] 跳过损坏的会话标题状态文件 ${name}:`, error);
+        }
+      }
+      return states;
     },
     read: (id: string) => compatible(store(id).read()),
     update(id: string, change: (state: TitleState) => TitleState) {

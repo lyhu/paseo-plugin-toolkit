@@ -30,11 +30,25 @@ function hash(workspaceId: string) {
 function publicModel(model: ModelConnection) {
   return { baseUrl: model.baseUrl, model: model.model, hasKey: Boolean(model.apiKey) };
 }
+function sameBaseUrlOrigin(a: string, b: string): boolean {
+  const left = a.trim();
+  const right = b.trim();
+  if (!left || !right) return false;
+  try {
+    return new URL(left).origin === new URL(right).origin;
+  } catch {
+    return false;
+  }
+}
 function legacyDisplayValues(home: string) {
   const path = join(home, "plugin-settings", "chat-view", "display.json");
-  return existsSync(path)
-    ? legacyEnvelope.parse(JSON.parse(readFileSync(path, "utf8"))).values
-    : {};
+  if (!existsSync(path)) return {};
+  try {
+    return legacyEnvelope.parse(JSON.parse(readFileSync(path, "utf8"))).values;
+  } catch (error) {
+    console.warn("[toolkit] 跳过损坏的旧版 display.json 迁移文件:", error);
+    return {};
+  }
 }
 /**
  * Reads credentials that older versions stored in display settings and question documents, then
@@ -56,10 +70,14 @@ export function migrateLegacyModelSettings(home = paseoHome()) {
     for (const name of readdirSync(directory)
       .filter((name) => /^[a-f0-9]{64}\.json$/.test(name))
       .sort()) {
-      const raw = z
-        .object({ model: connectionSchema.optional() })
-        .parse(JSON.parse(readFileSync(join(directory, name), "utf8")));
-      if (raw.model?.baseUrl && raw.model.model) configured[name.slice(0, -5)] = raw.model;
+      try {
+        const raw = z
+          .object({ model: connectionSchema.optional() })
+          .parse(JSON.parse(readFileSync(join(directory, name), "utf8")));
+        if (raw.model?.baseUrl && raw.model.model) configured[name.slice(0, -5)] = raw.model;
+      } catch (error) {
+        console.warn(`[toolkit] 跳过损坏的旧版 quick-questions 文件 ${name}:`, error);
+      }
     }
   const defaultModel =
     oldEnhance.success && oldEnhance.data.baseUrl && oldEnhance.data.model
@@ -101,7 +119,7 @@ export function createModelStore(home = paseoHome()) {
       throw new LocalizedError("models.error.workspaceRequired");
     return scope === "workspace" ? resolve(workspaceId) : read().defaultModel;
   }
-  /** Merges an unsaved draft with the stored credential it inherits, if the draft omits one. */
+  /** Merges an unsaved draft with the stored credential it inherits, if the draft keeps the same origin. */
   function resolveDraft(input: {
     scope: ModelScope;
     workspaceId?: string;
@@ -111,10 +129,12 @@ export function createModelStore(home = paseoHome()) {
     model?: string;
   }): ModelConnection {
     const stored = target(input.scope, input.workspaceId);
+    const baseUrl = input.baseUrl.trim();
+    const inheritedKey = sameBaseUrlOrigin(baseUrl, stored.baseUrl) ? stored.apiKey : "";
     return {
-      baseUrl: input.baseUrl.trim(),
+      baseUrl,
       model: input.model?.trim() ?? "",
-      apiKey: input.clearKey ? "" : input.apiKey.trim() || stored.apiKey,
+      apiKey: input.clearKey ? "" : input.apiKey.trim() || inheritedKey,
     };
   }
   function publicState(workspaceId?: string): ModelState {

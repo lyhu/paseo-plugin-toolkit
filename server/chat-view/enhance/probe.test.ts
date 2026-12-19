@@ -21,14 +21,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("reports unknown for an empty directory instead of throwing", () => {
-  const profile = collectEnvironmentProfile(mkdtempSync(join(tmpdir(), "chat-view-probe-")));
+it("reports unknown for an empty directory instead of throwing", async () => {
+  const profile = await collectEnvironmentProfile(mkdtempSync(join(tmpdir(), "chat-view-probe-")));
   roots.push(profile.root);
   expect(profile).toMatchObject({ projectKind: "unknown", languages: [], frameworks: [] });
   expect(profile.references).toEqual([]);
 });
 
-it("reads commands, frameworks and constraints from a node workspace", () => {
+it("reads commands, frameworks and constraints from a node workspace", async () => {
   const root = fixture({
     "package.json": JSON.stringify({
       name: "web",
@@ -42,13 +42,13 @@ it("reads commands, frameworks and constraints from a node workspace", () => {
     "tsconfig.json": '{ "compilerOptions": { "strict": true } }',
     "README.md": "# web\n\n\u4f7f\u7528 pnpm\u3002",
   });
-  const profile = collectEnvironmentProfile(root);
+  const profile = await collectEnvironmentProfile(root);
   expect(profile.projectKind).toBe("monorepo");
   expect(profile.frameworks).toEqual(["react"]);
   expect(profile.commands).toMatchObject({
-    build: "pnpm vite build",
-    test: "pnpm vitest run",
-    lint: "pnpm oxlint .",
+    build: "pnpm build",
+    test: "pnpm test",
+    lint: "pnpm lint",
   });
   expect(profile.commands.typecheck).toBeUndefined();
   expect(profile.constraints).toContain("Node \u7248\u672c\u7ea6\u675f\uff1a>=20");
@@ -59,30 +59,30 @@ it("reads commands, frameworks and constraints from a node workspace", () => {
   expect(profile.hotspots.map((entry) => entry.path)).toContain("src");
 });
 
-it("falls back to toolchain-guaranteed commands for rust and go", () => {
+it("falls back to toolchain-guaranteed commands for rust and go", async () => {
   const rust = fixture({ "Cargo.toml": '[package]\nname = "core"\n' });
-  expect(collectEnvironmentProfile(rust).commands).toMatchObject({
+  expect((await collectEnvironmentProfile(rust)).commands).toMatchObject({
     build: "cargo build",
     test: "cargo test",
   });
   const go = fixture({ "go.mod": "module example.com/core\n\ngo 1.22\n" });
-  expect(collectEnvironmentProfile(go)).toMatchObject({
+  expect(await collectEnvironmentProfile(go)).toMatchObject({
     languages: ["go"],
     commands: { build: "go build ./...", test: "go test ./..." },
   });
 });
 
-it("classifies a library, a cli and a docs-only repository", () => {
+it("classifies a library, a cli and a docs-only repository", async () => {
   const library = fixture({
     "package.json": JSON.stringify({ name: "kit", exports: { "./x": "./x.js" } }),
   });
-  expect(collectEnvironmentProfile(library).projectKind).toBe("library");
+  expect((await collectEnvironmentProfile(library)).projectKind).toBe("library");
   const cli = fixture({
     "package.json": JSON.stringify({ name: "tool", bin: { tool: "./bin.js" } }),
   });
-  expect(collectEnvironmentProfile(cli).projectKind).toBe("cli");
+  expect((await collectEnvironmentProfile(cli)).projectKind).toBe("cli");
   const docs = fixture({ "README.md": "# a", "AGENTS.md": "# b", "CLAUDE.md": "# c" });
-  expect(collectEnvironmentProfile(docs).projectKind).toBe("docs");
+  expect((await collectEnvironmentProfile(docs)).projectKind).toBe("docs");
 });
 
 it("uses the shared endpoint, configured model and optional credentials", async () => {

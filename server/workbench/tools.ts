@@ -65,14 +65,19 @@ export function createWorkbenchTools(operations: OperationStore) {
       void server.close();
     });
     try {
-      let body = "";
+      const chunks: Buffer[] = [];
+      let total = 0;
       for await (const chunk of request) {
-        body += chunk;
-        if (Buffer.byteLength(body) > 128_000) {
+        const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        total += buffer.length;
+        if (total > 128_000) {
           response.writeHead(413).end();
+          request.destroy();
           return;
         }
+        chunks.push(buffer);
       }
+      const body = Buffer.concat(chunks).toString("utf8");
       await server.connect(transport);
       await transport.handleRequest(request, response, JSON.parse(body));
     } catch {
@@ -82,11 +87,18 @@ export function createWorkbenchTools(operations: OperationStore) {
   let listening: Promise<string> | undefined;
   function listen() {
     return (listening ??= new Promise<string>((resolve, reject) => {
-      http.once("error", reject);
+      const onError = (error: Error) => {
+        listening = undefined;
+        reject(error);
+      };
+      http.once("error", onError);
       http.listen(0, "127.0.0.1", () => {
+        http.off("error", onError);
         const address = http.address();
-        if (!address || typeof address === "string")
+        if (!address || typeof address === "string") {
+          listening = undefined;
           return reject(new Error("无法启动 Workbench 工具"));
+        }
         resolve(`http://127.0.0.1:${address.port}/mcp`);
       });
     }));
@@ -108,7 +120,10 @@ export function createWorkbenchTools(operations: OperationStore) {
     async close() {
       sessions.clear();
       await Promise.all([...active].map((server) => server.close()));
-      if (http.listening) await new Promise<void>((resolve) => http.close(() => resolve()));
+      if (http.listening) {
+        http.closeAllConnections?.();
+        await new Promise<void>((resolve) => http.close(() => resolve()));
+      }
     },
   };
 }

@@ -63,3 +63,11 @@ it("handles assistant-only history with a bounded sample", () => {
   expect(context.messages).toHaveLength(16);
   expect(JSON.stringify(context).length).toBeLessThanOrEqual(10000);
 });
+
+it("always terminates under extreme reserve budget and escaped long messages", () => {
+  const messages = conversation(50, '\n\t"\\长消息'.repeat(300));
+  const context = titleContext(messages, 9800);
+  expect(context.mode).toBe("user-focused");
+  expect(context.messages.length).toBeLessThanOrEqual(18);
+  expect(context.messages.every((message) => !message.text.includes("undefined"))).toBe(true);
+});

@@ -4,8 +4,8 @@ import {
   mkdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   statSync,
-  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname } from "node:path";
@@ -26,7 +26,11 @@ export function writePrivateJsonFile(filename: string, value: unknown): void {
     renameSync(temporary, filename);
     chmodSync(filename, 0o600);
   } finally {
-    if (existsSync(temporary)) unlinkSync(temporary);
+    try {
+      rmSync(temporary, { force: true });
+    } catch {
+      // 清理临时文件失败时不覆盖原始写入异常。
+    }
   }
 }
 
@@ -44,7 +48,11 @@ export function createRevisionedJsonStore<T extends { revision: number }>(option
   seed?: boolean;
 }): RevisionedJsonStore<T> {
   const { filename, schema, create, concurrencyError, readError, seed = false } = options;
-  let cached: { mtimeMs: number; size: number; value: T } | null = null;
+  let cached: { stamp: string; value: T } | null = null;
+  const statStamp = () => {
+    const stat = statSync(filename, { bigint: true });
+    return `${stat.ino}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.size}`;
+  };
 
   function read(): T {
     if (!existsSync(filename)) {
@@ -53,8 +61,7 @@ export function createRevisionedJsonStore<T extends { revision: number }>(option
       if (seed) {
         writePrivateJsonFile(filename, initial);
         try {
-          const stat = statSync(filename);
-          cached = { mtimeMs: stat.mtimeMs, size: stat.size, value: initial };
+          cached = { stamp: statStamp(), value: structuredClone(initial) };
         } catch {
           // ignore stat failure
         }
@@ -62,12 +69,12 @@ export function createRevisionedJsonStore<T extends { revision: number }>(option
       return initial;
     }
     try {
-      const stat = statSync(filename);
-      if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-        return cached.value;
+      const stamp = statStamp();
+      if (cached && cached.stamp === stamp) {
+        return structuredClone(cached.value);
       }
       const parsed = schema.parse(JSON.parse(readFileSync(filename, "utf8")));
-      cached = { mtimeMs: stat.mtimeMs, size: stat.size, value: parsed };
+      cached = { stamp, value: structuredClone(parsed) };
       return parsed;
     } catch (error) {
       cached = null;
@@ -83,8 +90,7 @@ export function createRevisionedJsonStore<T extends { revision: number }>(option
     next.revision = current.revision + 1;
     writePrivateJsonFile(filename, next);
     try {
-      const stat = statSync(filename);
-      cached = { mtimeMs: stat.mtimeMs, size: stat.size, value: next };
+      cached = { stamp: statStamp(), value: structuredClone(next) };
     } catch {
       cached = null;
     }

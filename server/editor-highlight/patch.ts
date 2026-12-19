@@ -39,7 +39,9 @@ export function patchBundle(source: string): string {
   const codeMirror = /([$\w]+)\.StreamLanguage\.define\(/.exec(module)?.[1];
   const lookupStart = moduleStart + module.indexOf(`function ${lookup}(`);
   const signature =
-    lookupStart > moduleStart ? /^function [$\w]+\(([$\w]+)\)\{/.exec(source.slice(lookupStart)) : null;
+    lookupStart > moduleStart
+      ? /^function [$\w]+\(([$\w]+)\)\{/.exec(source.slice(lookupStart))
+      : null;
   const body = signature ? source.slice(lookupStart, lookupStart + 600) : "";
   if (
     !table ||
@@ -54,13 +56,11 @@ export function patchBundle(source: string): string {
   const replacement = `${patchStart}
 var __toolkitEditorHighlight=(function(){${payload}
 return ToolkitEditorHighlight.createLanguages(${codeMirror}.StreamLanguage)})();
-Object.assign(${table},__toolkitEditorHighlight.languages);
+for(var __toolkitKey in __toolkitEditorHighlight.languages){if(!(__toolkitKey in ${table}))${table}[__toolkitKey]=__toolkitEditorHighlight.languages[__toolkitKey];}
 ${hook}${patchEnd}`;
   const originalHook = `function ${lookup}(${signature[1]}){`;
   const result =
-    source.slice(0, lookupStart) +
-    replacement +
-    source.slice(lookupStart + originalHook.length);
+    source.slice(0, lookupStart) + replacement + source.slice(lookupStart + originalHook.length);
   new Script(result, { filename: "paseo-highlight-patched.js" });
   return result;
 }

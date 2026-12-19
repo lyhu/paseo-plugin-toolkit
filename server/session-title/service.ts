@@ -51,7 +51,7 @@ export function createTitleService(options: {
   client?: (workspaceId: string | null) => ChatClient;
   onFailure?: (failure: TitleFailureEvent) => void;
 }) {
-  const tasks = new Map<string, { controller: AbortController; done: Promise<void> }>();
+  const tasks = new Map<string, { controllers: Set<AbortController>; done: Promise<void> }>();
   const jobs = new Map<string, TitleJob>();
   const versions = new Map<string, number>();
   const recovering = new Set<string>();
@@ -105,14 +105,18 @@ export function createTitleService(options: {
       trace: input.trace,
     };
   }
+  const MAX_STORED_JOBS = 50;
   function saveJob(id: string, job: TitleJob) {
-    options.store.update(id, (state) => ({
-      ...state,
-      agentId: id,
-      jobs: state.jobs.some((entry) => entry.id === job.id)
+    options.store.update(id, (state) => {
+      const nextJobs = state.jobs.some((entry) => entry.id === job.id)
         ? state.jobs.map((entry) => (entry.id === job.id ? job : entry))
-        : [...state.jobs, job],
-    }));
+        : [...state.jobs, job];
+      return {
+        ...state,
+        agentId: id,
+        jobs: nextJobs.length > MAX_STORED_JOBS ? nextJobs.slice(-MAX_STORED_JOBS) : nextJobs,
+      };
+    });
   }
   function newJob(id: string, source: TitleJob["source"]): TitleJob {
     const job: TitleJob = {
@@ -132,7 +136,8 @@ export function createTitleService(options: {
   const invalidate = (id: string) => {
     if (blocked.has(id)) return;
     versions.set(id, (versions.get(id) ?? 0) + 1);
-    tasks.get(id)?.controller.abort();
+    const active = tasks.get(id);
+    if (active) for (const controller of active.controllers) controller.abort();
     const job = jobs.get(id) ?? options.store.read(id).jobs.at(-1);
     if (job && working(job)) {
       job.phase = "canceled";
@@ -181,8 +186,11 @@ export function createTitleService(options: {
   };
   function enqueue(id: string, work: (signal: AbortSignal, version: number) => Promise<void>) {
     if (blocked.has(id)) throw new TitleFailureError("session.deleting", TITLE_MESSAGES.deleting);
-    const prior = tasks.get(id)?.done;
+    const current = tasks.get(id);
+    const prior = current?.done;
+    const controllers = current?.controllers ?? new Set<AbortController>();
     const controller = new AbortController();
+    controllers.add(controller);
     const version = versions.get(id) ?? 0;
     const done = Promise.resolve(prior)
       .catch(() => {})
@@ -191,9 +199,11 @@ export function createTitleService(options: {
         await work(controller.signal, version);
       })
       .finally(() => {
-        if (tasks.get(id)?.controller === controller) tasks.delete(id);
+        controllers.delete(controller);
+        const latest = tasks.get(id);
+        if (latest && latest.controllers.size === 0 && latest.done === done) tasks.delete(id);
       });
-    tasks.set(id, { controller, done });
+    tasks.set(id, { controllers, done });
     return done;
   }
   type Expected = {
@@ -610,6 +620,7 @@ export function createTitleService(options: {
     },
     forget(id: string) {
       jobs.delete(id);
+      versions.delete(id);
       options.store.remove(id);
       // Keep the process-local fence against late lifecycle events after deletion.
     },
@@ -925,7 +936,15 @@ export function createTitleService(options: {
       let resumed = 0;
       for (const state of options.store.list()) {
         const id = state.agentId;
-        if (!id || !state.archiveRequest || tasks.has(id) || recovering.has(id)) continue;
+        if (
+          !id ||
+          !state.archiveRequest ||
+          blocked.has(id) ||
+          state.deleting ||
+          tasks.has(id) ||
+          recovering.has(id)
+        )
+          continue;
         const job = state.jobs.find((entry) => entry.id === state.archiveRequest!.jobId);
         if (!job) continue;
         recovering.add(id);
@@ -971,6 +990,7 @@ export function createTitleService(options: {
       return { resumed };
     },
     cancel(id: string, jobId?: string) {
+      if (blocked.has(id)) return false;
       const state = options.store.read(id);
       const current = jobs.get(id) ?? state.jobs.at(-1);
       // Failed client submission may only abandon its own not-yet-archived intent.
@@ -1009,7 +1029,9 @@ export function createTitleService(options: {
     },
     async dispose() {
       disposed = true;
-      for (const task of tasks.values()) task.controller.abort();
+      for (const task of tasks.values()) {
+        for (const controller of task.controllers) controller.abort();
+      }
       await Promise.allSettled([...tasks.values()].map((task) => task.done));
     },
     async settled(id: string) {

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, mkdirSync, renameSync } from "node:fs";
 import { isAbsolute, win32 } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { PaseoApi } from "@getpaseo/client";
@@ -11,9 +11,21 @@ import {
 import { writePrivateJsonFile } from "../storage/revisioned-json";
 
 export function createOperationStore(filename: string) {
-  const plans: CreationPlan[] = existsSync(filename)
-    ? creationPlanSchema.array().parse(JSON.parse(readFileSync(filename, "utf8")))
-    : [];
+  let plans: CreationPlan[] = [];
+  if (existsSync(filename)) {
+    try {
+      plans = creationPlanSchema.array().parse(JSON.parse(readFileSync(filename, "utf8")));
+    } catch (error) {
+      const backup = `${filename}.corrupt.${Date.now()}.json`;
+      console.warn(`[toolkit] 创建计划文件损坏，已备份至 ${backup}:`, error);
+      try {
+        renameSync(filename, backup);
+      } catch {
+        // 备份失败仍降级为空列表，避免阻断插件启动。
+      }
+      plans = [];
+    }
+  }
   const persist = () => writePrivateJsonFile(filename, plans);
   for (const plan of plans)
     if (plan.status === "executing") {
@@ -93,10 +105,13 @@ export function createOperationStore(filename: string) {
           workspace = target.workspaces.ref(payload.workspaceId!);
           if (!(await workspace.refresh())) throw new Error("目标工作区不存在");
         } else {
-          if (payload.kind === "project" && target === paseo && !existsSync(payload.path!)) {
-            mkdirSync(payload.path!, { mode: 0o700 });
-            plan.result = { serverId: payload.serverId, path: payload.path };
-            change(plan);
+          if (payload.kind === "project" && target === paseo) {
+            if (!isAbsolute(payload.path!)) throw new Error("目录必须使用当前主机的绝对路径");
+            if (!existsSync(payload.path!)) {
+              mkdirSync(payload.path!, { mode: 0o700 });
+              plan.result = { serverId: payload.serverId, path: payload.path };
+              change(plan);
+            }
           }
           mutationStarted = true;
           workspace = await target.workspaces.create({
@@ -163,7 +178,13 @@ export function createOperationStore(filename: string) {
             ? "unknown"
             : "failed";
       } finally {
-        if (target && target !== paseo) target.dispose();
+        if (target && target !== paseo) {
+          try {
+            await target.dispose();
+          } catch {
+            // 释放远端连接失败时不覆盖主流程结果。
+          }
+        }
       }
       return change(plan);
     },

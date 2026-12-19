@@ -1033,3 +1033,22 @@ it.each([1, 20])("limits automatic work to %i turns with no duplicate writes", a
   expect(f.complete).toHaveBeenCalledTimes(limit);
   expect(f.rename).toHaveBeenCalledOnce();
 });
+it("refuses cancel after a session is blocked and deleted so no zombie state is recreated", async () => {
+  const f = fixture();
+  await f.service.block("del-1");
+  f.service.forget("del-1");
+  expect(f.service.cancel("del-1")).toBe(false);
+  expect(f.store.list().some((state) => state.agentId === "del-1")).toBe(false);
+});
+it("skips corrupted session title JSON files in store.list", async () => {
+  const f = fixture();
+  f.store.update("healthy", (state) => ({ ...state, agentId: "healthy" }));
+  const { writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const badName = `${"a".repeat(64)}.json`;
+  writeFileSync(join(f.home, "toolkit", "session-title", badName), "{broken json", "utf8");
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const listed = f.store.list();
+  warn.mockRestore();
+  expect(listed.some((state) => state.agentId === "healthy")).toBe(true);
+});
