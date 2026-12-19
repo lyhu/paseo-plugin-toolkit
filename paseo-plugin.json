@@ -5,12 +5,5 @@
   "requirements": {
     "paseo": ">=0.18.0"
   },
-  "build": [
-    [
-      "npm",
-      "ci",
-      "--omit=dev",
-      "--ignore-scripts"
-    ]
-  ]
+  "build": [["npm", "ci", "--omit=dev", "--ignore-scripts"]]
 }

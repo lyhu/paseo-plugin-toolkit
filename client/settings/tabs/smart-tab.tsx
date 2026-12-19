@@ -159,10 +159,20 @@ export function SmartTab({
             </Text>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <Text style={{ fontSize: 13, fontWeight: "500", color: theme.colors.accent ?? theme.colors.foreground }}>
+            <Text
+              style={{
+                fontSize: 13,
+                fontWeight: "500",
+                color: theme.colors.accent ?? theme.colors.foreground,
+              }}
+            >
               {tr("AI 模型配置")}
             </Text>
-            <Icon name="ArrowRight" size={14} color={theme.colors.accent ?? theme.colors.foreground} />
+            <Icon
+              name="ArrowRight"
+              size={14}
+              color={theme.colors.accent ?? theme.colors.foreground}
+            />
           </View>
         </Pressable>
       </SettingsSection>

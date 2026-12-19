@@ -258,7 +258,9 @@ describe("colorful activity presentation", () => {
       code: "console.log('hi');",
       language: "javascript",
     });
-    expect(extractCodeInput("mcp__plugin__mcpscript", JSON.stringify({ code: "const x = 1;" }))).toEqual({
+    expect(
+      extractCodeInput("mcp__plugin__mcpscript", JSON.stringify({ code: "const x = 1;" })),
+    ).toEqual({
       code: "const x = 1;",
       language: "javascript",
     });

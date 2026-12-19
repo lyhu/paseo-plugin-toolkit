@@ -9,10 +9,7 @@ interface ScopeBadgeProps {
   theme: PluginSurfaceProps["theme"];
 }
 
-const scopeConfig: Record<
-  SettingsScope,
-  { label: string; bgLight: string; textLight: string }
-> = {
+const scopeConfig: Record<SettingsScope, { label: string; bgLight: string; textLight: string }> = {
   host: {
     label: "Host",
     bgLight: "rgba(59, 130, 246, 0.12)",

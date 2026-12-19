@@ -26,15 +26,7 @@ export const diffStatsSchema = z.object({
 });
 
 export const toolCallPresentationSchema = z.object({
-  category: z.enum([
-    "shell",
-    "file",
-    "search",
-    "agent",
-    "plan",
-    "communication",
-    "unknown",
-  ]),
+  category: z.enum(["shell", "file", "search", "agent", "plan", "communication", "unknown"]),
   icon: z.string(),
   label: z.string(),
   summary: z.string().optional(),

@@ -70,7 +70,8 @@ export function resetTurnIndex(): void {
 
 export const transformReasoning: ReasoningTransformer = ({ item, phase }) => {
   const rawTs =
-    (item as { timestamp?: number | string | Date; createdAt?: number | string | Date }).timestamp ??
+    (item as { timestamp?: number | string | Date; createdAt?: number | string | Date })
+      .timestamp ??
     (item as { timestamp?: number | string | Date; createdAt?: number | string | Date }).createdAt;
   const ts =
     typeof rawTs === "number"
@@ -129,8 +130,10 @@ export const transformToolCall: ToolCallTransformer = ({ item }) => {
   }
 
   const rawTs =
-    (item as { timestamp?: number | string | Date; createdAt?: number | string | Date }).timestamp ??
-    (item as { timestamp?: number | string | Date; createdAt?: number | string | Date }).createdAt ??
+    (item as { timestamp?: number | string | Date; createdAt?: number | string | Date })
+      .timestamp ??
+    (item as { timestamp?: number | string | Date; createdAt?: number | string | Date })
+      .createdAt ??
     (item.metadata as { timestamp?: number | string | Date } | undefined)?.timestamp;
   const ts =
     typeof rawTs === "number"

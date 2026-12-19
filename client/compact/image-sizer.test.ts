@@ -327,10 +327,11 @@ describe("natural image sizer", () => {
     expect(appendedElements[0].getAttribute("data-plugin")).toBe("colorful-image-sizer");
     expect(appendedElements[0].textContent).toContain(':has(> [role="img"])');
     expect(appendedElements[0].textContent).toContain('[role="button"]:has([role="img"])');
-    expect(appendedElements[0].textContent).toContain(':not([data-testid="attachment-lightbox"] *)');
+    expect(appendedElements[0].textContent).toContain(
+      ':not([data-testid="attachment-lightbox"] *)',
+    );
     expect(appendedElements[0].textContent).toContain(':not([role="dialog"] *)');
 
     cleanup();
   });
 });
-

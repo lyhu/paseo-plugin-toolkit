@@ -1,10 +1,4 @@
-export type SettingsTabId =
-  | "overview"
-  | "chat"
-  | "workbench"
-  | "models"
-  | "smart"
-  | "system";
+export type SettingsTabId = "overview" | "chat" | "workbench" | "models" | "smart" | "system";
 
 export type SettingsScope = "host" | "device" | "workspace" | "macos";
 

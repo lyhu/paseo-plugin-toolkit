@@ -1,0 +1,7 @@
+{
+  "ignorePatterns": [
+    "prototypes/**",
+    "server/editor-highlight/payload.generated.ts",
+    "client/project-tree/navigation.fixture.json"
+  ]
+}

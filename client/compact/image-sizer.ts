@@ -174,7 +174,9 @@ export function setupNaturalImageSizing(): () => void {
 
   try {
     if (typeof document.querySelectorAll === "function") {
-      document.querySelectorAll<HTMLImageElement>('div[role="img"] img, img').forEach(applyImageSizing);
+      document
+        .querySelectorAll<HTMLImageElement>('div[role="img"] img, img')
+        .forEach(applyImageSizing);
     }
   } catch {
     // Ignore query error in mock environments

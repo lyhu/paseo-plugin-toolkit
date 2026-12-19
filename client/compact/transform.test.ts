@@ -1,14 +1,13 @@
 import type { ToolCallDetail } from "@getpaseo/protocol/agent-types";
 import { beforeEach, describe, expect, it } from "vitest";
-import {
-  resetTurnIndex,
-  setDisplayMode,
-  transformReasoning,
-  transformToolCall,
-} from "./transform";
+import { resetTurnIndex, setDisplayMode, transformReasoning, transformToolCall } from "./transform";
 import { getTurnGroup } from "./group-store";
 
-function toolCall(detail: ToolCallDetail, status: "running" | "completed" = "completed", callId = "call-1") {
+function toolCall(
+  detail: ToolCallDetail,
+  status: "running" | "completed" = "completed",
+  callId = "call-1",
+) {
   return {
     type: "tool_call" as const,
     callId,
@@ -97,10 +96,7 @@ describe("colorful activity timeline transforms", () => {
     const result = transformToolCall({
       phase: "streaming",
       item: {
-        ...toolCall(
-          { type: "shell", command: "bun test", output: "170 pass" },
-          "running",
-        ),
+        ...toolCall({ type: "shell", command: "bun test", output: "170 pass" }, "running"),
         name: "run",
       },
     });
@@ -151,7 +147,11 @@ describe("colorful activity timeline transforms", () => {
     const t1 = transformToolCall({
       phase: "complete",
       item: {
-        ...toolCall({ type: "shell", command: "git status", output: "" }, "completed", "call-shell-1"),
+        ...toolCall(
+          { type: "shell", command: "git status", output: "" },
+          "completed",
+          "call-shell-1",
+        ),
         name: "shell",
       },
     });
@@ -160,7 +160,11 @@ describe("colorful activity timeline transforms", () => {
     const t2 = transformToolCall({
       phase: "complete",
       item: {
-        ...toolCall({ type: "shell", command: "git diff", output: "" }, "completed", "call-shell-2"),
+        ...toolCall(
+          { type: "shell", command: "git diff", output: "" },
+          "completed",
+          "call-shell-2",
+        ),
         name: "shell",
       },
     });

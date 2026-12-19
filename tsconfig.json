@@ -18,7 +18,8 @@
     "client/**/*.ts",
     "client/**/*.tsx",
     "server/**/*.ts",
-    "shared/**/*.ts"
+    "shared/**/*.ts",
+    "scripts/**/*.ts"
   ],
   "exclude": [
     "client/chat-view/**/*.test.ts",

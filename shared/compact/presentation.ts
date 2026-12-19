@@ -1,13 +1,12 @@
-import type { JsonValue, ToolCallDetail, ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
+import type {
+  JsonValue,
+  ToolCallDetail,
+  ToolCallTimelineItem,
+} from "@getpaseo/protocol/agent-types";
 import { getPaseoToolLeafName } from "@getpaseo/protocol/tool-name-normalization";
 import type { PaletteMode } from "./settings";
 import { exaToolIcon, exaToolKind, exaToolLabel, exaToolSummary } from "./exa";
-import {
-  githubToolIcon,
-  githubToolKind,
-  githubToolLabel,
-  githubToolSummary,
-} from "./github";
+import { githubToolIcon, githubToolKind, githubToolLabel, githubToolSummary } from "./github";
 
 export const TOOL_CATEGORIES = [
   "shell",
@@ -428,7 +427,8 @@ export function paseoToolSummary(toolName: string, input: unknown): string | und
     return compactText(prompt);
   }
   if (leafName === "list_models" && provider) return provider;
-  if (leafName === "speak" && stringField(input, "text")) return compactText(stringField(input, "text")!);
+  if (leafName === "speak" && stringField(input, "text"))
+    return compactText(stringField(input, "text")!);
   return undefined;
 }
 
@@ -452,7 +452,8 @@ function parseEmbeddedJson(value: string): unknown {
 export function unwrapPaseoToolOutput(value: unknown): unknown {
   const record = isRecord(value) ? value : null;
   if (!record) return value;
-  if (record.structuredContent !== undefined) return unwrapPaseoToolOutput(record.structuredContent);
+  if (record.structuredContent !== undefined)
+    return unwrapPaseoToolOutput(record.structuredContent);
   if (Array.isArray(record.content)) {
     const content = record.content.find((item) => isRecord(item) && item.type === "text");
     if (isRecord(content)) {
@@ -642,8 +643,22 @@ function splitDiffLines(text: string): { lines: string[]; hasTrailingNewline: bo
 function computeLineDiff(oldText: string, newText: string): DiffLine[] {
   if (oldText.length + newText.length > MAX_DIFF_CHARS) {
     return [
-      ...(oldText ? [{ kind: "remove" as const, text: `[Previous content: ${oldText.length.toLocaleString()} characters]` }] : []),
-      ...(newText ? [{ kind: "add" as const, text: `[Updated content: ${newText.length.toLocaleString()} characters]` }] : []),
+      ...(oldText
+        ? [
+            {
+              kind: "remove" as const,
+              text: `[Previous content: ${oldText.length.toLocaleString()} characters]`,
+            },
+          ]
+        : []),
+      ...(newText
+        ? [
+            {
+              kind: "add" as const,
+              text: `[Updated content: ${newText.length.toLocaleString()} characters]`,
+            },
+          ]
+        : []),
     ];
   }
 
@@ -755,11 +770,26 @@ export function diffStatsForDetail(detail: Extract<ToolCallDetail, { type: "edit
 }
 
 export function diffLinesForDetail(detail: Extract<ToolCallDetail, { type: "edit" }>): DiffLine[] {
-  const size = (detail.unifiedDiff?.length ?? ((detail.oldString?.length ?? 0) + (detail.newString?.length ?? 0)));
+  const size =
+    detail.unifiedDiff?.length ?? (detail.oldString?.length ?? 0) + (detail.newString?.length ?? 0);
   if (size > MAX_DIFF_CHARS) {
     return [
-      ...(detail.oldString ? [{ kind: "remove" as const, text: `[Previous content: ${detail.oldString.length.toLocaleString()} characters]` }] : []),
-      ...(detail.newString ? [{ kind: "add" as const, text: `[Updated content: ${detail.newString.length.toLocaleString()} characters]` }] : []),
+      ...(detail.oldString
+        ? [
+            {
+              kind: "remove" as const,
+              text: `[Previous content: ${detail.oldString.length.toLocaleString()} characters]`,
+            },
+          ]
+        : []),
+      ...(detail.newString
+        ? [
+            {
+              kind: "add" as const,
+              text: `[Updated content: ${detail.newString.length.toLocaleString()} characters]`,
+            },
+          ]
+        : []),
     ];
   }
 
@@ -833,7 +863,7 @@ export function resolveToolCallPresentation(
     case "edit": {
       const editSize =
         detail.unifiedDiff?.length ??
-        ((detail.oldString?.length ?? 0) + (detail.newString?.length ?? 0));
+        (detail.oldString?.length ?? 0) + (detail.newString?.length ?? 0);
       return {
         category: "file",
         icon: commonFileFields.fileIcon ?? "Pencil",
@@ -900,7 +930,8 @@ export function resolveToolCallPresentation(
       const githubKind = githubToolKind(item.name);
       if (githubKind) {
         return {
-          category: githubKind === "pull-request" || githubKind === "actions-run" ? "agent" : "search",
+          category:
+            githubKind === "pull-request" || githubKind === "actions-run" ? "agent" : "search",
           icon: githubToolIcon(githubKind),
           label: githubToolLabel(githubKind),
           summary: githubToolSummary(githubKind, detail.input),
@@ -937,8 +968,15 @@ export function resolveSubAgentActionPresentation(
   toolName: string,
   summary?: string,
 ): SubAgentActionPresentation {
-  const normalized = toolName.trim().toLowerCase().replace(/[\s.-]+/g, "_");
-  if (normalized === "read" || normalized.includes("read_file") || normalized.includes("readfile")) {
+  const normalized = toolName
+    .trim()
+    .toLowerCase()
+    .replace(/[\s.-]+/g, "_");
+  if (
+    normalized === "read" ||
+    normalized.includes("read_file") ||
+    normalized.includes("readfile")
+  ) {
     return { icon: "FileText", label: "Read File", summaryIcon: fileIconForPath(summary) };
   }
   if (
@@ -964,10 +1002,18 @@ export function resolveSubAgentActionPresentation(
   if (normalized === "edit" || normalized.includes("edit_file") || normalized.includes("patch")) {
     return { icon: "Pencil", label: "Edit File", summaryIcon: fileIconForPath(summary) };
   }
-  if (normalized === "write" || normalized.includes("write_file") || normalized.includes("writefile")) {
+  if (
+    normalized === "write" ||
+    normalized.includes("write_file") ||
+    normalized.includes("writefile")
+  ) {
     return { icon: "Pencil", label: "Write File", summaryIcon: fileIconForPath(summary) };
   }
-  if (normalized === "task" || normalized.includes("sub_agent") || normalized.includes("subagent")) {
+  if (
+    normalized === "task" ||
+    normalized.includes("sub_agent") ||
+    normalized.includes("subagent")
+  ) {
     return { icon: "Bot", label: "Agent Task" };
   }
   return { icon: "Wrench", label: toolName.trim() || "Tool" };

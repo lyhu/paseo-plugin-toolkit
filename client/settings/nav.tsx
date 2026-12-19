@@ -89,13 +89,9 @@ export function SettingsNav({
                   paddingHorizontal: 12,
                   paddingVertical: 6,
                   borderRadius: 16,
-                  backgroundColor: isActive
-                    ? theme.colors.surface2
-                    : "transparent",
+                  backgroundColor: isActive ? theme.colors.surface2 : "transparent",
                   borderWidth: StyleSheet.hairlineWidth,
-                  borderColor: isActive
-                    ? theme.colors.border
-                    : "transparent",
+                  borderColor: isActive ? theme.colors.border : "transparent",
                 }}
               >
                 <Icon
@@ -103,7 +99,7 @@ export function SettingsNav({
                   size={14}
                   color={
                     isActive
-                      ? theme.colors.accent ?? theme.colors.foreground
+                      ? (theme.colors.accent ?? theme.colors.foreground)
                       : theme.colors.foregroundMuted
                   }
                 />
@@ -111,9 +107,7 @@ export function SettingsNav({
                   style={{
                     fontSize: 13,
                     fontWeight: isActive ? "600" : "400",
-                    color: isActive
-                      ? theme.colors.foreground
-                      : theme.colors.foregroundMuted,
+                    color: isActive ? theme.colors.foreground : theme.colors.foregroundMuted,
                   }}
                 >
                   {tr(tab.labelKey)}
@@ -164,9 +158,7 @@ export function SettingsNav({
               paddingHorizontal: 10,
               paddingVertical: 8,
               borderRadius: 6,
-              backgroundColor: isActive
-                ? theme.colors.surface2
-                : "transparent",
+              backgroundColor: isActive ? theme.colors.surface2 : "transparent",
             }}
           >
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
@@ -175,7 +167,7 @@ export function SettingsNav({
                 size={16}
                 color={
                   isActive
-                    ? theme.colors.accent ?? theme.colors.foreground
+                    ? (theme.colors.accent ?? theme.colors.foreground)
                     : theme.colors.foregroundMuted
                 }
               />
@@ -184,9 +176,7 @@ export function SettingsNav({
                 style={{
                   fontSize: 13,
                   fontWeight: isActive ? "600" : "400",
-                  color: isActive
-                    ? theme.colors.foreground
-                    : theme.colors.foregroundMuted,
+                  color: isActive ? theme.colors.foreground : theme.colors.foregroundMuted,
                 }}
               >
                 {tr(tab.labelKey)}
@@ -199,7 +189,7 @@ export function SettingsNav({
                   height: 6,
                   borderRadius: 3,
                   backgroundColor: isEnabled
-                    ? theme.colors.statusSuccess ?? "#10b981"
+                    ? (theme.colors.statusSuccess ?? "#10b981")
                     : theme.colors.foregroundMuted,
                   opacity: isEnabled ? 1 : 0.4,
                   marginLeft: 6,
