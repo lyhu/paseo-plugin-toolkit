@@ -8,7 +8,6 @@ export interface Filters {
   text: string;
   hosts: string[];
   groupId: string | null;
-  favoritesOnly: boolean;
   connection: "all" | "online" | "offline";
   state: LiveState | "none" | null;
 }
@@ -41,7 +40,6 @@ export const clearFilters = (): Filters => ({
   text: "",
   hosts: [],
   groupId: null,
-  favoritesOnly: false,
   connection: "all",
   state: null,
 });
@@ -61,20 +59,14 @@ export function searchNavigation(input: SearchInput, filters: Filters): SearchOu
     hostLabel.set(host.serverId, host.label || host.serverId);
   }
 
-  const favoriteSet = new Set(preferences.favorites);
-
   // 收集每个项目所属的所有组名，以及 groupId 筛选集合
   const projectGroupNames = new Map<string, string[]>();
-  const nonFavoriteGrouped = new Set<string>();
   let allowedByGroup: Set<string> | null = null;
 
   for (const tab of preferences.tabs) {
     if (tab.id === "all") continue;
-    const members = projectsInGroup(directory.projects, preferences, tab);
+    const members = projectsInGroup(directory.projects, tab);
     const memberIds = new Set(members.map((p) => p.id));
-    if (tab.kind !== "favorites") {
-      for (const id of memberIds) nonFavoriteGrouped.add(id);
-    }
     for (const id of memberIds) {
       const list = projectGroupNames.get(id) ?? [];
       list.push(tab.name);
@@ -86,7 +78,7 @@ export function searchNavigation(input: SearchInput, filters: Filters): SearchOu
   }
   if (filters.groupId === "ungrouped") {
     allowedByGroup = new Set(
-      directory.projects.filter((p) => !nonFavoriteGrouped.has(p.id)).map((p) => p.id),
+      directory.projects.filter((p) => !projectGroupNames.has(p.id)).map((p) => p.id),
     );
   } else if (filters.groupId && !allowedByGroup) {
     allowedByGroup = new Set();
@@ -146,7 +138,6 @@ export function searchNavigation(input: SearchInput, filters: Filters): SearchOu
     const isOnline = hostStatus.get(hostId) === "online";
 
     if (hostFilterSet && !hostFilterSet.has(hostId)) continue;
-    if (filters.favoritesOnly && !favoriteSet.has(project.id)) continue;
     if (allowedByGroup && !allowedByGroup.has(project.id)) continue;
     if (filters.connection === "online" && !isOnline) continue;
     if (filters.connection === "offline" && isOnline) continue;

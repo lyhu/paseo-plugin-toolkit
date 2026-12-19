@@ -22,8 +22,16 @@ it("projects custom groups with independent repeated projects and native workspa
   const [aId, bId] = projects.map((project) => project.id);
   const preferences: WorkbenchPreferences = {
     layout: "A",
-    tabs: [{ id: "fav", name: "Common", kind: "favorites", projectOrder: [bId!, aId!] }],
-    favorites: [aId!, bId!],
+    tabs: [
+      {
+        id: "fav",
+        name: "Common",
+        kind: "manual",
+        projectIds: [aId!, bId!],
+        projectOrder: [bId!, aId!],
+      },
+    ],
+    pinnedWorkspaces: [],
     focusTasks: [],
   };
   preferences.tabs.push({ id: "other", name: "Other", kind: "manual", projectIds: [bId!] });
@@ -70,7 +78,7 @@ it("projects custom groups with independent repeated projects and native workspa
   expect(original.tree.nodes.map((n) => n.id)).toEqual([a!.id, b!.id]);
 });
 
-it("projects all non-system physical projects at root regardless of favorites or groups", () => {
+it("projects all non-system physical projects at root regardless of groups or groups", () => {
   const { snapshot, projects, prefs } = navigationFixture();
   // 复现旧分组快照会漏掉 b/empty、c/p、e/cold，仅覆盖 4 个不同物理项目
   const grouped = groupSidebarSnapshot(snapshot, prefs, projects);

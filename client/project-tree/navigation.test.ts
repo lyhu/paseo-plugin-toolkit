@@ -1,11 +1,71 @@
 import { describe, expect, it } from "vitest";
 import { createCatalog } from "./catalog";
-import { browse, workspaceHints } from "./navigation";
+import { browse, projectIdentityIndex, workspaceHints } from "./navigation";
 import { navigationFixture } from "./navigation-fixture";
 import { nativeWorkbenchProjects } from "../workbench/native-projects";
 import type { WorkbenchPreferences } from "../workbench/types";
 
 describe("navigation projections", () => {
+  it("项目置顶键在单 Host 增加关联 Host 后保持不变", () => {
+    const { catalog, prefs } = navigationFixture();
+    const branch = () => {
+      const snapshot = catalog.read();
+      return browse(snapshot, nativeWorkbenchProjects(snapshot), prefs, "project").branches.find(
+        (row) => row.ids.includes('["a","p"]'),
+      )!;
+    };
+    const key = branch().key;
+    catalog.update("b", { projects: [], workspaces: [] });
+    expect(branch()).toMatchObject({ key, ids: ['["a","p"]'] });
+    catalog.update("d", {
+      projects: [{ serverId: "d", projectId: "new", root: "/new", name: "new", key: "repo-tom" }],
+      workspaces: [],
+    });
+    expect(branch()).toMatchObject({ key, ids: ['["a","p"]', '["d","new"]'] });
+  });
+
+  it("隐藏与自定义名称记录可通过项目分支别名匹配", () => {
+    const { snapshot, projects, prefs } = navigationFixture();
+    const single = JSON.stringify(["project", "single", '["a","p"]']);
+    const linked = JSON.stringify(["project", "linked", "repo-tom"]);
+    const identities = projectIdentityIndex(snapshot, projects);
+    expect(identities.get('["a","p"]')).toEqual({
+      key: linked,
+      aliases: expect.arrayContaining([linked, single]),
+    });
+
+    const renamed = browse(
+      snapshot,
+      projects,
+      { ...prefs, projectNames: { [single]: "别名" } },
+      "project",
+    );
+    expect(renamed.branches.find((row) => row.key === linked)?.label).toBe("别名");
+    expect(renamed.branches.find((row) => row.key === linked)?.aliases).toContain(single);
+
+    const hidden = browse(snapshot, projects, { ...prefs, hiddenProjects: [single] }, "project");
+    expect(hidden.branches.some((row) => row.key === linked)).toBe(false);
+    expect(hidden.projects.some((project) => project.id === '["b","p"]')).toBe(false);
+  });
+
+  it("项目键冲突时不使用关联别名，避免误隐藏同键项目", () => {
+    const { catalog, prefs } = navigationFixture();
+    catalog.update("a", {
+      projects: [
+        ...catalog.read().catalogs.a!.projects,
+        { serverId: "a", projectId: "dup", root: "/dup", name: "dup", key: "repo-tom" },
+      ],
+      workspaces: catalog.read().catalogs.a!.workspaces,
+    });
+    const snapshot = catalog.read();
+    const projects = nativeWorkbenchProjects(snapshot);
+    const linked = JSON.stringify(["project", "linked", "repo-tom"]);
+    for (const identity of projectIdentityIndex(snapshot, projects).values())
+      expect(identity.aliases).not.toContain(linked);
+    const view = browse(snapshot, projects, { ...prefs, hiddenProjects: [linked] }, "project");
+    expect(view.projects.some((project) => project.id === '["a","p"]')).toBe(true);
+  });
+
   it("projects the fixture into all four lossless modes", () => {
     const { snapshot, projects, prefs } = navigationFixture();
 
@@ -84,7 +144,7 @@ describe("navigation projections", () => {
     const prefs: WorkbenchPreferences = {
       layout: "A",
       tabs: [],
-      favorites: [],
+      pinnedWorkspaces: [],
       focusTasks: [],
       hostOrder: ["a", "b", "c"],
     };
@@ -133,5 +193,30 @@ describe("navigation projections", () => {
     expect(sameCwdHints.get(JSON.stringify(["a", "ws-alpha-111"]))).not.toBe(
       sameCwdHints.get(JSON.stringify(["a", "ws-beta-222"])),
     );
+  });
+
+  it("applies plugin-local project names and hides removed projects across modes", () => {
+    const { snapshot, projects, prefs } = navigationFixture();
+    const linkedKey = JSON.stringify(["project", "linked", "repo-tom"]);
+    const singleKey = JSON.stringify(["project", "single", JSON.stringify(["e", "cold"])]);
+    const customPrefs: WorkbenchPreferences = {
+      ...prefs,
+      projectNames: { [linkedKey]: "核心产品" },
+      hiddenProjects: [singleKey],
+    };
+
+    const byProject = browse(snapshot, projects, customPrefs, "project");
+    expect(byProject.branches.some((branch) => branch.label === "核心产品")).toBe(true);
+    expect(byProject.branches.some((branch) => branch.key === singleKey)).toBe(false);
+    expect(byProject.projects.filter((project) => project.name === "核心产品")).toHaveLength(2);
+    expect(byProject.projects.some((project) => project.id === JSON.stringify(["e", "cold"]))).toBe(
+      false,
+    );
+
+    const byName = browse(snapshot, projects, customPrefs, "name");
+    expect(byName.branches.filter((branch) => branch.label === "核心产品")).toHaveLength(2);
+    expect(
+      byName.branches.some((branch) => branch.ids.includes(JSON.stringify(["e", "cold"]))),
+    ).toBe(false);
   });
 });

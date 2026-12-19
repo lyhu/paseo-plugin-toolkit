@@ -45,7 +45,7 @@ export interface WorkbenchSession {
 export interface WorkbenchTab {
   id: string;
   name: string;
-  kind: "favorites" | "host" | "manual";
+  kind: "host" | "manual";
   hostId?: string;
   projectIds?: string[];
   projectOrder?: string[];
@@ -61,7 +61,9 @@ export interface WorkbenchPreferences {
   scenarioProjects?: Record<string, string[]>;
   layout: WorkbenchLayout;
   tabs: WorkbenchTab[];
-  favorites: string[];
+  pinnedWorkspaces: string[];
+  projectNames?: Record<string, string>;
+  hiddenProjects?: string[];
   focusTasks: FocusTask[];
 }
 export interface WorkbenchMemory {
@@ -138,6 +140,11 @@ export interface WorkbenchModel {
   };
   refresh(): Promise<void>;
   savePreferences(update: Partial<WorkbenchPreferences>): Promise<void>;
+  /**
+   * 按顺序保存置顶变更：transform 基于最新已保存的置顶列表计算结果，界面立即显示乐观结果；
+   * 遇到修订冲突时读取最新状态并自动重试一次。
+   */
+  updatePinned?(transform: (pins: string[]) => string[]): Promise<void>;
   search(query: string, scope: SearchScope): Promise<WorkbenchSearchResponse>;
   indexSession?(session: WorkbenchSession): Promise<void>;
   cancelIndex?(): Promise<void>;

@@ -38,14 +38,18 @@ describe("navigation local search", () => {
     const input = buildSearchInput();
     const find = (text: string) => searchNavigation(input, { ...clearFilters(), text });
 
-    expect(find("ＴＯＭ 170").hits.map((r) => r.id).sort()).toEqual(["w1", "w2"]);
+    expect(
+      find("ＴＯＭ 170")
+        .hits.map((r) => r.id)
+        .sort(),
+    ).toEqual(["w1", "w2"]);
     expect(find("tom").counts).toMatchObject({ permission: 1, running: 2, error: 0, idle: 2 });
     expect(find("申请 文档").hits).toEqual([]);
     expect(find("blank").hits[0]).toMatchObject({ kind: "project", hostId: "b", id: "empty" });
     expect(find("feat/nav").hits[0]).toMatchObject({ kind: "workspace", hostId: "a", id: "w3" });
   });
 
-  it("supports agent title search, state filter, favorites and multi-host union", () => {
+  it("supports agent title search, state filter, group filter and multi-host union", () => {
     const input = buildSearchInput();
 
     // 仅 Agent 标题命中时返回会话
@@ -59,13 +63,13 @@ describe("navigation local search", () => {
     expect(running.hits).toHaveLength(3);
     expect(running.hits.every((h) => h.kind === "agent")).toBe(true);
 
-    // 多 Host 取并集 + 收藏交集
-    const favMulti = searchNavigation(input, {
+    // 多 Host 取并集 + 分组交集
+    const groupMulti = searchNavigation(input, {
       ...clearFilters(),
       hosts: ["a", "b"],
-      favoritesOnly: true,
+      groupId: "fav",
     });
-    expect([...favMulti.matchedProjectIds]).toEqual([JSON.stringify(["a", "p"])]);
+    expect([...groupMulti.matchedProjectIds]).toEqual([JSON.stringify(["a", "p"])]);
 
     // 离线筛选
     const offline = searchNavigation(input, { ...clearFilters(), connection: "offline" });
@@ -75,7 +79,10 @@ describe("navigation local search", () => {
 
 it("excludes stale agent counts until the host directory is ready", () => {
   const input = buildSearchInput();
-  const result = searchNavigation({...input, readyHosts: new Set(["a","c","d"])}, {...clearFilters(),state:"running"});
+  const result = searchNavigation(
+    { ...input, readyHosts: new Set(["a", "c", "d"]) },
+    { ...clearFilters(), state: "running" },
+  );
   expect(result.counts.running).toBe(2);
-  expect(result.hits.some(hit=>hit.hostId==="b")).toBe(false);
+  expect(result.hits.some((hit) => hit.hostId === "b")).toBe(false);
 });

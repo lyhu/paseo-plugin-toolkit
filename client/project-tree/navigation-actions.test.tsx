@@ -1,0 +1,455 @@
+// @vitest-environment jsdom
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+import { act } from "react";
+// @ts-expect-error @types/react-dom is not installed in this repo
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { NavigationActionMenu, type NavigationMenuTarget } from "./navigation-actions";
+
+const api = vi.hoisted(() => ({
+  getPaseoClient: vi.fn(),
+  copyText: vi.fn(async (_text: string) => undefined),
+}));
+
+vi.mock("@getpaseo/plugin/client", () => ({
+  getPaseoClient: api.getPaseoClient,
+}));
+vi.mock("@getpaseo/plugin/client/ui", () => ({ Icon: () => null, copyText: api.copyText }));
+vi.mock("react-native", async () => {
+  const React = await import("react");
+  const Pressable = ({
+    children,
+    onPress,
+    disabled,
+    accessibilityLabel,
+    accessibilityRole,
+    role,
+  }: any) =>
+    React.createElement(
+      "button",
+      {
+        type: "button",
+        role: role ?? accessibilityRole,
+        disabled,
+        "aria-label": accessibilityLabel,
+        onClick: disabled ? undefined : onPress,
+      },
+      children,
+    );
+  const View = ({ children, role, accessibilityRole, accessibilityLabel }: any) =>
+    React.createElement(
+      "div",
+      { role: role ?? accessibilityRole, "aria-label": accessibilityLabel },
+      children,
+    );
+  const Text = ({ children }: any) => React.createElement("span", null, children);
+  const Modal = ({ visible, children }: any) =>
+    visible ? React.createElement("div", { "data-modal": "true" }, children) : null;
+  const TextInput = ({ value, onChangeText, accessibilityLabel, editable, onSubmitEditing }: any) =>
+    React.createElement("input", {
+      "aria-label": accessibilityLabel,
+      disabled: editable === false,
+      value: value ?? "",
+      onChange: (event: any) => onChangeText?.(event.target.value),
+      onKeyDown: (event: any) => {
+        if (event.key === "Enter") onSubmitEditing?.();
+      },
+    });
+  return {
+    Pressable,
+    View,
+    Text,
+    Modal,
+    TextInput,
+    useWindowDimensions: () => ({ width: 800, height: 600 }),
+  };
+});
+
+const theme = {
+  colors: {
+    surface0: "#000",
+    surface1: "#111",
+    surface2: "#222",
+    foreground: "#fff",
+    foregroundMuted: "#999",
+    border: "#333",
+    accent: "#09f",
+    statusDanger: "#f55",
+  },
+} as any;
+
+afterEach(() => {
+  document.body.innerHTML = "";
+  api.getPaseoClient.mockReset();
+});
+
+function renderMenu(
+  target: NavigationMenuTarget,
+  editable = true,
+  pinned = false,
+  pinnedWorkspaces?: string[],
+) {
+  const preferences = {
+    layout: "A",
+    pinnedWorkspaces: pinnedWorkspaces ?? (pinned ? [JSON.stringify(["host-a", "ws-1"])] : []),
+    focusTasks: [],
+    tabs: [
+      { id: "other", name: "Other", kind: "manual" },
+      { id: "g", name: "旧分组", kind: "manual", projectIds: [] },
+    ],
+  } as any;
+  const model = {
+    editable,
+    preferences,
+    savePreferences: vi.fn(async () => undefined),
+    refresh: vi.fn(async () => undefined),
+  } as any;
+  const client = {
+    rpc: vi.fn(async (contract: { name: string }) => {
+      if (contract.name === "session-title.rename") return { renamed: true };
+      if (contract.name === "session-title.archive") return { archived: true };
+      if (contract.name === "session-title.start") return { id: "job-1", phase: "queued" };
+      return { deleted: true };
+    }),
+  } as any;
+  const onClose = vi.fn();
+  const setPinned = vi.fn();
+  const onGroupDeleted = vi.fn();
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  act(() => {
+    root.render(
+      <NavigationActionMenu
+        target={target}
+        theme={theme}
+        model={model}
+        client={client}
+        onClose={onClose}
+        setPinned={setPinned}
+        onGroupDeleted={onGroupDeleted}
+      />,
+    );
+  });
+  const button = (label: string) =>
+    container.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement | null;
+  const click = async (label: string) => {
+    const element = button(label);
+    expect(element, `Expected button "${label}"`).not.toBeNull();
+    await act(async () => {
+      element!.click();
+    });
+  };
+  const input = () => {
+    const element = container.querySelector(
+      'input[aria-label="项目名称"], input[aria-label="会话标题"], input[aria-label="分组名称"], input[aria-label="工作区名称"]',
+    ) as HTMLInputElement | null;
+    expect(element).not.toBeNull();
+    return element;
+  };
+  const change = async (value: string) => {
+    const element = input()!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        element,
+        value,
+      );
+      element.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  return { container, button, click, change, model, client, onClose, onGroupDeleted, setPinned };
+}
+
+const projectTarget: NavigationMenuTarget = {
+  kind: "project",
+  pinKey: JSON.stringify(["project", "linked", "repo-tom"]),
+  name: "旧项目名",
+  enabled: true,
+  anchor: { x: 20, y: 30 },
+};
+const groupTarget: NavigationMenuTarget = {
+  kind: "group",
+  groupId: "g",
+  name: "旧分组",
+  enabled: true,
+  anchor: { x: 20, y: 30 },
+};
+const workspaceTarget: NavigationMenuTarget = {
+  kind: "workspace",
+  hostId: "host-a",
+  workspaceId: "ws-1",
+  name: "release",
+  enabled: true,
+  anchor: { x: 20, y: 30 },
+};
+const sessionTarget: NavigationMenuTarget = {
+  kind: "session",
+  hostId: "host-a",
+  workspaceId: "ws-1",
+  agentId: "agent-1",
+  title: "旧标题",
+  state: "running",
+  enabled: true,
+  busy: false,
+  anchor: { x: 20, y: 30 },
+};
+
+describe("NavigationActionMenu", () => {
+  it("renames a project in plugin preferences with a scope notice", async () => {
+    const view = renderMenu(projectTarget);
+    await view.click("重命名项目");
+    expect(view.container.textContent).toContain("仅影响当前插件视图，不影响 Paseo 原生项目。");
+    await view.change(" 新项目名 ");
+    expect(view.button("保存")?.disabled).toBe(false);
+    await view.click("保存");
+    expect(view.model.savePreferences).toHaveBeenCalledWith({
+      projectNames: { [projectTarget.pinKey]: "新项目名" },
+    });
+    expect(view.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("confirms and hides a project while clearing its pin", async () => {
+    const view = renderMenu(projectTarget);
+    view.model.preferences.pinnedWorkspaces = [
+      projectTarget.pinKey,
+      JSON.stringify(["host-a", "ws-1"]),
+    ];
+    await view.click("移除项目");
+    expect(view.container.textContent).toContain("仅从当前插件视图隐藏，不会删除 Paseo 原生项目");
+    await view.click("移除项目");
+    expect(view.model.savePreferences).toHaveBeenCalledWith({
+      hiddenProjects: [projectTarget.pinKey],
+      pinnedWorkspaces: [JSON.stringify(["host-a", "ws-1"])],
+    });
+    expect(view.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("disables project actions when config host is readonly", () => {
+    const view = renderMenu({ ...projectTarget, enabled: false }, false);
+    expect(view.button("重命名项目")?.disabled).toBe(true);
+    expect(view.button("移除项目")?.disabled).toBe(true);
+    expect(view.container.textContent).toContain("配置 Host 当前不可编辑");
+  });
+
+  it("renames a custom group and keeps its order", async () => {
+    const view = renderMenu(groupTarget);
+    await view.click("重命名分组");
+    await view.change(" 新分组 ");
+    expect(view.button("保存")?.disabled).toBe(false);
+    await view.click("保存");
+    expect(view.model.savePreferences).toHaveBeenCalledWith({
+      tabs: [
+        { id: "other", name: "Other", kind: "manual" },
+        { id: "g", name: "新分组", kind: "manual", projectIds: [] },
+      ],
+    });
+    expect(view.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("confirms and deletes a custom group without touching projects", async () => {
+    const view = renderMenu(groupTarget);
+    await view.click("删除分组");
+    expect(view.container.textContent).toContain(
+      "仅删除这个分组，不会删除项目、workspace 或会话。",
+    );
+    await view.click("删除分组");
+    expect(view.model.savePreferences).toHaveBeenCalledWith({
+      tabs: [{ id: "other", name: "Other", kind: "manual" }],
+    });
+    expect(view.onGroupDeleted).toHaveBeenCalledWith("g");
+  });
+
+  it("copies a workspace path from the menu and keeps the menu open on failure", async () => {
+    api.copyText.mockClear();
+    const view = renderMenu({ ...workspaceTarget, cwd: "/repo/release" });
+    await view.click("复制路径");
+    expect(api.copyText).toHaveBeenCalledWith("/repo/release");
+    expect(view.onClose).toHaveBeenCalledTimes(1);
+
+    api.copyText.mockRejectedValueOnce(new Error("denied"));
+    const failedView = renderMenu({ ...workspaceTarget, cwd: "/repo/release" });
+    await failedView.click("复制路径");
+    expect(failedView.container.textContent).toContain("复制失败");
+    expect(failedView.onClose).not.toHaveBeenCalled();
+  });
+
+  it("renames a workspace through its Host-scoped handle", async () => {
+    const setTitle = vi.fn(async () => ({ title: "nightly" }));
+    const ref = vi.fn(() => ({ setTitle, archive: vi.fn() }));
+    api.getPaseoClient.mockReturnValue({ workspaces: { ref } });
+    const view = renderMenu(workspaceTarget);
+
+    await view.click("重命名 workspace");
+    await view.change("nightly");
+    await view.click("保存");
+    expect(api.getPaseoClient).toHaveBeenCalledWith("host-a");
+    expect(ref).toHaveBeenCalledWith("ws-1");
+    expect(setTitle).toHaveBeenCalledWith("nightly");
+    expect(view.client.rpc).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("toggles the workspace pin from the menu (pinned=%s)", async (pinned) => {
+    const view = renderMenu(workspaceTarget, true, pinned);
+    await view.click(pinned ? "取消置顶工作区" : "置顶工作区");
+    expect(view.setPinned).toHaveBeenCalledWith(JSON.stringify(["host-a", "ws-1"]), !pinned);
+    expect(view.onClose).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the pin when workspace archival fails", async () => {
+    const archive = vi.fn().mockRejectedValue(new Error("offline"));
+    api.getPaseoClient.mockReturnValue({ workspaces: { ref: () => ({ archive }) } });
+    const view = renderMenu(workspaceTarget, true, true);
+    await view.click("归档 workspace");
+    await view.click("归档 workspace");
+    expect(view.setPinned).not.toHaveBeenCalled();
+    expect(view.onClose).not.toHaveBeenCalled();
+  });
+
+  it("配置只读时阻止归档已置顶的工作区", async () => {
+    const view = renderMenu(workspaceTarget, false, true);
+    await view.click("归档 workspace");
+    expect(view.container.textContent).toContain("配置 Host 当前不可编辑");
+    expect(view.button("归档 workspace")?.disabled).toBe(true);
+  });
+
+  it("confirms and archives a workspace", async () => {
+    const archive = vi.fn(async () => ({}));
+    const ref = vi.fn(() => ({ setTitle: vi.fn(), archive }));
+    api.getPaseoClient.mockReturnValue({ workspaces: { ref } });
+    const view = renderMenu(workspaceTarget, true, true);
+    await view.click("归档 workspace");
+    expect(view.container.textContent).toContain("可在归档列表中恢复");
+    await view.click("归档 workspace");
+    expect(archive).toHaveBeenCalledTimes(1);
+    expect(view.setPinned).toHaveBeenCalledWith(JSON.stringify(["host-a", "ws-1"]), false);
+    expect(view.model.refresh).toHaveBeenCalled();
+  });
+
+  it("renames a session through the title service", async () => {
+    const view = renderMenu(sessionTarget);
+
+    await view.click("重命名会话");
+    await view.change("新标题");
+    await view.click("保存");
+    expect(view.client.rpc.mock.calls[0]![0]).toMatchObject({ name: "session-title.rename" });
+    expect(view.client.rpc.mock.calls[0]![1]).toEqual({
+      agentId: "agent-1",
+      workspaceId: "ws-1",
+      previousTitle: "旧标题",
+      title: "新标题",
+    });
+  });
+
+  it("generates a session title through the title service", async () => {
+    const view = renderMenu(sessionTarget);
+    await view.click("生成标题");
+    expect(view.client.rpc.mock.calls[0]![0]).toMatchObject({ name: "session-title.start" });
+    expect(view.client.rpc.mock.calls[0]![1]).toEqual({
+      agentId: "agent-1",
+      workspaceId: "ws-1",
+      expectedTitle: "旧标题",
+    });
+    expect(view.model.refresh).toHaveBeenCalled();
+    expect(view.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the menu open when title generation fails", async () => {
+    const view = renderMenu(sessionTarget);
+    view.client.rpc.mockRejectedValueOnce(new Error("命名失败"));
+    await view.click("生成标题");
+    expect(view.container.textContent).toContain("命名失败");
+    expect(view.onClose).not.toHaveBeenCalled();
+  });
+
+  it("archives a session through the title service", async () => {
+    const view = renderMenu(sessionTarget);
+    await view.click("归档会话");
+    await view.click("归档会话");
+    expect(view.client.rpc.mock.calls[0]![0]).toMatchObject({ name: "session-title.archive" });
+    expect(view.client.rpc.mock.calls[0]![1]).toEqual({ agentId: "agent-1" });
+  });
+
+  it("confirms and permanently deletes a session through the title service", async () => {
+    const view = renderMenu(sessionTarget);
+    await view.click("删除会话");
+    expect(view.container.textContent).toContain("无法撤销");
+    await view.click("确认永久删除");
+    expect(view.client.rpc.mock.calls[0]![0]).toMatchObject({ name: "session-title.delete" });
+    expect(view.client.rpc.mock.calls[0]![1]).toEqual({
+      agentId: "agent-1",
+      workspaceId: "ws-1",
+      previousTitle: "旧标题",
+      confirmed: true,
+    });
+  });
+
+  it("disables editing while a session is busy", () => {
+    const view = renderMenu({ ...sessionTarget, busy: true });
+    expect(view.button("重命名会话")?.disabled).toBe(true);
+    expect(view.button("生成标题")?.disabled).toBe(true);
+    expect(view.button("归档会话")?.disabled).toBe(true);
+    expect(view.button("删除会话")?.disabled).toBe(true);
+    expect(view.container.textContent).toContain("请等待会话执行完成后再操作");
+  });
+
+  it("清空项目名称或输入原名时移除全部别名下的自定义名称", async () => {
+    const single = JSON.stringify(["project", "single", '["a","p"]']);
+    const target: NavigationMenuTarget = {
+      ...projectTarget,
+      originalName: "tom-product",
+      aliases: [projectTarget.pinKey, single],
+    };
+    for (const draft of ["", " tom-product "]) {
+      const view = renderMenu(target);
+      view.model.preferences.projectNames = { [single]: "旧项目名", other: "保留" };
+      await view.click("重命名项目");
+      expect(view.container.textContent).toContain("留空可恢复原名");
+      await view.change(draft);
+      expect(view.button("保存")?.disabled).toBe(false);
+      await view.click("保存");
+      expect(view.model.savePreferences).toHaveBeenCalledWith({ projectNames: { other: "保留" } });
+      document.body.innerHTML = "";
+    }
+  });
+
+  it("按别名识别项目置顶并在移除项目时一并清理", async () => {
+    const single = JSON.stringify(["project", "single", '["a","p"]']);
+    const target: NavigationMenuTarget = {
+      ...projectTarget,
+      aliases: [projectTarget.pinKey, single],
+    };
+    const view = renderMenu(target, true, false, [single, "ws"]);
+    expect(view.button("取消置顶项目")).not.toBeNull();
+    await view.click("移除项目");
+    expect(view.container.textContent).toContain("已隐藏的项目");
+    await view.click("移除项目");
+    expect(view.model.savePreferences).toHaveBeenCalledWith({
+      hiddenProjects: [projectTarget.pinKey],
+      pinnedWorkspaces: ["ws"],
+    });
+  });
+
+  it("配置只读时工作区菜单仍显示置顶项但不可用", () => {
+    const view = renderMenu(workspaceTarget, false);
+    expect(view.button("置顶工作区")?.disabled).toBe(true);
+    expect(renderMenu(workspaceTarget).button("置顶工作区")?.disabled).toBe(false);
+  });
+
+  it("出错的会话仍可重命名、归档和删除", () => {
+    const view = renderMenu({ ...sessionTarget, state: "error", busy: false });
+    expect(view.button("重命名会话")?.disabled).toBe(false);
+    expect(view.button("归档会话")?.disabled).toBe(false);
+    expect(view.button("删除会话")?.disabled).toBe(false);
+  });
+
+  it("surfaces save errors and keeps the dialog open", async () => {
+    const view = renderMenu(groupTarget);
+    view.model.savePreferences.mockRejectedValueOnce(new Error("保存失败"));
+    await view.click("重命名分组");
+    await view.change("新分组");
+    await view.click("保存");
+    expect(view.container.textContent).toContain("保存失败");
+    expect(view.onClose).not.toHaveBeenCalled();
+    expect(view.container.querySelector('input[aria-label="分组名称"]')).not.toBeNull();
+  });
+});

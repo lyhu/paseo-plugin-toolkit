@@ -457,7 +457,7 @@ it("mirrors the live native workspace row, delegates its menu, and drags only th
     move = vi.fn();
   const open = vi.fn();
   const toggleSessions = vi.fn();
-  const favoriteProject = vi.fn();
+  const copyProjectName = vi.fn();
   update((container) =>
     renderProjectSidebar(container, {
       snapshot: catalog.read(),
@@ -478,9 +478,9 @@ it("mirrors the live native workspace row, delegates its menu, and drags only th
             action: () => toggleSessions(`${workspace.serverId}:${workspace.id}`, projectId),
           },
           {
-            key: "favorite-project",
-            label: "收藏项目",
-            action: favoriteProject,
+            key: "copy-project-name",
+            label: "复制项目名",
+            action: copyProjectName,
           },
         ];
       },
@@ -559,17 +559,17 @@ it("mirrors the live native workspace row, delegates its menu, and drags only th
   const toggleButton = extras.querySelector<HTMLButtonElement>(
     '[data-toolkit-workspace-menu-item="toggle-sessions"]',
   )!;
-  const favoriteButton = extras.querySelector<HTMLButtonElement>(
-    '[data-toolkit-workspace-menu-item="favorite-project"]',
+  const copyButton = extras.querySelector<HTMLButtonElement>(
+    '[data-toolkit-workspace-menu-item="copy-project-name"]',
   )!;
   expect(toggleButton.getAttribute("aria-label")).toBe("显示会话");
-  expect(favoriteButton.getAttribute("aria-label")).toBe("收藏项目");
+  expect(copyButton.getAttribute("aria-label")).toBe("复制项目名");
   expect(extras.querySelectorAll('[role="separator"]')).toHaveLength(2);
   expect(extras.lastElementChild?.getAttribute("role")).toBe("separator");
   toggleButton.click();
   expect(toggleSessions).toHaveBeenCalledWith("pro:w", catalog.read().tree.nodes[0]!.id);
-  favoriteButton.click();
-  expect(favoriteProject).toHaveBeenCalledOnce();
+  copyButton.click();
+  expect(copyProjectName).toHaveBeenCalledOnce();
   source.querySelector(".native-status")!.textContent = "Idle";
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(row.querySelector(".native-status")!.textContent).toBe("Idle");

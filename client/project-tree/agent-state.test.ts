@@ -3,11 +3,21 @@ import {
   bucket,
   countLiveStates,
   createLiveAgentTracker,
+  isAgentBusy,
   workspaceKey,
 } from "./agent-state";
 import { navigationFixture } from "./navigation-fixture";
 
 describe("agent live state", () => {
+  it("只把执行中或初始化中的会话视为忙碌，出错与已结束的会话仍可操作", () => {
+    expect(isAgentBusy({ status: "running" })).toBe(true);
+    expect(isAgentBusy({ status: "initializing" })).toBe(true);
+    expect(isAgentBusy({ status: "idle", activeTurn: {} as never })).toBe(true);
+    expect(isAgentBusy({ status: "error" })).toBe(false);
+    expect(isAgentBusy({ status: "closed" })).toBe(false);
+    expect(isAgentBusy({ status: "idle" })).toBe(false);
+  });
+
   it("maps agent fields into six live state buckets", () => {
     expect(bucket({ status: "running", attentionReason: "permission" })).toBe("permission");
     expect(bucket({ status: "idle", backgroundWork: { count: 2 } })).toBe("running");
@@ -16,7 +26,7 @@ describe("agent live state", () => {
     expect(bucket({ status: "idle", requiresAttention: true, attentionReason: "finished" })).toBe(
       "finished",
     );
-    expect(bucket({ status: "idle", backgroundWork: {count: 2, runningCount: 0} })).toBe("idle");
+    expect(bucket({ status: "idle", backgroundWork: { count: 2, runningCount: 0 } })).toBe("idle");
     expect(bucket({ status: "idle" })).toBe("idle");
   });
 
@@ -29,7 +39,10 @@ describe("agent live state", () => {
     for (const catalog of Object.values(snapshot.catalogs)) {
       for (const workspace of catalog.workspaces) {
         // 排除系统项目的工作区
-        if (workspace.serverId === sample.system.serverId && workspace.projectId === sample.system.projectId) {
+        if (
+          workspace.serverId === sample.system.serverId &&
+          workspace.projectId === sample.system.projectId
+        ) {
           continue;
         }
         visibleWorkspaces.add(workspaceKey(workspace.serverId, workspace.id));

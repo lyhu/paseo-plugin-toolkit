@@ -8,7 +8,10 @@ export function sidebarTrialKey(configurationHost: string): string {
   return JSON.stringify([configurationHost, "sidebar-v2", "trial"]);
 }
 
-export function navigationCollapsedKey(configurationHost: string, mode: Mode): string {
+export function navigationCollapsedKey(
+  configurationHost: string,
+  mode: Mode | "expanded-pins",
+): string {
   return JSON.stringify([configurationHost, "sidebar-v2", "collapsed", mode]);
 }
 
@@ -45,7 +48,10 @@ export function subscribeSidebarTrial(configurationHost: string, listener: () =>
   };
 }
 
-export function readNavigationCollapsed(configurationHost: string, mode: Mode): Set<string> {
+export function readNavigationCollapsed(
+  configurationHost: string,
+  mode: Mode | "expanded-pins",
+): Set<string> {
   try {
     const raw = readDevicePreference(navigationCollapsedKey(configurationHost, mode));
     if (!raw) return new Set();
@@ -59,12 +65,15 @@ export function readNavigationCollapsed(configurationHost: string, mode: Mode): 
 
 export function writeNavigationCollapsed(
   configurationHost: string,
-  mode: Mode,
+  mode: Mode | "expanded-pins",
   collapsed: ReadonlySet<string>,
 ): void {
   try {
     const safeList = [...collapsed].filter((item) => typeof item === "string");
-    writeDevicePreference(navigationCollapsedKey(configurationHost, mode), JSON.stringify(safeList));
+    writeDevicePreference(
+      navigationCollapsedKey(configurationHost, mode),
+      JSON.stringify(safeList),
+    );
   } catch {
     /* 读取/写入失败时保留内存状态 */
   }
@@ -78,7 +87,9 @@ export interface NavigationMemoryContext {
 
 const sessionContexts = new Map<string, NavigationMemoryContext>();
 
-export function getNavigationMemoryContext(configurationHost: string): NavigationMemoryContext | undefined {
+export function getNavigationMemoryContext(
+  configurationHost: string,
+): NavigationMemoryContext | undefined {
   return sessionContexts.get(configurationHost);
 }
 

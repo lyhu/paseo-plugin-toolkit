@@ -18,12 +18,18 @@ import {
 } from "../../shared/project-tree/model";
 import { restoreTree } from "../../shared/project-tree/restore";
 import { preferencesSchema, type WorkbenchState } from "../../shared/workbench/state";
+import { migrateFavorites } from "../workbench/state";
 export type WorkbenchStore = RevisionedJsonStore<WorkbenchState>;
-const displayPreferencesSchema = preferencesSchema.pick({
-  tabs: true,
-  favorites: true,
-  scenarioProjects: true,
-});
+const displayPreferencesSchema = z.preprocess(
+  migrateFavorites,
+  preferencesSchema
+    .pick({
+      tabs: true,
+      pinnedWorkspaces: true,
+      scenarioProjects: true,
+    })
+    .partial({ pinnedWorkspaces: true }),
+);
 type DisplayPreferences = z.infer<typeof displayPreferencesSchema>;
 const displayPreferences = (state: WorkbenchState) =>
   displayPreferencesSchema.parse(state.preferences);
@@ -125,6 +131,8 @@ export function createProjectTreeStore(home = paseoHome(), workbench?: Workbench
               preferences: {
                 ...state.preferences,
                 ...preferences.value,
+                pinnedWorkspaces:
+                  preferences.value.pinnedWorkspaces ?? state.preferences.pinnedWorkspaces,
                 scenarioProjects: preferences.value.scenarioProjects,
               },
             }));
@@ -141,6 +149,8 @@ export function createProjectTreeStore(home = paseoHome(), workbench?: Workbench
             preferences: {
               ...state.preferences,
               ...rollback!.value,
+              pinnedWorkspaces:
+                rollback!.value.pinnedWorkspaces ?? state.preferences.pinnedWorkspaces,
               scenarioProjects: rollback!.value.scenarioProjects,
             },
           }));
@@ -189,9 +199,10 @@ export function createProjectTreeStore(home = paseoHome(), workbench?: Workbench
                     tabsChanged:
                       JSON.stringify(preferences.tabs) !==
                       JSON.stringify(workbenchState.preferences.tabs),
-                    favoritesChanged:
-                      JSON.stringify(preferences.favorites) !==
-                      JSON.stringify(workbenchState.preferences.favorites),
+                    pinnedWorkspacesChanged:
+                      preferences.pinnedWorkspaces !== undefined &&
+                      JSON.stringify(preferences.pinnedWorkspaces) !==
+                        JSON.stringify(workbenchState.preferences.pinnedWorkspaces),
                     scenariosChanged:
                       JSON.stringify(preferences.scenarioProjects) !==
                       JSON.stringify(workbenchState.preferences.scenarioProjects),

@@ -11,12 +11,7 @@ import { SidebarRow, Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { catalogCacheSchema, createCatalog, readHostCatalog } from "./catalog";
-import {
-  activeWorkspaceFromLocation,
-  mountProjectSidebar,
-  renderProjectSidebar,
-  type WorkspaceMenuExtra,
-} from "../web";
+import { activeWorkspaceFromLocation, mountProjectSidebar, renderProjectSidebar } from "../web";
 import { loadDevicePreferences, readDevicePreference, writeDevicePreference } from "./device";
 import { tr, useLocale } from "../i18n";
 import { subscribeLocale } from "../chat-view/locale";
@@ -30,22 +25,18 @@ import {
 import { createWorkbenchSync } from "./sync";
 import { registerWorkbench } from "../workbench/register";
 import { useWorkbenchModel } from "../workbench/data";
-import { projectsInGroup, toggleFavoriteGroup } from "../workbench/groups";
+import { projectsInGroup } from "../workbench/groups";
 import type { WorkbenchProject } from "../workbench/types";
 import { allSidebarSnapshot, groupSidebarSnapshot } from "./group-projection";
 import { mountSidebarViewSwitcher } from "./view-switcher";
 import { useKnowledgeSpaceHeader } from "../workbench/knowledge-space";
-import { FAVORITES_GROUP_NAME } from "../../shared/workbench/names";
 import { NavigationView } from "./navigation-view";
 import {
   clearNavigationMemoryContext,
+  navigationCollapsedKey,
   readSidebarTrial,
   subscribeSidebarTrial,
 } from "./navigation-device";
-
-/** Lucide star, matching the workbench project card's favorite affordance. */
-const STAR_GLYPH =
-  "M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z";
 
 export function registerProjectTree(client: PluginClientContext) {
   const catalog = createCatalog();
@@ -85,7 +76,10 @@ export function registerProjectTree(client: PluginClientContext) {
     sync.reset();
     collapsed.clear();
     configuration = (async () => {
-      await loadDevicePreferences(["cache", "navigationView", "collapsed"].map(preferenceKey));
+      await loadDevicePreferences([
+        ...["cache", "navigationView", "collapsed"].map(preferenceKey),
+        navigationCollapsedKey(id, "expanded-pins"),
+      ]);
       if (stopped || sourceId !== id) return;
       mode =
         readDevicePreference(preferenceKey("navigationView")) === "native" ? "native" : "custom";
@@ -229,40 +223,13 @@ export function registerProjectTree(client: PluginClientContext) {
           select: (next) => setSidebarScope(next),
         },
         collapsed: effectiveCollapsed,
-        workspaceMenuExtras(workspace) {
-          const extras: WorkspaceMenuExtra[] = [];
-          const current = latestModel.current;
-          const project = current.projects.find((candidate) =>
-            candidate.instances.some(
-              (instance) =>
-                instance.serverId === workspace.serverId &&
-                instance.projectId === workspace.projectId,
-            ),
-          );
-          if (project && !project.system) {
-            const favorited = current.preferences.favorites.includes(project.id);
-            extras.push({
-              key: "favorite-project",
-              label: tr(favorited ? "取消收藏" : "收藏项目"),
-              glyph: STAR_GLYPH,
-              disabled: !current.editable,
-              action: () => {
-                void toggleFavoriteProject(project.id, favorited);
-              },
-            });
-          }
-          return extras;
-        },
         viewName: tr("工作台视图"),
         projectSourceId: (id) => projected.projectSources.get(id) ?? id,
-        isFavoriteProject: (id) =>
-          model.preferences.favorites.includes(projected.projectSources.get(id) ?? id),
         groupDisplay(id) {
           const groupId = projected.groupIds.get(id),
             group = model.preferences.tabs.find((tab) => tab.id === groupId);
           if (!group) return;
           return {
-            favorite: group.kind === "favorites",
             workspacesOnly: !!group.workspacesOnly,
             disabled: !model.editable || displayPending,
             toggle() {
@@ -326,31 +293,6 @@ export function registerProjectTree(client: PluginClientContext) {
           });
         },
       });
-    async function toggleFavoriteProject(projectId: string, favorited: boolean) {
-      const current = latestModel.current;
-      if (!current.editable) return;
-      setDisplayError("");
-      const update = toggleFavoriteGroup(
-        current.preferences,
-        projectId,
-        favorited,
-        tr(FAVORITES_GROUP_NAME),
-      );
-      try {
-        await current.savePreferences(update);
-      } catch (error) {
-        setDisplayError(String(error));
-        return;
-      }
-      if (!favorited) {
-        const favoritesTab = update.tabs.find((tab) => tab.kind === "favorites");
-        const groupId = favoritesTab && JSON.stringify(["workbench-group", favoritesTab.id]);
-        if (groupId && collapsed.delete(groupId)) {
-          writeDevicePreference(preferenceKey("collapsed"), JSON.stringify([...collapsed]));
-          mounted.current?.update(render);
-        }
-      }
-    }
     useEffect(() => {
       if (props.layout.platform !== "web" || !snapshot.initialized) return;
       const mount = mountProjectSidebar(render),
@@ -661,79 +603,79 @@ export function registerProjectTree(client: PluginClientContext) {
                 );
               })
             : model.preferences.tabs
-              .filter((group) => group.id !== "all")
-              .map((group) => {
-                const key = JSON.stringify(["workbench-group", group.id]);
-                const members = projectsInGroup(model.projects, model.preferences, group);
-                return (
-                  <View key={key} style={{ gap: 8 }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <Pressable
-                        style={{ flex: 1 }}
-                        onPress={() =>
-                          setClosed((previous) => {
-                            const next = new Set(previous);
-                            if (next.has(key)) next.delete(key);
-                            else next.add(key);
-                            return next;
-                          })
-                        }
-                      >
-                        <Text style={{ color: colors.foreground, fontSize: 17 }}>
-                          {closed.has(key) ? "›" : "⌄"} {group.name} ({members.length})
-                        </Text>
-                      </Pressable>
-                      <Pressable
-                        accessibilityLabel={`${tr("分组操作")} · ${group.name}`}
-                        onPress={() => setMenuGroup(menuGroup === group.id ? null : group.id)}
-                      >
-                        <Icon name="MoreHorizontal" size={18} color={colors.foregroundMuted} />
-                      </Pressable>
-                    </View>
-                    {menuGroup === group.id && (
-                      <Pressable
-                        accessibilityRole="checkbox"
-                        accessibilityState={{ checked: !!group.workspacesOnly }}
-                        disabled={displayPending || !model.editable}
-                        style={{ padding: 10, backgroundColor: colors.surface1 }}
-                        onPress={() => {
-                          setDisplayPending(true);
-                          setError("");
-                          setMenuGroup(null);
-                          void model
-                            .savePreferences({
-                              tabs: model.preferences.tabs.map((tab) =>
-                                tab.id === group.id
-                                  ? { ...tab, workspacesOnly: !group.workspacesOnly }
-                                  : tab,
-                              ),
+                .filter((group) => group.id !== "all")
+                .map((group) => {
+                  const key = JSON.stringify(["workbench-group", group.id]);
+                  const members = projectsInGroup(model.projects, group);
+                  return (
+                    <View key={key} style={{ gap: 8 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                        <Pressable
+                          style={{ flex: 1 }}
+                          onPress={() =>
+                            setClosed((previous) => {
+                              const next = new Set(previous);
+                              if (next.has(key)) next.delete(key);
+                              else next.add(key);
+                              return next;
                             })
-                            .catch((error) => setError(String(error)))
-                            .finally(() => setDisplayPending(false));
-                        }}
-                      >
-                        <Text style={{ color: colors.foreground }}>
-                          {group.workspacesOnly ? "✓ " : ""}
-                          {tr("只显示工作空间")}
-                        </Text>
-                      </Pressable>
-                    )}
-                    {!closed.has(key) && (
-                      <View style={{ paddingLeft: 14, gap: 10 }}>
-                        {members.map((project) =>
-                          group.workspacesOnly ? (
-                            <View key={project.id}>
-                              {renderWorkspaces(project, JSON.stringify([group.id, project.id]))}
-                            </View>
-                          ) : (
-                            renderProject(project, JSON.stringify([group.id, project.id]))
-                          ),
-                        )}
+                          }
+                        >
+                          <Text style={{ color: colors.foreground, fontSize: 17 }}>
+                            {closed.has(key) ? "›" : "⌄"} {group.name} ({members.length})
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          accessibilityLabel={`${tr("分组操作")} · ${group.name}`}
+                          onPress={() => setMenuGroup(menuGroup === group.id ? null : group.id)}
+                        >
+                          <Icon name="MoreHorizontal" size={18} color={colors.foregroundMuted} />
+                        </Pressable>
                       </View>
-                    )}
-                  </View>
-                );
-              })}
+                      {menuGroup === group.id && (
+                        <Pressable
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: !!group.workspacesOnly }}
+                          disabled={displayPending || !model.editable}
+                          style={{ padding: 10, backgroundColor: colors.surface1 }}
+                          onPress={() => {
+                            setDisplayPending(true);
+                            setError("");
+                            setMenuGroup(null);
+                            void model
+                              .savePreferences({
+                                tabs: model.preferences.tabs.map((tab) =>
+                                  tab.id === group.id
+                                    ? { ...tab, workspacesOnly: !group.workspacesOnly }
+                                    : tab,
+                                ),
+                              })
+                              .catch((error) => setError(String(error)))
+                              .finally(() => setDisplayPending(false));
+                          }}
+                        >
+                          <Text style={{ color: colors.foreground }}>
+                            {group.workspacesOnly ? "✓ " : ""}
+                            {tr("只显示工作空间")}
+                          </Text>
+                        </Pressable>
+                      )}
+                      {!closed.has(key) && (
+                        <View style={{ paddingLeft: 14, gap: 10 }}>
+                          {members.map((project) =>
+                            group.workspacesOnly ? (
+                              <View key={project.id}>
+                                {renderWorkspaces(project, JSON.stringify([group.id, project.id]))}
+                              </View>
+                            ) : (
+                              renderProject(project, JSON.stringify([group.id, project.id]))
+                            ),
+                          )}
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
       </ScrollView>
     );
   }

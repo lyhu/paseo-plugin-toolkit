@@ -248,7 +248,6 @@ const workspaceDirectoryLabel = (workspace: CatalogWorkspace) =>
 
 type GlyphKind =
   | "folder"
-  | "star"
   | "folderPlus"
   | "directory"
   | "session"
@@ -277,9 +276,6 @@ type GlyphKind =
 /** Lucide geometry, kept here so the web adapter renders the same icons as the native card. */
 const glyphShapes: Record<GlyphKind, Array<[string, Record<string, string>]>> = {
   folder: [["path", { d: "M3 7V5h6l2 2h10v12H3Z" }]],
-  star: [
-    ["path", { d: "m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9Z" }],
-  ],
   session: [
     [
       "path",
@@ -1529,12 +1525,9 @@ export function renderProjectSidebar(
       select(scope: "all" | "groups"): void;
     };
     projectSourceId?(id: string): string;
-    isFavoriteProject?(id: string): boolean;
     groupDisplay?(
       id: string,
-    ):
-      | { favorite?: boolean; workspacesOnly: boolean; disabled: boolean; toggle(): void }
-      | undefined;
+    ): { workspacesOnly: boolean; disabled: boolean; toggle(): void } | undefined;
     showHidden?: boolean;
     toggleHidden?(): void;
     resetHidden?(): Promise<void>;
@@ -1548,7 +1541,7 @@ export function renderProjectSidebar(
           nodesChanged: number;
           workspacePlacementsChanged: boolean;
           tabsChanged?: boolean;
-          favoritesChanged?: boolean;
+          pinnedWorkspacesChanged?: boolean;
           scenariosChanged?: boolean;
         };
       }>;
@@ -2041,7 +2034,7 @@ export function renderProjectSidebar(
                         settings,
                         tr("恢复展示配置；新发现的项目会保留，当前展示配置会先自动备份。") +
                           (saved.preview
-                            ? ` ${saved.preview.nodesChanged} 个节点变更；${[saved.preview.workspacePlacementsChanged && "工作区位置", saved.preview.tabsChanged && "标签页", saved.preview.favoritesChanged && "收藏", saved.preview.scenariosChanged && "场景"].filter(Boolean).join("、") || "其余配置不变"}。`
+                            ? ` ${saved.preview.nodesChanged} 个节点变更；${[saved.preview.workspacePlacementsChanged && "工作区位置", saved.preview.tabsChanged && "标签页", saved.preview.pinnedWorkspacesChanged && "项目和工作区置顶", saved.preview.scenariosChanged && "场景"].filter(Boolean).join("、") || "其余配置不变"}。`
                             : ""),
                         tr("恢复快照"),
                         () => {
@@ -2746,7 +2739,7 @@ export function renderProjectSidebar(
       chevron.style.flexShrink = "0";
       const groupDisplay = node.kind === "folder" ? options.groupDisplay?.(node.id) : undefined;
       if (node.kind === "folder") {
-        const folder = icon(toggle, groupDisplay?.favorite ? "star" : "folder");
+        const folder = icon(toggle, "folder");
         folder.style.color = colors.accent;
       } else {
         const src = nativeRow?.querySelector("img")?.getAttribute("src");
@@ -2764,11 +2757,6 @@ export function renderProjectSidebar(
           lineHeight: "18px",
           objectFit: "contain",
         });
-      }
-      if (node.kind === "project" && options.isFavoriteProject?.(node.id)) {
-        const star = icon(toggle, "star");
-        star.style.color = colors.accent;
-        star.style.flexShrink = "0";
       }
       const title = element("span", toggle, node.name);
       Object.assign(title.style, {
@@ -3000,7 +2988,6 @@ export function renderProjectSidebar(
       const sessions = sessionsOpen ? workspaceSessions(snapshot, workspace) : [];
       const sessionCount = workspaceSessionCount(snapshot, workspace);
       const previousRule = body.lastElementChild?.getAttribute("data-toolkit-workspace-rule-edge");
-      const favorite = !!options.isFavoriteProject?.(node.id);
       const cacheId = JSON.stringify([
         ...(options.readOnly ? [node.id] : []),
         workspace.serverId,
@@ -3016,7 +3003,6 @@ export function renderProjectSidebar(
         sessionsOpen,
         sessions,
         sessionCount,
-        favorite,
         options.sessionLimits?.get(JSON.stringify([workspace.serverId, workspace.id])) ?? 5,
         previousRule === "bottom",
       ]);
@@ -3232,17 +3218,6 @@ export function renderProjectSidebar(
         }
       };
       attach(originals.get(`sidebar-workspace-row-${workspace.serverId}:${workspace.id}`));
-      if (favorite) {
-        const star = glyph(workspaceRow, "star", 12);
-        star.setAttribute("data-toolkit-workspace-favorite", "true");
-        Object.assign(star.style, {
-          position: "absolute",
-          left: `${workspaceDepth * 14 + 11}px`,
-          bottom: "12px",
-          color: colors.accent,
-          pointerEvents: "none",
-        });
-      }
       retained.binding = {
         expected: `sidebar-workspace-row-${workspace.serverId}:${workspace.id}`,
         attach,

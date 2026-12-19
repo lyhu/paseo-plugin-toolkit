@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -38,7 +38,7 @@ function fixture() {
     ...state,
     preferences: {
       tabs: [{ id: "saved", name: "Saved", kind: "manual", projectIds: ["p"] }],
-      favorites: ["p"],
+      pinnedWorkspaces: ['["a","ws"]', '["b","ws"]'],
       scenarioProjects: { research: ["p"] },
       focusTasks: [{ id: "task", title: "Before", done: false }],
     },
@@ -61,8 +61,8 @@ function fixture() {
   workbench.update(1, (state) => ({
     ...state,
     preferences: {
-      tabs: [{ id: "new", name: "New", kind: "favorites" }],
-      favorites: ["new"],
+      tabs: [{ id: "new", name: "New", kind: "manual" }],
+      pinnedWorkspaces: ["new"],
       scenarioProjects: { coding: ["new"] },
       focusTasks: [{ id: "task", title: "Latest", done: true }],
     },
@@ -80,7 +80,7 @@ it("captures scoped preferences, previews changes and restores without touching 
         preview: {
           nodesChanged: 1,
           tabsChanged: true,
-          favoritesChanged: true,
+          pinnedWorkspacesChanged: true,
           scenariosChanged: true,
         },
       },
@@ -91,7 +91,7 @@ it("captures scoped preferences, previews changes and restores without touching 
   expect(after.nodes[0]?.name).toBe("Saved folder");
   expect(state.preferences).toEqual({
     tabs: [{ id: "saved", name: "Saved", kind: "manual", projectIds: ["p"] }],
-    favorites: ["p"],
+    pinnedWorkspaces: ['["a","ws"]', '["b","ws"]'],
     scenarioProjects: { research: ["p"] },
     focusTasks: [{ id: "task", title: "Latest", done: true }],
   });
@@ -108,7 +108,7 @@ it("captures scoped preferences, previews changes and restores without touching 
   }
   expect(tree.history().canUndo).toBe(true);
   tree.undo(after.revision, state.revision);
-  expect(workbench.read().preferences.favorites).toEqual(["new"]);
+  expect(workbench.read().preferences.pinnedWorkspaces).toEqual(["new"]);
   expect(workbench.read().preferences.focusTasks[0]?.title).toBe("Latest");
   expect(tree.read().nodes[0]?.name).toBe("Latest folder");
 });
@@ -127,13 +127,13 @@ it("does not undo bundled preferences after another workbench edit", () => {
   const restored = tree.restoreSnapshot(3, id, 2);
   workbench.update(3, (state) => ({
     ...state,
-    preferences: { ...state.preferences, favorites: ["newer"] },
+    preferences: { ...state.preferences, pinnedWorkspaces: ["newer"] },
   }));
   expect(tree.history().canUndo).toBe(false);
   expect(() => tree.undo(restored.revision, 4)).toThrow("不能撤销");
   expect(() => tree.undo(restored.revision, 3)).toThrow("工作台偏好已变化");
   expect(tree.read().revision).toBe(restored.revision);
-  expect(workbench.read().preferences.favorites).toEqual(["newer"]);
+  expect(workbench.read().preferences.pinnedWorkspaces).toEqual(["newer"]);
 });
 it("keeps legacy snapshots tree-only when a workbench store is connected later", () => {
   const home = mkdtempSync(join(tmpdir(), "legacy-snapshot-"));
@@ -145,14 +145,14 @@ it("keeps legacy snapshots tree-only when a workbench store is connected later",
   const workbench = createWorkbenchStateStore(home);
   workbench.update(0, (state) => ({
     ...state,
-    preferences: { ...state.preferences, favorites: ["untouched"] },
+    preferences: { ...state.preferences, pinnedWorkspaces: ["untouched"] },
   }));
   const tree = createProjectTreeStore(home, workbench);
   tree.change(2, { type: "rename", id: "f", name: "After" });
   tree.restoreSnapshot(3, id);
   expect(tree.read().nodes[0]?.name).toBe("Before");
   expect(workbench.read().revision).toBe(1);
-  expect(workbench.read().preferences.favorites).toEqual(["untouched"]);
+  expect(workbench.read().preferences.pinnedWorkspaces).toEqual(["untouched"]);
 });
 it("rolls back scoped preferences if the tree commit fails and retains both recovery copies", () => {
   const { home, tree, workbench, id } = fixture(),
@@ -174,7 +174,7 @@ it("rolls back scoped preferences if the tree commit fails and retains both reco
         join(home, "toolkit", "workbench", "display-preferences.before-restore.json"),
         "utf8",
       ),
-    ).preferences.favorites,
+    ).preferences.pinnedWorkspaces,
   ).toEqual(["new"]);
 });
 it("restores absent scenario mappings rather than retaining newer assignments", () => {
@@ -192,4 +192,23 @@ it("restores absent scenario mappings rather than retaining newer assignments", 
   }));
   tree.restoreSnapshot(4, id, 4);
   expect(workbench.read().preferences.scenarioProjects).toBeUndefined();
+});
+
+it("旧快照将收藏转为普通分组且保留现有置顶，显式空列表则清空置顶", () => {
+  for (const legacy of [true, false]) {
+    const { home, workbench, id } = fixture();
+    const file = join(home, "toolkit", "project-tree.json");
+    const data = JSON.parse(readFileSync(file, "utf8"));
+    data.snapshots[0].preferences = legacy
+      ? { tabs: [{ id: "f", name: "收藏项目", kind: "favorites" }], favorites: ["p"] }
+      : { tabs: [], pinnedWorkspaces: [] };
+    writeFileSync(file, JSON.stringify(data));
+    const tree = createProjectTreeStore(home, workbench);
+    expect(tree.history().snapshots[0]?.preview.pinnedWorkspacesChanged).toBe(!legacy);
+    tree.restoreSnapshot(3, id, 2);
+    expect(workbench.read().preferences.pinnedWorkspaces).toEqual(legacy ? ["new"] : []);
+    expect(workbench.read().preferences.tabs).toEqual(
+      legacy ? [{ id: "f", name: "原收藏", kind: "manual", projectIds: ["p"] }] : [],
+    );
+  }
 });

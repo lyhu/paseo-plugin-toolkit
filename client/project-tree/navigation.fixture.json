@@ -28,10 +28,10 @@
   ],
   "preferences":{
     "layout":"A","focusTasks":[],"hostOrder":["a","b","c","d","e"],
-    "favorites":["[\"a\",\"p\"]"],
+    "pinnedWorkspaces":[],
     "tabs":[
       {"id":"all","kind":"manual","name":"全部项目","projectIds":["[\"a\",\"p\"]"]},
-      {"id":"fav","kind":"favorites","name":"收藏","workspacesOnly":true},
+      {"id":"fav","kind":"manual","name":"常用","projectIds":["[\"a\",\"p\"]"],"workspacesOnly":true},
       {"id":"dev","kind":"manual","name":"产品开发","projectIds":["[\"a\",\"p\"]","[\"b\",\"p\"]"],"workspacesOnly":true},
       {"id":"ops","kind":"manual","name":"维护","projectIds":["[\"a\",\"p\"]","[\"a\",\"t\"]"],"projectOrder":["[\"a\",\"t\"]","[\"a\",\"p\"]"]},
       {"id":"host-d","kind":"host","name":"开发机","hostId":"d"}

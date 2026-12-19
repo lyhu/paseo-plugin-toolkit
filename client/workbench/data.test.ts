@@ -11,6 +11,7 @@ import { JSDOM } from "jsdom";
 import { afterEach, expect, it, vi } from "vitest";
 import { useWorkbenchModel } from "./data";
 import type { WorkbenchModel } from "./types";
+import { browse } from "../project-tree/navigation";
 import { createCatalog } from "../project-tree/catalog";
 import {
   defaultWorkbenchState,
@@ -65,7 +66,7 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
-async function setup() {
+async function setup(emptyProject = false) {
   vi.useFakeTimers();
   dom = new JSDOM("<div id='root'></div>");
   vi.stubGlobal("window", dom.window);
@@ -84,6 +85,9 @@ async function setup() {
     catalog.update(serverId, {
       projects: [
         { serverId, projectId: "p", name: "Project " + serverId, root: "/project/" + serverId },
+        ...(emptyProject && serverId === "pro"
+          ? [{ serverId, projectId: "rd", name: "rd-team", root: "/rd-team" }]
+          : []),
       ],
       workspaces: [
         {
@@ -165,6 +169,18 @@ async function setup() {
     },
   };
 }
+it("未置顶的空项目移除后刷新仍隐藏，其他项目可单独重命名", async () => {
+  const h = await setup(true);
+  const branches = () =>
+    browse(h.catalog.read(), h.model.projects, h.model.preferences, "project").branches;
+  const key = branches().find((branch) => branch.label === "rd-team")!.key;
+  await act(async () => h.model.savePreferences({ hiddenProjects: [key] }));
+  await act(async () => h.model.refresh());
+  expect(branches().map((branch) => branch.label)).toEqual(["Project mini"]);
+  const other = branches()[0]!.key;
+  await act(async () => h.model.savePreferences({ projectNames: { [other]: "新名称" } }));
+  expect(branches().map((branch) => branch.label)).toEqual(["新名称"]);
+});
 it("persists Host order through the preference RPC and retains other preferences", async () => {
   const h = await setup();
   await act(async () => h.model.savePreferences({ hostOrder: ["mini", "pro"] }));
@@ -245,7 +261,7 @@ it("hydrates host catalog and device layout, and saves with the latest accepted 
     ["pro", "w"],
     ["mini", "w"],
   ]);
-  await act(async () => h.model.savePreferences({ favorites: ["project"] }));
+  await act(async () => h.model.savePreferences({ pinnedWorkspaces: ["project"] }));
   expect(h.rpc).toHaveBeenCalledWith(
     saveWorkbenchPreferences,
     expect.objectContaining({ revision: 5 }),
@@ -283,14 +299,16 @@ it("rejects concurrent writes and ignores a delayed poll older than a successful
   let refresh!: Promise<void>, mutation!: Promise<void>;
   await act(async () => {
     refresh = h.model.refresh();
-    mutation = h.model.savePreferences({ favorites: ["new"] });
+    mutation = h.model.savePreferences({ pinnedWorkspaces: ["new"] });
   });
-  await expect(h.model.savePreferences({ favorites: ["concurrent"] })).rejects.toThrow("正在保存");
+  await expect(h.model.savePreferences({ pinnedWorkspaces: ["concurrent"] })).rejects.toThrow(
+    "正在保存",
+  );
   await act(async () => {
     save.resolve({
       ...h.saved,
       revision: 6,
-      preferences: { ...h.saved.preferences, favorites: ["new"] },
+      preferences: { ...h.saved.preferences, pinnedWorkspaces: ["new"] },
     });
     await mutation;
   });
@@ -298,7 +316,7 @@ it("rejects concurrent writes and ignores a delayed poll older than a successful
     poll.resolve(h.saved);
     await refresh;
   });
-  expect(h.model.preferences.favorites).toEqual(["new"]);
+  expect(h.model.preferences.pinnedWorkspaces).toEqual(["new"]);
 });
 it("maps search and indexing results to full host addresses and marks offline history", async () => {
   const h = await setup();
@@ -390,16 +408,16 @@ it("keeps a failed write retryable without advancing the local revision", async 
   h.rpc.mockImplementationOnce(async () => {
     throw new Error("revision conflict");
   });
-  await expect(h.model.savePreferences({ favorites: ["stale"] })).rejects.toThrow(
+  await expect(h.model.savePreferences({ pinnedWorkspaces: ["stale"] })).rejects.toThrow(
     "revision conflict",
   );
   h.rpc.mockImplementation(defaultRPC);
-  await act(async () => h.model.savePreferences({ favorites: ["retry"] }));
+  await act(async () => h.model.savePreferences({ pinnedWorkspaces: ["retry"] }));
   expect(h.rpc).toHaveBeenLastCalledWith(
     saveWorkbenchPreferences,
     expect.objectContaining({ revision: 5 }),
   );
-  expect(h.model.preferences.favorites).toEqual(["retry"]);
+  expect(h.model.preferences.pinnedWorkspaces).toEqual(["retry"]);
 });
 
 it("returns cached metadata with explicit coverage when history Host is offline", async () => {
@@ -426,4 +444,64 @@ it("releases polling timers over thirty mount/unmount cycles", async () => {
   const reads = harness.rpc.mock.calls.length;
   await act(async () => vi.advanceTimersByTimeAsync(30_000));
   expect(harness.rpc).toHaveBeenCalledTimes(reads);
+});
+
+it("置顶变更排队保存并立即显示乐观结果，连续操作不互相冲突", async () => {
+  const h = await setup(),
+    defaultRPC = h.rpc.getMockImplementation()!,
+    first = deferred<void>();
+  let held = true;
+  h.rpc.mockImplementation(async (contract, input) => {
+    if (contract === saveWorkbenchPreferences && held) {
+      held = false;
+      await first.promise;
+    }
+    return defaultRPC(contract, input);
+  });
+  let a!: Promise<void>, b!: Promise<void>;
+  await act(async () => {
+    a = h.model.updatePinned!((pins) => ["a", ...pins]);
+    b = h.model.updatePinned!((pins) => ["b", ...pins]);
+  });
+  expect(h.model.preferences.pinnedWorkspaces).toEqual(["b", "a"]);
+  await act(async () => {
+    first.resolve();
+    await Promise.all([a, b]);
+  });
+  const saves = h.rpc.mock.calls.filter(([contract]) => contract === saveWorkbenchPreferences);
+  expect(saves.map(([, input]) => (input as { revision: number }).revision)).toEqual([5, 6]);
+  expect(h.saved.preferences.pinnedWorkspaces).toEqual(["b", "a"]);
+  expect(h.model.preferences.pinnedWorkspaces).toEqual(["b", "a"]);
+});
+
+it("置顶保存遇到修订冲突时基于最新状态自动重试一次", async () => {
+  const h = await setup(),
+    defaultRPC = h.rpc.getMockImplementation()!;
+  // 其他设备已置顶 remote 并推进修订号，本地仍持有旧修订号。
+  h.saved = {
+    ...h.saved,
+    revision: 9,
+    preferences: { ...h.saved.preferences, pinnedWorkspaces: ["remote"] },
+  };
+  h.rpc.mockImplementation(async (contract, input) => {
+    if (contract === saveWorkbenchPreferences && (input as { revision: number }).revision !== 9)
+      throw new Error("工作台已在其他设备更新，请刷新后重试。");
+    return defaultRPC(contract, input);
+  });
+  await act(async () => h.model.updatePinned!((pins) => ["local", ...pins]));
+  expect(h.saved.preferences.pinnedWorkspaces).toEqual(["local", "remote"]);
+  expect(h.model.preferences.pinnedWorkspaces).toEqual(["local", "remote"]);
+});
+
+it("置顶重试仍失败时回滚乐观结果并抛出错误", async () => {
+  const h = await setup(),
+    defaultRPC = h.rpc.getMockImplementation()!;
+  h.rpc.mockImplementation(async (contract, input) => {
+    if (contract === saveWorkbenchPreferences) throw new Error("offline");
+    return defaultRPC(contract, input);
+  });
+  await act(async () => {
+    await expect(h.model.updatePinned!((pins) => ["x", ...pins])).rejects.toThrow("offline");
+  });
+  expect(h.model.preferences.pinnedWorkspaces).toEqual([]);
 });

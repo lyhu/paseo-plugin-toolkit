@@ -10,7 +10,7 @@ import {
 } from "@getpaseo/plugin/client";
 import type { CatalogSnapshot, CatalogWorkspace } from "./catalog";
 import type { WorkbenchModel, WorkbenchProject } from "../workbench/types";
-import { browse, type Mode, workspaceHints } from "./navigation";
+import { browse, projectIdentityIndex, type Branch, type Mode, workspaceHints } from "./navigation";
 import {
   createLiveAgentTracker,
   type LiveAgent,
@@ -34,9 +34,15 @@ import {
   navigationPalette,
   stateText,
 } from "./navigation-controls";
-import { toggleFavoriteGroup } from "../workbench/groups";
-import { FAVORITES_GROUP_NAME } from "../../shared/workbench/names";
+import { groupLabel, reorderIds } from "../workbench/groups";
+import { mountGroupReorder } from "../workbench/reorder";
 import { tr } from "../i18n";
+import {
+  NavigationActionMenu,
+  WorkspacePin,
+  type NavigationMenuAnchor,
+  type NavigationMenuTarget,
+} from "./navigation-actions";
 
 export interface NavigationViewProps extends PluginSidebarViewProps {
   configurationHost: string;
@@ -96,25 +102,119 @@ function RunningAgentBorder() {
   );
 }
 
+interface PointerLike {
+  pageX?: number;
+  pageY?: number;
+  clientX?: number;
+  clientY?: number;
+}
+
+interface MenuEventLike extends PointerLike {
+  nativeEvent?: PointerLike;
+  preventDefault?(): void;
+  currentTarget?: unknown;
+}
+
+interface FocusEventLike {
+  currentTarget?: unknown;
+  relatedTarget?: unknown;
+  nativeEvent?: { relatedTarget?: unknown };
+}
+
+/** 指针悬停或键盘焦点位于行内时显示行内操作按钮，保证键盘用户也能使用。 */
+function useRowActivity() {
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const props = {
+    onPointerEnter: (event: { nativeEvent: { pointerType?: string } }) => {
+      if (event.nativeEvent.pointerType !== "touch") setHovered(true);
+    },
+    onPointerLeave: () => setHovered(false),
+    onFocus: () => setFocused(true),
+    onBlur: (blur: unknown) => {
+      const event = blur as FocusEventLike;
+      const next = event.relatedTarget ?? event.nativeEvent?.relatedTarget;
+      const row = event.currentTarget as { contains?: (node: unknown) => boolean } | undefined;
+      if (next && row?.contains?.(next)) return;
+      setFocused(false);
+    },
+  };
+  return { active: hovered || focused, hovered, props };
+}
+
+function ProjectLine({
+  children,
+  pinned,
+  onToggle,
+  palette,
+  muted,
+}: {
+  children: React.ReactNode;
+  pinned: boolean;
+  onToggle?: () => void;
+  palette: ReturnType<typeof navigationPalette>;
+  muted: string;
+}) {
+  const row = useRowActivity();
+  return (
+    <View
+      {...row.props}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        borderRadius: 7,
+        backgroundColor: row.hovered ? palette.hover : "transparent",
+      }}
+    >
+      {children}
+      {(pinned || (row.active && onToggle)) && (
+        <NavButton
+          palette={palette}
+          accessibilityRole="button"
+          accessibilityLabel={tr(pinned ? "取消置顶项目" : "置顶项目")}
+          disabled={!onToggle}
+          onPress={onToggle}
+          style={{ paddingHorizontal: 5, paddingVertical: 8 }}
+        >
+          <WorkspacePin color={pinned ? palette.blue : muted} />
+        </NavButton>
+      )}
+    </View>
+  );
+}
+
 function WorkspaceLine({
+  name,
   active,
   enabled,
   palette,
+  muted,
+  pinned,
+  status,
+  onTogglePin,
+  onArchive,
+  onOpenMenu,
   children,
 }: {
+  name: string;
   active: boolean;
   enabled: boolean;
   palette: ReturnType<typeof navigationPalette>;
+  muted: string;
+  pinned: boolean;
+  status?: string;
+  onTogglePin?: () => void;
+  onArchive: (anchor: NavigationMenuAnchor) => void;
+  onOpenMenu: (anchor: NavigationMenuAnchor) => void;
   children: React.ReactNode;
 }) {
-  const [hovered, setHovered] = useState(false);
-  const over = enabled && hovered;
+  const row = useRowActivity();
+  const over = enabled && row.active;
+  const highlighted = enabled && row.hovered;
+  const actionStyle = { paddingHorizontal: 5, paddingVertical: 8 };
   return (
     <View
-      onPointerEnter={(event) => {
-        if (event.nativeEvent.pointerType !== "touch") setHovered(true);
-      }}
-      onPointerLeave={() => setHovered(false)}
+      {...row.props}
       style={{
         ...hoverTransition,
         flexDirection: "row",
@@ -122,10 +222,10 @@ function WorkspaceLine({
         gap: 2,
         borderRadius: 8,
         backgroundColor: active
-          ? over
+          ? highlighted
             ? palette.selectedHover
             : palette.selected
-          : over
+          : highlighted
             ? palette.hover
             : "transparent",
       }}
@@ -145,12 +245,123 @@ function WorkspaceLine({
         />
       )}
       {children}
+      {!over && status && <Text style={{ color: muted, fontSize: 11 }}>{status}</Text>}
+      {(pinned || (over && onTogglePin)) && (
+        <NavButton
+          palette={palette}
+          accessibilityRole="button"
+          accessibilityLabel={tr(pinned ? "取消置顶工作区" : "置顶工作区")}
+          disabled={!onTogglePin}
+          onPress={onTogglePin}
+          style={actionStyle}
+        >
+          <WorkspacePin color={pinned ? palette.blue : muted} />
+        </NavButton>
+      )}
+      {over && (
+        <NavButton
+          palette={palette}
+          accessibilityRole="button"
+          accessibilityLabel={tr("归档 workspace")}
+          onPress={(event) => onArchive(pointerAnchor(event))}
+          style={actionStyle}
+        >
+          <Icon name="Archive" size={15} color={muted} />
+        </NavButton>
+      )}
+      {over && (
+        <NavButton
+          palette={palette}
+          accessibilityRole="button"
+          accessibilityLabel={tr("更多：{0}", { "0": name })}
+          onPress={(event) => onOpenMenu(pointerAnchor(event))}
+          style={actionStyle}
+        >
+          <Icon name="MoreHorizontal" size={15} color={muted} />
+        </NavButton>
+      )}
+    </View>
+  );
+}
+
+function SessionLine({
+  label,
+  active,
+  enabled,
+  palette,
+  muted,
+  onOpenMenu,
+  children,
+}: {
+  label: string;
+  active: boolean;
+  enabled: boolean;
+  palette: ReturnType<typeof navigationPalette>;
+  muted: string;
+  onOpenMenu: (anchor: NavigationMenuAnchor) => void;
+  children: React.ReactNode;
+}) {
+  const row = useRowActivity();
+  const over = enabled && row.active;
+  const highlighted = enabled && row.hovered;
+  return (
+    <View
+      {...row.props}
+      style={{
+        ...hoverTransition,
+        marginLeft: 16,
+        minHeight: 34,
+        flexDirection: "row",
+        alignItems: "center",
+        borderRadius: 6,
+        backgroundColor: active
+          ? highlighted
+            ? palette.selectedHover
+            : palette.selected
+          : highlighted
+            ? palette.hover
+            : "transparent",
+        opacity: enabled ? 1 : 0.5,
+      }}
+    >
+      {children}
+      {over && (
+        <NavButton
+          palette={palette}
+          accessibilityRole="button"
+          accessibilityLabel={tr("更多：{0}", { "0": label })}
+          onPress={(event) => onOpenMenu(pointerAnchor(event))}
+          style={{ paddingHorizontal: 5, paddingVertical: 8 }}
+        >
+          <Icon name="MoreHorizontal" size={15} color={muted} />
+        </NavButton>
+      )}
     </View>
   );
 }
 
 function indexRefs<T extends { hostId: string; id: string }>(refs: readonly T[]) {
   return new Map(refs.map((ref) => [JSON.stringify([ref.hostId, ref.id]), ref] as const));
+}
+
+function pointerAnchor(event: unknown): NavigationMenuAnchor {
+  const source = (event ?? {}) as MenuEventLike;
+  const pointer: PointerLike = source.nativeEvent ?? source;
+  const anchor = {
+    x: Number(pointer.pageX ?? pointer.clientX ?? 0) || 0,
+    y: Number(pointer.pageY ?? pointer.clientY ?? 0) || 0,
+  };
+  if (anchor.x || anchor.y) return anchor;
+  // 键盘菜单键或 Shift+F10 触发的右键菜单没有指针坐标，改为锚定到当前行下方。
+  const target = source.currentTarget as
+    | { getBoundingClientRect?: () => { left: number; bottom: number } }
+    | undefined;
+  const rect = target?.getBoundingClientRect?.();
+  return rect ? { x: rect.left, y: rect.bottom } : anchor;
+}
+
+function uniqueKeys(keys: Iterable<string>) {
+  return [...new Set(keys)];
 }
 
 export function NavigationView({
@@ -183,10 +394,17 @@ export function NavigationView({
   const [collapsed, setCollapsed] = useState<Set<string>>(() =>
     readNavigationCollapsed(configurationHost, initialMemory?.mode ?? "project"),
   );
+  const [expandedPins, setExpandedPins] = useState(() =>
+    readNavigationCollapsed(configurationHost, "expanded-pins"),
+  );
+  useEffect(() => {
+    setExpandedPins(readNavigationCollapsed(configurationHost, "expanded-pins"));
+  }, [configurationHost]);
   const [expandedWorkspaces, setExpandedWorkspaces] = useState<Set<string>>(new Set());
   const [locateNotice, setLocateNotice] = useState<"filtered" | "missing" | null>(null);
   const [agentVersion, setAgentVersion] = useState(0);
   const [readyHosts, setReadyHosts] = useState<Set<string>>(new Set());
+  const [actionMenu, setActionMenu] = useState<NavigationMenuTarget | null>(null);
 
   const trackerRef = useRef(createLiveAgentTracker());
 
@@ -343,6 +561,153 @@ export function NavigationView({
     return map;
   }, [snapshot.catalogs]);
 
+  const pins = model.preferences.pinnedWorkspaces;
+  const pinSet = useMemo(() => new Set(pins), [pins]);
+  const isPinned = (key: string) => pinSet.has(key);
+  const [pinError, setPinError] = useState(false);
+  const projectBranches = useMemo(() => {
+    const branches =
+      mode === "project"
+        ? directory.branches
+        : browse(snapshot, model.projects, model.preferences, "project").branches;
+    return {
+      byKey: new Map(branches.map((branch) => [branch.key, branch])),
+      byId: new Map(branches.flatMap((branch) => branch.ids.map((id) => [id, branch] as const))),
+      byAlias: new Map(
+        branches.flatMap((branch) =>
+          (branch.aliases ?? [branch.key]).map((alias) => [alias, branch] as const),
+        ),
+      ),
+    };
+  }, [mode, directory, snapshot, model.projects, model.preferences]);
+  // 项目分支键变化后（如旧版单 Host 键），把本设备保存的折叠状态迁移到当前键。
+  useEffect(() => {
+    if (mode !== "project") return;
+    let changed = false;
+    const next = new Set<string>();
+    for (const key of collapsed) {
+      const branch = projectBranches.byAlias.get(key);
+      const canonical = branch && branch.key !== key ? branch.key : key;
+      if (canonical !== key) changed = true;
+      next.add(canonical);
+    }
+    if (!changed) return;
+    setCollapsed(next);
+    writeNavigationCollapsed(configurationHost, mode, next);
+  }, [mode, collapsed, projectBranches, configurationHost]);
+  const branchPinned = (branch: Branch) =>
+    (branch.aliases ?? [branch.key]).some((alias) => pinSet.has(alias));
+  // 把项目的历史别名统一为当前分支键，避免同一项目在置顶列表中重复出现。
+  const canonicalPins = (list: string[]) =>
+    uniqueKeys(list.map((key) => projectBranches.byAlias.get(key)?.key ?? key));
+  const updatePinned = (transform: (list: string[]) => string[]) => {
+    setPinError(false);
+    const run =
+      model.updatePinned ??
+      ((next: (list: string[]) => string[]) =>
+        model.savePreferences({ pinnedWorkspaces: next(model.preferences.pinnedWorkspaces) }));
+    try {
+      void Promise.resolve(run(transform)).catch(() => setPinError(true));
+    } catch {
+      setPinError(true);
+    }
+  };
+  const setPinned = (key: string, pinned: boolean, aliases: readonly string[] = [key]) => {
+    const drop = new Set([key, ...aliases]);
+    if (!model.editable || pinned === [...drop].some((alias) => pinSet.has(alias))) return;
+    updatePinned((list) =>
+      pinned
+        ? [key, ...list.filter((entry) => !drop.has(entry))]
+        : list.filter((entry) => !drop.has(entry)),
+    );
+  };
+  const pinnedRows = useMemo(() => {
+    const matching = new Set([...workspacesByProject.values()].flat());
+    const rows: string[] = [];
+    const seen = new Set<string>();
+    for (const key of pins) {
+      const project = projectBranches.byAlias.get(key);
+      const rowKey = project ? project.key : key;
+      if (seen.has(rowKey)) continue;
+      seen.add(rowKey);
+      if (project) {
+        if (project.ids.some((id) => searchResult.matchedProjectIds.has(id))) rows.push(rowKey);
+        continue;
+      }
+      const ws = workspaceLookup.get(key);
+      if (ws && matching.has(ws)) rows.push(key);
+    }
+    return rows;
+  }, [pins, workspaceLookup, workspacesByProject, projectBranches, searchResult]);
+  const pinRoot = useRef<View>(null);
+  const pinsCollapsed = folded.has("pinned");
+  const dragOrder = JSON.stringify(pinnedRows);
+  const movePin = useRef<(source: string, target: string, after: boolean) => void>(() => {});
+  movePin.current = (source, target, after) => {
+    updatePinned((list) => reorderIds(canonicalPins(list), source, target, after));
+  };
+
+  // 已隐藏项目：按当前目录解析名称，离线或已不存在的项目仍可清除记录。
+  const identityIndex = useMemo(
+    () => projectIdentityIndex(snapshot, model.projects),
+    [snapshot, model.projects],
+  );
+  const hiddenEntries = useMemo(() => {
+    const entries: Array<{ key: string; label?: string; aliases: string[] }> = [];
+    const seen = new Set<string>();
+    for (const key of model.preferences.hiddenProjects ?? []) {
+      const owner = model.projects.find((project) =>
+        identityIndex.get(project.id)?.aliases.includes(key),
+      );
+      const identity = owner ? identityIndex.get(owner.id) : undefined;
+      const entryKey = identity?.key ?? key;
+      if (seen.has(entryKey)) continue;
+      seen.add(entryKey);
+      entries.push({ key: entryKey, label: owner?.name, aliases: identity?.aliases ?? [key] });
+    }
+    return entries;
+  }, [model.preferences.hiddenProjects, model.projects, identityIndex]);
+  const [showHidden, setShowHidden] = useState(false);
+  const [hiddenError, setHiddenError] = useState(false);
+  const restoreHidden = (aliases: readonly string[]) => {
+    if (!model.editable) return;
+    setHiddenError(false);
+    const drop = new Set(aliases);
+    try {
+      void Promise.resolve(
+        model.savePreferences({
+          hiddenProjects: (model.preferences.hiddenProjects ?? []).filter((key) => !drop.has(key)),
+        }),
+      ).catch(() => setHiddenError(true));
+    } catch {
+      setHiddenError(true);
+    }
+  };
+  useEffect(() => {
+    if (Platform.OS !== "web" || !model.editable || pinsCollapsed || pinnedRows.length < 2) return;
+    return mountGroupReorder(
+      pinRoot.current,
+      "pin-row-",
+      false,
+      palette.blue,
+      (source, target, after) => {
+        movePin.current(source, target, after);
+      },
+    );
+  }, [model.editable, pinsCollapsed, pinnedRows.length, dragOrder, palette.blue]);
+
+  const branches = pinnedRows.length
+    ? [
+        {
+          key: "pinned",
+          label: tr("已置顶"),
+          workspacesOnly: true,
+          ids: pinnedRows,
+        },
+        ...directory.branches,
+      ]
+    : directory.branches;
+
   const syncing = useMemo(
     () => onlineHostIds.some((id) => snapshot.coverage[id] === "loading"),
     [snapshot.coverage, onlineHostKey],
@@ -351,6 +716,12 @@ export function NavigationView({
   const toggleCollapsed = (key: string, temporary = filtering) => {
     if (temporary) {
       setFoldedResults((prev) => toggleKey(prev, key));
+      return;
+    }
+    if (key.startsWith("expanded:")) {
+      const next = toggleKey(expandedPins, key);
+      setExpandedPins(next);
+      writeNavigationCollapsed(configurationHost, "expanded-pins", next);
       return;
     }
     const next = toggleKey(collapsed, key);
@@ -386,6 +757,76 @@ export function NavigationView({
     if (online && snapshot.coverage[instance.serverId] === "ready" && destination) {
       navigation.openProject(destination);
     }
+  };
+
+  const webContextMenu = (target: NavigationMenuTarget) =>
+    Platform.OS === "web"
+      ? {
+          onContextMenu: (event: MenuEventLike) => {
+            event.preventDefault?.();
+            setActionMenu({ ...target, anchor: pointerAnchor(event) });
+          },
+        }
+      : {};
+
+  const openLongPressMenu = (event: unknown, target: NavigationMenuTarget) => {
+    const anchor = pointerAnchor(event);
+    setActionMenu({
+      ...target,
+      anchor: anchor.x || anchor.y ? anchor : { x: 24, y: 120 },
+    });
+  };
+
+  const nativeNames = useMemo(
+    () => new Map(model.projects.map((project) => [project.id, project.name] as const)),
+    [model.projects],
+  );
+  const projectTarget = (project: Branch): NavigationMenuTarget => ({
+    kind: "project",
+    name: project.label,
+    originalName: nativeNames.get(project.ids[0]!) ?? project.label,
+    pinKey: project.key,
+    aliases: project.aliases ?? [project.key],
+    enabled: model.editable,
+    anchor: { x: 0, y: 0 },
+  });
+  const projectLine = (project: Branch, children: React.ReactNode) => (
+    <ProjectLine
+      pinned={branchPinned(project)}
+      palette={palette}
+      muted={colors.foregroundMuted}
+      onToggle={
+        model.editable
+          ? () => setPinned(project.key, !branchPinned(project), project.aliases)
+          : undefined
+      }
+    >
+      {children}
+    </ProjectLine>
+  );
+  const projectLabel = (project: WorkbenchProject) => {
+    const branch = projectBranches.byId.get(project.id)!;
+    const target = projectTarget(branch);
+    return projectLine(
+      branch,
+      <NavButton
+        palette={palette}
+        accessibilityRole="button"
+        accessibilityLabel={project.name}
+        accessibilityHint={tr("点按、右键或长按打开操作菜单")}
+        {...webContextMenu(target)}
+        onLongPress={(event) => openLongPressMenu(event, target)}
+        onPress={(event) => openLongPressMenu(event, target)}
+        style={{ flex: 1, paddingLeft: 8, minHeight: 30, justifyContent: "center" }}
+      >
+        <Text
+          numberOfLines={1}
+          style={{ color: colors.foreground, fontSize: 13, fontWeight: "600" }}
+        >
+          {project.name}
+        </Text>
+      </NavButton>,
+    );
   };
 
   const locationRows = useRef(new Map<string, View>());
@@ -467,7 +908,7 @@ export function NavigationView({
         }))}
         groups={model.preferences.tabs
           .filter((t) => t.id !== "all")
-          .map((t) => ({ id: t.id, label: t.name }))
+          .map((t) => ({ id: t.id, label: groupLabel(t) }))
           .concat({ id: "ungrouped", label: tr("未分组") })}
         filterOpen={filterOpen}
         compactWidth={compactWidth}
@@ -527,6 +968,11 @@ export function NavigationView({
         <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{tr("当前目标已失效")}</Text>
       ) : null}
 
+      {pinError && (
+        <Text accessibilityRole="alert" style={{ color: palette.error, fontSize: 12 }}>
+          {tr("置顶设置保存失败，请刷新后重试。")}
+        </Text>
+      )}
       <ScrollView
         ref={listRef}
         style={{ flex: 1 }}
@@ -555,35 +1001,48 @@ export function NavigationView({
             </NavButton>
           </View>
         ) : (
-          directory.branches.map((branch) => {
-            const visibleIds = filtering
-              ? branch.ids.filter((id) => searchResult.matchedProjectIds.has(id))
-              : branch.ids;
+          branches.map(function renderBranch(
+            branch: Branch & { shortcut?: boolean },
+          ): React.ReactNode {
+            const pinned = branch.key === "pinned";
+            const visibleIds =
+              !pinned && filtering
+                ? branch.ids.filter((id) => searchResult.matchedProjectIds.has(id))
+                : branch.ids;
             if (filtering && visibleIds.length === 0) return null;
             if (
+              !pinned &&
+              !branch.shortcut &&
               mode === "group" &&
               filters.groupId &&
               branch.key !== JSON.stringify(["group", filters.groupId])
             )
               return null;
-            const isCollapsed = folded.has(branch.key);
-            const projectMode = mode === "project" || mode === "name";
+            const foldKey = branch.shortcut ? "expanded:" + branch.key : branch.key;
+            const isCollapsed =
+              branch.shortcut && !filtering ? !expandedPins.has(foldKey) : folded.has(foldKey);
+            const projectMode = branch.shortcut || mode === "project" || mode === "name";
+            const projectBranch =
+              !pinned && projectMode ? projectBranches.byId.get(visibleIds[0]) : undefined;
             const instance = projectLookup.get(visibleIds[0])?.instances[0];
             const firstHost = instance && hostMap.get(instance.serverId);
-            const meta = !projectMode
-              ? tr("{0} 个项目", { "0": visibleIds.length })
-              : visibleIds.length > 1
-                ? tr("{0} 台", { "0": visibleIds.length })
-                : isCollapsed
-                  ? firstHost?.label
-                  : undefined;
-            const branchAgents = !isCollapsed
-              ? []
-              : visibleIds.flatMap((id) =>
-                  (workspacesByProject.get(id) ?? []).flatMap(
-                    (ws) => agentsByWorkspace.get(workspaceKey(ws.serverId, ws.id)) ?? [],
-                  ),
-                );
+            const meta = pinned
+              ? String(pinnedRows.length)
+              : !projectMode
+                ? tr("{0} 个项目", { "0": visibleIds.length })
+                : visibleIds.length > 1
+                  ? tr("{0} 台", { "0": visibleIds.length })
+                  : isCollapsed
+                    ? firstHost?.label
+                    : undefined;
+            const branchAgents =
+              pinned || !isCollapsed
+                ? []
+                : visibleIds.flatMap((id) =>
+                    (workspacesByProject.get(id) ?? []).flatMap(
+                      (ws) => agentsByWorkspace.get(workspaceKey(ws.serverId, ws.id)) ?? [],
+                    ),
+                  );
             const summary = LIVE_STATE_ORDER.slice(0, 3)
               .map((state) => ({
                 state,
@@ -591,35 +1050,61 @@ export function NavigationView({
               }))
               .filter((item) => item.n)
               .slice(0, 2);
+            const branchGroup =
+              mode === "group"
+                ? model.preferences.tabs.find(
+                    (tab) => branch.key === JSON.stringify(["group", tab.id]),
+                  )
+                : undefined;
+            const headerTarget: NavigationMenuTarget | undefined = projectBranch
+              ? projectTarget(projectBranch)
+              : branchGroup
+                ? {
+                    kind: "group",
+                    groupId: branchGroup.id,
+                    name: groupLabel(branchGroup),
+                    enabled: model.editable,
+                    anchor: { x: 0, y: 0 },
+                  }
+                : undefined;
 
-            return (
-              <View key={branch.key} style={{ gap: 1 }}>
-                <NavButton
-                  palette={palette}
-                  accessibilityRole="button"
-                  accessibilityLabel={branch.label}
-                  accessibilityState={{ expanded: !isCollapsed }}
-                  onPress={() => toggleCollapsed(branch.key)}
-                  style={{
-                    minHeight: 36,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 6,
-                    paddingHorizontal: 5,
-                    paddingVertical: 5,
-                    borderRadius: 7,
-                  }}
-                >
-                  <Icon
-                    name={isCollapsed ? "ChevronRight" : "ChevronDown"}
-                    color={colors.foregroundMuted}
-                    size={14}
-                  />
+            const header = (
+              <NavButton
+                palette={palette}
+                accessibilityRole="button"
+                accessibilityLabel={branch.label}
+                accessibilityState={{ expanded: !isCollapsed }}
+                accessibilityHint={headerTarget ? tr("右键或长按打开操作菜单") : undefined}
+                onPress={() => toggleCollapsed(foldKey)}
+                {...(headerTarget ? webContextMenu(headerTarget) : {})}
+                onLongPress={
+                  headerTarget ? (event) => openLongPressMenu(event, headerTarget) : undefined
+                }
+                delayLongPress={450}
+                style={{
+                  flex: projectBranch ? 1 : undefined,
+                  minHeight: 36,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
+                  paddingHorizontal: 5,
+                  paddingVertical: 5,
+                  borderRadius: 7,
+                }}
+              >
+                <Icon
+                  name={isCollapsed ? "ChevronRight" : "ChevronDown"}
+                  color={colors.foregroundMuted}
+                  size={14}
+                />
+                {pinned ? (
+                  <WorkspacePin color={colors.foregroundMuted} />
+                ) : (
                   <Icon
                     name={
-                      mode === "host"
+                      !branch.shortcut && mode === "host"
                         ? "Server"
-                        : mode === "group"
+                        : !branch.shortcut && mode === "group"
                           ? "Layers"
                           : isCollapsed
                             ? "Folder"
@@ -628,37 +1113,50 @@ export function NavigationView({
                     size={16}
                     color={colors.foregroundMuted}
                   />
-                  <Text
-                    numberOfLines={1}
-                    style={{ flex: 1, color: colors.foreground, fontWeight: "600", fontSize: 14 }}
-                  >
-                    {branch.key === JSON.stringify(["group", "ungrouped"])
-                      ? tr("未分组")
-                      : branch.label}
+                )}
+                <Text
+                  numberOfLines={1}
+                  style={{ flex: 1, color: colors.foreground, fontWeight: "600", fontSize: 14 }}
+                >
+                  {branch.key === JSON.stringify(["group", "ungrouped"])
+                    ? tr("未分组")
+                    : branch.label}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  ellipsizeMode="middle"
+                  style={{ maxWidth: "30%", color: colors.foregroundMuted, fontSize: 12 }}
+                >
+                  {meta}
+                </Text>
+                {summary.map(({ state, n }) => (
+                  <Text key={state} style={{ color: stateColor(state), fontSize: 12 }}>
+                    {stateText(state).split(" ")[0]} {n}
                   </Text>
-                  <Text
-                    numberOfLines={1}
-                    ellipsizeMode="middle"
-                    style={{ maxWidth: "30%", color: colors.foregroundMuted, fontSize: 12 }}
-                  >
-                    {meta}
-                  </Text>
-                  {summary.map(({ state, n }) => (
-                    <Text key={state} style={{ color: stateColor(state), fontSize: 12 }}>
-                      {stateText(state).split(" ")[0]} {n}
-                    </Text>
-                  ))}
-                </NavButton>
-
+                ))}
+              </NavButton>
+            );
+            return (
+              <View
+                key={branch.key}
+                ref={pinned ? pinRoot : undefined}
+                testID={branch.shortcut ? "pin-row-" + branch.key : "nav-branch-" + branch.key}
+                style={{ gap: 1, marginLeft: branch.shortcut ? 12 : 0 }}
+              >
+                {projectBranch ? projectLine(projectBranch, header) : header}
                 {!isCollapsed
-                  ? visibleIds.map((projectId) => {
+                  ? visibleIds.map((id) => {
+                      const shortcut = pinned ? projectBranches.byKey.get(id) : undefined;
+                      if (shortcut) return renderBranch({ ...shortcut, shortcut: true });
+                      const pin = pinned ? workspaceLookup.get(id) : undefined;
+                      const projectId = pin ? JSON.stringify([pin.serverId, pin.projectId]) : id;
                       const project = projectLookup.get(projectId);
                       if (!project) return null;
                       const instance = project.instances[0];
                       const host = instance ? hostMap.get(instance.serverId) : undefined;
                       const hostLabel = host?.label || instance?.serverId || "";
-                      const workspaces = workspacesByProject.get(project.id) ?? [];
-                      const favorited = model.preferences.favorites.includes(project.id);
+                      const workspaces = pin ? [pin] : (workspacesByProject.get(project.id) ?? []);
+                      const pinKey = pin && workspaceKey(pin.serverId, pin.id);
 
                       if (workspaces.length === 0) {
                         const enabled =
@@ -668,6 +1166,40 @@ export function NavigationView({
                           projectById.has(
                             JSON.stringify([instance!.serverId, instance!.projectId]),
                           );
+                        const emptyBranch = projectBranches.byId.get(project.id);
+                        const emptyTarget = emptyBranch ? projectTarget(emptyBranch) : undefined;
+                        const row = (
+                          <NavButton
+                            palette={palette}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${project.name} · ${hostLabel} · ${tr("暂无工作区")}`}
+                            accessibilityHint={
+                              emptyTarget ? tr("右键或长按打开操作菜单") : undefined
+                            }
+                            disabled={!enabled}
+                            onPress={() => openEmptyProject(project)}
+                            {...(emptyTarget ? webContextMenu(emptyTarget) : {})}
+                            onLongPress={
+                              emptyTarget
+                                ? (event) => openLongPressMenu(event, emptyTarget)
+                                : undefined
+                            }
+                            delayLongPress={450}
+                            style={{
+                              flex: 1,
+                              minHeight: 40,
+                              justifyContent: "center",
+                              opacity: enabled ? 1 : 0.5,
+                            }}
+                          >
+                            <Text style={{ color: colors.foreground, fontSize: 13 }}>
+                              {projectMode ? hostLabel : project.name + " · " + hostLabel}
+                            </Text>
+                            <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>
+                              {tr("暂无工作区")}
+                            </Text>
+                          </NavButton>
+                        );
                         return (
                           <View
                             key={JSON.stringify([branch.key, project.id])}
@@ -681,33 +1213,17 @@ export function NavigationView({
                               gap: 6,
                             }}
                           >
-                            <NavButton
-                              palette={palette}
-                              accessibilityRole="button"
-                              accessibilityLabel={`${project.name} · ${hostLabel} · ${tr("暂无工作区")}`}
-                              disabled={!enabled}
-                              onPress={() => openEmptyProject(project)}
-                              style={{
-                                flex: 1,
-                                minHeight: 40,
-                                justifyContent: "center",
-                                opacity: enabled ? 1 : 0.5,
-                              }}
-                            >
-                              <Text style={{ color: colors.foreground, fontSize: 13 }}>
-                                {projectMode ? hostLabel : project.name + " · " + hostLabel}
-                              </Text>
-                              <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>
-                                {tr("暂无工作区")}
-                              </Text>
-                            </NavButton>
+                            {!projectMode && !branch.workspacesOnly && emptyBranch
+                              ? projectLine(emptyBranch, row)
+                              : row}
                           </View>
                         );
                       }
 
                       return (
                         <View
-                          key={JSON.stringify([branch.key, project.id])}
+                          key={pinKey ?? JSON.stringify([branch.key, project.id])}
+                          testID={pinKey ? "pin-row-" + pinKey : undefined}
                           style={{
                             marginLeft: 12,
                             paddingLeft: 7,
@@ -716,18 +1232,7 @@ export function NavigationView({
                             gap: 3,
                           }}
                         >
-                          {!projectMode && !branch.workspacesOnly ? (
-                            <Text
-                              style={{
-                                color: colors.foreground,
-                                fontSize: 13,
-                                fontWeight: "600",
-                                paddingLeft: 8,
-                              }}
-                            >
-                              {project.name}
-                            </Text>
-                          ) : null}
+                          {!projectMode && !branch.workspacesOnly ? projectLabel(project) : null}
                           {workspaces.map((ws) => {
                             const wsKey = JSON.stringify([ws.serverId, ws.id]);
                             const isActive =
@@ -751,11 +1256,20 @@ export function NavigationView({
                               host?.status === "online" &&
                               snapshot.coverage[ws.serverId] === "ready" &&
                               workspaceById.has(wsKey);
-                            const rowKey = JSON.stringify([branch.key, wsKey]);
+                            const workspaceTarget: NavigationMenuTarget = {
+                              kind: "workspace",
+                              hostId: ws.serverId,
+                              workspaceId: ws.id,
+                              name: ws.name,
+                              cwd: ws.cwd,
+                              enabled,
+                              anchor: { x: 0, y: 0 },
+                            };
+                            const rowKey = JSON.stringify([foldKey, wsKey]);
                             const expanded =
                               revealAgents.has(wsKey) || expandedWorkspaces.has(wsKey);
                             const wsExpanded =
-                              filtering && resultToggles.has(rowKey) ? !expanded : expanded;
+                              filtering && resultToggles.has(wsKey) ? !expanded : expanded;
 
                             return (
                               <View
@@ -764,16 +1278,47 @@ export function NavigationView({
                                 style={{ gap: 2 }}
                               >
                                 <WorkspaceLine
+                                  name={ws.name}
                                   active={isActive}
                                   enabled={enabled}
+                                  muted={colors.foregroundMuted}
+                                  pinned={isPinned(wsKey)}
+                                  status={
+                                    host?.status === "online" &&
+                                    !readyHosts.has(ws.serverId) &&
+                                    !topState
+                                      ? status
+                                      : undefined
+                                  }
+                                  onTogglePin={
+                                    model.editable
+                                      ? () => setPinned(wsKey, !isPinned(wsKey))
+                                      : undefined
+                                  }
+                                  onArchive={(anchor) =>
+                                    setActionMenu({
+                                      ...workspaceTarget,
+                                      anchor,
+                                      confirmArchive: true,
+                                    })
+                                  }
+                                  onOpenMenu={(anchor) =>
+                                    setActionMenu({ ...workspaceTarget, anchor })
+                                  }
                                   palette={palette}
                                 >
                                   <Pressable
                                     accessibilityRole="button"
                                     accessibilityLabel={`${ws.name}${hint ? ` (${hint})` : ""} · ${hostLabel}`}
                                     accessibilityState={{ selected: isActive }}
+                                    accessibilityHint={tr("右键或长按打开操作菜单")}
                                     disabled={!enabled}
                                     onPress={() => openWorkspaceRow(ws)}
+                                    {...webContextMenu(workspaceTarget)}
+                                    onLongPress={(event) =>
+                                      openLongPressMenu(event, workspaceTarget)
+                                    }
+                                    delayLongPress={450}
                                     style={{
                                       flex: 1,
                                       minHeight: 44,
@@ -825,7 +1370,7 @@ export function NavigationView({
                                       accessibilityState={{ expanded: wsExpanded }}
                                       onPress={() =>
                                         filtering
-                                          ? setResultToggles((prev) => toggleKey(prev, rowKey))
+                                          ? setResultToggles((prev) => toggleKey(prev, wsKey))
                                           : setExpandedWorkspaces((prev) => toggleKey(prev, wsKey))
                                       }
                                       style={{
@@ -854,41 +1399,6 @@ export function NavigationView({
                                         size={12}
                                       />
                                     </NavButton>
-                                  ) : host?.status === "online" && !readyHosts.has(ws.serverId) ? (
-                                    <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>
-                                      {status}
-                                    </Text>
-                                  ) : null}
-
-                                  {model.editable ? (
-                                    <NavButton
-                                      palette={palette}
-                                      accessibilityRole="button"
-                                      hoverColor={palette.permission + "22"}
-                                      accessibilityLabel={tr(favorited ? "取消收藏" : "收藏项目")}
-                                      onPress={() => {
-                                        const update = toggleFavoriteGroup(
-                                          model.preferences,
-                                          project.id,
-                                          favorited,
-                                          tr(FAVORITES_GROUP_NAME),
-                                        );
-                                        void model.savePreferences(update);
-                                      }}
-                                      style={{ paddingHorizontal: 6, paddingVertical: 8 }}
-                                    >
-                                      {favorited ? (
-                                        <Text style={{ color: palette.permission, fontSize: 15 }}>
-                                          ★
-                                        </Text>
-                                      ) : (
-                                        <Icon
-                                          name="Star"
-                                          size={14}
-                                          color={colors.foregroundMuted}
-                                        />
-                                      )}
-                                    </NavButton>
                                   ) : null}
                                 </WorkspaceLine>
 
@@ -898,64 +1408,88 @@ export function NavigationView({
                                         host?.status === "online" &&
                                         snapshot.coverage[ws.serverId] === "ready" &&
                                         agentById.has(JSON.stringify([agent.hostId, agent.id]));
+                                      const sessionTarget: NavigationMenuTarget = {
+                                        kind: "session",
+                                        hostId: agent.hostId,
+                                        workspaceId: agent.workspaceId,
+                                        agentId: agent.id,
+                                        title: agent.title,
+                                        state: agent.state,
+                                        enabled: agentEnabled,
+                                        busy: agent.busy,
+                                        anchor: { x: 0, y: 0 },
+                                      };
+                                      const sessionActive =
+                                        active.agent?.hostId === agent.hostId &&
+                                        active.agent.id === agent.id;
+                                      const sessionLabel = agent.title || agent.id;
                                       return (
-                                        <NavButton
-                                          palette={palette}
-                                          accessibilityState={{
-                                            selected:
-                                              active.agent?.hostId === agent.hostId &&
-                                              active.agent.id === agent.id,
-                                          }}
+                                        <SessionLine
                                           key={JSON.stringify([agent.hostId, agent.id])}
-                                          accessibilityRole="button"
-                                          accessibilityLabel={`${agent.title || agent.id} · ${hostLabel} · ${project.name} · ${ws.name}`}
-                                          disabled={!agentEnabled}
-                                          onPress={() => openAgentRow(agent)}
-                                          style={{
-                                            marginLeft: 16,
-                                            minHeight: 34,
-                                            flexDirection: "row",
-                                            alignItems: "center",
-                                            gap: 7,
-                                            paddingHorizontal: 8,
-                                            borderRadius: 6,
-                                            backgroundColor:
-                                              active.agent?.hostId === agent.hostId &&
-                                              active.agent.id === agent.id
-                                                ? palette.selected
-                                                : "transparent",
-                                            opacity: agentEnabled ? 1 : 0.5,
-                                          }}
+                                          label={sessionLabel}
+                                          active={sessionActive}
+                                          enabled={agentEnabled}
+                                          palette={palette}
+                                          muted={colors.foregroundMuted}
+                                          onOpenMenu={(anchor) =>
+                                            setActionMenu({ ...sessionTarget, anchor })
+                                          }
                                         >
-                                          {Platform.OS === "web" && agent.state === "running" && (
-                                            <RunningAgentBorder />
-                                          )}
-                                          <Icon
-                                            name="MessageSquare"
-                                            size={13}
-                                            color={colors.foregroundMuted}
-                                          />
-                                          <Text
-                                            numberOfLines={1}
+                                          <NavButton
+                                            palette={palette}
+                                            accessibilityState={{
+                                              selected: sessionActive,
+                                            }}
+                                            accessibilityRole="button"
+                                            accessibilityLabel={`${sessionLabel} · ${hostLabel} · ${project.name} · ${ws.name}`}
+                                            accessibilityHint={tr("右键或长按打开操作菜单")}
+                                            disabled={!agentEnabled}
+                                            onPress={() => openAgentRow(agent)}
+                                            {...webContextMenu(sessionTarget)}
+                                            onLongPress={(event) =>
+                                              openLongPressMenu(event, sessionTarget)
+                                            }
+                                            delayLongPress={450}
                                             style={{
                                               flex: 1,
-                                              color: colors.foreground,
-                                              fontSize: 12,
+                                              minHeight: 34,
+                                              flexDirection: "row",
+                                              alignItems: "center",
+                                              gap: 7,
+                                              paddingHorizontal: 8,
+                                              borderRadius: 6,
                                             }}
                                           >
-                                            {agent.title || agent.id}
-                                          </Text>
-                                          {agent.state !== "idle" && (
+                                            {Platform.OS === "web" && agent.state === "running" && (
+                                              <RunningAgentBorder />
+                                            )}
+                                            <Icon
+                                              name="MessageSquare"
+                                              size={13}
+                                              color={colors.foregroundMuted}
+                                            />
                                             <Text
+                                              numberOfLines={1}
                                               style={{
-                                                color: stateColor(agent.state),
-                                                fontSize: 11,
+                                                flex: 1,
+                                                color: colors.foreground,
+                                                fontSize: 12,
                                               }}
                                             >
-                                              {stateText(agent.state)}
+                                              {sessionLabel}
                                             </Text>
-                                          )}
-                                        </NavButton>
+                                            {agent.state !== "idle" && (
+                                              <Text
+                                                style={{
+                                                  color: stateColor(agent.state),
+                                                  fontSize: 11,
+                                                }}
+                                              >
+                                                {stateText(agent.state)}
+                                              </Text>
+                                            )}
+                                          </NavButton>
+                                        </SessionLine>
                                       );
                                     })
                                   : null}
@@ -970,7 +1504,104 @@ export function NavigationView({
             );
           })
         )}
+        {!filtering && hiddenEntries.length > 0 ? (
+          <View testID="nav-hidden-projects" style={{ gap: 2, marginTop: 6 }}>
+            <NavButton
+              palette={palette}
+              accessibilityRole="button"
+              accessibilityLabel={tr("已隐藏的项目（{0}）", { "0": hiddenEntries.length })}
+              accessibilityState={{ expanded: showHidden }}
+              onPress={() => setShowHidden((value) => !value)}
+              style={{
+                minHeight: 32,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                paddingHorizontal: 5,
+                borderRadius: 7,
+              }}
+            >
+              <Icon
+                name={showHidden ? "ChevronDown" : "ChevronRight"}
+                color={colors.foregroundMuted}
+                size={14}
+              />
+              <Icon name="EyeOff" size={14} color={colors.foregroundMuted} />
+              <Text style={{ flex: 1, color: colors.foregroundMuted, fontSize: 12 }}>
+                {tr("已隐藏的项目（{0}）", { "0": hiddenEntries.length })}
+              </Text>
+            </NavButton>
+            {showHidden
+              ? hiddenEntries.map((entry) => {
+                  const label = entry.label ?? tr("暂不可用的项目");
+                  return (
+                    <View
+                      key={entry.key}
+                      style={{
+                        marginLeft: 12,
+                        borderLeftWidth: 1,
+                        borderLeftColor: palette.guide,
+                        paddingLeft: 12,
+                        minHeight: 32,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 6,
+                      }}
+                    >
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          flex: 1,
+                          color: entry.label ? colors.foreground : colors.foregroundMuted,
+                          fontSize: 12,
+                        }}
+                      >
+                        {label}
+                      </Text>
+                      <NavButton
+                        palette={palette}
+                        accessibilityRole="button"
+                        accessibilityLabel={tr(entry.label ? "恢复显示：{0}" : "清除记录：{0}", {
+                          "0": label,
+                        })}
+                        disabled={!model.editable}
+                        onPress={() => restoreHidden(entry.aliases)}
+                        style={{ paddingHorizontal: 8, paddingVertical: 5, borderRadius: 6 }}
+                      >
+                        <Text
+                          style={{
+                            color: colors.accent ?? colors.foreground,
+                            fontSize: 12,
+                            opacity: model.editable ? 1 : 0.45,
+                          }}
+                        >
+                          {tr(entry.label ? "恢复" : "清除")}
+                        </Text>
+                      </NavButton>
+                    </View>
+                  );
+                })
+              : null}
+            {hiddenError ? (
+              <Text accessibilityRole="alert" style={{ color: palette.error, fontSize: 12 }}>
+                {tr("恢复项目失败，请稍后重试。")}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
       </ScrollView>
+
+      <NavigationActionMenu
+        target={actionMenu}
+        setPinned={setPinned}
+        theme={theme}
+        model={model}
+        client={client}
+        onClose={() => setActionMenu(null)}
+        onGroupDeleted={(groupId) => {
+          if (filters.groupId === groupId) setFilters({ ...filters, groupId: null });
+        }}
+      />
 
       {/* 底部快捷入口：管理分组 & 知行空间 */}
       <View

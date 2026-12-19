@@ -17,7 +17,7 @@ export function groupSidebarSnapshot(
     nodes: TreeNode[] = [];
   for (const group of preferences.tabs) {
     if (group.id === "all") continue;
-    const members = projectsInGroup(projects, preferences, group);
+    const members = projectsInGroup(projects, group);
     const parentId = JSON.stringify(["workbench-group", group.id]);
     groupIds.set(parentId, group.id);
     nodes.push({
@@ -51,7 +51,7 @@ export function groupSidebarSnapshot(
   };
 }
 
-/** 全部非系统物理项目平铺为根节点，不依赖收藏、手工分组或旧 all.projectIds。 */
+/** 全部非系统物理项目平铺为根节点，不依赖手工分组或旧 all.projectIds。 */
 export function allSidebarSnapshot(
   snapshot: CatalogSnapshot,
   projects: WorkbenchProject[],

@@ -57,7 +57,7 @@ export const readProjectTreeHistory = defineRpc({
             nodesChanged: z.number().int().nonnegative(),
             workspacePlacementsChanged: z.boolean(),
             tabsChanged: z.boolean().optional(),
-            favoritesChanged: z.boolean().optional(),
+            pinnedWorkspacesChanged: z.boolean().optional(),
             scenariosChanged: z.boolean().optional(),
           })
           .optional(),

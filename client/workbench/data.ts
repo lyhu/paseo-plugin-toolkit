@@ -54,6 +54,16 @@ export function useWorkbenchModel(
   const [error, setError] = useState("");
   const current = useRef(state);
   const busy = useRef(false);
+  const catalogRef = useRef(catalog);
+  catalogRef.current = catalog;
+  // 置顶变更排队执行，界面显示叠加了待保存变更的乐观结果。
+  const pinOps = useRef<Array<(pins: string[]) => string[]>>([]);
+  const pinQueue = useRef<Promise<void>>(Promise.resolve());
+  const [optimisticPins, setOptimisticPins] = useState<string[] | null>(null);
+  const projectPins = () => {
+    const pins = current.current.preferences.pinnedWorkspaces;
+    return pinOps.current.reduce((next, op) => op(next), pins);
+  };
   const alive = useRef(true);
   const key = `${props.host.id}.workbench.layout`;
   const accept = (next: WorkbenchState) => {
@@ -136,7 +146,10 @@ export function useWorkbenchModel(
       (c.sessions ?? []).map((s) => ({ ...s, serverId, title: s.title ?? "未命名会话" })),
     )
     .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
-  const preferences = nativeProjectPreferences(catalog, state.preferences);
+  const preferences = nativeProjectPreferences(catalog, {
+    ...state.preferences,
+    pinnedWorkspaces: optimisticPins ?? state.preferences.pinnedWorkspaces,
+  });
   const projects = nativeWorkbenchProjects(catalog, ai).map((project) => ({
     ...project,
     tags: Object.entries(preferences.scenarioProjects ?? {})
@@ -170,7 +183,9 @@ export function useWorkbenchModel(
       }
       if (
         update.tabs ||
-        update.favorites ||
+        update.pinnedWorkspaces ||
+        update.hiddenProjects ||
+        update.projectNames ||
         update.focusTasks ||
         update.scenarioProjects ||
         update.hostOrder
@@ -184,6 +199,38 @@ export function useWorkbenchModel(
             },
           }),
         );
+    },
+    updatePinned(transform) {
+      pinOps.current.push(transform);
+      setOptimisticPins(projectPins());
+      const save = () =>
+        mutate(() =>
+          client.rpc(saveWorkbenchPreferences, {
+            revision: current.current.revision,
+            preferences: {
+              ...nativeProjectPreferences(catalogRef.current, current.current.preferences),
+              pinnedWorkspaces: transform(current.current.preferences.pinnedWorkspaces),
+            },
+          }),
+        );
+      const run = async () => {
+        try {
+          try {
+            await save();
+          } catch {
+            // 其他设备或其他操作已更新配置：读取最新状态后基于它重试一次。
+            const latest = await client.rpc(readWorkbenchState, {});
+            if (latest.revision >= current.current.revision) accept(latest);
+            await save();
+          }
+        } finally {
+          pinOps.current.shift();
+          if (alive.current) setOptimisticPins(pinOps.current.length ? projectPins() : null);
+        }
+      };
+      const result = pinQueue.current.then(run);
+      pinQueue.current = result.catch(() => undefined);
+      return result;
     },
     async search(query, scope) {
       const needle = query.trim().toLocaleLowerCase();

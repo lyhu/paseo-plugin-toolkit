@@ -122,10 +122,10 @@ it("keeps repeated projects and workspaces independent across groups, refreshes 
   const preferences: WorkbenchPreferences = {
     layout: "A",
     tabs: [
-      { id: "first", name: "First", kind: "favorites" },
+      { id: "first", name: "First", kind: "manual", projectIds: [id] },
       { id: "second", name: "Second", kind: "manual", projectIds: [id] },
     ],
-    favorites: [id],
+    pinnedWorkspaces: [],
     focusTasks: [],
   };
   const closed = new Set<string>();

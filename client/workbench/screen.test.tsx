@@ -66,7 +66,7 @@ const model: WorkbenchModel = {
     { id: "workspace", serverId: "local", projectId: "project", name: "Main", path: "/project" },
   ],
   sessions: [],
-  preferences: { layout: "A", tabs: [], favorites: [], focusTasks: [] },
+  preferences: { layout: "A", tabs: [], pinnedWorkspaces: [], focusTasks: [] },
   memories: [],
   skills: [],
   plans: [],

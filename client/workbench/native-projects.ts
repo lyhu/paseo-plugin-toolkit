@@ -81,7 +81,6 @@ export function nativeProjectPreferences(
   const expand = (ids: string[]) => [...new Set(ids.flatMap((id) => aliases.get(id) ?? [id]))];
   return {
     ...preferences,
-    favorites: expand(preferences.favorites),
     tabs: preferences.tabs.map((tab) => ({
       ...tab,
       ...(tab.projectIds ? { projectIds: expand(tab.projectIds) } : {}),

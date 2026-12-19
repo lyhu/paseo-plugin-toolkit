@@ -52,7 +52,7 @@ function fixture() {
   const ids = ["a", "b", "c"].map((serverId) => JSON.stringify([serverId, "p"]));
   const preferences = {
     ...defaultWorkbenchState().preferences,
-    favorites: ["merged", ids[0]!],
+    pinnedWorkspaces: [JSON.stringify(["a", "two"])],
     tabs: [
       {
         id: "ops",
@@ -71,7 +71,7 @@ function fixture() {
 it("expands legacy group references into three native projects without merging workspaces", () => {
   const { snapshot, ids, preferences } = fixture();
   const normalized = nativeProjectPreferences(snapshot, preferences);
-  expect(normalized.favorites).toEqual(ids);
+  expect(normalized.pinnedWorkspaces).toEqual(preferences.pinnedWorkspaces);
   expect(normalized.tabs[0]).toEqual({
     ...preferences.tabs[0],
     projectIds: ids,

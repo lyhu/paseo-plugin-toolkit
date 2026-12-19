@@ -9,6 +9,7 @@ export interface LiveAgent {
   id: string;
   title?: string;
   state: LiveState;
+  busy: boolean;
 }
 
 export type AgentLike = Pick<PaseoAgent, "status"> &
@@ -49,6 +50,11 @@ export function bucket(agent: AgentLike): LiveState {
   if (agent.status === "initializing") return "starting";
   if (agent.requiresAttention && agent.attentionReason === "finished") return "finished";
   return "idle";
+}
+
+/** 仅执行中或初始化中的会话禁止重命名、归档与删除；出错、已结束的会话仍可操作。 */
+export function isAgentBusy(agent: AgentLike): boolean {
+  return Boolean(agent.activeTurn) || agent.status === "running" || agent.status === "initializing";
 }
 
 export function isVisibleSidebarAgent(
@@ -99,6 +105,7 @@ export function createLiveAgentTracker() {
       id: agent.id,
       title: agent.title ?? undefined,
       state: bucket(agent),
+      busy: isAgentBusy(agent),
     };
     agents.set(key, next);
     const wsKey = workspaceKey(hostId, next.workspaceId);

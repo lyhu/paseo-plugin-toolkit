@@ -1,6 +1,6 @@
 import type { CatalogProject, CatalogSnapshot, CatalogWorkspace } from "./catalog";
 import { orderedHosts } from "../workbench/host-order";
-import { projectsInGroup } from "../workbench/groups";
+import { groupLabel, projectsInGroup } from "../workbench/groups";
 import type { WorkbenchPreferences, WorkbenchProject } from "../workbench/types";
 
 export type Mode = "project" | "host" | "name" | "group";
@@ -10,6 +10,8 @@ export interface Branch {
   label: string;
   ids: string[];
   workspacesOnly: boolean;
+  /** 项目视图分支的全部历史键，用于匹配置顶、隐藏和名称记录。 */
+  aliases?: string[];
 }
 
 export interface Directory {
@@ -38,7 +40,10 @@ function activityTime(project: WorkbenchProject): number {
   return Date.parse(project.lastActivityAt ?? "") || 0;
 }
 
-function buildHostRank(snapshot: CatalogSnapshot, preferences: WorkbenchPreferences): Map<string, number> {
+function buildHostRank(
+  snapshot: CatalogSnapshot,
+  preferences: WorkbenchPreferences,
+): Map<string, number> {
   const ordered = orderedHosts(
     snapshot.hosts.map((host) => ({ ...host, id: host.serverId })),
     preferences.hostOrder,
@@ -55,7 +60,8 @@ function compareByActivity(
   if (diff !== 0) return diff;
   const nameDiff = nameCollator.compare(a.name, b.name);
   if (nameDiff !== 0) return nameDiff;
-  const hostDiff = (hostRank.get(projectHostId(a)) ?? Number.MAX_SAFE_INTEGER) -
+  const hostDiff =
+    (hostRank.get(projectHostId(a)) ?? Number.MAX_SAFE_INTEGER) -
     (hostRank.get(projectHostId(b)) ?? Number.MAX_SAFE_INTEGER);
   if (hostDiff !== 0) return hostDiff;
   return a.id.localeCompare(b.id);
@@ -68,7 +74,8 @@ function compareByName(
 ): number {
   const nameDiff = nameCollator.compare(a.name, b.name);
   if (nameDiff !== 0) return nameDiff;
-  const hostDiff = (hostRank.get(projectHostId(a)) ?? Number.MAX_SAFE_INTEGER) -
+  const hostDiff =
+    (hostRank.get(projectHostId(a)) ?? Number.MAX_SAFE_INTEGER) -
     (hostRank.get(projectHostId(b)) ?? Number.MAX_SAFE_INTEGER);
   if (hostDiff !== 0) return hostDiff;
   const pathDiff = projectPath(a).localeCompare(projectPath(b));
@@ -86,39 +93,102 @@ function collectCatalogProjects(snapshot: CatalogSnapshot): Map<string, CatalogP
   return map;
 }
 
+export interface ProjectIdentity {
+  /** 当前目录下的项目分支键，用于分组、折叠和新写入的置顶、隐藏与名称。 */
+  key: string;
+  /**
+   * 同一项目可能出现过的全部分支键（含 key）。关联状态随 Host 上下线或项目键冲突变化时，
+   * 已保存的置顶、隐藏和名称仍能通过任一别名匹配。
+   */
+  aliases: string[];
+}
+
+function projectIdentities(
+  projects: WorkbenchProject[],
+  catalogProjects: Map<string, CatalogProject>,
+): Map<string, ProjectIdentity> {
+  const perHostKeyCount = new Map<string, number>();
+  const conflictingKeys = new Set<string>();
+
+  for (const project of catalogProjects.values()) {
+    const trimmed = project.key?.trim() ?? "";
+    if (!trimmed) continue;
+    const hostKey = JSON.stringify([project.serverId, trimmed]);
+    const count = (perHostKeyCount.get(hostKey) ?? 0) + 1;
+    perHostKeyCount.set(hostKey, count);
+    if (count > 1) conflictingKeys.add(trimmed);
+  }
+
+  const own = new Map<string, { key: string; aliases: string[] }>();
+  for (const project of projects) {
+    const rawKey = catalogProjects.get(project.id)?.key?.trim() ?? "";
+    const nativeGroup = project.nativeGroup;
+    const single = JSON.stringify(["project", "single", project.id]);
+    // 存在项目键冲突时无法确定关联键属于哪个项目，暂不使用该别名，冲突解除后自动恢复匹配。
+    const linked =
+      rawKey && !conflictingKeys.has(rawKey) && nativeGroup && nativeGroup.viewKey === rawKey
+        ? JSON.stringify(["project", "linked", nativeGroup.viewKey])
+        : undefined;
+    // 可关联的项目始终使用关联键，单 Host 项目新增关联 Host 后键保持不变。
+    own.set(project.id, {
+      key: linked ?? single,
+      aliases: linked ? [single, linked] : [single],
+    });
+  }
+
+  // 同一分支内所有成员的别名合并，任一成员的历史键都代表整个关联项目。
+  const branchAliases = new Map<string, Set<string>>();
+  for (const { key, aliases } of own.values()) {
+    const set = branchAliases.get(key) ?? new Set([key]);
+    for (const alias of aliases) set.add(alias);
+    branchAliases.set(key, set);
+  }
+  const identities = new Map<string, ProjectIdentity>();
+  for (const [id, { key }] of own) {
+    identities.set(id, { key, aliases: [...branchAliases.get(key)!] });
+  }
+  return identities;
+}
+
+/** 计算非系统项目的分支键与别名，包括已隐藏的项目。 */
+export function projectIdentityIndex(
+  snapshot: CatalogSnapshot,
+  projects: WorkbenchProject[],
+): Map<string, ProjectIdentity> {
+  return projectIdentities(
+    projects.filter((project) => !project.system),
+    collectCatalogProjects(snapshot),
+  );
+}
+
+/** 在一组已保存的键中查找与项目匹配的记录：优先当前键，其次按别名顺序。 */
+export function matchProjectKey(
+  identity: ProjectIdentity,
+  has: (key: string) => boolean,
+): string | undefined {
+  return has(identity.key) ? identity.key : identity.aliases.find(has);
+}
+
 export const browse: Browse = (snapshot, projects, preferences, mode) => {
-  const visibleProjects = projects.filter((project) => !project.system);
+  const nonSystemProjects = projects.filter((project) => !project.system);
+  const identities = projectIdentities(nonSystemProjects, collectCatalogProjects(snapshot));
+  const hidden = new Set(preferences.hiddenProjects ?? []);
+  const customNames = preferences.projectNames ?? {};
+  const visibleProjects = nonSystemProjects
+    .filter((project) => !matchProjectKey(identities.get(project.id)!, (key) => hidden.has(key)))
+    .map((project) => {
+      const match = matchProjectKey(identities.get(project.id)!, (key) =>
+        Boolean(customNames[key]?.trim()),
+      );
+      const custom = match ? customNames[match]!.trim() : "";
+      return custom ? { ...project, name: custom } : project;
+    });
   const hostRank = buildHostRank(snapshot, preferences);
 
   if (mode === "project") {
-    const catalogProjects = collectCatalogProjects(snapshot);
-    const perHostKeyCount = new Map<string, number>();
-    const conflictingKeys = new Set<string>();
-
-    for (const project of catalogProjects.values()) {
-      const trimmed = project.key?.trim() ?? "";
-      if (!trimmed) continue;
-      const hostKey = JSON.stringify([project.serverId, trimmed]);
-      const count = (perHostKeyCount.get(hostKey) ?? 0) + 1;
-      perHostKeyCount.set(hostKey, count);
-      if (count > 1) conflictingKeys.add(trimmed);
-    }
-
     const grouped = new Map<string, { label: string; items: WorkbenchProject[] }>();
     for (const project of visibleProjects) {
-      const rawKey = catalogProjects.get(project.id)?.key?.trim() ?? "";
-      const nativeGroup = project.nativeGroup;
-      const safeToGroup =
-        Boolean(rawKey) &&
-        !conflictingKeys.has(rawKey) &&
-        Boolean(nativeGroup) &&
-        nativeGroup!.viewKey === rawKey &&
-        nativeGroup!.members.length > 1;
-
-      const branchKey = safeToGroup
-        ? JSON.stringify(["project", "linked", nativeGroup!.viewKey])
-        : JSON.stringify(["project", "single", project.id]);
-
+      const branchKey = identities.get(project.id)!.key;
       const entry = grouped.get(branchKey) ?? { label: project.name, items: [] };
       entry.items.push(project);
       grouped.set(branchKey, entry);
@@ -139,6 +209,7 @@ export const browse: Browse = (snapshot, projects, preferences, mode) => {
           label: entry.label,
           ids: sortedItems.map((item) => item.id),
           workspacesOnly: false,
+          aliases: identities.get(sortedItems[0]!.id)!.aliases,
           latest,
           firstHostRank: hostRank.get(projectHostId(sortedItems[0]!)) ?? Number.MAX_SAFE_INTEGER,
         };
@@ -151,7 +222,13 @@ export const browse: Browse = (snapshot, projects, preferences, mode) => {
         if (a.firstHostRank !== b.firstHostRank) return a.firstHostRank - b.firstHostRank;
         return a.key.localeCompare(b.key);
       })
-      .map(({ key, label, ids, workspacesOnly }) => ({ key, label, ids, workspacesOnly }));
+      .map(({ key, label, ids, workspacesOnly, aliases }) => ({
+        key,
+        label,
+        ids,
+        workspacesOnly,
+        aliases,
+      }));
 
     return { projects: visibleProjects, branches };
   }
@@ -198,13 +275,11 @@ export const browse: Browse = (snapshot, projects, preferences, mode) => {
   const groupedIds = new Set<string>();
   for (const tab of preferences.tabs) {
     if (tab.id === "all") continue;
-    const items = projectsInGroup(visibleProjects, preferences, tab);
-    if (tab.kind !== "favorites") {
-      for (const item of items) groupedIds.add(item.id);
-    }
+    const items = projectsInGroup(visibleProjects, tab);
+    for (const item of items) groupedIds.add(item.id);
     branches.push({
       key: JSON.stringify(["group", tab.id]),
-      label: tab.name,
+      label: groupLabel(tab),
       ids: items.map((item) => item.id),
       workspacesOnly: Boolean(tab.workspacesOnly),
     });

@@ -136,7 +136,6 @@ export function hasActiveFilters(filters: Filters): boolean {
     filters.text.trim() ||
     filters.hosts.length > 0 ||
     filters.groupId !== null ||
-    filters.favoritesOnly ||
     filters.connection !== "all" ||
     filters.state !== null,
   );
@@ -170,7 +169,6 @@ export function NavigationControls({
   const conditions = [
     ...hosts.filter((h) => filters.hosts.includes(h.id)).map((h) => h.label),
     groups.find((g) => g.id === filters.groupId)?.label,
-    filters.favoritesOnly && tr("仅收藏"),
     filters.connection !== "all" && tr(filters.connection === "online" ? "仅在线" : "仅离线"),
     filters.state && (filters.state === "none" ? tr("无 Agent") : tr(stateLabels[filters.state])),
   ]
@@ -445,21 +443,6 @@ export function NavigationControls({
           }}
         >
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-            <NavButton
-              palette={palette}
-              accessibilityRole="button"
-              accessibilityLabel={tr("仅收藏")}
-              accessibilityState={{ selected: filters.favoritesOnly }}
-              onPress={() => onChangeFilters({ ...filters, favoritesOnly: !filters.favoritesOnly })}
-              style={{
-                paddingHorizontal: 8,
-                paddingVertical: 5,
-                borderRadius: 6,
-                backgroundColor: filters.favoritesOnly ? palette.selected : colors.surface0,
-              }}
-            >
-              <Text style={{ color: colors.foreground, fontSize: 12 }}>{tr("仅收藏")}</Text>
-            </NavButton>
             <NavButton
               palette={palette}
               accessibilityRole="button"

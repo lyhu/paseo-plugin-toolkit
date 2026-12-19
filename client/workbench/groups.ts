@@ -1,29 +1,23 @@
-import type { WorkbenchPreferences, WorkbenchProject, WorkbenchTab } from "./types";
-import { FAVORITES_GROUP_NAME } from "../../shared/workbench/names";
+import { LEGACY_FAVORITES_GROUP_NAME } from "../../shared/workbench/state";
+import { tr } from "../i18n";
+import type { WorkbenchProject, WorkbenchTab } from "./types";
 
-export function projectsInGroup(
-  projects: WorkbenchProject[],
-  preferences: WorkbenchPreferences,
-  group?: WorkbenchTab,
-) {
+/** 分组显示名：迁移生成的「原收藏」按当前语言显示，用户改名后原样显示。 */
+export function groupLabel(group: Pick<WorkbenchTab, "name">) {
+  return group.name === LEGACY_FAVORITES_GROUP_NAME ? tr(LEGACY_FAVORITES_GROUP_NAME) : group.name;
+}
+
+export function projectsInGroup(projects: WorkbenchProject[], group?: WorkbenchTab) {
   const entries = projects.filter(
     (p) =>
       !p.system &&
       (!group ||
-        (group.kind === "favorites"
-          ? preferences.favorites.includes(p.id)
-          : group.kind === "host"
-            ? p.instances.some((i) => i.serverId === group.hostId)
-            : group.projectIds?.includes(p.id))),
+        (group.kind === "host"
+          ? p.instances.some((i) => i.serverId === group.hostId)
+          : group.projectIds?.includes(p.id))),
   );
   const order =
-    group?.projectOrder ??
-    (group?.kind === "manual"
-      ? group.projectIds
-      : group?.kind === "favorites"
-        ? preferences.favorites
-        : undefined) ??
-    [];
+    group?.projectOrder ?? (group?.kind === "manual" ? group.projectIds : undefined) ?? [];
   const ranks = new Map(order.map((id, index) => [id, index]));
   return entries.sort(
     (a, b) => (ranks.get(a.id) ?? order.length) - (ranks.get(b.id) ?? order.length),
@@ -34,26 +28,4 @@ export function reorderIds(ids: string[], source: string, target: string, after:
   const next = ids.filter((id) => id !== source);
   next.splice(next.indexOf(target) + Number(after), 0, source);
   return next;
-}
-
-/**
- * Adds a project to the favorites group or removes it. A deleted favorites group is recreated
- * first so a successful action is always visible in the sidebar.
- */
-export function toggleFavoriteGroup(
-  preferences: WorkbenchPreferences,
-  projectId: string,
-  favorited: boolean,
-  groupName = FAVORITES_GROUP_NAME,
-): Pick<WorkbenchPreferences, "favorites" | "tabs"> {
-  const favorites = favorited
-    ? preferences.favorites.filter((id) => id !== projectId)
-    : [...preferences.favorites, projectId];
-  let tabs = preferences.tabs;
-  if (!favorited && !tabs.some((tab) => tab.kind === "favorites")) {
-    let id = "favorites";
-    for (let suffix = 2; tabs.some((tab) => tab.id === id); suffix++) id = `favorites-${suffix}`;
-    tabs = [{ id, name: groupName, kind: "favorites" }, ...tabs];
-  }
-  return { favorites, tabs };
 }

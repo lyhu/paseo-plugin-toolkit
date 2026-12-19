@@ -23,7 +23,7 @@ import { mountHostReorder, moveHost, orderedHosts } from "./host-order";
 import { ProjectPath } from "./project-path";
 import { NativeActions } from "./native-actions";
 import { useWorkbenchViewState } from "./view-state";
-import { projectsInGroup, reorderIds, toggleFavoriteGroup } from "./groups";
+import { groupLabel, projectsInGroup, reorderIds } from "./groups";
 import { mountGroupReorder } from "./reorder";
 import type {
   SearchScope,
@@ -34,7 +34,6 @@ import type {
   WorkbenchSession,
   WorkbenchTab,
 } from "./types";
-import { FAVORITES_GROUP_NAME } from "../../shared/workbench/names";
 const pages: [WorkbenchPage, string][] = [
   ["home", "工作台"],
   ["ai", "知行空间"],
@@ -129,7 +128,7 @@ export function WorkbenchScreen(
     theme.colors.accent,
   ]);
   const [projectPicker, setProjectPicker] = useState<{
-    tabId?: string;
+    tabId: string;
     initialSelected: string[];
     title: string;
     detail: string;
@@ -198,9 +197,7 @@ export function WorkbenchScreen(
     },
     project(source, target, after) {
       if (!selectedTab) return;
-      const ids = projectsInGroup(model.projects, model.preferences, selectedTab).map(
-          (item) => item.id,
-        ),
+      const ids = projectsInGroup(model.projects, selectedTab).map((item) => item.id),
         next = reorderIds(ids, source, target, after);
       if (next.some((id, index) => id !== ids[index]))
         run(() =>
@@ -212,11 +209,7 @@ export function WorkbenchScreen(
         );
     },
   };
-  const groupSortKey = JSON.stringify([
-    model.preferences.tabs,
-    model.preferences.favorites,
-    model.projects.map((p) => p.id),
-  ]);
+  const groupSortKey = JSON.stringify([model.preferences.tabs, model.projects.map((p) => p.id)]);
   useEffect(() => {
     if (props.layout.platform !== "web" || !model.editable || pending) return;
     const group = mountGroupReorder(
@@ -266,23 +259,9 @@ export function WorkbenchScreen(
         title: `${tr("添加项目")} · ${selectedTab.name}`,
         detail: tr("选择要放进这个分组的已有项目，只添加入口，不改变磁盘目录。"),
       });
-    } else {
-      const favorites =
-        selectedTab?.kind === "favorites"
-          ? selectedTab
-          : model.preferences.tabs.find((item) => item.kind === "favorites");
-      setProjectPicker({
-        initialSelected: model.preferences.favorites,
-        title: tr("添加已有项目"),
-        detail:
-          selectedTab?.kind === "host"
-            ? `${tr("Host 分组按资源归属自动更新；本次选择将保存到")}${tr(FAVORITES_GROUP_NAME)}。`
-            : `${tr("所选项目将保存到")}「${favorites?.name ?? tr(FAVORITES_GROUP_NAME)}」。`,
-      });
     }
   }
-  const projectsInTab = (group?: WorkbenchTab) =>
-    projectsInGroup(model.projects, model.preferences, group);
+  const projectsInTab = (group?: WorkbenchTab) => projectsInGroup(model.projects, group);
   const projects = projectsInTab(selectedTab).filter(
     (project) =>
       (host === "all" || project.instances.some((i) => i.serverId === host)) &&
@@ -375,23 +354,6 @@ export function WorkbenchScreen(
             <Badge>DEFAULT</Badge>
           ) : (
             <>
-              <Action
-                quiet
-                compact
-                icon="Star"
-                label={tr("切换收藏")}
-                disabled={!model.editable || pending}
-                selected={model.preferences.favorites.includes(project.id)}
-                onPress={() =>
-                  run(() =>
-                    model.savePreferences({
-                      favorites: model.preferences.favorites.includes(project.id)
-                        ? model.preferences.favorites.filter((id) => id !== project.id)
-                        : [...model.preferences.favorites, project.id],
-                    }),
-                  )
-                }
-              />
               <NativeActions
                 project={project}
                 disabled={
@@ -534,21 +496,16 @@ export function WorkbenchScreen(
                 disabled={!model.editable || pending}
                 onPress={() =>
                   run(() =>
-                    selectedTab.kind === "favorites"
-                      ? model.savePreferences({
-                          favorites: model.preferences.favorites.filter((id) => id !== project.id),
-                        })
-                      : model.savePreferences({
-                          tabs: model.preferences.tabs.map((item) =>
-                            item.id === selectedTab.id
-                              ? {
-                                  ...item,
-                                  projectIds:
-                                    item.projectIds?.filter((id) => id !== project.id) ?? [],
-                                }
-                              : item,
-                          ),
-                        }),
+                    model.savePreferences({
+                      tabs: model.preferences.tabs.map((item) =>
+                        item.id === selectedTab.id
+                          ? {
+                              ...item,
+                              projectIds: item.projectIds?.filter((id) => id !== project.id) ?? [],
+                            }
+                          : item,
+                      ),
+                    }),
                   )
                 }
               >
@@ -724,30 +681,7 @@ export function WorkbenchScreen(
                           >
                             {project.name}
                           </Text>
-                          {project.system ? (
-                            <Badge>DEFAULT</Badge>
-                          ) : (
-                            <Action
-                              quiet
-                              compact
-                              icon="Star"
-                              label={`${tr(model.preferences.favorites.includes(project.id) ? "取消收藏" : "收藏项目")} · ${project.name}`}
-                              disabled={!model.editable || pending}
-                              selected={model.preferences.favorites.includes(project.id)}
-                              onPress={() =>
-                                run(() =>
-                                  model.savePreferences(
-                                    toggleFavoriteGroup(
-                                      model.preferences,
-                                      project.id,
-                                      model.preferences.favorites.includes(project.id),
-                                      tr(FAVORITES_GROUP_NAME),
-                                    ),
-                                  ),
-                                )
-                              }
-                            />
-                          )}
+                          {project.system && <Badge>DEFAULT</Badge>}
                         </View>
                         <View style={{ paddingLeft: 22, marginRight: -12, gap: 2 }}>
                           {project.instances
@@ -1329,7 +1263,7 @@ export function WorkbenchScreen(
                             style={{ flexDirection: "row", alignItems: "center" }}
                           >
                             <Action quiet selected={tab === t.id} onPress={() => selectTab(t.id)}>
-                              {t.name} ({projectsInTab(t).length})
+                              {groupLabel(t)} ({projectsInTab(t).length})
                             </Action>
                           </View>
                         ))}
@@ -1355,7 +1289,11 @@ export function WorkbenchScreen(
                             icon="Pencil"
                             label={tr("编辑分组")}
                             disabled={!model.editable}
-                            onPress={() => setTabDraft(selectedTab)}
+                            onPress={() =>
+                              setTabDraft(
+                                selectedTab && { ...selectedTab, name: groupLabel(selectedTab) },
+                              )
+                            }
                           />
                         )}
                       </View>
@@ -1369,15 +1307,17 @@ export function WorkbenchScreen(
                         marginLeft: "auto",
                       }}
                     >
-                      <Action
-                        compact
-                        primary
-                        icon="Plus"
-                        disabled={!model.editable || pending}
-                        onPress={addProjects}
-                      >
-                        {tr("添加项目")}
-                      </Action>
+                      {selectedTab?.kind === "manual" && (
+                        <Action
+                          compact
+                          primary
+                          icon="Plus"
+                          disabled={!model.editable || pending}
+                          onPress={addProjects}
+                        >
+                          {tr("添加项目")}
+                        </Action>
+                      )}
                       <Action
                         compact
                         quiet
@@ -1686,13 +1626,13 @@ export function WorkbenchScreen(
                         onChangeText={(name) => setTabDraft({ ...tabDraft, name })}
                       />
                       <Row>
-                        {(["manual", "favorites", "host"] as const).map((kind, i) => (
+                        {(["manual", "host"] as const).map((kind, i) => (
                           <Action
                             key={kind}
                             selected={tabDraft.kind === kind}
                             onPress={() => setTabDraft({ ...tabDraft, kind })}
                           >
-                            {[tr("自选项目"), tr("收藏"), tr("指定主机")][i]}
+                            {[tr("自选项目"), tr("指定主机")][i]}
                           </Action>
                         ))}
                       </Row>
@@ -1813,9 +1753,11 @@ export function WorkbenchScreen(
                               {tr("清除筛选")}
                             </Action>
                           ) : (
-                            <Action primary disabled={!model.editable} onPress={addProjects}>
-                              {tr("选择已有项目")}
-                            </Action>
+                            selectedTab?.kind === "manual" && (
+                              <Action primary disabled={!model.editable} onPress={addProjects}>
+                                {tr("选择已有项目")}
+                              </Action>
+                            )
                           ))}
                       </View>
                     </Empty>
@@ -1945,41 +1887,26 @@ export function WorkbenchScreen(
         </ScrollView>
         {projectPicker && (
           <ProjectPickerDialog
-            key={projectPicker.tabId ?? "favorites"}
+            key={projectPicker.tabId}
             title={projectPicker.title}
             detail={projectPicker.detail}
             projects={model.projects}
             hosts={model.hosts}
             initialSelected={projectPicker.initialSelected}
             editable={model.editable}
-            confirmLabel={projectPicker.tabId ? tr("加入分组") : tr("保存选择")}
+            confirmLabel={tr("加入分组")}
             onClose={() => setProjectPicker(null)}
             onSave={async (projectIds) => {
-              if (projectPicker.tabId) {
-                const target = model.preferences.tabs.find(
-                  (item) => item.id === projectPicker.tabId && item.kind === "manual",
-                );
-                if (!target) throw new Error(tr("分组已变化，请重新打开后再添加项目。"));
-                await model.savePreferences({
-                  tabs: model.preferences.tabs.map((item) =>
-                    item.id === target.id ? { ...item, projectIds } : item,
-                  ),
-                });
-                selectTab(target.id);
-              } else {
-                const target = model.preferences.tabs.find((item) => item.kind === "favorites") ?? {
-                  id: "favorites",
-                  name: tr(FAVORITES_GROUP_NAME),
-                  kind: "favorites" as const,
-                };
-                await model.savePreferences({
-                  favorites: projectIds,
-                  ...(!model.preferences.tabs.some((item) => item.id === target.id)
-                    ? { tabs: [...model.preferences.tabs, target] }
-                    : {}),
-                });
-                selectTab(target.id);
-              }
+              const target = model.preferences.tabs.find(
+                (item) => item.id === projectPicker.tabId && item.kind === "manual",
+              );
+              if (!target) throw new Error(tr("分组已变化，请重新打开后再添加项目。"));
+              await model.savePreferences({
+                tabs: model.preferences.tabs.map((item) =>
+                  item.id === target.id ? { ...item, projectIds } : item,
+                ),
+              });
+              selectTab(target.id);
             }}
           />
         )}

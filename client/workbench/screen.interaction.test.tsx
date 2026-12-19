@@ -109,7 +109,13 @@ const base = {
     },
   ],
   sessions: [{ id: "agent", serverId: "host-a", workspaceId: "ai", title: "AI session" }],
-  preferences: { layout: "C", tabs: [], favorites: [], focusTasks: [], scenarioProjects: {} },
+  preferences: {
+    layout: "C",
+    tabs: [],
+    pinnedWorkspaces: [],
+    focusTasks: [],
+    scenarioProjects: {},
+  },
   memories: [],
   skills: [],
   plans: [],
@@ -384,7 +390,7 @@ it("persists group and project drag order while All remains fixed and editing pr
       layout: "A",
       tabs: [
         { id: "first", name: "First", kind: "manual", projectIds: ["display-1", "display-2"] },
-        { id: "last", name: "Last", kind: "favorites" },
+        { id: "last", name: "Last", kind: "manual" },
       ],
     },
   });
@@ -464,68 +470,17 @@ it.each(["项目视图", "全域总览"])("opens native workspace tabs from %s",
   expect(props.navigation!.openAgent).not.toHaveBeenCalled();
 });
 
-it.each(["矩阵", "列表"])(
-  "shares overview favorites with the search space in %s view",
-  async (view) => {
-    const project = base.nativeProjects[0]!;
-    await mount({
-      ...base,
-      projects: [project],
-      preferences: { ...base.preferences, layout: "B" },
-    });
-    await click(view);
-    const card = document.querySelector('[data-testid^="workbench-host-project:"]')!;
-    expect(card.querySelector('[aria-label="收藏项目 · Project One"]')).toBeTruthy();
-    await click("收藏项目 · Project One");
-    const tabs = [{ id: "favorites", name: "收藏项目", kind: "favorites" }];
-    expect(savePreferences).toHaveBeenLastCalledWith({ favorites: [project.id], tabs });
-    expect(card.querySelector('[aria-label="取消收藏 · Project One"]')).toBeTruthy();
-    expect(props.navigation!.openWorkspace).not.toHaveBeenCalled();
-
-    await click("项目视图");
-    await click("收藏项目");
-    expect(
-      document.querySelector(`[data-testid='workbench-group-project:${project.id}']`),
-    ).toBeTruthy();
-
-    await click("全域总览");
-    await click("取消收藏 · Project One");
-    expect(savePreferences).toHaveBeenLastCalledWith({ favorites: [], tabs });
-    await click("项目视图");
-    expect(
-      document.querySelector(`[data-testid='workbench-group-project:${project.id}']`),
-    ).toBeNull();
-  },
-);
-
-it("keeps overview favorites unchanged and shows save failures", async () => {
-  savePreferences.mockRejectedValueOnce(new Error("Cannot save favorites"));
-  await mount({ ...base, preferences: { ...base.preferences, layout: "B" } });
-  await click("收藏项目 · Project One");
-  expect(document.body.textContent).toContain("Cannot save favorites");
-  expect(document.querySelector('[aria-label="收藏项目 · Project One"]')).toBeTruthy();
-  expect(document.querySelector('[aria-label="取消收藏 · Project One"]')).toBeNull();
-});
-
-it("disables overview favorites when preferences are read-only and hides them for system projects", async () => {
+it.each(["矩阵", "列表"])("omits the project favorite action in %s view", async (view) => {
+  const project = base.nativeProjects[0]!;
   await mount({
     ...base,
-    editable: false,
-    nativeProjects: [
-      base.nativeProjects[0]!,
-      { ...base.nativeProjects[0]!, id: "system", name: "System", system: true },
-    ],
+    projects: [project],
     preferences: { ...base.preferences, layout: "B" },
   });
-  const favorite = document.querySelector<HTMLButtonElement>(
-    '[aria-label="收藏项目 · Project One"]',
-  )!;
-  expect(favorite.disabled).toBe(true);
-  expect(document.querySelector('[aria-label="收藏项目 · System"]')).toBeNull();
-  await act(async () => favorite.click());
-  expect(savePreferences).not.toHaveBeenCalled();
+  await click(view);
+  const card = document.querySelector('[data-testid^="workbench-host-project:"]')!;
+  expect(card.querySelector('[aria-label*="收藏"]')).toBeNull();
 });
-
 it("lists explicit workspace references immediately and opens their native Host", async () => {
   await mount({
     ...base,
@@ -656,16 +611,15 @@ it("keeps failed project selection open for retry without losing its choices", a
   expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
 
-it("removes a project from one group while retaining its favorite entry", async () => {
+it("removes a project from one group while retaining its other group entry", async () => {
   await mount({
     ...base,
     preferences: {
       ...base.preferences,
       layout: "A",
-      favorites: ["display-1"],
       tabs: [
         { id: "manual", name: "My group", kind: "manual", projectIds: ["display-1"] },
-        { id: "favorites", name: "Favorites", kind: "favorites" },
+        { id: "other", name: "Other", kind: "manual", projectIds: ["display-1"] },
       ],
     },
   });
@@ -675,11 +629,11 @@ it("removes a project from one group while retaining its favorite entry", async 
   await click("移出分组");
   expect(savePreferences.mock.lastCall?.[0].tabs[0].projectIds).toEqual([]);
   expect(document.querySelector('[aria-label="Project One"]')).toBeNull();
-  await click("Favorites");
+  await click("Other");
   expect(document.querySelector('[aria-label="Project One"]')).not.toBeNull();
 });
 
-it("adds projects from All to a visible favorites group without changing manual groups", async () => {
+it("limits project selection to manual groups", async () => {
   await mount({
     ...base,
     preferences: {
@@ -688,39 +642,20 @@ it("adds projects from All to a visible favorites group without changing manual 
       tabs: [{ id: "manual", name: "My group", kind: "manual", projectIds: [] }],
     },
   });
-  await click("添加项目");
-  await click("选择项目 Project One");
-  await click("保存选择");
-  expect(savePreferences.mock.lastCall?.[0]).toMatchObject({
-    favorites: ["display-1"],
-    tabs: [
-      { id: "manual", projectIds: [] },
-      { id: "favorites", kind: "favorites" },
-    ],
-  });
-  expect(document.querySelector('[aria-label="Project One"]')).not.toBeNull();
+  expect(document.body.textContent).not.toContain("添加项目");
 });
 
-it("keeps Host groups automatic when saving a manual project selection", async () => {
+it("keeps Host groups automatic without manual project selection", async () => {
   await mount({
     ...base,
     preferences: {
       ...base.preferences,
       layout: "A",
-      tabs: [
-        { id: "host-tab", name: "Host group", kind: "host", hostId: "host-a" },
-        { id: "favorites", name: "Favorites", kind: "favorites" },
-      ],
+      tabs: [{ id: "host-tab", name: "Host group", kind: "host", hostId: "host-a" }],
     },
   });
   await click("Host group");
-  await click("添加项目");
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-    "Host 分组按资源归属自动更新",
-  );
-  await click("选择项目 Project One");
-  await click("保存选择");
-  expect(savePreferences.mock.lastCall?.[0]).toEqual({ favorites: ["display-1"] });
+  expect(document.body.textContent).not.toContain("添加项目");
   expect(document.body.textContent).toContain("Host group");
 });
 
@@ -759,9 +694,13 @@ it("counts available projects for every group, independently of display filters"
     preferences: {
       ...base.preferences,
       layout: "A",
-      favorites: ["display-1", "display-1", "missing", "system"],
       tabs: [
-        { id: "favorites", name: "Favorites", kind: "favorites" },
+        {
+          id: "other",
+          name: "Other",
+          kind: "manual",
+          projectIds: ["display-1", "display-1", "missing", "system"],
+        },
         {
           id: "manual",
           name: "Manual",
@@ -773,7 +712,7 @@ it("counts available projects for every group, independently of display filters"
     },
   });
   const labels = () => [...document.querySelectorAll("button")].map((button) => button.textContent);
-  const counts = ["全部项目 (3)", "Favorites (1)", "Manual (1)", "Host group (1)"];
+  const counts = ["全部项目 (3)", "Other (1)", "Manual (1)", "Host group (1)"];
   expect(labels()).toEqual(expect.arrayContaining(counts));
   await click("筛选");
   await click("Host A");
