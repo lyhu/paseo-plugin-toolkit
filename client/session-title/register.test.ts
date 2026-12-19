@@ -4,7 +4,6 @@ import type {
   PluginClientSlashCommandContribution,
 } from "@getpaseo/plugin/client";
 vi.mock("./panel", () => ({ SessionTitlePanel: () => null }));
-vi.mock("./settings", () => ({ SessionTitleSettings: () => null }));
 vi.mock("./pills", () => ({
   registerTitlePills: () => ({ refresh: vi.fn(), dispose: vi.fn() }),
 }));

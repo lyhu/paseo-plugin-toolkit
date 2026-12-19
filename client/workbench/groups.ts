@@ -23,9 +23,4 @@ export function projectsInGroup(projects: WorkbenchProject[], group?: WorkbenchT
     (a, b) => (ranks.get(a.id) ?? order.length) - (ranks.get(b.id) ?? order.length),
   );
 }
-export function reorderIds(ids: string[], source: string, target: string, after: boolean) {
-  if (source === target || !ids.includes(source) || !ids.includes(target)) return ids;
-  const next = ids.filter((id) => id !== source);
-  next.splice(next.indexOf(target) + Number(after), 0, source);
-  return next;
-}
+export { reorderIds } from "./reorder";

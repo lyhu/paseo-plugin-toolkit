@@ -1,8 +1,8 @@
-import { tr, useLocale } from "../i18n";
+import { tr } from "../i18n";
 import { useReducer } from "react";
-import { Text, View } from "react-native";
+import { View } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRpc, type PluginSurfaceProps } from "@getpaseo/plugin/client";
+import { useRpc } from "@getpaseo/plugin/client";
 import {
   inheritModel,
   readModels,
@@ -10,30 +10,8 @@ import {
   type ModelState,
   type ModelScope,
 } from "../../shared/models/contracts";
-import { Button, Label, Row, Surface } from "../quick-questions/ui";
-import { TOOLKIT_VERSION } from "../../shared/version";
+import { Button, Label, Row } from "../quick-questions/ui";
 import { ModelConnectionForm, type ModelDraft } from "./form";
-
-export function ModelsScreen(props: PluginSurfaceProps) {
-  useLocale();
-  return (
-    <Surface theme={props.theme}>
-      <ModelConfiguration hostId={props.host.id} />
-      <Text
-        style={{
-          color: props.theme.colors.foregroundMuted,
-          fontSize: 12,
-          lineHeight: 18,
-          paddingTop: 4,
-          paddingBottom: 20,
-          textAlign: "center",
-        }}
-      >
-        {tr("Toolkit 版本 v{0}", { "0": TOOLKIT_VERSION })}
-      </Text>
-    </Surface>
-  );
-}
 export function ModelConfiguration({
   hostId,
   workspaceId,

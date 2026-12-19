@@ -1,11 +1,8 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import type {
-  PaseoApi,
-  PaseoAgentTimelineHandle,
-  PaseoAgentTimelineRefetchOptions,
-} from "@getpaseo/client";
+import type { PaseoApi, PaseoAgentTimelineHandle } from "@getpaseo/client";
+import { TimelineWalkError, walkTimelineBackwards } from "../paseo/timeline";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import { paseoHome } from "../models/storage";
@@ -160,45 +157,40 @@ export async function collectSessionHistory(
   signal: AbortSignal,
   onProgress: (count: number) => void = () => {},
 ): Promise<SearchHit[]> {
-  let cursor: PaseoAgentTimelineRefetchOptions["cursor"], epoch: string | undefined;
   const hits = new Map<number, SearchHit>();
   const indexedAt = new Date().toISOString();
   let characters = 0;
-  do {
-    if (signal.aborted) throw new Error("索引已取消");
-    const page = await timeline.refetch({
-      direction: cursor ? "before" : "tail",
-      cursor,
-      limit: 100,
-    });
-    if (signal.aborted) throw new Error("索引已取消");
-    if (page.error || page.gap || page.staleCursor || (epoch !== undefined && page.epoch !== epoch))
-      throw new Error("历史已改变或存在缺页，请重新索引。");
-    epoch = page.epoch;
-    for (const entry of page.entries) {
-      const item = entry.item;
-      if (item.type !== "user_message" && item.type !== "assistant_message") continue;
-      const text = item.text.trim();
-      if (text) {
-        characters += text.length - (hits.get(entry.seqStart)?.text.length ?? 0);
-        if (characters > 16_000_000)
-          throw new Error("该会话超过单次一千六百万字符预算；尚未替换已有索引。");
-        hits.set(entry.seqStart, {
-          ...session,
-          text,
-          seq: entry.seqStart,
-          epoch: page.epoch,
-          indexedAt,
-        });
+  try {
+    await walkTimelineBackwards(timeline, { signal, limit: 100, freezeTail: false }, (page) => {
+      for (const entry of page.entries) {
+        const item = entry.item;
+        if (item.type !== "user_message" && item.type !== "assistant_message") continue;
+        const text = item.text.trim();
+        if (text) {
+          characters += text.length - (hits.get(entry.seqStart)?.text.length ?? 0);
+          if (characters > 16_000_000)
+            throw new Error("该会话超过单次一千六百万字符预算；尚未替换已有索引。");
+          hits.set(entry.seqStart, {
+            ...session,
+            text,
+            seq: entry.seqStart,
+            epoch: page.epoch,
+            indexedAt,
+          });
+        }
       }
+      if (hits.size > 10000) throw new Error("该会话超过单次一万条文本预算；尚未替换已有索引。");
+      onProgress(hits.size);
+    });
+  } catch (error) {
+    if (error instanceof TimelineWalkError) {
+      if (error.code === "canceled") throw new Error("索引已取消");
+      if (error.code === "noProgress") throw new Error("历史分页没有前进。");
+      if (error.code === "incomplete") throw new Error("历史已改变或存在缺页，请重新索引。");
+      throw error.cause ?? error;
     }
-    if (hits.size > 10000) throw new Error("该会话超过单次一万条文本预算；尚未替换已有索引。");
-    onProgress(hits.size);
-    const next = page.hasOlder ? page.startCursor : undefined;
-    if (page.hasOlder && (!next || (cursor && next.seq >= cursor.seq)))
-      throw new Error("历史分页没有前进。");
-    cursor = next ?? undefined;
-  } while (cursor);
+    throw error;
+  }
   return [...hits.values()];
 }
 export function createIndexJobs(
@@ -331,13 +323,19 @@ export function registerWorkbenchSearch(server: PluginServerContext) {
     hits: index.search(query, serverId, limit),
     coverage: getJobs(paseo).statuses(),
   }));
-  return Object.assign(() => jobs?.dispose(), {
-    removeSession(agentId: string) {
-      for (const session of [...index.statuses(), ...(jobs?.statuses() ?? [])]) {
-        if (session.agentId !== agentId) continue;
-        if (jobs) jobs.clear(session);
-        else index.remove(session);
-      }
+  return Object.assign(
+    () => {
+      jobs?.dispose();
+      jobs = undefined;
     },
-  });
+    {
+      removeSession(agentId: string) {
+        for (const session of [...index.statuses(), ...(jobs?.statuses() ?? [])]) {
+          if (session.agentId !== agentId) continue;
+          if (jobs) jobs.clear(session);
+          else index.remove(session);
+        }
+      },
+    },
+  );
 }

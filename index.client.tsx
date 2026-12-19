@@ -5,7 +5,6 @@ import { registerQuickQuestions } from "./client/quick-questions/register";
 import { registerChatView } from "./client/chat-view/register";
 import { registerProjectTree } from "./client/project-tree/register";
 import { registerSessionTitle } from "./client/session-title/register";
-import { registerEditorHighlight } from "./client/editor-highlight/register";
 import { ToolkitSettingsScreen } from "./client/settings";
 
 export default function contribute(client: PluginClientContext) {
@@ -34,10 +33,8 @@ export default function contribute(client: PluginClientContext) {
   });
 
   const removeTitles = registerSessionTitle(client);
-  const removeHighlight = registerEditorHighlight(client);
 
   return async () => {
-    await removeHighlight();
     await removeTitles();
     unsubscribeLocale();
     await removeSettings();
