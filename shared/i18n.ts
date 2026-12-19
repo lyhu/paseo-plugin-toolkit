@@ -573,6 +573,14 @@ const english: Record<string, string> = {
   "当前对话已不可用，请重新打开。": "This conversation is unavailable. Open it again.",
   "快捷提问已停用，请先在功能设置或当前工作区启用。":
     "Quick questions are disabled. Enable them in feature settings or this workspace.",
+  启用新版侧栏: "Enable new sidebar",
+  "开启后通过公开侧栏视图提供全部项目优先的四维导航与实时 Agent 状态；请在「设置 → 侧边栏 → 侧边栏视图」选择对应工作台名称。":
+    "Enables the public sidebar view with all-projects-first four-dimensional navigation and live agent status; select your Workbench name in Settings → Sidebar → Sidebar View.",
+  "历史智能总结、提示词增强与会话智能命名共用此模型配置，支持 OpenAI Chat Completions 及兼容端点。可为主机设置默认配置，并允许特定工作区单独覆盖。":
+    "History summary, prompt enhancement, and session naming share this model configuration for OpenAI Chat Completions compatible endpoints. Set a host default and override it per workspace when needed.",
+  "正在加载设置…": "Loading settings…",
+  "设置加载失败或配置无效，请重新加载。":
+    "Failed to load settings or the configuration is invalid. Please reload.",
   "快捷提问数据无法读取，请检查主机上的 toolkit 数据文件。":
     "Could not read quick questions. Check the Toolkit data file on this host.",
   "总结失败，请重试。": "Summary failed. Please retry.",

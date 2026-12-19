@@ -1,17 +1,10 @@
 import { useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/react-native";
-import {
-  SettingsCard,
-  SettingsSection,
-  SettingsSelect,
-} from "@getpaseo/plugin/client/ui";
+import { SettingsCard, SettingsSection, SettingsSelect } from "@getpaseo/plugin/client/ui";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { tr } from "../../i18n";
-import {
-  languageModeSchema,
-  type ChatViewSettings,
-} from "../../../shared/chat-view/settings";
+import { languageModeSchema, type ChatViewSettings } from "../../../shared/chat-view/settings";
 import type { SupportedLocale } from "../../../shared/chat-view/i18n";
 import { ScopeBadge } from "../scope-badge";
 import type { SettingsTabId } from "../types";
@@ -22,7 +15,7 @@ interface OverviewTabProps {
   locale: SupportedLocale;
   chatSettings: ChatViewSettings;
   saving: boolean;
-  onSaveLanguage: (lang: string) => void;
+  onSaveLanguage: (lang: ChatViewSettings["language"]) => void;
   onNavigateTab: (tab: SettingsTabId) => void;
   moduleStatus: {
     sticky: boolean;

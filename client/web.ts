@@ -390,6 +390,7 @@ const sidebarRenderStates = new WeakMap<
     refreshPending?: boolean;
     menuOwnerId?: string;
     scrollBody?: Element;
+    activeHoverCard?: (() => void) | null;
   }
 >();
 function indexNativeWorkspaceRows() {
@@ -745,7 +746,12 @@ function mountNativeMenuItem(options: {
   // The session row sits just above archive; this rule is the divider directly over it.
   entry.appendChild(archiveRule);
   let seen = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const remove = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
     observer.disconnect();
     entry.remove();
   };
@@ -764,6 +770,10 @@ function mountNativeMenuItem(options: {
       if (seen) remove();
       return;
     }
+    if (timer) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
     seen = true;
     const items = Array.from(surface.querySelectorAll('[data-menu-item="true"]')).filter(
       (item) => !entry.contains(item),
@@ -775,6 +785,9 @@ function mountNativeMenuItem(options: {
   };
   const observer = new MutationObserver(place);
   observer.observe(document.body, { childList: true, subtree: true });
+  timer = setTimeout(() => {
+    if (!seen) remove();
+  }, 1000);
   place();
   return remove;
 }
@@ -887,7 +900,12 @@ function mountWorkspaceMenuExtras(options: {
   }
   entry.appendChild(separator());
   let seen = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const remove = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
     observer.disconnect();
     entry.remove();
   };
@@ -898,6 +916,10 @@ function mountWorkspaceMenuExtras(options: {
     if (!surface) {
       if (seen) remove();
       return;
+    }
+    if (timer) {
+      clearTimeout(timer);
+      timer = undefined;
     }
     seen = true;
     const items = Array.from(surface.querySelectorAll('[data-menu-item="true"]')).filter(
@@ -910,6 +932,9 @@ function mountWorkspaceMenuExtras(options: {
   };
   const observer = new MutationObserver(place);
   observer.observe(document.body, { childList: true, subtree: true });
+  timer = setTimeout(() => {
+    if (!seen) remove();
+  }, 1000);
   place();
   return remove;
 }
@@ -1464,7 +1489,10 @@ export function mountProjectSidebar(initialRender: (container: Element) => void)
           if (
             records.some(
               (record) =>
-                !record.target.closest("[data-toolkit-project-tree]") &&
+                !(
+                  typeof (record.target as { closest?: unknown })?.closest === "function" &&
+                  record.target.closest("[data-toolkit-project-tree]")
+                ) &&
                 [...Array.from(record.addedNodes), ...Array.from(record.removedNodes)].some(
                   affectsSidebar,
                 ),
@@ -1699,7 +1727,6 @@ export function renderProjectSidebar(
     child.setAttribute("data-toolkit-row-action", hover);
     child.classList.add("toolkit-row-action");
   };
-  let activeHoverCard: (() => void) | null = null;
   /** Mirrors WorkspaceHoverCard: same content, width, placement and close grace as native Paseo. */
   const workspaceHoverCard = (anchor: Element, workspace: CatalogWorkspace, hostLabel: string) => {
     let card: Element | null = null;
@@ -1720,7 +1747,7 @@ export function renderProjectSidebar(
       removeViewportListeners = () => {};
       card?.remove();
       card = null;
-      if (activeHoverCard === close) activeHoverCard = null;
+      if (renderState.activeHoverCard === close) renderState.activeHoverCard = null;
     };
     const scheduleClose = () => {
       clearCloseTimer();
@@ -1748,7 +1775,7 @@ export function renderProjectSidebar(
     const open = () => {
       clearCloseTimer();
       if (card) return;
-      activeHoverCard?.();
+      renderState.activeHoverCard?.();
       copyCleanups = [];
       const next = element("div", document.body);
       card = next;
@@ -1918,7 +1945,7 @@ export function renderProjectSidebar(
         document.removeEventListener("scroll", close, true);
         window.removeEventListener("resize", close);
       };
-      activeHoverCard = close;
+      renderState.activeHoverCard = close;
     };
     return { open, scheduleClose, close };
   };
@@ -1953,6 +1980,7 @@ export function renderProjectSidebar(
       options.renameWorkspace,
       options.run,
       options.move,
+      options.workspaceMenuExtras,
     ].map(Boolean),
   ]);
   const header = element("div", container);
@@ -2623,14 +2651,16 @@ export function renderProjectSidebar(
     if (node.kind === "project" && options.toggleSessions) {
       const index = actions.findIndex((item) => item.action === "display");
       const hidden = !sessionsVisible(node.id);
-      const separatorBefore = items[index]?.separatorBefore;
-      if (items[index]) items[index]!.separatorBefore = false;
-      items.splice(index, 0, {
+      const separatorBefore = index >= 0 ? items[index]?.separatorBefore : undefined;
+      if (index >= 0 && items[index]) items[index]!.separatorBefore = false;
+      const entry = {
         label: tr(hidden ? "显示会话列表" : "隐藏会话列表"),
-        icon: hidden ? "show" : "hide",
+        icon: hidden ? ("show" as const) : ("hide" as const),
         separatorBefore,
         action: () => options.toggleSessions?.(node.id),
-      });
+      };
+      if (index >= 0) items.splice(index, 0, entry);
+      else items.push(entry);
     }
     showMenu(anchor, items);
   };
@@ -3354,15 +3384,20 @@ export function renderProjectSidebar(
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
             });
-            const age = Math.max(0, Date.now() - Date.parse(session.updatedAt));
+            const parsedUpdatedAt = Date.parse(session.updatedAt);
+            const age = Number.isNaN(parsedUpdatedAt)
+              ? null
+              : Math.max(0, Date.now() - parsedUpdatedAt);
             const time = element(
               "span",
               entry,
-              age >= 86400000
-                ? `${Math.floor(age / 86400000)}d`
-                : age >= 3600000
-                  ? `${Math.floor(age / 3600000)}h`
-                  : `${Math.floor(age / 60000)}m`,
+              age === null
+                ? ""
+                : age >= 86400000
+                  ? `${Math.floor(age / 86400000)}d`
+                  : age >= 3600000
+                    ? `${Math.floor(age / 3600000)}h`
+                    : `${Math.floor(age / 60000)}m`,
             );
             Object.assign(time.style, {
               color: colors.foregroundMuted,

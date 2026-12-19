@@ -86,7 +86,12 @@ describe("group-store turn aggregation and formatting", () => {
         name: "write_to_file",
         status: "completed",
         detail: { type: "write", filePath: "/path/to/file.ts" },
-        presentation: { category: "file", icon: "Pencil", label: "Write File", filePath: "/path/to/file.ts" },
+        presentation: {
+          category: "file",
+          icon: "Pencil",
+          label: "Write File",
+          filePath: "/path/to/file.ts",
+        },
       },
     };
     registerGroupItem("turn-write-test", 1, writeItem);
@@ -100,7 +105,12 @@ describe("group-store turn aggregation and formatting", () => {
         name: "read_file",
         status: "completed",
         detail: { type: "read", filePath: "/path/to/readme.md" },
-        presentation: { category: "file", icon: "Eye", label: "Read File", filePath: "/path/to/readme.md" },
+        presentation: {
+          category: "file",
+          icon: "Eye",
+          label: "Read File",
+          filePath: "/path/to/readme.md",
+        },
       },
     };
     registerGroupItem("turn-write-test", 1, readItem);
@@ -114,7 +124,12 @@ describe("group-store turn aggregation and formatting", () => {
         name: "write_to_file",
         status: "completed",
         detail: { type: "write", filePath: "/path/to/config.ts" },
-        presentation: { category: "file", icon: "Pencil", label: "Write File", filePath: "/path/to/config.ts" },
+        presentation: {
+          category: "file",
+          icon: "Pencil",
+          label: "Write File",
+          filePath: "/path/to/config.ts",
+        },
       },
     };
     registerGroupItem("turn-write-test", 1, writeItem2);
@@ -124,5 +139,35 @@ describe("group-store turn aggregation and formatting", () => {
     expect(group?.editCount).toBe(2);
     expect(group?.readCount).toBe(1);
     expect(formatGroupSummary(group!)).toBe("Edited 2 files · Read 1 file");
+  });
+
+  it("replaces snapshot reference immutably on update and bounds total retained groups", () => {
+    const first = registerGroupItem("immutable-turn", 1, {
+      id: "r1",
+      type: "reasoning",
+      timestamp: 1000,
+      reasoningData: { text: "step 1", phase: "streaming" },
+    });
+    const snap1 = getTurnGroup(first.groupKey);
+    registerGroupItem("immutable-turn", 1, {
+      id: "r1",
+      type: "reasoning",
+      timestamp: 1005,
+      reasoningData: { text: "step 1 done", phase: "complete" },
+    });
+    const snap2 = getTurnGroup(first.groupKey);
+    expect(snap2).not.toBe(snap1);
+    expect(snap2?.items[0]?.reasoningData?.text).toBe("step 1 done");
+
+    for (let i = 0; i < 220; i++) {
+      registerGroupItem(`evict-${i}`, 1, {
+        id: `m-${i}`,
+        type: "reasoning",
+        timestamp: 2000 + i,
+        reasoningData: { text: "ok", phase: "complete" },
+      });
+    }
+    expect(getTurnGroup("evict-0:1")).toBeUndefined();
+    expect(getTurnGroup("evict-219:1")).toBeDefined();
   });
 });

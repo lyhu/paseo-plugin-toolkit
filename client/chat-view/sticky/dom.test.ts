@@ -76,7 +76,7 @@ function flushFrame() {
   frames.clear();
   for (const callback of pending) callback();
 }
-function setup() {
+function setup(options?: { onDetached?: () => void }) {
   const parent = new Node();
   const scroller = new Node();
   parent.appendChild(scroller);
@@ -88,12 +88,18 @@ function setup() {
   const answer = new Node();
   answer.setAttribute("data-history-row-id", "answer");
   scroller.rows = [prompt, answer];
-  cleanup = installStickyMessages(scroller, () => ({ id: "prompt", text: "question" }), {
-    background: "black",
-    foreground: "white",
-    muted: "gray",
-    border: "gray",
-  });
+  cleanup = installStickyMessages(
+    scroller,
+    () => ({ id: "prompt", text: "question" }),
+    {
+      background: "black",
+      foreground: "white",
+      muted: "gray",
+      border: "gray",
+    },
+    undefined,
+    options?.onDetached,
+  );
   flushFrame();
   const bar = parent.children.find((node) =>
     node.getAttribute("data-conversation-sticky-message"),
@@ -102,7 +108,7 @@ function setup() {
     observers[0]!();
     flushFrame();
   };
-  return { scroller, prompt, answer, bar, change };
+  return { scroller, parent, prompt, answer, bar, change };
 }
 
 beforeEach(() => {
@@ -304,4 +310,20 @@ it("relabels the bar and its copy button when the plugin language changes", () =
   expect(copy!.getAttribute("aria-label")).toBe("Copy current question");
   expect(bar.getAttribute("aria-label")).toBe("Expand full question");
   setLocalePreference("zh-CN");
+});
+
+it("triggers onDetached when a high-level ancestor is removed from document.body", async () => {
+  const onDetached = vi.fn();
+  const { scroller, parent } = setup({ onDetached });
+  const grandparent = new Node();
+  grandparent.appendChild(parent);
+  (globalThis as { document: { body: Node } }).document.body.appendChild(grandparent);
+  // 模拟高层祖先从 document.body 移除
+  grandparent.isConnected = false;
+  parent.isConnected = false;
+  scroller.isConnected = false;
+  for (const callback of observers.slice()) callback();
+  await Promise.resolve();
+  flushFrame();
+  expect(onDetached).toHaveBeenCalledTimes(1);
 });

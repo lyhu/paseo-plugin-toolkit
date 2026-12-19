@@ -72,62 +72,37 @@ type Theme = PluginTimelineItemProps["theme"];
 type ReasoningData = z.output<typeof reasoningItemDataSchema>;
 type ToolCallData = z.output<typeof toolCallItemDataSchema>;
 
-const latestReasoningTimestamps = new Map<string, number>();
-const latestReasoningListeners = new Set<() => void>();
-const latestToolCallTimestamps = new Map<string, number>();
-const latestToolCallListeners = new Set<() => void>();
-
-function updateLatestReasoningTimestamp(agentId: string, timestamp: number): void {
-  const current = latestReasoningTimestamps.get(agentId) ?? 0;
-  if (timestamp <= current) return;
-  latestReasoningTimestamps.set(agentId, timestamp);
-  for (const listener of latestReasoningListeners) listener();
+function createLatestTimestampHook() {
+  const timestamps = new Map<string, number>();
+  const listeners = new Set<() => void>();
+  const update = (agentId: string, timestamp: number): void => {
+    const current = timestamps.get(agentId) ?? 0;
+    if (timestamp <= current) return;
+    timestamps.set(agentId, timestamp);
+    for (const listener of listeners) listener();
+  };
+  const subscribe = (listener: () => void): (() => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
+  return function useIsLatest(agentId: string, timestamp: Date, isActive: boolean): boolean {
+    const itemTime = timestamp.getTime();
+    useEffect(() => {
+      if (isActive || itemTime > (timestamps.get(agentId) ?? 0)) {
+        update(agentId, itemTime);
+      }
+    }, [agentId, itemTime, isActive]);
+    const latestTime = useSyncExternalStore(
+      subscribe,
+      () => timestamps.get(agentId) ?? 0,
+      () => 0,
+    );
+    return isActive || (latestTime > 0 && itemTime >= latestTime);
+  };
 }
 
-function subscribeLatestReasoning(listener: () => void): () => void {
-  latestReasoningListeners.add(listener);
-  return () => latestReasoningListeners.delete(listener);
-}
-
-function useIsLatestReasoning(agentId: string, timestamp: Date, isStreaming: boolean): boolean {
-  const itemTime = timestamp.getTime();
-  if (isStreaming || itemTime > (latestReasoningTimestamps.get(agentId) ?? 0)) {
-    updateLatestReasoningTimestamp(agentId, itemTime);
-  }
-
-  const latestTime = useSyncExternalStore(
-    subscribeLatestReasoning,
-    () => latestReasoningTimestamps.get(agentId) ?? 0,
-    () => 0,
-  );
-  return isStreaming || (latestTime > 0 && itemTime >= latestTime);
-}
-
-function updateLatestToolCallTimestamp(agentId: string, timestamp: number): void {
-  const current = latestToolCallTimestamps.get(agentId) ?? 0;
-  if (timestamp <= current) return;
-  latestToolCallTimestamps.set(agentId, timestamp);
-  for (const listener of latestToolCallListeners) listener();
-}
-
-function subscribeLatestToolCall(listener: () => void): () => void {
-  latestToolCallListeners.add(listener);
-  return () => latestToolCallListeners.delete(listener);
-}
-
-function useIsLatestToolCall(agentId: string, timestamp: Date, isRunning: boolean): boolean {
-  const itemTime = timestamp.getTime();
-  if (isRunning || itemTime > (latestToolCallTimestamps.get(agentId) ?? 0)) {
-    updateLatestToolCallTimestamp(agentId, itemTime);
-  }
-
-  const latestTime = useSyncExternalStore(
-    subscribeLatestToolCall,
-    () => latestToolCallTimestamps.get(agentId) ?? 0,
-    () => 0,
-  );
-  return isRunning || (latestTime > 0 && itemTime >= latestTime);
-}
+const useIsLatestReasoning = createLatestTimestampHook();
+const useIsLatestToolCall = createLatestTimestampHook();
 
 function usePalette(theme: Theme): ActivityPalette {
   const settings = useSettings(activitySettings);
@@ -785,7 +760,14 @@ function DiffBlock({
           {displayLines.length === 0 ? (
             <Text style={styles.empty}>No changed lines.</Text>
           ) : (
-            displayLines.map((line, index) => <DiffRow key={`${line.kind}-${index}`} line={line} palette={palette} styles={styles} />)
+            displayLines.map((line, index) => (
+              <DiffRow
+                key={`${line.kind}-${index}`}
+                line={line}
+                palette={palette}
+                styles={styles}
+              />
+            ))
           )}
         </View>
       </ScrollView>
@@ -821,7 +803,8 @@ function DiffRow({
         : line.kind === "meta"
           ? styles.diffMeta
           : undefined;
-  const marker = line.kind === "add" ? "+" : line.kind === "remove" ? "-" : line.kind === "meta" ? "" : " ";
+  const marker =
+    line.kind === "add" ? "+" : line.kind === "remove" ? "-" : line.kind === "meta" ? "" : " ";
   const markerColor =
     line.kind === "add"
       ? palette.statusColors.completed
@@ -833,7 +816,13 @@ function DiffRow({
   return (
     <View style={[styles.diffLine, rowStyle]}>
       <Text style={[styles.diffMarker, { color: markerColor }]}>{marker}</Text>
-      <Text selectable style={[styles.diffText, { color: line.kind === "meta" ? markerColor : styles.codeLine.color }]}>
+      <Text
+        selectable
+        style={[
+          styles.diffText,
+          { color: line.kind === "meta" ? markerColor : styles.codeLine.color },
+        ]}
+      >
         {line.text || " "}
       </Text>
     </View>
@@ -882,7 +871,11 @@ function DetailBody({
     case "read":
       return (
         <>
-          <PathRow icon={data.presentation.fileIcon ?? "Eye"} path={detail.filePath} styles={styles} />
+          <PathRow
+            icon={data.presentation.fileIcon ?? "Eye"}
+            path={detail.filePath}
+            styles={styles}
+          />
           {detail.content ? (
             <HighlightedCodeBlock
               code={detail.content}
@@ -899,7 +892,11 @@ function DetailBody({
     case "write":
       return (
         <>
-          <PathRow icon={data.presentation.fileIcon ?? "Pencil"} path={detail.filePath} styles={styles} />
+          <PathRow
+            icon={data.presentation.fileIcon ?? "Pencil"}
+            path={detail.filePath}
+            styles={styles}
+          />
           {detail.content ? (
             <HighlightedCodeBlock
               code={detail.content}
@@ -914,12 +911,16 @@ function DetailBody({
     case "edit": {
       const isOversized =
         (detail.unifiedDiff?.length ??
-          ((detail.oldString?.length ?? 0) + (detail.newString?.length ?? 0))) > MAX_DIFF_CHARS;
+          (detail.oldString?.length ?? 0) + (detail.newString?.length ?? 0)) > MAX_DIFF_CHARS;
 
       if (isOversized && detail.unifiedDiff === undefined) {
         return (
           <>
-            <PathRow icon={data.presentation.fileIcon ?? "Pencil"} path={detail.filePath} styles={styles} />
+            <PathRow
+              icon={data.presentation.fileIcon ?? "Pencil"}
+              path={detail.filePath}
+              styles={styles}
+            />
             {detail.oldString ? (
               <HighlightedCodeBlock
                 code={detail.oldString}
@@ -944,7 +945,11 @@ function DetailBody({
 
       return (
         <>
-          <PathRow icon={data.presentation.fileIcon ?? "Pencil"} path={detail.filePath} styles={styles} />
+          <PathRow
+            icon={data.presentation.fileIcon ?? "Pencil"}
+            path={detail.filePath}
+            styles={styles}
+          />
           <DiffBlock detail={detail} palette={palette} styles={styles} />
         </>
       );
@@ -954,26 +959,58 @@ function DetailBody({
         <>
           <Text style={styles.detailText}>Query: {detail.query}</Text>
           {detail.filePaths?.map((filePath) => (
-            <PathRow key={filePath} icon={fileIconForPath(filePath)} path={filePath} styles={styles} />
+            <PathRow
+              key={filePath}
+              icon={fileIconForPath(filePath)}
+              path={filePath}
+              styles={styles}
+            />
           ))}
-          {detail.content ? <HighlightedCodeBlock code={detail.content} language="text" styles={styles} theme={theme} /> : null}
+          {detail.content ? (
+            <HighlightedCodeBlock
+              code={detail.content}
+              language="text"
+              styles={styles}
+              theme={theme}
+            />
+          ) : null}
           {detail.webResults?.map((result) => (
             <View key={result.url} style={styles.section}>
-              <Text selectable style={styles.detailText}>{result.title}</Text>
-              <Text selectable style={styles.mutedText}>{result.url}</Text>
+              <Text selectable style={styles.detailText}>
+                {result.title}
+              </Text>
+              <Text selectable style={styles.mutedText}>
+                {result.url}
+              </Text>
             </View>
           ))}
           {detail.annotations?.map((annotation, index) => (
-            <Text key={`${annotation}-${index}`} selectable style={styles.mutedText}>{annotation}</Text>
+            <Text key={`${annotation}-${index}`} selectable style={styles.mutedText}>
+              {annotation}
+            </Text>
           ))}
         </>
       );
     case "fetch":
       return (
         <>
-          <Text selectable style={styles.detailText}>{detail.url}</Text>
-          {detail.result ? <HighlightedCodeBlock code={detail.result} language="text" label="Result" styles={styles} theme={theme} /> : null}
-          {detail.code !== undefined ? <Text style={styles.mutedText}>HTTP {detail.code} {detail.codeText ?? ""}</Text> : null}
+          <Text selectable style={styles.detailText}>
+            {detail.url}
+          </Text>
+          {detail.result ? (
+            <HighlightedCodeBlock
+              code={detail.result}
+              language="text"
+              label="Result"
+              styles={styles}
+              theme={theme}
+            />
+          ) : null}
+          {detail.code !== undefined ? (
+            <Text style={styles.mutedText}>
+              HTTP {detail.code} {detail.codeText ?? ""}
+            </Text>
+          ) : null}
         </>
       );
     case "worktree_setup":
@@ -981,22 +1018,50 @@ function DetailBody({
         <>
           <Text style={styles.detailText}>Branch: {detail.branchName}</Text>
           <Text style={styles.mutedText}>Path: {detail.worktreePath}</Text>
-          {detail.log ? <HighlightedCodeBlock code={detail.log} language="ansi" label="Setup log" styles={styles} theme={theme} /> : null}
+          {detail.log ? (
+            <HighlightedCodeBlock
+              code={detail.log}
+              language="ansi"
+              label="Setup log"
+              styles={styles}
+              theme={theme}
+            />
+          ) : null}
         </>
       );
     case "sub_agent":
       return (
         <>
-          {detail.subAgentType ? <Text style={styles.detailText}>{detail.subAgentType}</Text> : null}
+          {detail.subAgentType ? (
+            <Text style={styles.detailText}>{detail.subAgentType}</Text>
+          ) : null}
           {detail.description ? <Text style={styles.mutedText}>{detail.description}</Text> : null}
-          {detail.childSessionId ? <Text style={styles.mutedText}>Session {detail.childSessionId}</Text> : null}
-          {detail.log ? <HighlightedCodeBlock code={detail.log} language="ansi" label="Activity log" styles={styles} theme={theme} /> : null}
+          {detail.childSessionId ? (
+            <Text style={styles.mutedText}>Session {detail.childSessionId}</Text>
+          ) : null}
+          {detail.log ? (
+            <HighlightedCodeBlock
+              code={detail.log}
+              language="ansi"
+              label="Activity log"
+              styles={styles}
+              theme={theme}
+            />
+          ) : null}
         </>
       );
     case "plain_text":
-      return <Text selectable style={styles.detailText}>{detail.text ?? ""}</Text>;
+      return (
+        <Text selectable style={styles.detailText}>
+          {detail.text ?? ""}
+        </Text>
+      );
     case "plan":
-      return <Text selectable style={styles.detailText}>{detail.text}</Text>;
+      return (
+        <Text selectable style={styles.detailText}>
+          {detail.text}
+        </Text>
+      );
     case "unknown": {
       if (githubToolKind(data.name)) {
         return (
@@ -1084,12 +1149,17 @@ function SubAgentProgress({
   styles: ReturnType<typeof useActivityStyles>;
 }) {
   const actions = useMemo(() => {
-    const explicitActions = [...(detail.actions ?? [])].sort((left, right) => left.index - right.index);
+    const explicitActions = [...(detail.actions ?? [])].sort(
+      (left, right) => left.index - right.index,
+    );
     return explicitActions.length > 0 ? explicitActions : parseSubAgentActionLog(detail.log ?? "");
   }, [detail.actions, detail.log]);
   const hiddenActionCount = Math.max(0, actions.length - MAX_VISIBLE_SUBAGENT_ACTIONS);
   const visibleActions = actions.slice(hiddenActionCount);
-  const thinking = actions.length > 0 && !(detail.actions?.length ?? 0) ? null : detail.log?.replace(/\s+/g, " ").trim();
+  const thinking =
+    actions.length > 0 && !(detail.actions?.length ?? 0)
+      ? null
+      : detail.log?.replace(/\s+/g, " ").trim();
 
   return (
     <View style={styles.subAgentProgress}>
@@ -1106,7 +1176,9 @@ function SubAgentProgress({
           </Text>
         </View>
       ) : null}
-      {hiddenActionCount > 0 ? <Text style={styles.subAgentMore}>+{hiddenActionCount} more…</Text> : null}
+      {hiddenActionCount > 0 ? (
+        <Text style={styles.subAgentMore}>+{hiddenActionCount} more…</Text>
+      ) : null}
       {visibleActions.map((action) => {
         const presentation = resolveSubAgentActionPresentation(action.toolName, action.summary);
         return (
@@ -1118,7 +1190,11 @@ function SubAgentProgress({
               {presentation.label}
             </Text>
             {presentation.summaryIcon && action.summary ? (
-              <Icon name={presentation.summaryIcon} color={styles.subAgentActionSummary.color} size={11} />
+              <Icon
+                name={presentation.summaryIcon}
+                color={styles.subAgentActionSummary.color}
+                size={11}
+              />
             ) : null}
             {action.summary ? (
               <Text numberOfLines={1} style={styles.subAgentActionSummary}>
@@ -1132,7 +1208,10 @@ function SubAgentProgress({
   );
 }
 
-function renderInlineReasoning(text: string, styles: ReturnType<typeof useActivityStyles>): ReactNode[] {
+function renderInlineReasoning(
+  text: string,
+  styles: ReturnType<typeof useActivityStyles>,
+): ReactNode[] {
   return parseInlineMarkdown(text).map((part, index) => {
     if (part.type === "text") return part.text;
     const style =
@@ -1308,8 +1387,14 @@ function ActivityHeader({
       <View style={styles.iconBadge}>
         <Icon name={icon} color={iconColor} size={12} />
       </View>
-      <Text numberOfLines={1} style={styles.title}>{title}</Text>
-      {summary ? <Text numberOfLines={1} style={styles.summary}>{summary}</Text> : null}
+      <Text numberOfLines={1} style={styles.title}>
+        {title}
+      </Text>
+      {summary ? (
+        <Text numberOfLines={1} style={styles.summary}>
+          {summary}
+        </Text>
+      ) : null}
       {stats ? (
         <View style={styles.stats}>
           <Text style={styles.additions}>+{stats.additions}</Text>
@@ -1321,7 +1406,11 @@ function ActivityHeader({
           <Icon name={statusIcon(status)} color={statusColor ?? styles.title.color} size={12} />
         </View>
       ) : null}
-      <Icon name={expanded ? "ChevronDown" : "ChevronRight"} color={styles.summary.color} size={12} />
+      <Icon
+        name={expanded ? "ChevronDown" : "ChevronRight"}
+        color={styles.summary.color}
+        size={12}
+      />
     </Pressable>
   );
 }
@@ -1398,7 +1487,10 @@ function GroupSubItem({
               {data.errorText ? (
                 <View style={styles.section}>
                   <DetailLabel style={styles.detailLabel}>Error</DetailLabel>
-                  <Text selectable style={{ ...styles.detailText, color: theme.colors.statusDanger }}>
+                  <Text
+                    selectable
+                    style={{ ...styles.detailText, color: theme.colors.statusDanger }}
+                  >
                     {data.errorText}
                   </Text>
                 </View>
@@ -1414,13 +1506,11 @@ function GroupSubItem({
 }
 
 function FoldedActivityGroup({
-  agentId,
   turnKey,
   theme,
   palette,
   styles,
 }: {
-  agentId: string;
   turnKey: string;
   theme: Theme;
   palette: ActivityPalette;
@@ -1471,19 +1561,17 @@ function FoldedActivityGroup({
   const summaryText = group ? formatGroupSummary(group) : "Activity";
 
   const toggle = useCallback(() => {
-    setExpanded((prev) => {
-      const next = !prev;
-      if (prev && !next) {
-        requestAnimationFrame(() => {
-          const el = headerRef.current as unknown as HTMLElement | null;
-          if (el && typeof el.scrollIntoView === "function") {
-            el.scrollIntoView({ block: "nearest", behavior: "auto" });
-          }
-        });
-      }
-      return next;
-    });
-  }, []);
+    const collapsing = expanded;
+    setExpanded((prev) => !prev);
+    if (collapsing) {
+      requestAnimationFrame(() => {
+        const el = headerRef.current as unknown as HTMLElement | null;
+        if (el && typeof el.scrollIntoView === "function") {
+          el.scrollIntoView({ block: "nearest", behavior: "auto" });
+        }
+      });
+    }
+  }, [expanded]);
 
   const groupHeaderStyle: ViewStyle = useMemo(
     () => ({
@@ -1585,32 +1673,17 @@ function FoldedActivityGroup({
   );
 }
 
-export function ColorfulReasoning({
+function ExpandedReasoning({
   agentId,
   item,
   theme,
   timestamp,
-}: PluginTimelineItemProps<ReasoningItemData>) {
-  const displayMode = getDisplayMode();
-  const palette = usePalette(theme);
-  const styles = useActivityStyles(theme, palette);
-
-  const turnKey =
-    item.data.turnId ??
-    (item.data.turnIndex !== undefined ? `turn_${item.data.turnIndex}` : `turn_${agentId}`);
-
-  if (displayMode === "folded") {
-    return (
-      <FoldedActivityGroup
-        agentId={agentId}
-        turnKey={turnKey}
-        theme={theme}
-        palette={palette}
-        styles={styles}
-      />
-    );
-  }
-
+  palette,
+  styles,
+}: PluginTimelineItemProps<ReasoningItemData> & {
+  palette: ActivityPalette;
+  styles: ReturnType<typeof useActivityStyles>;
+}) {
   const isStreaming = item.data.phase === "streaming";
   const isLatest = useIsLatestReasoning(agentId, timestamp, isStreaming);
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
@@ -1630,19 +1703,20 @@ export function ColorfulReasoning({
       />
       {expanded ? (
         <View style={styles.details}>
-          <ReasoningText text={item.data.text} phase={item.data.phase} theme={theme} styles={styles} />
+          <ReasoningText
+            text={item.data.text}
+            phase={item.data.phase}
+            theme={theme}
+            styles={styles}
+          />
         </View>
       ) : null}
     </View>
   );
 }
 
-export function ColorfulToolCall({
-  agentId,
-  item,
-  theme,
-  timestamp,
-}: PluginTimelineItemProps<ToolCallItemData>) {
+export function ColorfulReasoning(props: PluginTimelineItemProps<ReasoningItemData>) {
+  const { agentId, item, theme } = props;
   const displayMode = getDisplayMode();
   const palette = usePalette(theme);
   const styles = useActivityStyles(theme, palette);
@@ -1653,16 +1727,24 @@ export function ColorfulToolCall({
 
   if (displayMode === "folded") {
     return (
-      <FoldedActivityGroup
-        agentId={agentId}
-        turnKey={turnKey}
-        theme={theme}
-        palette={palette}
-        styles={styles}
-      />
+      <FoldedActivityGroup turnKey={turnKey} theme={theme} palette={palette} styles={styles} />
     );
   }
 
+  return <ExpandedReasoning {...props} palette={palette} styles={styles} />;
+}
+
+function ExpandedToolCall({
+  agentId,
+  item,
+  theme,
+  timestamp,
+  palette,
+  styles,
+}: PluginTimelineItemProps<ToolCallItemData> & {
+  palette: ActivityPalette;
+  styles: ReturnType<typeof useActivityStyles>;
+}) {
   const isRunning = item.data.status === "running";
   const isLatest = useIsLatestToolCall(agentId, timestamp, isRunning);
   const detail = asToolCallDetail(item.data.detail);
@@ -1691,12 +1773,19 @@ export function ColorfulToolCall({
       {subAgentDetail ? <SubAgentProgress detail={subAgentDetail} styles={styles} /> : null}
       {expanded ? (
         <View style={styles.details}>
-          <ScrollView style={styles.detailsScroll} contentContainerStyle={styles.detailsContent} nestedScrollEnabled showsVerticalScrollIndicator>
+          <ScrollView
+            style={styles.detailsScroll}
+            contentContainerStyle={styles.detailsContent}
+            nestedScrollEnabled
+            showsVerticalScrollIndicator
+          >
             <DetailBody data={item.data} theme={theme} palette={palette} styles={styles} />
             {item.data.errorText ? (
               <View style={styles.section}>
                 <DetailLabel style={styles.detailLabel}>Error</DetailLabel>
-                <Text selectable style={{ ...styles.detailText, color: theme.colors.statusDanger }}>{item.data.errorText}</Text>
+                <Text selectable style={{ ...styles.detailText, color: theme.colors.statusDanger }}>
+                  {item.data.errorText}
+                </Text>
               </View>
             ) : null}
           </ScrollView>
@@ -1704,4 +1793,23 @@ export function ColorfulToolCall({
       ) : null}
     </View>
   );
+}
+
+export function ColorfulToolCall(props: PluginTimelineItemProps<ToolCallItemData>) {
+  const { agentId, item, theme } = props;
+  const displayMode = getDisplayMode();
+  const palette = usePalette(theme);
+  const styles = useActivityStyles(theme, palette);
+
+  const turnKey =
+    item.data.turnId ??
+    (item.data.turnIndex !== undefined ? `turn_${item.data.turnIndex}` : `turn_${agentId}`);
+
+  if (displayMode === "folded") {
+    return (
+      <FoldedActivityGroup turnKey={turnKey} theme={theme} palette={palette} styles={styles} />
+    );
+  }
+
+  return <ExpandedToolCall {...props} palette={palette} styles={styles} />;
 }

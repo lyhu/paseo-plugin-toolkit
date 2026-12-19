@@ -200,7 +200,7 @@ function Editor(props: PluginWorkspacePanelProps & { data: Workspace }) {
           {state.modelOpen ? tr("收起模型设置") : tr("模型设置")}
         </Button>
       </Row>
-      {state.notice !== "" && <Label>{tr(state.notice)}</Label>}
+      {state.notice !== "" && <Label>{state.notice}</Label>}
       {saveMutation.isError && (
         <Row>
           <Label error>{tr(saveMutation.error.message)}</Label>

@@ -1,4 +1,4 @@
-import { useRef, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 import {
   SettingsCard,
@@ -41,7 +41,10 @@ export function WorkbenchTab({
   saveError,
   onUpdate,
 }: WorkbenchTabProps) {
-  const draft = useRef(viewName);
+  const [draft, setDraft] = useState(viewName);
+  useEffect(() => {
+    setDraft(viewName);
+  }, [viewName]);
   const trialEnabled = useSyncExternalStore(
     (listener) => subscribeSidebarTrial(hostId, listener),
     () => readSidebarTrial(hostId),
@@ -49,8 +52,8 @@ export function WorkbenchTab({
   );
 
   const commit = () => {
-    const next = projectTreeViewName(draft.current);
-    draft.current = next;
+    const next = projectTreeViewName(draft);
+    setDraft(next);
     if (next !== viewName) onUpdate({ viewName: next });
   };
 
@@ -80,19 +83,17 @@ export function WorkbenchTab({
       <SettingsSection title={tr("工作台视图外观与命名")}>
         <SettingsCard>
           <SettingsRow
-            label={`${tr("左侧导航视图名称")} [设备]`}
+            label={`${tr("左侧导航视图名称")} [Host]`}
             hint={tr("左侧导航树显示的视图标题名称（留空恢复默认）。")}
           >
             <View style={{ gap: 6, width: "100%", maxWidth: 280 }}>
               <TextInput
-                defaultValue={viewName}
+                value={draft}
                 editable={!saving && enabled}
                 maxLength={40}
                 placeholder={DEFAULT_PROJECT_TREE_VIEW_NAME}
                 placeholderTextColor={theme.colors.foregroundMuted}
-                onChangeText={(text) => {
-                  draft.current = text;
-                }}
+                onChangeText={setDraft}
                 onBlur={commit}
                 onSubmitEditing={commit}
                 style={{

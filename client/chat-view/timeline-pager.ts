@@ -100,6 +100,8 @@ export function createTimelinePager(
       epoch = nextEpoch;
       cursor = null;
       older = true;
+      pendingTail = false;
+      pendingOlder = false;
     },
     noteEpoch(nextEpoch) {
       if (nextEpoch === undefined) return false;
@@ -115,6 +117,8 @@ export function createTimelinePager(
     },
     stop() {
       stopped = true;
+      pendingTail = false;
+      pendingOlder = false;
     },
     resume() {
       stopped = false;

@@ -25,7 +25,7 @@ import {
 import { createWorkbenchSync } from "./sync";
 import { registerWorkbench } from "../workbench/register";
 import { useWorkbenchModel } from "../workbench/data";
-import { projectsInGroup } from "../workbench/groups";
+import { groupLabel, projectsInGroup } from "../workbench/groups";
 import type { WorkbenchProject } from "../workbench/types";
 import { allSidebarSnapshot, groupSidebarSnapshot } from "./group-projection";
 import { mountSidebarViewSwitcher } from "./view-switcher";
@@ -309,11 +309,26 @@ export function registerProjectTree(client: PluginClientContext) {
       cleanups.add(cleanup);
       return cleanup;
     }, [props.layout.platform, snapshot.initialized]);
+    const renderRef = useRef(render);
+    const selectorRef = useRef(selectorOptions);
+    renderRef.current = render;
+    selectorRef.current = selectorOptions;
     useEffect(() => {
       mounted.current?.setEnabled(selectedMode === "custom");
-      mounted.current?.update(render);
-      selector.current?.update(selectorOptions);
-    });
+      mounted.current?.update(renderRef.current);
+      selector.current?.update(selectorRef.current);
+    }, [
+      selectedMode,
+      sidebarScope,
+      projected,
+      effectiveCollapsed,
+      displayError,
+      displayPending,
+      props.theme,
+      model.editable,
+      model.preferences,
+      viewName,
+    ]);
     if (props.layout.platform === "web") return null;
     return (
       <SidebarRow
@@ -622,11 +637,11 @@ export function registerProjectTree(client: PluginClientContext) {
                           }
                         >
                           <Text style={{ color: colors.foreground, fontSize: 17 }}>
-                            {closed.has(key) ? "›" : "⌄"} {group.name} ({members.length})
+                            {closed.has(key) ? "›" : "⌄"} {groupLabel(group)} ({members.length})
                           </Text>
                         </Pressable>
                         <Pressable
-                          accessibilityLabel={`${tr("分组操作")} · ${group.name}`}
+                          accessibilityLabel={`${tr("分组操作")} · ${groupLabel(group)}`}
                           onPress={() => setMenuGroup(menuGroup === group.id ? null : group.id)}
                         >
                           <Icon name="MoreHorizontal" size={18} color={colors.foregroundMuted} />
@@ -725,7 +740,7 @@ export function registerProjectTree(client: PluginClientContext) {
     const snapshot = useCatalog(hostId, false);
     const model = useWorkbenchModel(
       client,
-      { host: { id: hostId, label: configurationLabel || hostId } } as never,
+      { host: { id: hostId, label: configurationLabel || hostId } },
       snapshot,
       refreshCatalog,
     );
@@ -774,22 +789,31 @@ export function registerProjectTree(client: PluginClientContext) {
   };
 
   let registrations: Array<() => void | Promise<void>> = [];
+  let registrationChain = Promise.resolve();
+  let registrationEpoch = 0;
   let enabled = false;
   let registeredViewName = viewName;
   let registeredTrial = false;
   let stopped = false;
   let settingsTimer: ReturnType<typeof setTimeout> | undefined;
 
-  async function applyRegistrations() {
-    for (const remove of registrations) await remove();
-    if (stopped || !enabled) {
+  function applyRegistrations() {
+    const epoch = ++registrationEpoch;
+    const run = async () => {
+      const previous = registrations;
       registrations = [];
-      registeredTrial = false;
-      return;
-    }
-    registrations = [...registerCommon(), ...registerSidebar()];
-    registeredViewName = viewName;
-    registeredTrial = trialEnabled;
+      for (const remove of previous) await remove();
+      if (stopped || !enabled || epoch !== registrationEpoch) {
+        if (!enabled || stopped) registeredTrial = false;
+        return;
+      }
+      registrations = [...registerCommon(), ...registerSidebar()];
+      registeredViewName = viewName;
+      registeredTrial = trialEnabled;
+    };
+    const next = registrationChain.then(run, run);
+    registrationChain = next;
+    return next;
   }
 
   async function refreshSettings() {
@@ -839,6 +863,10 @@ export function registerProjectTree(client: PluginClientContext) {
     localeCleanup();
     removeCache();
     for (const cleanup of cleanups) cleanup();
-    for (const remove of registrations) await remove();
+    registrationEpoch += 1;
+    await registrationChain;
+    const previous = registrations;
+    registrations = [];
+    for (const remove of previous) await remove();
   };
 }

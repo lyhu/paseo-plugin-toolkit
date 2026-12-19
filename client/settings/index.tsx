@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { chatViewSettings, type ChatViewSettings } from "../../shared/chat-view/settings";
@@ -23,6 +23,50 @@ import type { z } from "zod";
 
 type TreeValues = z.infer<typeof projectTreeSettings.schema>;
 type HighlightValues = z.infer<typeof editorHighlightSettings.schema>;
+
+interface SettingsFallbackProps {
+  status: string;
+  theme: PluginSurfaceProps["theme"];
+  onReload: () => void;
+}
+
+function SettingsFallback({ status, theme, onReload }: SettingsFallbackProps) {
+  const isLoading = status === "loading" || status === "idle";
+  return (
+    <View
+      style={{
+        padding: 16,
+        borderRadius: 6,
+        backgroundColor: theme.colors.surface1,
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: theme.colors.border,
+        gap: 10,
+      }}
+    >
+      <Text style={{ fontSize: 13, color: theme.colors.foregroundMuted }}>
+        {tr(isLoading ? "正在加载设置…" : "设置加载失败或配置无效，请重新加载。")}
+      </Text>
+      {!isLoading ? (
+        <Pressable
+          onPress={onReload}
+          style={{
+            alignSelf: "flex-start",
+            paddingHorizontal: 12,
+            paddingVertical: 6,
+            borderRadius: 6,
+            backgroundColor: theme.colors.surface2,
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: theme.colors.border,
+          }}
+        >
+          <Text style={{ fontSize: 13, fontWeight: "500", color: theme.colors.foreground }}>
+            {tr("重新加载")}
+          </Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
 
 interface ToolkitSettingsScreenProps extends PluginSurfaceProps {
   initialTab?: SettingsTabId;
@@ -96,7 +140,8 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
   const navStatus = useMemo(
     () => ({
       overview: true,
-      chat: (isChatReady && chat.values.compactEnabled) || moduleStatus.sticky || moduleStatus.readonly,
+      chat:
+        (isChatReady && chat.values.compactEnabled) || moduleStatus.sticky || moduleStatus.readonly,
       workbench: moduleStatus.workbench,
       models: true,
       smart: moduleStatus.naming || (isChatReady ? chat.values.enhanceEnabled : false),
@@ -239,78 +284,108 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
                 host={props.host}
                 locale={locale}
                 chatSettings={
-                  isChatReady
-                    ? chat.values
-                    : chatViewSettings.schema.parse({ language: "auto" })
+                  isChatReady ? chat.values : chatViewSettings.schema.parse({ language: "auto" })
                 }
                 saving={chat.saving}
-                onSaveLanguage={(language) => handleUpdateChat({ language: language as any })}
+                onSaveLanguage={(language) => handleUpdateChat({ language })}
                 onNavigateTab={setActiveTab}
                 moduleStatus={moduleStatus}
               />
             ) : null}
 
-            {activeTab === "chat" && isChatReady ? (
-              <ChatTab
-                theme={props.theme}
-                settings={chat.values}
-                saving={chat.saving}
-                saveError={chat.saveError ?? undefined}
-                onUpdate={handleUpdateChat}
-              />
+            {activeTab === "chat" ? (
+              isChatReady ? (
+                <ChatTab
+                  theme={props.theme}
+                  settings={chat.values}
+                  saving={chat.saving}
+                  saveError={chat.saveError ?? undefined}
+                  onUpdate={handleUpdateChat}
+                />
+              ) : (
+                <SettingsFallback status={chat.status} theme={props.theme} onReload={chat.reload} />
+              )
             ) : null}
 
-            {activeTab === "workbench" && isTreeReady ? (
-              <WorkbenchTab
-                theme={props.theme}
-                hostId={props.host.id}
-                enabled={projectTree.values.enabled}
-                viewName={projectTree.values.viewName}
-                saving={projectTree.saving}
-                saveError={projectTree.saveError}
-                onUpdate={handleUpdateTree}
-              />
+            {activeTab === "workbench" ? (
+              isTreeReady ? (
+                <WorkbenchTab
+                  theme={props.theme}
+                  hostId={props.host.id}
+                  enabled={projectTree.values.enabled}
+                  viewName={projectTree.values.viewName}
+                  saving={projectTree.saving}
+                  saveError={projectTree.saveError}
+                  onUpdate={handleUpdateTree}
+                />
+              ) : (
+                <SettingsFallback
+                  status={projectTree.status}
+                  theme={props.theme}
+                  onReload={projectTree.reload}
+                />
+              )
             ) : null}
 
-            {activeTab === "models" ? (
-              <ModelsTab theme={props.theme} host={props.host} />
+            {activeTab === "models" ? <ModelsTab theme={props.theme} host={props.host} /> : null}
+
+            {activeTab === "smart" ? (
+              isTitleReady && isChatReady ? (
+                <SmartTab
+                  theme={props.theme}
+                  sessionTitle={{
+                    enabled: sessionTitle.values.enabled,
+                    rounds: sessionTitle.values.rounds,
+                    maxLength: sessionTitle.values.maxLength,
+                    saving: sessionTitle.saving,
+                    saveError: sessionTitle.saveError,
+                  }}
+                  chatSettings={{
+                    enhanceEnabled: chat.values.enhanceEnabled,
+                    saving: chat.saving,
+                  }}
+                  onUpdateSessionTitle={handleUpdateTitle}
+                  onUpdateChatSettings={handleUpdateChat}
+                  onNavigateTab={setActiveTab}
+                />
+              ) : (
+                <SettingsFallback
+                  status={isTitleReady ? chat.status : sessionTitle.status}
+                  theme={props.theme}
+                  onReload={() => {
+                    sessionTitle.reload();
+                    chat.reload();
+                  }}
+                />
+              )
             ) : null}
 
-            {activeTab === "smart" && isTitleReady && isChatReady ? (
-              <SmartTab
-                theme={props.theme}
-                sessionTitle={{
-                  enabled: sessionTitle.values.enabled,
-                  rounds: sessionTitle.values.rounds,
-                  maxLength: sessionTitle.values.maxLength,
-                  saving: sessionTitle.saving,
-                  saveError: sessionTitle.saveError,
-                }}
-                chatSettings={{
-                  enhanceEnabled: chat.values.enhanceEnabled,
-                  saving: chat.saving,
-                }}
-                onUpdateSessionTitle={handleUpdateTitle}
-                onUpdateChatSettings={handleUpdateChat}
-                onNavigateTab={setActiveTab}
-              />
-            ) : null}
-
-            {activeTab === "system" && isChatReady && isHighlightReady ? (
-              <SystemTab
-                theme={props.theme}
-                host={props.host}
-                chatSettings={{
-                  quickQuestionsEnabled: chat.values.quickQuestionsEnabled,
-                  saving: chat.saving,
-                }}
-                highlightSettings={{
-                  automatic: editorHighlight.values.automatic,
-                  saving: editorHighlight.saving,
-                }}
-                onUpdateChatSettings={handleUpdateChat}
-                onUpdateHighlightSettings={handleUpdateHighlight}
-              />
+            {activeTab === "system" ? (
+              isChatReady && isHighlightReady ? (
+                <SystemTab
+                  theme={props.theme}
+                  host={props.host}
+                  chatSettings={{
+                    quickQuestionsEnabled: chat.values.quickQuestionsEnabled,
+                    saving: chat.saving,
+                  }}
+                  highlightSettings={{
+                    automatic: editorHighlight.values.automatic,
+                    saving: editorHighlight.saving,
+                  }}
+                  onUpdateChatSettings={handleUpdateChat}
+                  onUpdateHighlightSettings={handleUpdateHighlight}
+                />
+              ) : (
+                <SettingsFallback
+                  status={isHighlightReady ? chat.status : editorHighlight.status}
+                  theme={props.theme}
+                  onReload={() => {
+                    editorHighlight.reload();
+                    chat.reload();
+                  }}
+                />
+              )
             ) : null}
           </ScrollView>
         </View>

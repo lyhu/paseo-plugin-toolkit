@@ -654,12 +654,18 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
       renderStatus();
       return;
     }
+    const currentPopover = popover;
+    const currentWorkspace = workspaceId;
     void clipboard.writeText(text).then(
       () => {
+        if (!currentPopover || popover !== currentPopover || workspaceId !== currentWorkspace)
+          return;
         message = copiedMessage;
         renderStatus();
       },
       () => {
+        if (!currentPopover || popover !== currentPopover || workspaceId !== currentWorkspace)
+          return;
         message = failureMessage;
         renderStatus();
       },
@@ -814,7 +820,7 @@ function workspaceIdFor(pill: Element): string {
   if (!entry || !isWeb()) return "";
   const testId = entry.getAttribute("data-testid") ?? "";
   if (!testId.startsWith(DECK_PREFIX)) return "";
-  const separator = testId.lastIndexOf(":");
+  const separator = testId.indexOf(":", DECK_PREFIX.length);
   return separator === -1 ? "" : testId.slice(separator + 1);
 }
 

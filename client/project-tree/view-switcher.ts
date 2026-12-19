@@ -67,9 +67,13 @@ export function mountSidebarViewSwitcher(initial: {
         entry = { bar, track, buttons };
         bars.set(parent, entry);
       }
+      entry.track.setAttribute("aria-label", tr("导航视图"));
       entry.track.style.background = options.theme.colors.surface1;
       entry.buttons.forEach((button, index) => {
+        const label = index === 0 ? "工作台视图" : "原生视图";
         const selected = (index === 0 ? "workbench" : "native") === options.view;
+        button.setAttribute("aria-label", tr(label));
+        button.textContent = tr(label);
         button.setAttribute("aria-selected", String(selected));
         Object.assign(button.style, {
           color: selected ? options.theme.colors.foreground : options.theme.colors.foregroundMuted,

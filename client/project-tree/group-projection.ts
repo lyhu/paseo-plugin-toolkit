@@ -1,7 +1,7 @@
 import type { CatalogSnapshot } from "./catalog";
 import type { WorkbenchPreferences, WorkbenchProject } from "../workbench/types";
 import type { TreeNode } from "../../shared/project-tree/model";
-import { projectsInGroup } from "../workbench/groups";
+import { groupLabel, projectsInGroup } from "../workbench/groups";
 
 /** Every search group is a root folder. Repeated projects have independent view IDs. */
 export function groupSidebarSnapshot(
@@ -23,7 +23,7 @@ export function groupSidebarSnapshot(
     nodes.push({
       kind: "folder",
       id: parentId,
-      name: `${group.name} (${members.length})`,
+      name: `${groupLabel(group)} (${members.length})`,
       parentId: null,
     });
     for (const project of members) {

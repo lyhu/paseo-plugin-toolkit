@@ -35,7 +35,7 @@ export function ModelsTab({ theme, host }: ModelsTabProps) {
             </View>
             <Text style={{ fontSize: 13, color: theme.colors.foregroundMuted, lineHeight: 18 }}>
               {tr(
-                "会话智能命名和提示词增强共用此模型配置。支持 OpenAI、Claude 以及兼容端点。可为主机设置默认配置，并允许特定工作区单独覆盖。",
+                "历史智能总结、提示词增强与会话智能命名共用此模型配置，支持 OpenAI Chat Completions 及兼容端点。可为主机设置默认配置，并允许特定工作区单独覆盖。",
               )}
             </Text>
           </View>

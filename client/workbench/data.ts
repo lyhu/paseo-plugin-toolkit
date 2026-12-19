@@ -1,4 +1,4 @@
-import { type PluginClientContext, type PluginScreenProps } from "@getpaseo/plugin/client";
+import { type PluginClientContext } from "@getpaseo/plugin/client";
 import { useEffect, useRef, useState } from "react";
 import { type CatalogSnapshot } from "../project-tree/catalog";
 import { nativeWorkbenchProjects, nativeProjectPreferences } from "./native-projects";
@@ -41,7 +41,7 @@ import type { WorkbenchModel, WorkbenchLayout, WorkbenchSearchResult } from "./t
 
 export function useWorkbenchModel(
   client: PluginClientContext,
-  props: Pick<PluginScreenProps, "host">,
+  props: { host: { id: string; label?: string } },
   catalog: CatalogSnapshot,
   refreshCatalog: () => Promise<void>,
 ): WorkbenchModel {
@@ -194,7 +194,7 @@ export function useWorkbenchModel(
           client.rpc(saveWorkbenchPreferences, {
             revision: current.current.revision,
             preferences: {
-              ...nativeProjectPreferences(catalog, current.current.preferences),
+              ...nativeProjectPreferences(catalogRef.current, current.current.preferences),
               ...update,
             },
           }),
@@ -214,12 +214,18 @@ export function useWorkbenchModel(
           }),
         );
       const run = async () => {
+        if (!alive.current) {
+          pinOps.current.shift();
+          return;
+        }
         try {
           try {
             await save();
           } catch {
+            if (!alive.current) return;
             // 其他设备或其他操作已更新配置：读取最新状态后基于它重试一次。
             const latest = await client.rpc(readWorkbenchState, {});
+            if (!alive.current) return;
             if (latest.revision >= current.current.revision) accept(latest);
             await save();
           }

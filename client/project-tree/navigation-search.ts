@@ -1,7 +1,7 @@
 import type { CatalogSnapshot, CatalogWorkspace } from "./catalog";
 import type { Directory } from "./navigation";
 import { countLiveStates, type LiveAgent, type LiveState, workspaceKey } from "./agent-state";
-import { projectsInGroup } from "../workbench/groups";
+import { groupLabel, projectsInGroup } from "../workbench/groups";
 import type { WorkbenchPreferences, WorkbenchProject } from "../workbench/types";
 
 export interface Filters {
@@ -69,7 +69,9 @@ export function searchNavigation(input: SearchInput, filters: Filters): SearchOu
     const memberIds = new Set(members.map((p) => p.id));
     for (const id of memberIds) {
       const list = projectGroupNames.get(id) ?? [];
+      const localized = groupLabel(tab);
       list.push(tab.name);
+      if (localized !== tab.name) list.push(localized);
       projectGroupNames.set(id, list);
     }
     if (filters.groupId && tab.id === filters.groupId) {

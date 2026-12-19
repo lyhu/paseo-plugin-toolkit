@@ -5,7 +5,7 @@ import type { Document, Element, MutationObserverApi, ResizeObserverApi, Window 
 
 // Sticky-question DOM access: host scroll-container discovery, the overlay bar and its 100ms
 // show confirmation live here. No other feature reaches into the conversation viewport.
-declare const document: Document;
+declare const document: Document & { body?: Element };
 declare const window: Window;
 declare const MutationObserver: new (
   callback: (records: Array<{ target: unknown }>) => void,
@@ -34,7 +34,32 @@ export interface StickyColors {
   muted: string;
   border: string;
 }
-const installations = new Map<Element, { count: number; cleanup: () => void }>();
+const installations = new Map<
+  Element,
+  { count: number; cleanup: () => void; checkDetached: () => void }
+>();
+let bodyDetachObserver: MutationObserverApi | null = null;
+let detachCheckQueued = false;
+
+function syncBodyDetachObserver() {
+  if (typeof document === "undefined" || !document.body) return;
+  if (installations.size === 0) {
+    bodyDetachObserver?.disconnect();
+    bodyDetachObserver = null;
+    return;
+  }
+  if (bodyDetachObserver) return;
+  const observer = new MutationObserver(() => {
+    if (detachCheckQueued) return;
+    detachCheckQueued = true;
+    queueMicrotask(() => {
+      detachCheckQueued = false;
+      for (const entry of Array.from(installations.values())) entry.checkDetached();
+    });
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  bodyDetachObserver = observer;
+}
 
 export function getStickyViewport(anchor: unknown): unknown | undefined {
   if (Platform.OS !== "web" || typeof document === "undefined") return undefined;
@@ -542,7 +567,11 @@ export function installStickyMessages(
     if (copyResetTimer !== undefined) clearTimeout(copyResetTimer);
     overlay?.bar.remove();
   };
-  installations.set(scroller, { count: 1, cleanup });
+  const checkDetached = () => {
+    if (!scroller.isConnected) schedule();
+  };
+  installations.set(scroller, { count: 1, cleanup, checkDetached });
+  syncBodyDetachObserver();
   return () => release(scroller);
 }
 
@@ -553,5 +582,6 @@ function release(scroller: Element) {
   if (installation.count === 0) {
     installation.cleanup();
     installations.delete(scroller);
+    syncBodyDetachObserver();
   }
 }

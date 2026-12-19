@@ -126,7 +126,7 @@ export function createLiveAgentTracker() {
   };
 
   const clearHost = (hostId: string): void => {
-    for (const [key, agent] of [...agents.entries()]) {
+    for (const [key, agent] of agents.entries()) {
       if (agent.hostId !== hostId) continue;
       removeFromWorkspace(agent, key);
       agents.delete(key);

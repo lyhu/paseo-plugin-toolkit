@@ -26,7 +26,6 @@ export interface TurnGroup {
   completedAt?: number;
 }
 
-
 export function isFileEditAction(tc: ToolCallItemData): boolean {
   if (tc.detail && typeof tc.detail === "object") {
     const detailType = (tc.detail as { type?: string }).type;
@@ -72,8 +71,22 @@ export function isFileEditAction(tc: ToolCallItemData): boolean {
 }
 
 // Global store across components in the client session
+const MAX_GROUPS = 200;
 const groupsByTurn = new Map<string, TurnGroup>();
 const turnListeners = new Map<string, Set<() => void>>();
+
+function evictOverflowGroups(): void {
+  if (groupsByTurn.size <= MAX_GROUPS) return;
+  for (const key of groupsByTurn.keys()) {
+    if (groupsByTurn.size <= MAX_GROUPS) break;
+    if (!turnListeners.has(key)) groupsByTurn.delete(key);
+  }
+  while (groupsByTurn.size > MAX_GROUPS) {
+    const oldest = groupsByTurn.keys().next().value;
+    if (oldest === undefined) break;
+    groupsByTurn.delete(oldest);
+  }
+}
 
 export function getGroupKey(agentIdOrKey: string, turnIndex?: number): string {
   if (turnIndex !== undefined) {
@@ -198,7 +211,7 @@ function updateGroupStats(group: TurnGroup): void {
 export function registerGroupItem(
   turnKeyOrAgent: string,
   turnIndexOrItem: number | GroupItemData,
-  maybeItem?: GroupItemData
+  maybeItem?: GroupItemData,
 ): { isLeader: boolean; groupKey: string } {
   let key: string;
   let item: GroupItemData;
@@ -236,11 +249,13 @@ export function registerGroupItem(
     };
     updateGroupStats(group);
     groupsByTurn.set(key, group);
+    evictOverflowGroups();
     notifyGroup(key);
     return { isLeader: true, groupKey: key };
   }
 
   const existingIdx = group.items.findIndex((i) => i.id === item.id);
+  let nextItems: GroupItemData[];
   if (existingIdx >= 0) {
     const existing = group.items[existingIdx];
     if (
@@ -251,21 +266,24 @@ export function registerGroupItem(
     ) {
       return { isLeader: group.leaderId === item.id, groupKey: key };
     }
-    group.items[existingIdx] = item;
+    nextItems = group.items.slice();
+    nextItems[existingIdx] = item;
   } else {
-    group.items.push(item);
+    nextItems = [...group.items, item];
   }
 
-  if (item.timestamp < group.startedAt) {
-    group.startedAt = item.timestamp;
-  }
-  if (!group.completedAt || item.timestamp > group.completedAt) {
-    group.completedAt = item.timestamp;
-  }
-
-  updateGroupStats(group);
+  // 每次变更替换不可变快照，确保 useSyncExternalStore 可靠感知更新。
+  const nextGroup: TurnGroup = {
+    ...group,
+    items: nextItems,
+    startedAt: item.timestamp < group.startedAt ? item.timestamp : group.startedAt,
+    completedAt:
+      !group.completedAt || item.timestamp > group.completedAt ? item.timestamp : group.completedAt,
+  };
+  updateGroupStats(nextGroup);
+  groupsByTurn.set(key, nextGroup);
   notifyGroup(key);
-  return { isLeader: group.leaderId === item.id, groupKey: key };
+  return { isLeader: nextGroup.leaderId === item.id, groupKey: key };
 }
 
 export function clearGroups(): void {

@@ -256,7 +256,7 @@ export function WorkbenchScreen(
       setProjectPicker({
         tabId: selectedTab.id,
         initialSelected: selectedTab.projectIds ?? [],
-        title: `${tr("添加项目")} · ${selectedTab.name}`,
+        title: `${tr("添加项目")} · ${groupLabel(selectedTab)}`,
         detail: tr("选择要放进这个分组的已有项目，只添加入口，不改变磁盘目录。"),
       });
     }

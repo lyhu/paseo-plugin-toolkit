@@ -1,11 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc } from "@getpaseo/plugin/client";
-import {
-  SettingsCard,
-  SettingsSection,
-  SettingsSwitch,
-} from "@getpaseo/plugin/client/ui";
+import { SettingsCard, SettingsSection, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import {
   applyHighlight,
@@ -87,7 +83,9 @@ export function SystemTab({
         <SettingsCard>
           <SettingsSwitch
             label={`${tr("加载时自动检测并修补")} [macOS]`}
-            hint={tr("仅为 Paseo 尚未覆盖的 .env、Shell 点文件与 .gitignore 补充语法着色；INI、TOML、Shell、SQL、Dockerfile 已由 Paseo 0.18 原生提供。升级 Paseo 后重载 Toolkit 即可自动重新修补。")}
+            hint={tr(
+              "仅为 Paseo 尚未覆盖的 .env、Shell 点文件与 .gitignore 补充语法着色；INI、TOML、Shell、SQL、Dockerfile 已由 Paseo 0.18 原生提供。升级 Paseo 后重载 Toolkit 即可自动重新修补。",
+            )}
             value={highlightSettings.automatic}
             disabled={highlightSettings.saving || unavailable}
             onValueChange={(val) => onUpdateHighlightSettings({ automatic: val })}
@@ -105,19 +103,46 @@ export function SystemTab({
             gap: 10,
           }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+            }}
+          >
             <Text style={{ fontSize: 13, fontWeight: "500", color: theme.colors.foreground }}>
               {tr("环境检测状态")}
+              {state?.version ? ` (Paseo ${state.version})` : ""}
             </Text>
             <Text
               style={{
                 fontSize: 12,
-                color: state?.status === "applied" ? "#10b981" : theme.colors.foregroundMuted,
+                color:
+                  state?.status === "applied"
+                    ? "#10b981"
+                    : state?.status === "error"
+                      ? theme.colors.statusDanger
+                      : theme.colors.foregroundMuted,
+                flexShrink: 1,
+                textAlign: "right",
               }}
             >
               {state?.status ? tr(statusTextMap[state.status] ?? state.status) : tr("检测中…")}
             </Text>
           </View>
+
+          {state?.error ? (
+            <Text style={{ fontSize: 12, color: theme.colors.statusDanger, lineHeight: 18 }}>
+              {state.error}
+            </Text>
+          ) : null}
+
+          {mutation.isError ? (
+            <Text style={{ fontSize: 12, color: theme.colors.statusDanger, lineHeight: 18 }}>
+              {mutation.error instanceof Error ? mutation.error.message : String(mutation.error)}
+            </Text>
+          ) : null}
 
           {/* 操作按键组 */}
           <View style={{ flexDirection: "row", gap: 10 }}>
@@ -131,7 +156,7 @@ export function SystemTab({
                 backgroundColor:
                   busy || unavailable || state?.status === "applied"
                     ? theme.colors.surface2
-                    : theme.colors.accent ?? "#3b82f6",
+                    : (theme.colors.accent ?? "#3b82f6"),
                 opacity: busy || unavailable || state?.status === "applied" ? 0.5 : 1,
               }}
             >
@@ -173,7 +198,14 @@ export function SystemTab({
           </View>
         </View>
 
-        <Text style={{ fontSize: 12, color: theme.colors.foregroundMuted, lineHeight: 18, marginTop: 4 }}>
+        <Text
+          style={{
+            fontSize: 12,
+            color: theme.colors.foregroundMuted,
+            lineHeight: 18,
+            marginTop: 4,
+          }}
+        >
           {tr(
             "提示：此补丁直接作用于当前 Host 的 /Applications/Paseo.app；远程 Host 无法修改你本地电脑上的应用。应用后请重新加载 Paseo 界面生效。",
           )}

@@ -19,8 +19,13 @@ export function mountPathTooltip(
   const cancel = () => clearTimeout(timer);
   const close = () => {
     cancel();
-    panel?.remove();
-    panel = null;
+    if (panel) {
+      document.removeEventListener("keydown", escape);
+      window.removeEventListener("scroll", scroll, true);
+      window.removeEventListener("resize", close);
+      panel.remove();
+      panel = null;
+    }
   };
   const schedule = () => {
     cancel();
@@ -95,6 +100,9 @@ export function mountPathTooltip(
     panel.addEventListener("mouseleave", schedule);
     panel.addEventListener("focusin", cancel);
     panel.addEventListener("focusout", schedule);
+    document.addEventListener("keydown", escape);
+    window.addEventListener("scroll", scroll, true);
+    window.addEventListener("resize", close);
   };
   const escape = (event: unknown) => {
     if ((event as { key: string }).key === "Escape") close();
@@ -107,17 +115,11 @@ export function mountPathTooltip(
   source.addEventListener("mouseleave", schedule);
   source.addEventListener("focusin", open);
   source.addEventListener("focusout", schedule);
-  document.addEventListener("keydown", escape);
-  window.addEventListener("scroll", scroll, true);
-  window.addEventListener("resize", close);
   return () => {
     close();
     source.removeEventListener("mouseenter", open);
     source.removeEventListener("mouseleave", schedule);
     source.removeEventListener("focusin", open);
     source.removeEventListener("focusout", schedule);
-    document.removeEventListener("keydown", escape);
-    window.removeEventListener("scroll", scroll, true);
-    window.removeEventListener("resize", close);
   };
 }

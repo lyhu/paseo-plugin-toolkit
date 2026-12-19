@@ -16,6 +16,7 @@ function createDirectory(paseo: PaseoApi) {
   let generation = 0;
   let currentPhase: AgentDirectoryPhase = "loading";
   let changes: Map<string, PaseoAgent | null> | undefined;
+  let activeSubscription: { release(): void } | undefined;
   const setPhase = (next: AgentDirectoryPhase) => {
     if (lifetime.signal.aborted || next === currentPhase) return;
     currentPhase = next;
@@ -23,6 +24,9 @@ function createDirectory(paseo: PaseoApi) {
   };
   const markError = () => {
     setPhase("error");
+    lifetime.abort();
+    activeSubscription?.release();
+    activeSubscription = undefined;
     if (directories.get(paseo) === api) directories.delete(paseo);
   };
   const upsert = (agent: PaseoAgent) => {
@@ -40,7 +44,11 @@ function createDirectory(paseo: PaseoApi) {
   });
   void listing
     .then(({ subscription }) => {
-      if (lifetime.signal.aborted) return;
+      if (lifetime.signal.aborted) {
+        subscription.release();
+        return;
+      }
+      activeSubscription = subscription;
       subscription.subscribe({
         snapshot(snapshot) {
           if (lifetime.signal.aborted) return;
