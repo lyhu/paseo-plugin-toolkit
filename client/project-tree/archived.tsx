@@ -374,6 +374,13 @@ export function ArchivedSection({
                           alignItems: "center",
                           gap: navMetrics.space.sm,
                           paddingLeft: navMetrics.space.sm,
+                          borderRadius: navMetrics.radius.row,
+                          // 菜单打开期间高亮被操作的会话行
+                          backgroundColor:
+                            menu?.session.hostId === session.hostId &&
+                            menu.session.id === session.id
+                              ? palette.hover
+                              : "transparent",
                         }}
                       >
                         {session.provider ? (

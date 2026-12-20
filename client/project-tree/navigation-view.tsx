@@ -85,7 +85,11 @@ interface FocusEventLike {
 }
 
 /** 指针悬停或键盘焦点位于行内时显示行内操作按钮，保证键盘用户也能使用。 */
-function useRowActivity() {
+/**
+ * 行的悬停 / 焦点状态。menuOpen 表示该行的操作菜单正打开：保持悬停高亮与行内按钮，
+ * 让用户明确菜单作用于哪一行。
+ */
+function useRowActivity(menuOpen = false) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const props = {
@@ -102,7 +106,7 @@ function useRowActivity() {
       setFocused(false);
     },
   };
-  return { active: hovered || focused, hovered, props };
+  return { active: hovered || focused || menuOpen, hovered: hovered || menuOpen, menuOpen, props };
 }
 
 /** 行尾操作按钮（置顶 / 归档 / 更多 / 新建）的统一尺寸。 */
@@ -191,12 +195,14 @@ function ProjectLine({
   children,
   trailing,
   palette,
+  menuOpen,
 }: {
   children: React.ReactNode;
   trailing?: (active: boolean) => React.ReactNode;
   palette: Palette;
+  menuOpen?: boolean;
 }) {
-  const row = useRowActivity();
+  const row = useRowActivity(menuOpen);
   return (
     <View
       {...row.props}
@@ -228,6 +234,7 @@ function WorkspaceLine({
   onTogglePin,
   onArchive,
   onOpenMenu,
+  menuOpen,
   children,
 }: {
   name: string;
@@ -241,11 +248,12 @@ function WorkspaceLine({
   onTogglePin?: () => void;
   onArchive: (anchor: NavigationMenuAnchor) => void;
   onOpenMenu: (anchor: NavigationMenuAnchor) => void;
+  menuOpen?: boolean;
   children: React.ReactNode;
 }) {
-  const row = useRowActivity();
-  const over = enabled && row.active;
-  const highlighted = enabled && row.hovered;
+  const row = useRowActivity(menuOpen);
+  const over = (enabled && row.active) || row.menuOpen;
+  const highlighted = (enabled && row.hovered) || row.menuOpen;
   return (
     <View
       {...row.props}
@@ -331,6 +339,7 @@ function SessionLine({
   palette,
   muted,
   onOpenMenu,
+  menuOpen,
   children,
 }: {
   label: string;
@@ -339,11 +348,12 @@ function SessionLine({
   palette: Palette;
   muted: string;
   onOpenMenu: (anchor: NavigationMenuAnchor) => void;
+  menuOpen?: boolean;
   children: React.ReactNode;
 }) {
-  const row = useRowActivity();
+  const row = useRowActivity(menuOpen);
   const over = row.active;
-  const highlighted = enabled && row.hovered;
+  const highlighted = (enabled && row.hovered) || row.menuOpen;
   return (
     <View
       {...row.props}
@@ -449,6 +459,12 @@ export function NavigationView({
   const [agentVersion, setAgentVersion] = useState(0);
   const [readyHosts, setReadyHosts] = useState<Set<string>>(new Set());
   const [actionMenu, setActionMenu] = useState<NavigationMenuTarget | null>(null);
+  /** 打开操作菜单的那一行：同一工作区可能同时出现在「已置顶」与树中，只高亮被操作的那一行。 */
+  const [menuRow, setMenuRow] = useState<string | null>(null);
+  const openMenu = (target: NavigationMenuTarget, row: string) => {
+    setActionMenu(target);
+    setMenuRow(row);
+  };
 
   const trackerRef = useRef(createLiveAgentTracker());
 
@@ -885,22 +901,25 @@ export function NavigationView({
     return undefined;
   };
 
-  const webContextMenu = (target: NavigationMenuTarget) =>
+  const webContextMenu = (target: NavigationMenuTarget, row: string) =>
     Platform.OS === "web"
       ? {
           onContextMenu: (event: MenuEventLike) => {
             event.preventDefault?.();
-            setActionMenu({ ...target, anchor: pointerAnchor(event) });
+            openMenu({ ...target, anchor: pointerAnchor(event) }, row);
           },
         }
       : {};
 
-  const openLongPressMenu = (event: unknown, target: NavigationMenuTarget) => {
+  const openLongPressMenu = (event: unknown, target: NavigationMenuTarget, row: string) => {
     const anchor = pointerAnchor(event);
-    setActionMenu({
-      ...target,
-      anchor: anchor.x || anchor.y ? anchor : { x: 24, y: 120 },
-    });
+    openMenu(
+      {
+        ...target,
+        anchor: anchor.x || anchor.y ? anchor : { x: 24, y: 120 },
+      },
+      row,
+    );
   };
 
   const nativeNames = useMemo(
@@ -967,12 +986,14 @@ export function NavigationView({
     );
   };
 
-  const projectLabel = (project: WorkbenchProject) => {
+  const projectLabel = (project: WorkbenchProject, scope: string) => {
     const branch = projectBranches.byId.get(project.id)!;
     const target = projectTarget(branch);
+    const row = JSON.stringify(["project", scope, project.id]);
     return (
       <ProjectLine
         palette={palette}
+        menuOpen={menuRow === row}
         trailing={() => (
           <View style={{ paddingRight: navMetrics.space.xs, maxWidth: "40%" }}>
             <Pill colors={colors} label={hostPillLabel([project.id])} maxWidth="100%" />
@@ -984,9 +1005,9 @@ export function NavigationView({
           accessibilityRole="button"
           accessibilityLabel={project.name}
           accessibilityHint={tr("点按、右键或长按打开操作菜单")}
-          {...webContextMenu(target)}
-          onLongPress={(event) => openLongPressMenu(event, target)}
-          onPress={(event) => openLongPressMenu(event, target)}
+          {...webContextMenu(target, row)}
+          onLongPress={(event) => openLongPressMenu(event, target, row)}
+          onPress={(event) => openLongPressMenu(event, target, row)}
           style={{
             flex: 1,
             flexDirection: "row",
@@ -1110,7 +1131,9 @@ export function NavigationView({
     agent: LiveAgent,
     ws: CatalogWorkspace,
     hostOnline: boolean,
+    scope: string,
   ): React.ReactNode => {
+    const row = JSON.stringify([scope, agent.hostId, agent.id]);
     const agentEnabled =
       hostOnline &&
       snapshot.coverage[ws.serverId] === "ready" &&
@@ -1137,7 +1160,8 @@ export function NavigationView({
         enabled={agentEnabled}
         palette={palette}
         muted={colors.foregroundMuted}
-        onOpenMenu={(anchor) => setActionMenu({ ...sessionTarget, anchor })}
+        menuOpen={menuRow === row}
+        onOpenMenu={(anchor) => openMenu({ ...sessionTarget, anchor }, row)}
       >
         <NavButton
           palette={palette}
@@ -1147,8 +1171,8 @@ export function NavigationView({
           accessibilityHint={tr("右键或长按打开操作菜单")}
           disabled={!agentEnabled}
           onPress={() => openAgentRow(agent)}
-          {...webContextMenu(sessionTarget)}
-          onLongPress={(event) => openLongPressMenu(event, sessionTarget)}
+          {...webContextMenu(sessionTarget, row)}
+          onLongPress={(event) => openLongPressMenu(event, sessionTarget, row)}
           delayLongPress={450}
           style={{
             flex: 1,
@@ -1242,10 +1266,11 @@ export function NavigationView({
             ) : null
           }
           onTogglePin={model.editable ? () => setPinned(wsKey, !isPinned(wsKey)) : undefined}
+          menuOpen={menuRow === rowKey}
           onArchive={(anchor) =>
-            setActionMenu({ ...workspaceTarget, anchor, confirmArchive: true })
+            openMenu({ ...workspaceTarget, anchor, confirmArchive: true }, rowKey)
           }
-          onOpenMenu={(anchor) => setActionMenu({ ...workspaceTarget, anchor })}
+          onOpenMenu={(anchor) => openMenu({ ...workspaceTarget, anchor }, rowKey)}
           palette={palette}
         >
           {sessions.length > 0 ? (
@@ -1278,8 +1303,8 @@ export function NavigationView({
             accessibilityHint={tr("右键或长按打开操作菜单")}
             disabled={!enabled}
             onPress={() => openWorkspaceRow(ws)}
-            {...webContextMenu(workspaceTarget)}
-            onLongPress={(event) => openLongPressMenu(event, workspaceTarget)}
+            {...webContextMenu(workspaceTarget, rowKey)}
+            onLongPress={(event) => openLongPressMenu(event, workspaceTarget, rowKey)}
             delayLongPress={450}
             style={{
               flex: 1,
@@ -1342,7 +1367,7 @@ export function NavigationView({
         </WorkspaceLine>
         {!isCollapsed && sessions.length > 0 ? (
           <View style={guideStyle(palette, CHEVRON / 2)}>
-            {sessions.map((agent) => renderSession(agent, ws, hostOnline))}
+            {sessions.map((agent) => renderSession(agent, ws, hostOnline, rowKey))}
           </View>
         ) : null}
       </View>
@@ -1360,6 +1385,7 @@ export function NavigationView({
     const enabled = Boolean(projectRefFor(project));
     const emptyBranch = projectBranches.byId.get(project.id);
     const emptyTarget = emptyBranch ? projectTarget(emptyBranch) : undefined;
+    const emptyRow = JSON.stringify(["empty", branchKey, project.id]);
     return (
       <View
         key={JSON.stringify([branchKey, project.id])}
@@ -1372,8 +1398,10 @@ export function NavigationView({
           accessibilityHint={emptyTarget ? tr("右键或长按打开操作菜单") : undefined}
           disabled={!enabled}
           onPress={() => openEmptyProject(project)}
-          {...(emptyTarget ? webContextMenu(emptyTarget) : {})}
-          onLongPress={emptyTarget ? (event) => openLongPressMenu(event, emptyTarget) : undefined}
+          {...(emptyTarget ? webContextMenu(emptyTarget, emptyRow) : {})}
+          onLongPress={
+            emptyTarget ? (event) => openLongPressMenu(event, emptyTarget, emptyRow) : undefined
+          }
           delayLongPress={450}
           style={{
             flex: 1,
@@ -1384,6 +1412,7 @@ export function NavigationView({
             paddingLeft: navMetrics.space.sm,
             paddingRight: navMetrics.space.sm,
             opacity: enabled ? 1 : 0.5,
+            ...(menuRow === emptyRow ? { backgroundColor: palette.hover } : {}),
           }}
         >
           <StatusDot color={colors.foregroundMuted} />
@@ -1429,6 +1458,7 @@ export function NavigationView({
             anchor: { x: 0, y: 0 },
           }
         : undefined;
+    const headerRow = JSON.stringify(["branch", branch.key]);
     const label =
       branch.key === JSON.stringify(["group", "ungrouped"]) ? tr("未分组") : branch.label;
     const newWorkspace = projectMode ? newWorkspaceTarget(visibleIds) : undefined;
@@ -1441,8 +1471,10 @@ export function NavigationView({
         accessibilityState={{ expanded: !isCollapsed }}
         accessibilityHint={headerTarget ? tr("右键或长按打开操作菜单") : undefined}
         onPress={() => toggleCollapsed(branch.key)}
-        {...(headerTarget ? webContextMenu(headerTarget) : {})}
-        onLongPress={headerTarget ? (event) => openLongPressMenu(event, headerTarget) : undefined}
+        {...(headerTarget ? webContextMenu(headerTarget, headerRow) : {})}
+        onLongPress={
+          headerTarget ? (event) => openLongPressMenu(event, headerTarget, headerRow) : undefined
+        }
         delayLongPress={450}
         style={{
           flex: 1,
@@ -1480,6 +1512,7 @@ export function NavigationView({
       <View key={branch.key} testID={"nav-branch-" + branch.key} style={{ gap: 2 }}>
         <ProjectLine
           palette={palette}
+          menuOpen={menuRow === headerRow}
           trailing={() => (
             <>
               {isCollapsed ? collapsedDot(branchAgents(visibleIds)) : null}
@@ -1550,7 +1583,7 @@ export function NavigationView({
               );
               return (
                 <View key={JSON.stringify([branch.key, project.id])} style={{ gap: 2 }}>
-                  {projectLabel(project)}
+                  {projectLabel(project, branch.key)}
                   <View style={guideStyle(palette, navMetrics.space.sm + 8)}>{rows}</View>
                 </View>
               );
@@ -1920,7 +1953,10 @@ export function NavigationView({
         theme={theme}
         model={model}
         client={client}
-        onClose={() => setActionMenu(null)}
+        onClose={() => {
+          setActionMenu(null);
+          setMenuRow(null);
+        }}
         onGroupDeleted={(groupId) => {
           if (filters.groupId === groupId) setFilters({ ...filters, groupId: null });
         }}

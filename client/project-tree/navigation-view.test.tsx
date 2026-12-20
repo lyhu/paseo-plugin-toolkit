@@ -674,6 +674,26 @@ describe("NavigationView", () => {
     await dispose();
   });
 
+  it("快捷菜单打开期间，被操作的行保持悬停高亮与行内按钮，关闭后恢复", async () => {
+    const { button, clickButton, rightClick, dispose } = await renderView();
+    expect(button("更多：main")).toBeNull();
+    await rightClick("main (api/main) · 170");
+    expect(button("重命名 workspace")).not.toBeNull();
+    // 未悬停也显示「更多」与归档按钮，表明菜单作用于这一行；其他工作区行不受影响。
+    expect(button("更多：main")).not.toBeNull();
+    expect(button("归档 workspace")).not.toBeNull();
+    expect(button("更多：release")).toBeNull();
+    await clickButton("关闭导航操作菜单");
+    expect(button("更多：main")).toBeNull();
+
+    await rightClick("申请迁移 · 待确认");
+    expect(button("更多：申请迁移")).not.toBeNull();
+    expect(button("更多：接口文档")).toBeNull();
+    await clickButton("关闭导航操作菜单");
+    expect(button("更多：申请迁移")).toBeNull();
+    await dispose();
+  });
+
   it("空项目占位行支持右键打开项目快捷菜单，但不提供置顶", async () => {
     const { button, clickButton, selectMode, rightClick, dispose } = await renderView();
     const emptyLabel = "blank · mini · 暂无工作区";
