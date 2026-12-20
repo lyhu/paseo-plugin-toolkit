@@ -271,6 +271,13 @@ function childTimelineRow(
         title: item.kind,
         color: palette.categoryColors.unknown,
       };
+    default:
+      // 新版协议可能新增时间线条目类型，统一按未知类型展示，避免渲染中断。
+      return {
+        icon: "Circle",
+        title: (item as { type: string }).type,
+        color: palette.categoryColors.unknown,
+      };
   }
 }
 

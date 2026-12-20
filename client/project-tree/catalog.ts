@@ -117,13 +117,15 @@ export async function readHostCatalog(
     checkActive();
     for (const workspace of page.entries) {
       if (workspace.background || workspace.archivingAt) continue;
+      // Paseo 0.22 起允许不属于任何项目的工作区；工作台按项目组织，暂不展示这类工作区。
+      if (!workspace.projectId) continue;
       const branch = workspace.gitRuntime?.currentBranch?.trim();
       workspaces.push({
         serverId,
         projectId: workspace.projectId,
         id: workspace.id,
         name: workspace.name,
-        cwd: workspace.workspaceDirectory,
+        cwd: workspace.workspaceDirectory ?? "",
         worktreeSlug: workspace.worktreeSlug,
         diffStat: workspace.diffStat,
         currentBranch: branch && branch !== "HEAD" ? branch : null,

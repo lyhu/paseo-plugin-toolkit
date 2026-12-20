@@ -19,7 +19,7 @@ it.skipIf(process.env.TOOLKIT_TITLE_DAEMON !== "1")(
       url: `ws://${lock.listen}/ws`,
       clientId: "toolkit-title-acceptance",
       clientType: "cli",
-      localCredential: () => readFileSync(join(home, "local-credential"), "utf8").trim(),
+      legacyLocalCredential: readFileSync(join(home, "local-credential"), "utf8").trim(),
       reconnect: { enabled: false },
     });
     let agentId: string | undefined;
@@ -122,7 +122,7 @@ it.skipIf(process.env.TOOLKIT_GROK_DAEMON !== "1")(
       url: `ws://${lock.listen}/ws`,
       clientId: "toolkit-grok-delete-acceptance",
       clientType: "cli",
-      localCredential: () => readFileSync(join(home, "local-credential"), "utf8").trim(),
+      legacyLocalCredential: readFileSync(join(home, "local-credential"), "utf8").trim(),
       reconnect: { enabled: false },
     });
     let id: string | undefined;
@@ -198,7 +198,7 @@ it.skipIf(process.env.TOOLKIT_TITLE_DAEMON !== "1")(
       url: `ws://${lock.listen}/ws`,
       clientId: "toolkit-session-actions-acceptance",
       clientType: "cli",
-      localCredential: () => readFileSync(join(home, "local-credential"), "utf8").trim(),
+      legacyLocalCredential: readFileSync(join(home, "local-credential"), "utf8").trim(),
       reconnect: { enabled: false },
     });
     let id: string | undefined;

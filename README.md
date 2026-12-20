@@ -32,7 +32,7 @@
 
 ## Requirements and Platform Support
 
-Requires **Paseo 0.18.0 or later** (`>=0.18.0`), with no upper version limit. Both client and daemon must meet this minimum. Built against Paseo SDK 0.18.0 and verified with 0.18.0.
+Requires **Paseo 0.22.1 or later** (`>=0.22.1`), with no upper version limit. Both client and daemon must meet this minimum. Built against Paseo SDK 0.22.1.
 
 | Feature                            | Desktop / Browser                                          | iOS / Android                                                                    |
 | ---------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------- |

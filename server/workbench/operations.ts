@@ -124,7 +124,7 @@ export function createOperationStore(filename: string) {
                 plan.result = {
                   serverId: payload.serverId,
                   workspaceId: snapshot.workspace.id,
-                  projectId: snapshot.workspace.projectId,
+                  projectId: snapshot.workspace.projectId ?? undefined,
                   path: snapshot.workspace.workspaceDirectory ?? payload.path,
                 };
                 change(plan);
