@@ -307,10 +307,10 @@ describe("NavigationView", () => {
     );
     expect(container.querySelector('[data-project-icon="blank"]')).not.toBeNull();
     expect(branch.textContent).toContain("2 台");
-    // 工作区行：分支胶囊、diffStat；会话默认展开。
+    // 工作区行：分支胶囊，不显示 diffStat 行数；会话默认展开。
     expect(branch.textContent).toMatch(/release[\s\S]*release\/2\.1/);
-    expect(branch.textContent).toContain("+12");
-    expect(branch.textContent).toContain("-3");
+    expect(branch.textContent).not.toContain("+12");
+    expect(branch.textContent).not.toContain("-3");
     expect(branch.textContent).toMatch(/api\/main[\s\S]*申请迁移[\s\S]*接口文档/);
     // 会话行首为官方 Provider 图标，未知 Provider 回退为通用图标。
     expect(
@@ -599,14 +599,10 @@ describe("NavigationView", () => {
     mocks.copyText.mockClear();
     const { container, button, hover, clickButton, model, navigation, dispose } =
       await renderView();
-    const release = byTestId(container, "nav-branch-" + projectKey)!;
     expect(button("新建：release")).not.toBeNull();
     expect(button("置顶工作区")).toBeNull();
     expect(button("更多：main")).toBeNull();
-    // diffStat 在悬停时让位给行内操作。
-    expect(release.textContent).toContain("+12");
     await hover("release · mini");
-    expect(release.textContent).not.toContain("+12");
     expect(button("新建：release")).not.toBeNull();
     await hover("release · mini", false);
     await hover("main (api/main) · 170");

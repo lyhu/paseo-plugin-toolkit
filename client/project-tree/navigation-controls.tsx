@@ -120,9 +120,6 @@ export function navigationPalette(surface: string) {
     permission: dark ? "#ffc363" : "#956003",
     running: blue,
     error: dark ? "#ff908b" : "#ba3740",
-    /** 工作区 diffStat 的新增 / 删除行数颜色。 */
-    added: dark ? "#7ee2a0" : "#1f7a3f",
-    removed: dark ? "#ff908b" : "#ba3740",
   };
 }
 

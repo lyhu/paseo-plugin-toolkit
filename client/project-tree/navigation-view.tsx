@@ -224,7 +224,6 @@ function WorkspaceLine({
   muted,
   pinned,
   status,
-  diffStat,
   collapsedMeta,
   onTogglePin,
   onArchive,
@@ -239,7 +238,6 @@ function WorkspaceLine({
   muted: string;
   pinned: boolean;
   status?: string;
-  diffStat?: { additions: number; deletions: number } | null;
   collapsedMeta?: React.ReactNode;
   onTogglePin?: () => void;
   onArchive: (anchor: NavigationMenuAnchor) => void;
@@ -250,7 +248,6 @@ function WorkspaceLine({
   const row = useRowActivity();
   const over = enabled && row.active;
   const highlighted = enabled && row.hovered;
-  const hasDiff = Boolean(diffStat && (diffStat.additions || diffStat.deletions));
   return (
     <View
       {...row.props}
@@ -290,15 +287,6 @@ function WorkspaceLine({
           {status}
         </Text>
       )}
-      {!over && hasDiff ? (
-        <Text
-          numberOfLines={1}
-          style={{ fontSize: navMetrics.font.meta, paddingRight: 2, flexShrink: 0 }}
-        >
-          <Text style={{ color: palette.added }}>{"+" + diffStat!.additions}</Text>
-          <Text style={{ color: palette.removed }}>{" -" + diffStat!.deletions}</Text>
-        </Text>
-      ) : null}
       {!over ? collapsedMeta : null}
       {(pinned || (over && onTogglePin)) && (
         <NavButton
@@ -1256,7 +1244,6 @@ export function NavigationView({
           muted={colors.foregroundMuted}
           pinned={isPinned(wsKey)}
           status={status}
-          diffStat={ws.diffStat}
           collapsedMeta={
             isCollapsed ? (
               <View
