@@ -806,7 +806,7 @@ export function NavigationView({
     [projectLookup],
   );
 
-  /** 排序与视图菜单：保存到本设备，浏览方式同时切换当前视图。 */
+  /** 浏览方式页签与排序菜单：保存到本设备，浏览方式同时切换当前视图。 */
   const changeOptions = (next: NavigationOptions) => {
     setNavOptions(next);
     writeNavigationOptions(configurationHost, next);

@@ -397,16 +397,6 @@ export function NavigationControls({
     })),
   });
   const sortSections: DropdownSection[] = [
-    {
-      key: "mode",
-      title: tr("浏览方式"),
-      items: MODES.map((entry) => ({
-        key: entry.id,
-        label: tr(entry.label),
-        selected: options.mode === entry.id,
-        onPress: () => onChangeOptions({ ...options, mode: entry.id }),
-      })),
-    },
     sortSection("workspace"),
     sortSection("session"),
     {
@@ -531,7 +521,7 @@ export function NavigationControls({
         </NavButton>
       </View>
 
-      {/* 搜索栏：输入框 + 快捷键提示 + 全部折叠 / 筛选 / 排序与视图 */}
+      {/* 搜索栏：输入框 + 快捷键提示 + 全部折叠 / 筛选 / 排序（工作区、会话排序与搜索包含已归档） */}
       <View
         style={{
           height: navMetrics.height.control + 4,
@@ -589,6 +579,60 @@ export function NavigationControls({
           (event) => setMenu({ kind: "sort", anchor: pressAnchor(event) }),
           { active: menu?.kind === "sort", expanded: menu?.kind === "sort" },
         )}
+      </View>
+
+      {/* 四种浏览方式：项目 / Host / 名称 / 分组页签，常驻显示 */}
+      <View
+        accessibilityLabel={tr("浏览方式")}
+        style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: colors.border }}
+      >
+        {MODES.map((entry) => {
+          const selected = options.mode === entry.id;
+          return (
+            <NavButton
+              palette={palette}
+              key={entry.id}
+              accessibilityRole="button"
+              accessibilityLabel={tr(entry.label)}
+              accessibilityState={{ selected }}
+              hoverColor={palette.hover}
+              onPress={() => {
+                if (!selected) onChangeOptions({ ...options, mode: entry.id });
+              }}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                alignItems: "flex-start",
+                paddingLeft: navMetrics.space.sm,
+                paddingTop: 7,
+                marginBottom: -1,
+                borderBottomLeftRadius: 0,
+                borderBottomRightRadius: 0,
+              }}
+            >
+              <View style={{ maxWidth: "100%" }}>
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    color: selected ? colors.foreground : colors.foregroundMuted,
+                    fontSize: navMetrics.font.body,
+                    fontWeight: selected ? "600" : "400",
+                  }}
+                >
+                  {tr(entry.label)}
+                </Text>
+                <View
+                  style={{
+                    marginTop: 7,
+                    height: 2,
+                    borderRadius: 1,
+                    backgroundColor: selected ? palette.blue : "transparent",
+                  }}
+                />
+              </View>
+            </NavButton>
+          );
+        })}
       </View>
 
       {/* 已选条件清除条 */}

@@ -272,11 +272,9 @@ describe("NavigationView", () => {
         input.dispatchEvent(new Event("input", { bubbles: true }));
       });
     };
-    /** 浏览方式移入「排序与视图」下拉菜单：打开菜单、选择后关闭。 */
+    /** 浏览方式：点按搜索栏下方的常驻页签。 */
     const selectMode = async (label: string) => {
-      await clickButton("排序与视图");
       await clickButton(label);
-      await clickButton("关闭菜单");
     };
     const dispose = async () => {
       await act(async () => root.unmount());

@@ -34,6 +34,7 @@ vi.mock("react-native", async () => {
         disabled,
         "aria-label": accessibilityLabel,
         "aria-checked": accessibilityState?.checked,
+        "aria-selected": accessibilityState?.selected,
         onClick: disabled ? undefined : onPress,
       },
       children,
@@ -117,12 +118,13 @@ async function renderControls(overrides: Partial<NavigationControlsProps> = {}) 
 }
 
 describe("NavigationControls", () => {
-  it("搜索栏右侧提供全部折叠、筛选与排序三个按钮，不再显示模式标签与状态快捷筛选", async () => {
+  it("搜索栏右侧提供全部折叠、筛选与排序三个按钮，下方常驻四种浏览方式页签，不再显示状态快捷筛选", async () => {
     const { container, props, render, button, click, dispose } = await renderControls();
     expect(button("全部折叠")).not.toBeNull();
     expect(button("筛选")).not.toBeNull();
     expect(button("排序与视图")).not.toBeNull();
-    expect(button("Host")).toBeNull();
+    for (const label of ["项目", "Host", "名称", "分组"]) expect(button(label)).not.toBeNull();
+    expect(button("项目")!.getAttribute("aria-selected")).toBe("true");
     expect(button("运行中 3")).toBeNull();
     await click("全部折叠");
     expect(props.onToggleAll).toHaveBeenCalledTimes(1);
@@ -164,13 +166,24 @@ describe("NavigationControls", () => {
     await dispose();
   });
 
-  it("排序与视图菜单切换浏览方式、工作区与会话排序及「搜索包含已归档」", async () => {
+  it("浏览方式页签切换视图，选中页签再次点按不触发", async () => {
+    const { props, click, button, dispose } = await renderControls();
+    await click("项目");
+    expect(props.onChangeOptions).not.toHaveBeenCalled();
+    await click("分组");
+    expect(props.onChangeOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ mode: "group" }),
+    );
+    // 排序菜单里不再重复浏览方式
+    await click("排序与视图");
+    expect(button("浏览方式")).toBeNull();
+    expect(document.body.textContent).not.toContain("浏览方式");
+    await dispose();
+  });
+
+  it("排序与视图菜单切换工作区与会话排序及「搜索包含已归档」", async () => {
     const { props, click, dispose } = await renderControls();
     await click("排序与视图");
-    await click("Host");
-    expect(props.onChangeOptions).toHaveBeenLastCalledWith(
-      expect.objectContaining({ mode: "host" }),
-    );
     await click("名称 A→Z");
     expect(props.onChangeOptions).toHaveBeenLastCalledWith(
       expect.objectContaining({ workspaceSort: "name-asc" }),
