@@ -3,7 +3,7 @@
   "name": "Paseo Toolkit",
   "description": "Workspace tools for Paseo",
   "requirements": {
-    "paseo": ">=0.22.1"
+    "paseo": ">=0.22.0"
   },
   "build": [["npm", "ci", "--omit=dev", "--ignore-scripts"]]
 }
