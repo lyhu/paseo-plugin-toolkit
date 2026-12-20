@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 import {
   existsSync,
+  lstatSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
@@ -72,16 +73,18 @@ it.each(["foreign-cwd", "foreign-id", "symlink", "nested-symlink"])(
       writeFileSync(f.file, JSON.stringify({ sessionId: id, cwd: "/other" }));
     if (kind === "foreign-id")
       writeFileSync(f.file, JSON.stringify({ sessionId: "other", cwd: "/project" }));
+    // 链接目标使用各平台都存在的临时目录（macOS 的 /private/tmp 在 Linux 上不存在）。
     if (kind === "symlink") {
       rmSync(f.file);
-      symlinkSync("/private/tmp", f.file);
+      symlinkSync(tmpdir(), f.file);
     }
     if (kind === "nested-symlink") {
       mkdirSync(join(f.project, id));
-      symlinkSync("/private/tmp", join(f.project, id, "link"));
+      symlinkSync(tmpdir(), join(f.project, id, "link"));
     }
     await expect(prepareProviderHistory(f.agent, f.config)).rejects.toThrow();
-    expect(existsSync(f.file)).toBe(true);
+    // 用 lstat 判断条目本身仍在，不跟随符号链接。
+    expect(lstatSync(f.file, { throwIfNoEntry: false })).toBeDefined();
   },
 );
 it("does not remove the transcript when a shared prompt index cannot be parsed safely", async () => {
@@ -194,7 +197,7 @@ it.each(["foreign-cwd", "foreign-id", "index-owner", "symlink", "unknown-index"]
           },
         }),
       );
-    if (kind === "symlink") symlinkSync("/private/tmp", join(f.target, "link"));
+    if (kind === "symlink") symlinkSync(tmpdir(), join(f.target, "link"));
     if (kind === "index-owner" || kind === "unknown-index") {
       const db = new DatabaseSync(f.index);
       try {
