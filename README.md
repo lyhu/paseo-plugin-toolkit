@@ -133,6 +133,7 @@ Once enabled, open Workbench from the sidebar. Hosts are in Global Overview; ski
   - Workspace: pin, rename, copy path, archive (confirmed; unpins on success);
   - Session (hover shows only "…"): rename, generate title, **Copy agentId** (with a toast), archive, permanently delete (confirmed). Running or initializing sessions block rename, generate title, archive and delete; Copy agentId is always available.
 - **Rename / remove project**: affects only the plugin navigation, never Paseo's native project or files on disk. Leave the name empty to restore the original. Removal asks for confirmation and also clears legacy project pins; restore from **Hidden projects** at the bottom of the sidebar, where records of offline projects can also be cleared. Saved pins, hidden projects and names keep working when hosts go on- or offline or project links change.
+- **Archived**: the **Archived** section at the bottom of the sidebar starts collapsed. Expanded, it lists archived sessions from online hosts by project → workspace (the latest 5 per workspace, with **Show more**); each session's "…" menu offers **Restore session**, **Copy agentId** and **Delete permanently** (confirmed). Turn on **Include archived in search** under **Sort & view** to match archived session titles while searching. Archived workspaces cannot yet be listed or restored through the public SDK; use Paseo's native UI for them.
 - **Footer**: **Manage groups** opens the search workbench to maintain groups; **Knowledge & Action** opens the personal AI workspace.
 
 > [!WARNING]

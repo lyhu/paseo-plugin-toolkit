@@ -52,6 +52,7 @@ import {
 import { SessionStatusDot, topLiveState, type StatusColors } from "./tree-status";
 import { sortSessions, sortWorkspaces, type NavigationOptions } from "./navigation-sort";
 import { LiveStrip, liveStripAgents } from "./live-strip";
+import { ArchivedSection } from "./archived";
 import { useWorkspaceCreate } from "./workspace-create";
 
 export interface NavigationViewProps extends PluginSidebarViewProps {
@@ -787,6 +788,23 @@ export function NavigationView({
     }
     saveCollapsedWorkspaces(toggleKey(collapsedWorkspaces, wsKey));
   };
+
+  /** 底部「已归档」区域：只读取在线且目录已就绪的 Host。 */
+  const readyOnlineHosts = useMemo(
+    () => onlineHostIds.filter((id) => snapshot.coverage[id] === "ready"),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [onlineHostKey, snapshot.coverage],
+  );
+  const archivedLookup = useMemo(
+    () => (hostId: string, workspaceId: string) =>
+      workspaceLookup.get(workspaceKey(hostId, workspaceId)),
+    [workspaceLookup],
+  );
+  const archivedProjectName = useMemo(
+    () => (ws: CatalogWorkspace) =>
+      projectLookup.get(JSON.stringify([ws.serverId, ws.projectId]))?.name ?? ws.name,
+    [projectLookup],
+  );
 
   /** 排序与视图菜单：保存到本设备，浏览方式同时切换当前视图。 */
   const changeOptions = (next: NavigationOptions) => {
@@ -1917,6 +1935,16 @@ export function NavigationView({
               </Text>
             ) : null}
           </View>
+        ) : null}
+        {!filtering || (navOptions.includeArchived && filters.text.trim()) ? (
+          <ArchivedSection
+            theme={theme}
+            client={client}
+            hostIds={readyOnlineHosts}
+            lookup={archivedLookup}
+            projectName={archivedProjectName}
+            searchText={filtering ? filters.text : undefined}
+          />
         ) : null}
       </ScrollView>
 

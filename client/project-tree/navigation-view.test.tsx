@@ -746,4 +746,11 @@ describe("NavigationView", () => {
     expect(document.activeElement).toBe(container.querySelector("input"));
     await dispose();
   });
+  it("底部显示默认折叠的「已归档」区域，普通搜索时隐藏", async () => {
+    const { button, search, dispose } = await renderView();
+    expect(button("已归档")?.getAttribute("aria-expanded")).toBe("false");
+    await search("release");
+    expect(button("已归档")).toBeNull();
+    await dispose();
+  });
 });
