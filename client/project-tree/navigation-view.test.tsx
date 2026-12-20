@@ -709,6 +709,9 @@ describe("NavigationView", () => {
   it("搜索栏下方的实时状态条列出需要关注的会话，点按打开并在树中定位", async () => {
     const { container, button, clickButton, search, navigation, dispose } = await renderView();
     const strip = () => byTestId(container, "nav-live-strip");
+    const navigationRoot = byTestId(container, "toolkit-navigation");
+    expect(navigationRoot?.contains(strip()!)).toBe(true);
+    expect(navigationRoot?.contains(button("验证发布包 · 运行中"))).toBe(true);
     expect(strip()?.textContent).toContain("构建前端");
     expect(strip()?.textContent).toContain("侧栏回归");
     expect(strip()?.textContent).not.toContain("接口文档");

@@ -9,6 +9,8 @@ export function setupNaturalImageSizing(): () => void {
     return () => {};
   }
 
+  // 提供商图标也可能带有 role="img"，导航内的按钮和父行必须保留自身布局。
+  const navigation = '[data-testid="toolkit-navigation"]';
   const head = document.head || document.body;
   let styleEl: HTMLElement | null = null;
   if (head && typeof document.createElement === "function") {
@@ -26,12 +28,12 @@ export function setupNaturalImageSizing(): () => void {
       // fullscreen attachment lightbox, so the compact box (max-height,
       // min-height:0, flex-start alignment) never reaches the viewer that
       // relies on those same properties to center and size the full image.
-      const NOT_LIGHTBOX = ':not([role="dialog"] *):not([data-testid="attachment-lightbox"] *)';
+      const thumbnailScope = `:not([role="dialog"] *):not([data-testid="attachment-lightbox"] *):not(${navigation} *)`;
       styleEl.textContent = `
-        [role="button"]:has(> div[role="img"])${NOT_LIGHTBOX},
-        [role="button"]:has([role="img"])${NOT_LIGHTBOX},
-        div[role="img"]${NOT_LIGHTBOX},
-        [role="img"]${NOT_LIGHTBOX} {
+        [role="button"]:has(> div[role="img"])${thumbnailScope},
+        [role="button"]:has([role="img"])${thumbnailScope},
+        div[role="img"]${thumbnailScope},
+        [role="img"]${thumbnailScope} {
           max-width: 440px !important;
           max-height: 320px !important;
           margin-top: 0px !important;
@@ -43,7 +45,7 @@ export function setupNaturalImageSizing(): () => void {
           overflow: hidden !important;
         }
 
-        :has(> [role="img"])${NOT_LIGHTBOX} {
+        :has(> [role="img"])${thumbnailScope} {
           min-height: 0px !important;
           margin-top: 0px !important;
           margin-bottom: 0px !important;
@@ -51,16 +53,16 @@ export function setupNaturalImageSizing(): () => void {
           justify-content: flex-start !important;
         }
 
-        :has(> [role="button"]:has([role="img"]))${NOT_LIGHTBOX} {
+        :has(> [role="button"]:has([role="img"]))${thumbnailScope} {
           align-items: flex-start !important;
           justify-content: flex-start !important;
         }
 
-        div[role="img"] img${NOT_LIGHTBOX},
-        [role="img"] img${NOT_LIGHTBOX},
-        [role="button"] img${NOT_LIGHTBOX},
-        a img${NOT_LIGHTBOX},
-        [role="link"] img${NOT_LIGHTBOX} {
+        div[role="img"] img${thumbnailScope},
+        [role="img"] img${thumbnailScope},
+        [role="button"] img${thumbnailScope},
+        a img${thumbnailScope},
+        [role="link"] img${thumbnailScope} {
           max-width: 100% !important;
           max-height: 320px !important;
           width: auto !important;
@@ -89,6 +91,7 @@ export function setupNaturalImageSizing(): () => void {
 
   const applyImageSizing = (img: HTMLImageElement) => {
     if (
+      img.closest?.(navigation) ||
       img.closest?.('[data-testid*="avatar"]') ||
       img.closest?.('[aria-label*="avatar"]') ||
       img.closest?.('[role="button"]') ||

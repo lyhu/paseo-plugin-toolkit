@@ -1,3 +1,4 @@
+import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setupNaturalImageSizing } from "./image-sizer";
 
@@ -289,6 +290,33 @@ describe("natural image sizer", () => {
     expect(impliedHeight).toBeLessThanOrEqual(320.5);
 
     cleanup();
+  });
+
+  it("缩略图规则不应压缩导航会话或改变图标对齐", () => {
+    const { window } = new JSDOM(`
+      <div data-testid="toolkit-navigation">
+        <div role="button"><svg role="img"></svg></div>
+        <div><img /></div>
+      </div>
+      <div role="img"></div>
+    `);
+    const { document } = window;
+    vi.stubGlobal("document", document);
+    const icon = document.querySelector("img")!;
+    Object.defineProperties(icon, { naturalWidth: { value: 14 }, naturalHeight: { value: 14 } });
+    const cleanup = setupNaturalImageSizing();
+    try {
+      const button = document.querySelector('[role="button"]')!;
+      expect(window.getComputedStyle(button).alignSelf).not.toBe("flex-start");
+      expect(window.getComputedStyle(button).minHeight).not.toBe("0px");
+      expect(window.getComputedStyle(button.firstElementChild!).marginRight).not.toBe("auto");
+      expect(icon.style.width).toBe("");
+      expect(window.getComputedStyle(document.body.lastElementChild!).maxWidth).toBe("440px");
+    } finally {
+      cleanup();
+      vi.unstubAllGlobals();
+      window.close();
+    }
   });
 
   it("injects declarative style tag with compact image sizing rules", () => {

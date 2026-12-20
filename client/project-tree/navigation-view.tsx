@@ -1596,6 +1596,7 @@ export function NavigationView({
 
   return (
     <View
+      testID="toolkit-navigation"
       style={{
         flex: 1,
         backgroundColor: colors.surface0,

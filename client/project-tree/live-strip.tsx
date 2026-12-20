@@ -89,16 +89,18 @@ export function LiveStrip({
               backgroundColor: selected ? palette.selected : "transparent",
             }}
           >
-            {agent.provider ? (
-              <ProviderIcon
-                provider={agent.provider}
-                hostId={agent.hostId}
-                size={14}
-                color={colors.foregroundMuted}
-              />
-            ) : (
-              <Icon name="Bot" size={14} color={colors.foregroundMuted} />
-            )}
+            <View style={{ width: 14, height: 14, flexShrink: 0 }}>
+              {agent.provider ? (
+                <ProviderIcon
+                  provider={agent.provider}
+                  hostId={agent.hostId}
+                  size={14}
+                  color={colors.foregroundMuted}
+                />
+              ) : (
+                <Icon name="Bot" size={14} color={colors.foregroundMuted} />
+              )}
+            </View>
             <Text
               numberOfLines={1}
               style={{
