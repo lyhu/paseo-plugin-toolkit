@@ -72,7 +72,7 @@ const stateIcons: Record<LiveState, string> = {
 
 /**
  * 新版侧栏统一视觉规范（以 README 导航示意图为基准）：4px 栅格，圆角分行/容器两级，
- * 字号分标题/正文/辅助三级，辅助信息不小于 12px；层级用缩进留白表达，不画引导线。
+ * 字号分标题/正文/辅助三级，辅助信息不小于 12px；层级用缩进加细引导线表达（项目 → 工作区 → 会话）。
  */
 export const navMetrics = {
   space: { xs: 4, sm: 8, md: 12 },
@@ -101,6 +101,9 @@ export function navigationPalette(surface: string) {
     permission: dark ? "#ffc363" : "#956003",
     running: blue,
     error: dark ? "#ff908b" : "#ba3740",
+    /** 工作区 diffStat 的新增 / 删除行数颜色。 */
+    added: dark ? "#7ee2a0" : "#1f7a3f",
+    removed: dark ? "#ff908b" : "#ba3740",
   };
 }
 

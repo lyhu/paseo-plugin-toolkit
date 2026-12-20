@@ -2,16 +2,16 @@ import { readDevicePreference, writeDevicePreference } from "./device";
 import type { Mode } from "./navigation";
 import type { Filters } from "./navigation-search";
 
+/** 折叠偏好的存储范围：各浏览方式独立保存，工作区折叠状态与浏览方式无关。 */
+export type CollapsedScope = Mode | "expanded-pins" | "collapsed-workspaces";
+
 const trialListeners = new Map<string, Set<() => void>>();
 
 export function sidebarTrialKey(configurationHost: string): string {
   return JSON.stringify([configurationHost, "sidebar-v2", "trial"]);
 }
 
-export function navigationCollapsedKey(
-  configurationHost: string,
-  mode: Mode | "expanded-pins",
-): string {
+export function navigationCollapsedKey(configurationHost: string, mode: CollapsedScope): string {
   return JSON.stringify([configurationHost, "sidebar-v2", "collapsed", mode]);
 }
 
@@ -50,7 +50,7 @@ export function subscribeSidebarTrial(configurationHost: string, listener: () =>
 
 export function readNavigationCollapsed(
   configurationHost: string,
-  mode: Mode | "expanded-pins",
+  mode: CollapsedScope,
 ): Set<string> {
   try {
     const raw = readDevicePreference(navigationCollapsedKey(configurationHost, mode));
@@ -65,7 +65,7 @@ export function readNavigationCollapsed(
 
 export function writeNavigationCollapsed(
   configurationHost: string,
-  mode: Mode | "expanded-pins",
+  mode: CollapsedScope,
   collapsed: ReadonlySet<string>,
 ): void {
   try {

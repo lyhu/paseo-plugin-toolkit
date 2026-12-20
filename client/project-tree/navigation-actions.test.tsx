@@ -9,12 +9,17 @@ import { NavigationActionMenu, type NavigationMenuTarget } from "./navigation-ac
 const api = vi.hoisted(() => ({
   getPaseoClient: vi.fn(),
   copyText: vi.fn(async (_text: string) => undefined),
+  toast: { show: vi.fn(), error: vi.fn() },
 }));
 
 vi.mock("@getpaseo/plugin/client", () => ({
   getPaseoClient: api.getPaseoClient,
 }));
-vi.mock("@getpaseo/plugin/client/ui", () => ({ Icon: () => null, copyText: api.copyText }));
+vi.mock("@getpaseo/plugin/client/ui", () => ({
+  Icon: () => null,
+  copyText: api.copyText,
+  useToast: () => api.toast,
+}));
 vi.mock("react-native", async () => {
   const React = await import("react");
   const Pressable = ({
@@ -383,6 +388,55 @@ describe("NavigationActionMenu", () => {
     });
   });
 
+  it("copies the agentId from the session menu with a toast, even while busy", async () => {
+    api.copyText.mockClear();
+    api.toast.show.mockClear();
+    const view = renderMenu({ ...sessionTarget, busy: true });
+    const labels = [...view.container.querySelectorAll("button[role=menuitem]")].map((el) =>
+      el.getAttribute("aria-label"),
+    );
+    expect(labels).toEqual(["重命名会话", "生成标题", "复制 agentId", "归档会话", "删除会话"]);
+    expect(view.button("复制 agentId")?.disabled).toBe(false);
+    await view.click("复制 agentId");
+    expect(api.copyText).toHaveBeenCalledWith("agent-1");
+    expect(api.toast.show).toHaveBeenCalledWith("已复制 agentId", { variant: "success" });
+    expect(view.onClose).toHaveBeenCalledTimes(1);
+
+    api.copyText.mockRejectedValueOnce(new Error("denied"));
+    const failed = renderMenu(sessionTarget);
+    await failed.click("复制 agentId");
+    expect(failed.container.textContent).toContain("复制失败");
+    expect(failed.onClose).not.toHaveBeenCalled();
+  });
+
+  it("runs workspace + menu items and keeps the menu open on failure", async () => {
+    const createAgent = vi.fn();
+    const createTerminal = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    const target: NavigationMenuTarget = {
+      kind: "create",
+      name: "release",
+      enabled: true,
+      anchor: { x: 1, y: 1 },
+      items: [
+        { label: "新建 Agent 会话", icon: "MessageSquarePlus", run: createAgent },
+        { label: "新建终端", icon: "SquareTerminal", run: createTerminal },
+      ],
+    };
+    const view = renderMenu(target);
+    expect(view.container.querySelector('[aria-label="新建：release"]')).not.toBeNull();
+    await view.click("新建 Agent 会话");
+    expect(createAgent).toHaveBeenCalledTimes(1);
+    expect(view.onClose).toHaveBeenCalledTimes(1);
+    const failed = renderMenu(target);
+    await failed.click("新建终端");
+    expect(failed.container.textContent).toContain("操作失败：offline");
+    expect(failed.onClose).not.toHaveBeenCalled();
+    const offline = renderMenu({ ...target, enabled: false });
+    expect(offline.button("新建终端")?.disabled).toBe(true);
+  });
+
   it("disables editing while a session is busy", () => {
     const view = renderMenu({ ...sessionTarget, busy: true });
     expect(view.button("重命名会话")?.disabled).toBe(true);
@@ -419,7 +473,9 @@ describe("NavigationActionMenu", () => {
       aliases: [projectTarget.pinKey, single],
     };
     const view = renderMenu(target, true, false, [single, "ws"]);
-    expect(view.button("取消置顶项目")).not.toBeNull();
+    // 项目不再提供置顶入口，但移除项目时仍清理旧版项目置顶记录。
+    expect(view.button("取消置顶项目")).toBeNull();
+    expect(view.button("置顶项目")).toBeNull();
     await view.click("移除项目");
     expect(view.container.textContent).toContain("已隐藏的项目");
     await view.click("移除项目");

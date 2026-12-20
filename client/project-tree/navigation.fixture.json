@@ -21,7 +21,7 @@
     {"serverId":"a","projectId":"p","id":"w1","name":"main","cwd":"/a/tom/api/main","currentBranch":"main"},
     {"serverId":"a","projectId":"p","id":"w2","name":"main","cwd":"/a/tom/web/main","currentBranch":"main"},
     {"serverId":"a","projectId":"t","id":"w3","name":"sidebar","cwd":"/a/tools/sidebar","currentBranch":"feat/nav"},
-    {"serverId":"b","projectId":"p","id":"w1","name":"release","cwd":"/b/tom/release","currentBranch":"release/2.1"},
+    {"serverId":"b","projectId":"p","id":"w1","name":"release","cwd":"/b/tom/release","currentBranch":"release/2.1","diffStat":{"additions":12,"deletions":3}},
     {"serverId":"c","projectId":"p","id":"w1","name":"docs","cwd":"/c/other/docs"},
     {"serverId":"d","projectId":"g","id":"w1","name":"staging","cwd":"/d/gateway/staging"},
     {"serverId":"e","projectId":"cold","id":"w1","name":"backup","cwd":"/e/archive/backup"}
@@ -38,11 +38,11 @@
     ]
   },
   "agents":[
-    {"hostId":"a","workspaceId":"w1","id":"1","title":"申请迁移","status":"running","attentionReason":"permission","requiresAttention":true},
+    {"hostId":"a","workspaceId":"w1","id":"1","title":"申请迁移","provider":"claude","status":"running","attentionReason":"permission","requiresAttention":true},
     {"hostId":"a","workspaceId":"w1","id":"2","title":"接口文档","status":"idle"},
     {"hostId":"a","workspaceId":"w2","id":"3","title":"构建前端","status":"running"},
     {"hostId":"a","workspaceId":"w3","id":"4","title":"侧栏回归","status":"error","attentionReason":"error","requiresAttention":true},
-    {"hostId":"b","workspaceId":"w1","id":"1","title":"验证发布包","status":"idle","backgroundWork":{"count":2}},
+    {"hostId":"b","workspaceId":"w1","id":"1","title":"验证发布包","provider":"codex","status":"idle","backgroundWork":{"count":2}},
     {"hostId":"c","workspaceId":"w1","id":"1","title":"更新说明","status":"idle"},
     {"hostId":"d","workspaceId":"w1","id":"1","title":"检查路由","status":"running"},
     {"hostId":"d","workspaceId":"w1","id":"2","title":"隐藏助手","status":"running","background":true},

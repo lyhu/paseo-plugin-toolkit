@@ -15,8 +15,25 @@ const bEmptyProjectRef = { hostId: "b", id: "empty" };
 
 const { sample } = navigationFixture();
 
-const mockCopyText = vi.hoisted(() => vi.fn(async (_text: string) => undefined));
-vi.mock("@getpaseo/plugin/client/ui", () => ({ Icon: () => null, copyText: mockCopyText }));
+const mocks = vi.hoisted(() => ({
+  copyText: vi.fn(async (_text: string) => undefined),
+  toast: { show: vi.fn(), error: vi.fn() },
+  createTerminal: vi.fn(async () => ({ id: "t-1" })),
+  workspaceRef: vi.fn(),
+  writeDevicePreference: vi.fn(),
+}));
+vi.mock("@getpaseo/plugin/client/ui", async () => {
+  const React = await import("react");
+  return {
+    Icon: () => null,
+    copyText: mocks.copyText,
+    useToast: () => mocks.toast,
+    ProviderIcon: ({ provider }: any) =>
+      React.createElement("i", { "data-provider-icon": provider }),
+    ProjectIcon: ({ displayName }: any) =>
+      React.createElement("i", { "data-project-icon": displayName }),
+  };
+});
 vi.mock("react-native", async () => {
   const React = await import("react");
   const Pressable = ({
@@ -26,6 +43,7 @@ vi.mock("react-native", async () => {
     onLongPress,
     disabled,
     accessibilityLabel,
+    accessibilityState,
   }: any) =>
     React.createElement(
       "button",
@@ -33,6 +51,7 @@ vi.mock("react-native", async () => {
         type: "button",
         disabled,
         "aria-label": accessibilityLabel,
+        "aria-expanded": accessibilityState?.expanded,
         onClick: disabled ? undefined : onPress,
         onContextMenu,
         "data-has-long-press": onLongPress ? "true" : undefined,
@@ -40,10 +59,29 @@ vi.mock("react-native", async () => {
       children,
     );
   const View = React.forwardRef(
-    ({ children, testID, onPointerEnter, onPointerLeave, onFocus, onBlur }: any, ref: any) =>
+    (
+      {
+        children,
+        testID,
+        accessibilityLabel,
+        onPointerEnter,
+        onPointerLeave,
+        onFocus,
+        onBlur,
+      }: any,
+      ref: any,
+    ) =>
       React.createElement(
         "div",
-        { ref, "data-testid": testID, onPointerEnter, onPointerLeave, onFocus, onBlur },
+        {
+          ref,
+          "data-testid": testID,
+          "aria-label": accessibilityLabel,
+          onPointerEnter,
+          onPointerLeave,
+          onFocus,
+          onBlur,
+        },
         children,
       ),
   );
@@ -75,7 +113,14 @@ vi.mock("@getpaseo/plugin/client", () => ({
   useProjects: () => [bEmptyProjectRef],
   useWorkspaces: () => [aWsRef, bWsRef],
   useAgents: () => [miniAgentRef],
+  useTerminals: () => [],
   getPaseoClient: (hostId: string) => ({
+    workspaces: {
+      ref: (id: string) => {
+        mocks.workspaceRef(hostId, id);
+        return { terminals: { create: mocks.createTerminal } };
+      },
+    },
     agents: {
       list: async () => ({
         subscription: {
@@ -94,8 +139,14 @@ vi.mock("@getpaseo/plugin/client", () => ({
 
 vi.mock("./device", () => ({
   readDevicePreference: () => null,
-  writeDevicePreference: vi.fn(),
+  writeDevicePreference: mocks.writeDevicePreference,
 }));
+
+function byTestId(container: Element, id: string) {
+  return [...container.querySelectorAll("[data-testid]")].find(
+    (el) => el.getAttribute("data-testid") === id,
+  );
+}
 
 const theme = {
   colors: {
@@ -106,6 +157,7 @@ const theme = {
     foregroundMuted: "#999",
     border: "#333",
     accent: "#09f",
+    statusSuccess: "#0f0",
   },
 } as any;
 
@@ -117,6 +169,7 @@ describe("NavigationView", () => {
       openProject: vi.fn(),
       openWorkspace: vi.fn(),
       openAgent: vi.fn(),
+      openTerminal: vi.fn(),
     };
     const client = {
       openScreen: vi.fn(),
@@ -171,13 +224,36 @@ describe("NavigationView", () => {
       await Promise.resolve();
     });
 
+    const button = (label: string) =>
+      container.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement | null;
     const clickButton = async (label: string) => {
-      const btn = container.querySelector(
-        `button[aria-label="${label}"]`,
-      ) as HTMLButtonElement | null;
+      const btn = button(label);
       expect(btn, `Expected button "${label}"`).not.toBeNull();
       await act(async () => {
         btn!.click();
+      });
+    };
+    const rightClick = async (label: string) => {
+      const target = button(label);
+      expect(target, `Expected button "${label}"`).not.toBeNull();
+      await act(async () => {
+        target!.dispatchEvent(
+          new MouseEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+            clientX: 80,
+            clientY: 100,
+          }),
+        );
+      });
+    };
+    const hover = async (label: string, over = true) => {
+      const target = button(label);
+      expect(target, `Expected button "${label}"`).not.toBeNull();
+      await act(async () => {
+        target!.dispatchEvent(
+          new MouseEvent(over ? "pointerover" : "pointerout", { bubbles: true }),
+        );
       });
     };
 
@@ -195,64 +271,106 @@ describe("NavigationView", () => {
       await act(async () => root.unmount());
       container.remove();
     };
-    return { container, clickButton, navigation, search, dispose, client, model };
+    return {
+      container,
+      button,
+      clickButton,
+      rightClick,
+      hover,
+      navigation,
+      search,
+      dispose,
+      client,
+      model,
+    };
   }
 
   const projectKey = JSON.stringify(["project", "linked", "repo-tom"]);
 
-  it("项目悬停和右键均可置顶整个关联项目，菜单不含归档", async () => {
-    const { container, clickButton, model, dispose } = await renderView(['["a","w1"]']);
-    const target = container.querySelector('button[aria-label="tom-product"]')!;
-    expect(target.getAttribute("data-has-long-press")).toBe("true");
+  it("默认展开项目 → 工作区 → 会话三级树，会话行显示 Provider 图标与状态点", async () => {
+    const { container, button, dispose } = await renderView();
+    const branch = byTestId(container, "nav-branch-" + projectKey)!;
+    // 项目行：项目图标 + 名称 + 多 Host 胶囊，没有置顶入口；项目引用不可用时回退为首字母。
+    expect(branch.querySelector("[data-project-icon]")).toBeNull();
+    expect(branch.querySelector('button[aria-label="tom-product"]')?.textContent).toBe(
+      "Ttom-product",
+    );
+    expect(container.querySelector('[data-project-icon="blank"]')).not.toBeNull();
+    expect(branch.textContent).toContain("2 台");
+    // 工作区行：分支胶囊、diffStat；会话默认展开。
+    expect(branch.textContent).toMatch(/release[\s\S]*release\/2\.1/);
+    expect(branch.textContent).toContain("+12");
+    expect(branch.textContent).toContain("-3");
+    expect(branch.textContent).toMatch(/api\/main[\s\S]*申请迁移[\s\S]*接口文档/);
+    // 会话行首为官方 Provider 图标，未知 Provider 回退为通用图标。
+    expect(
+      button("验证发布包 · 运行中")?.querySelector('[data-provider-icon="codex"]'),
+    ).not.toBeNull();
+    expect(
+      button("申请迁移 · 待确认")?.querySelector('[data-provider-icon="claude"]'),
+    ).not.toBeNull();
+    expect(button("接口文档 · 空闲")?.querySelector("[data-provider-icon]")).toBeNull();
+    // 运行中的会话用蓝色转圈动画，且不拦截点击。
+    const spinners = container.querySelectorAll<SVGSVGElement>("svg[data-toolkit-running-dot]");
+    expect(spinners).toHaveLength(3);
+    for (const spinner of spinners) {
+      expect(spinner.closest("button")?.getAttribute("aria-label")).toMatch(
+        /^(构建前端|验证发布包|检查路由) · 运行中$/,
+      );
+      expect(spinner.getAttribute("aria-hidden")).toBe("true");
+      expect(spinner.style.pointerEvents).toBe("none");
+    }
+    expect(container.querySelector("svg[data-toolkit-running-border]")).toBeNull();
     expect(container.textContent).not.toContain("置顶项目");
-    await act(async () => {
-      target.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
-    });
-    await clickButton("置顶项目");
-    expect(model.savePreferences).toHaveBeenCalledWith({
-      pinnedWorkspaces: [projectKey, '["a","w1"]'],
-    });
-    await act(async () => {
-      target.dispatchEvent(new MouseEvent("pointerout", { bubbles: true }));
-      target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-    });
-    expect(container.querySelector("[data-modal]")?.textContent).toContain("置顶项目");
-    expect(container.querySelector("[data-modal]")?.textContent).toContain("重命名项目");
-    expect(container.querySelector("[data-modal]")?.textContent).toContain("移除项目");
-    expect(container.querySelector("[data-modal]")?.textContent).not.toContain("归档");
-    await clickButton("置顶项目");
-    expect(model.savePreferences).toHaveBeenCalledTimes(2);
     await dispose();
   });
 
-  it("项目与工作区混排，展开只包含关联主机，取消置顶不影响独立工作区", async () => {
-    const ws = '["a","w1"]';
-    const { container, clickButton, model, search, dispose } = await renderView([projectKey, ws]);
+  it("项目行不再提供置顶入口，悬停和右键菜单都没有置顶项目", async () => {
+    const { container, button, hover, rightClick, dispose } = await renderView();
+    await hover("tom-product");
+    expect(button("置顶项目")).toBeNull();
+    await rightClick("tom-product");
+    const modal = container.querySelector("[data-modal]")!;
+    expect(modal.textContent).toContain("重命名项目");
+    expect(modal.textContent).toContain("移除项目");
+    expect(modal.textContent).not.toContain("置顶");
+    expect(modal.textContent).not.toContain("归档");
+    await dispose();
+  });
+
+  it("工作区可独立折叠并按设备保存，折叠后显示会话数与最高优先级状态", async () => {
+    mocks.writeDevicePreference.mockClear();
+    const { container, button, clickButton, dispose } = await renderView();
+    expect(button("展开/折叠：release")?.getAttribute("aria-expanded")).toBe("true");
+    await clickButton("展开/折叠：release");
+    expect(button("验证发布包 · 运行中")).toBeNull();
+    expect(button("展开/折叠：release")?.getAttribute("aria-expanded")).toBe("false");
+    const row = button("release (release/2.1) · mini") ?? button("release · mini");
+    expect(row).not.toBeNull();
+    expect(container.querySelector('[aria-label="运行中"]')).not.toBeNull();
+    expect(mocks.writeDevicePreference).toHaveBeenCalledWith(
+      JSON.stringify(["a", "sidebar-v2", "collapsed", "collapsed-workspaces"]),
+      JSON.stringify([JSON.stringify(["b", "w1"])]),
+    );
+    // 没有会话的工作区不显示折叠箭头。
+    expect(button("展开/折叠：backup")).toBeNull();
+    await clickButton("展开/折叠：release");
+    expect(button("验证发布包 · 运行中")).not.toBeNull();
+    await dispose();
+  });
+
+  it("只置顶工作区：旧版项目置顶记录被忽略但不删除，置顶行带会话与所属项目", async () => {
+    const ws = '["b","w1"]';
+    const { container, model, dispose } = await renderView([projectKey, ws]);
     const rows = () => container.querySelectorAll('[data-testid^="pin-row-"]');
-    expect(rows()).toHaveLength(2);
-    expect(rows()[0].textContent).not.toContain("release");
-    await clickButton("tom-product");
-    expect(rows()[0].textContent).toMatch(/api\/main.*web\/main.*release/);
-    expect(rows()[0].textContent).not.toContain("docs");
-    await act(async () => {
-      rows()[0].dispatchEvent(new Event("dragstart", { bubbles: true }));
-      rows()[1].dispatchEvent(new MouseEvent("drop", { bubbles: true, clientY: 1 }));
-    });
-    expect(model.savePreferences).toHaveBeenCalledWith({ pinnedWorkspaces: [ws, projectKey] });
-    await clickButton("取消置顶项目");
-    expect(model.savePreferences).toHaveBeenLastCalledWith({ pinnedWorkspaces: [ws] });
-    for (const mode of ["Host", "名称", "分组"]) {
-      await clickButton(mode);
-      expect(rows()).toHaveLength(2);
-      expect(rows()[0].textContent).toContain("web/main");
-      await search("release");
-      expect(rows()).toHaveLength(1);
-      expect(rows()[0].textContent).toContain("release");
-      expect(rows()[0].textContent).not.toContain("api/main");
-      await search("");
-    }
-    await search("docs");
-    expect(rows()).toHaveLength(0);
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].getAttribute("data-testid")).toBe("pin-row-" + ws);
+    expect(rows()[0].textContent).toContain("验证发布包");
+    expect(rows()[0].textContent).toContain("tom-product");
+    expect(rows()[0].textContent).toContain("mini");
+    const section = container.querySelector('[data-testid="nav-branch-pinned"]')!;
+    expect(section.textContent).toContain("已置顶");
+    expect(model.savePreferences).not.toHaveBeenCalled();
     await dispose();
   });
 
@@ -262,11 +380,11 @@ describe("NavigationView", () => {
       '["a","w1"]',
       '["a","w2"]',
     ]);
-    const section = () => container.querySelector('button[aria-label="已置顶"]')?.parentElement;
+    const section = () => container.querySelector('[data-testid="nav-branch-pinned"]');
     for (const mode of ["项目", "Host", "名称", "分组"]) {
       await clickButton(mode);
       const text = section()!.textContent!;
-      expect(text).toMatch(/release.*api\/main.*web\/main/);
+      expect(text).toMatch(/release[\s\S]*api\/main[\s\S]*web\/main/);
       expect(
         container.querySelectorAll('button[aria-label="main (api/main) · 170"]').length,
       ).toBeGreaterThan(1);
@@ -280,12 +398,12 @@ describe("NavigationView", () => {
     expect(section()?.textContent).not.toContain("api/main");
     expect(container.textContent).toContain("1 项结果");
     await search("blank");
-    expect(section()).toBeUndefined();
+    expect(section()).toBeNull();
     await dispose();
   });
 
-  it("拖拽置顶工作区时保留离线未解析的记录", async () => {
-    const pins = ['["a","w1"]', '["offline","missing"]', '["b","w1"]'];
+  it("拖拽置顶工作区时保留离线未解析与旧版项目记录", async () => {
+    const pins = ['["a","w1"]', '["offline","missing"]', projectKey, '["b","w1"]'];
     const { container, model, dispose } = await renderView(pins);
     const rows = container.querySelectorAll('[data-testid^="pin-row-"]');
     expect(rows).toHaveLength(2);
@@ -295,7 +413,7 @@ describe("NavigationView", () => {
       rows[0].dispatchEvent(new MouseEvent("drop", { bubbles: true, clientY: -1 }));
     });
     expect(model.savePreferences).toHaveBeenCalledWith({
-      pinnedWorkspaces: [pins[2], pins[0], pins[1]],
+      pinnedWorkspaces: [pins[3], pins[0], pins[1], pins[2]],
     });
     await dispose();
   });
@@ -338,7 +456,7 @@ describe("NavigationView", () => {
     await dispose();
   });
 
-  it("only shows the matched agent under its workspace and restores the original expansion", async () => {
+  it("only shows the matched agent under its workspace and restores the full tree", async () => {
     const { container, clickButton, search, dispose } = await renderView();
     await search("申请迁移");
     expect(container.textContent).toContain("api/main");
@@ -347,75 +465,24 @@ describe("NavigationView", () => {
     expect(container.textContent).not.toContain("web/main");
     expect(container.textContent).not.toContain("暂无工作区");
     await clickButton("清除");
-    expect(container.textContent).not.toContain("申请迁移");
+    expect(container.textContent).toContain("接口文档");
     expect(container.textContent).toContain("web/main");
     await dispose();
   });
 
-  it("只为运行中的会话行显示不拦截点击的环绕边框", async () => {
-    const { container, clickButton, navigation, dispose } = await renderView();
-    await clickButton("运行中 3");
-    const rings = container.querySelectorAll<SVGSVGElement>("svg[data-toolkit-running-border]");
-    expect(rings).toHaveLength(3);
-    for (const ring of rings) {
-      expect(ring.closest("button")?.textContent).toMatch(/构建前端|验证发布包|检查路由/);
-      expect(ring.getAttribute("aria-hidden")).toBe("true");
-      expect(ring.style.pointerEvents).toBe("none");
-    }
-    await clickButton("验证发布包 · mini · tom-product · release");
-    expect(navigation.openAgent).toHaveBeenCalledWith(miniAgentRef);
-    await clickButton("待确认 1");
-    expect(container.textContent).toContain("申请迁移");
-    expect(container.querySelector("svg[data-toolkit-running-border]")).toBeNull();
-    await dispose();
-  });
-
-  it("filters live running agents, opens exact host-scoped ref, and resets to all projects", async () => {
-    const { container, clickButton, navigation, dispose } = await renderView();
-    expect(container.textContent).not.toContain("空闲");
-    expect(container.querySelector('button[aria-label="docs · ○ 空闲"]')?.textContent).toBe("1");
-    expect(container.textContent).not.toContain("idle");
-    expect(container.textContent).toContain("待确认 +1");
-    await clickButton("运行中 3");
-    expect(
-      container
-        .querySelector('button[aria-label="tom-product"]')
-        ?.closest('[data-testid^="nav-branch-"]')?.textContent,
-    ).toContain("验证发布包");
-    expect(container.textContent).not.toContain("api/main");
-    expect(container.textContent).not.toContain("申请迁移");
-    await clickButton("定位当前");
-    expect(container.textContent).toContain("清除条件并定位");
-    await clickButton("清除条件并定位");
-    expect(container.textContent).toContain("archive");
-    await clickButton("运行中 3");
-    await clickButton("Host");
-    expect(
-      container.querySelector('button[aria-label="mini"]')?.parentElement?.textContent,
-    ).toContain("验证发布包");
-    await clickButton("验证发布包 · mini · tom-product · release");
+  it("opens the exact host-scoped agent ref and disables offline workspaces", async () => {
+    const { button, clickButton, navigation, dispose } = await renderView();
+    await clickButton("验证发布包 · 运行中");
     expect(navigation.openAgent).toHaveBeenCalledTimes(1);
     expect(navigation.openAgent.mock.calls[0]![0]).toBe(miniAgentRef);
-
-    await clickButton("全部项目 7");
-    expect(container.textContent).toContain("blank");
-    expect(container.textContent).toContain("archive");
-
-    // 离线工作区按钮禁用，点击不触发导航
-    const offlineBtn = container.querySelector(
-      'button[aria-label="backup · lab"]',
-    ) as HTMLButtonElement | null;
-    expect(offlineBtn?.disabled).toBe(true);
-
+    expect(button("backup · lab")?.disabled).toBe(true);
+    expect(button("新建：backup")?.disabled).toBe(true);
     await dispose();
   });
 
   it("right-clicks a session to rename it through the session-title RPC", async () => {
-    const { container, clickButton, client, dispose } = await renderView();
-    await clickButton("release · ▶ 运行中");
-    const session = container.querySelector(
-      'button[aria-label="验证发布包 · mini · tom-product · release"]',
-    ) as HTMLButtonElement | null;
+    const { container, button, client, dispose } = await renderView();
+    const session = button("验证发布包 · 运行中");
     expect(session).not.toBeNull();
 
     const contextEvent = new MouseEvent("contextmenu", {
@@ -430,7 +497,7 @@ describe("NavigationView", () => {
     expect(contextEvent.defaultPrevented).toBe(true);
 
     await act(async () => {
-      (container.querySelector('button[aria-label="重命名会话"]') as HTMLButtonElement).click();
+      button("重命名会话")!.click();
     });
     const input = container.querySelector(
       'input[aria-label="会话标题"]',
@@ -444,7 +511,7 @@ describe("NavigationView", () => {
       input!.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () => {
-      (container.querySelector('button[aria-label="保存"]') as HTMLButtonElement).click();
+      button("保存")!.click();
       await Promise.resolve();
     });
 
@@ -456,7 +523,31 @@ describe("NavigationView", () => {
       previousTitle: "验证发布包",
       title: "验证发布包 v2",
     });
-    expect(container.querySelector('button[aria-label="重命名会话"]')).toBeNull();
+    expect(button("重命名会话")).toBeNull();
+    await dispose();
+  });
+
+  it("会话悬停只显示「…」，菜单中可复制 agentId", async () => {
+    mocks.copyText.mockClear();
+    mocks.toast.show.mockClear();
+    const { button, hover, clickButton, dispose } = await renderView();
+    expect(button("更多：验证发布包")).toBeNull();
+    expect(button("复制 agentId")).toBeNull();
+    await hover("验证发布包 · 运行中");
+    expect(button("复制 agentId")).toBeNull();
+    await clickButton("更多：验证发布包");
+    expect(button("重命名会话")).not.toBeNull();
+    expect(button("生成标题")).not.toBeNull();
+    expect(button("归档会话")).not.toBeNull();
+    expect(button("删除会话")).not.toBeNull();
+    // 运行中的会话也可复制 agentId。
+    expect(button("复制 agentId")?.disabled).toBe(false);
+    await clickButton("复制 agentId");
+    expect(mocks.copyText).toHaveBeenCalledWith("1");
+    expect(mocks.toast.show).toHaveBeenCalledWith("已复制 agentId", { variant: "success" });
+    expect(button("复制 agentId")).toBeNull();
+    await hover("验证发布包 · 运行中", false);
+    expect(button("更多：验证发布包")).toBeNull();
     await dispose();
   });
 
@@ -479,48 +570,33 @@ describe("NavigationView", () => {
     await dispose();
   });
 
-  it("旧分支键的置顶仍匹配项目，取消置顶时清理全部别名", async () => {
-    const single = JSON.stringify(["project", "single", '["a","p"]']);
-    const ws = '["a","w1"]';
-    const { container, model, dispose } = await renderView([single, ws]);
-    const pinned = [...container.querySelectorAll("[data-testid]")].find(
-      (el) => el.getAttribute("data-testid") === "pin-row-" + projectKey,
-    );
-    expect(pinned).toBeDefined();
-    const unpin = container.querySelector(
-      'button[aria-label="取消置顶项目"]',
-    ) as HTMLButtonElement | null;
-    expect(unpin).not.toBeNull();
-    await act(async () => unpin!.click());
-    expect(model.savePreferences).toHaveBeenLastCalledWith({ pinnedWorkspaces: [ws] });
-    await dispose();
-  });
-
   it("键盘焦点进入工作区行时显示行内操作按钮", async () => {
-    const { container, dispose } = await renderView();
-    const target = container.querySelector(
-      'button[aria-label="main (api/main) · 170"]',
-    ) as HTMLButtonElement;
-    expect(container.querySelector('button[aria-label="置顶工作区"]')).toBeNull();
+    const { button, dispose } = await renderView();
+    const target = button("main (api/main) · 170")!;
+    expect(button("置顶工作区")).toBeNull();
     await act(async () => target.focus());
-    expect(container.querySelector('button[aria-label="置顶工作区"]')).not.toBeNull();
-    expect(container.querySelector('button[aria-label="更多：main"]')).not.toBeNull();
+    expect(button("置顶工作区")).not.toBeNull();
+    expect(button("更多：main")).not.toBeNull();
     await act(async () => target.blur());
-    expect(container.querySelector('button[aria-label="置顶工作区"]')).toBeNull();
+    expect(button("置顶工作区")).toBeNull();
     await dispose();
   });
 
-  it("shows workspace actions on hover without opening the workspace", async () => {
-    mockCopyText.mockClear();
-    const { container, clickButton, model, navigation, dispose } = await renderView();
-    const target = container.querySelector('button[aria-label="main (api/main) · 170"]')!;
-    expect(container.querySelector('button[aria-label="置顶工作区"]')).toBeNull();
-    expect(container.querySelector('button[aria-label="复制路径"]')).toBeNull();
-    expect(container.querySelector('button[aria-label="更多：main"]')).toBeNull();
-    await act(async () => {
-      target.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
-    });
-    expect(container.querySelector('button[aria-label="复制路径"]')).toBeNull();
+  it("shows workspace actions on hover without opening the workspace; + stays visible", async () => {
+    mocks.copyText.mockClear();
+    const { container, button, hover, clickButton, model, navigation, dispose } =
+      await renderView();
+    const release = byTestId(container, "nav-branch-" + projectKey)!;
+    expect(button("新建：release")).not.toBeNull();
+    expect(button("置顶工作区")).toBeNull();
+    expect(button("更多：main")).toBeNull();
+    // diffStat 在悬停时让位给行内操作。
+    expect(release.textContent).toContain("+12");
+    await hover("release · mini");
+    expect(release.textContent).not.toContain("+12");
+    expect(button("新建：release")).not.toBeNull();
+    await hover("release · mini", false);
+    await hover("main (api/main) · 170");
     await clickButton("置顶工作区");
     expect(model.savePreferences).toHaveBeenCalledWith({
       pinnedWorkspaces: [JSON.stringify(["a", "w1"])],
@@ -530,104 +606,71 @@ describe("NavigationView", () => {
     expect(navigation.openWorkspace).not.toHaveBeenCalled();
     await clickButton("取消");
     await clickButton("更多：main");
-    expect(container.querySelector('button[aria-label="重命名 workspace"]')).not.toBeNull();
+    expect(button("重命名 workspace")).not.toBeNull();
     await clickButton("复制路径");
-    expect(mockCopyText).toHaveBeenCalledWith("/a/tom/api/main");
+    expect(mocks.copyText).toHaveBeenCalledWith("/a/tom/api/main");
     expect(navigation.openWorkspace).not.toHaveBeenCalled();
-    await act(async () => {
-      target.dispatchEvent(new MouseEvent("pointerout", { bubbles: true }));
-    });
-    expect(container.querySelector('button[aria-label="归档 workspace"]')).toBeNull();
-    expect(container.querySelector('button[aria-label="更多：main"]')).toBeNull();
+    await hover("main (api/main) · 170", false);
+    expect(button("归档 workspace")).toBeNull();
+    expect(button("更多：main")).toBeNull();
     await dispose();
   });
 
-  it("opens the session menu with generate title from the hover more button", async () => {
-    const { container, clickButton, dispose } = await renderView();
-    await clickButton("release · ▶ 运行中");
-    const sessionRow = container.querySelector(
-      'button[aria-label="验证发布包 · mini · tom-product · release"]',
-    )!;
-    expect(sessionRow).not.toBeNull();
-    expect(container.querySelector('button[aria-label="更多：验证发布包"]')).toBeNull();
+  it("工作区「+」菜单可新建 Agent 会话与终端", async () => {
+    mocks.createTerminal.mockClear();
+    mocks.workspaceRef.mockClear();
+    const { button, clickButton, navigation, dispose } = await renderView();
+    await clickButton("新建：release");
+    expect(button("新建 Agent 会话")).not.toBeNull();
+    expect(button("新建终端")).not.toBeNull();
+    await clickButton("新建 Agent 会话");
+    // 目标工作区未激活时先打开它，激活后再触发原生新建 Agent 快捷键。
+    expect(navigation.openWorkspace).toHaveBeenCalledWith(bWsRef);
+    expect(button("新建 Agent 会话")).toBeNull();
+    await clickButton("新建：release");
     await act(async () => {
-      sessionRow.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+      button("新建终端")!.click();
+      await Promise.resolve();
     });
-    await clickButton("更多：验证发布包");
-    expect(container.querySelector('button[aria-label="重命名会话"]')).not.toBeNull();
-    expect(container.querySelector('button[aria-label="生成标题"]')).not.toBeNull();
-    expect(container.querySelector('button[aria-label="归档会话"]')).not.toBeNull();
-    expect(container.querySelector('button[aria-label="删除会话"]')).not.toBeNull();
-    await clickButton("关闭导航操作菜单");
-    await act(async () => {
-      sessionRow.dispatchEvent(new MouseEvent("pointerout", { bubbles: true }));
-    });
-    expect(container.querySelector('button[aria-label="更多：验证发布包"]')).toBeNull();
+    expect(mocks.workspaceRef).toHaveBeenCalledWith("b", "w1");
+    expect(mocks.createTerminal).toHaveBeenCalledTimes(1);
+    await dispose();
+  });
+
+  it("项目行「+」通过原生项目入口新建工作区，不可用时禁用", async () => {
+    const { button, clickButton, navigation, dispose } = await renderView();
+    expect(button("新建工作区：tom-product")?.disabled).toBe(true);
+    await clickButton("新建工作区：blank");
+    expect(navigation.openProject).toHaveBeenCalledWith(bEmptyProjectRef);
     await dispose();
   });
 
   it("offers group and workspace actions from right-click", async () => {
-    const { container, clickButton, dispose } = await renderView();
-    const rightClick = async (label: string) => {
-      const target = container.querySelector(`button[aria-label="${label}"]`);
-      expect(target).not.toBeNull();
-      await act(async () => {
-        target!.dispatchEvent(
-          new MouseEvent("contextmenu", {
-            bubbles: true,
-            cancelable: true,
-            clientX: 80,
-            clientY: 100,
-          }),
-        );
-      });
-    };
-
+    const { button, clickButton, rightClick, dispose } = await renderView();
     await clickButton("分组");
     await rightClick("产品开发");
-    expect(container.querySelector('button[aria-label="重命名分组"]')).not.toBeNull();
-    expect(container.querySelector('button[aria-label="删除分组"]')).not.toBeNull();
+    expect(button("重命名分组")).not.toBeNull();
+    expect(button("删除分组")).not.toBeNull();
     await clickButton("关闭导航操作菜单");
 
     await clickButton("项目");
     await rightClick("main (api/main) · 170");
-    expect(container.querySelector('button[aria-label="置顶工作区"]')).not.toBeNull();
-    expect(container.querySelector('button[aria-label="重命名 workspace"]')).not.toBeNull();
-    expect(container.querySelector('button[aria-label="归档 workspace"]')).not.toBeNull();
+    expect(button("置顶工作区")).not.toBeNull();
+    expect(button("重命名 workspace")).not.toBeNull();
+    expect(button("归档 workspace")).not.toBeNull();
     await dispose();
   });
 
-  it("空项目占位行支持右键打开项目快捷菜单并在非项目视图显示悬停置顶", async () => {
-    const { container, clickButton, dispose } = await renderView();
+  it("空项目占位行支持右键打开项目快捷菜单，但不提供置顶", async () => {
+    const { button, clickButton, rightClick, dispose } = await renderView();
     const emptyLabel = "blank · mini · 暂无工作区";
-    const rightClick = async (label: string) => {
-      const target = container.querySelector(`button[aria-label="${label}"]`);
-      expect(target).not.toBeNull();
-      await act(async () => {
-        target!.dispatchEvent(
-          new MouseEvent("contextmenu", {
-            bubbles: true,
-            cancelable: true,
-            clientX: 80,
-            clientY: 100,
-          }),
-        );
-      });
-    };
-
     await rightClick(emptyLabel);
-    expect(container.querySelector('button[aria-label="置顶项目"]')).not.toBeNull();
-    expect(container.querySelector('button[aria-label="重命名项目"]')).not.toBeNull();
-    expect(container.querySelector('button[aria-label="移除项目"]')).not.toBeNull();
+    expect(button("置顶项目")).toBeNull();
+    expect(button("重命名项目")).not.toBeNull();
+    expect(button("移除项目")).not.toBeNull();
     await clickButton("关闭导航操作菜单");
-
     await clickButton("Host");
-    const hostEmptyRow = container.querySelector(`button[aria-label="${emptyLabel}"]`)!;
-    expect(hostEmptyRow).not.toBeNull();
-    await act(async () => {
-      hostEmptyRow.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
-    });
-    expect(container.querySelector('button[aria-label="置顶项目"]')).not.toBeNull();
+    expect(button(emptyLabel)).not.toBeNull();
     await dispose();
   });
 });

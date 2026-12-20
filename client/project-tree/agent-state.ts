@@ -10,6 +10,16 @@ export interface LiveAgent {
   title?: string;
   state: LiveState;
   busy: boolean;
+  /** Provider 标识，用于在会话行首绘制官方图标；缺失时回退为通用 Agent 图标。 */
+  provider?: string;
+  /** 最近一次用户输入时间（缺失时回退创建时间），用于稳定排序，不随 Agent 输出跳动。 */
+  activityAt?: string;
+}
+
+/** 会话的排序时间：优先最近一次用户输入，其次创建时间。 */
+export function agentActivityAt(agent: AgentLike): string | undefined {
+  const loose = agent as AgentLike & { lastUserMessageAt?: string | null };
+  return loose.lastUserMessageAt ?? agent.createdAt ?? undefined;
 }
 
 export type AgentLike = Pick<PaseoAgent, "status"> &
@@ -106,6 +116,8 @@ export function createLiveAgentTracker() {
       title: agent.title ?? undefined,
       state: bucket(agent),
       busy: isAgentBusy(agent),
+      provider: agent.provider ?? undefined,
+      activityAt: agentActivityAt(agent),
     };
     agents.set(key, next);
     const wsKey = workspaceKey(hostId, next.workspaceId);

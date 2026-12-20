@@ -5,7 +5,7 @@ import {
   type PluginClientContext,
   type PluginSurfaceProps,
 } from "@getpaseo/plugin/client";
-import { copyText, Icon } from "@getpaseo/plugin/client/ui";
+import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
 import {
   archiveTitle,
   deleteSession,
@@ -62,6 +62,14 @@ export type NavigationMenuTarget =
       enabled: boolean;
       busy: boolean;
       anchor: NavigationMenuAnchor;
+    }
+  | {
+      /** 工作区行尾「+」快捷菜单：项由侧栏按平台与能力生成。 */
+      kind: "create";
+      name: string;
+      enabled: boolean;
+      anchor: NavigationMenuAnchor;
+      items: ReadonlyArray<{ label: string; icon: string; run(): void | Promise<void> }>;
     };
 
 type Step =
@@ -122,6 +130,7 @@ export function NavigationActionMenu({
   const colors = theme.colors;
   const danger = colors.statusDanger ?? "#d9534f";
   const { width, height } = useWindowDimensions();
+  const toast = useToast();
   const [menuStep, setStep] = useState<Step>("menu");
   const step =
     target?.kind === "workspace" && target.confirmArchive ? "archive-workspace" : menuStep;
@@ -260,6 +269,36 @@ export function NavigationActionMenu({
     } catch {
       setPending(false);
       setError(tr("复制失败"));
+    }
+  };
+  /** 复制 agentId 不改变会话状态，执行中的会话也可复制。 */
+  const copyAgentId = async () => {
+    if (pending || target.kind !== "session") return;
+    setPending(true);
+    setError("");
+    try {
+      await copyText(target.agentId);
+      setPending(false);
+      toast.show(tr("已复制 agentId"), { variant: "success" });
+      onClose();
+    } catch {
+      setPending(false);
+      setError(tr("复制失败"));
+    }
+  };
+  const runCreate = async (run: () => void | Promise<void>) => {
+    if (blocked) return;
+    setPending(true);
+    setError("");
+    try {
+      await run();
+      setPending(false);
+      onClose();
+    } catch (cause) {
+      setPending(false);
+      setError(
+        tr("操作失败：{0}", { "0": cause instanceof Error ? cause.message : String(cause) }),
+      );
     }
   };
   const submitConfirmed = async () => {
@@ -540,10 +579,6 @@ export function NavigationActionMenu({
         <View style={{ height: 1, backgroundColor: colors.border, marginBottom: 4 }} />
         {target.kind === "project" ? (
           <>
-            {menuItem(pinned ? "取消置顶项目" : "置顶项目", "Pin", () => {
-              setPinned(key, !pinned, aliases);
-              close();
-            })}
             {menuItem("重命名项目", "Pencil", openRename)}
             {menuItem(
               "移除项目",
@@ -593,10 +628,19 @@ export function NavigationActionMenu({
               { separatorBefore: true },
             )}
           </>
+        ) : target.kind === "create" ? (
+          <>
+            {target.items.map((item) =>
+              menuItem(item.label, item.icon, () => void runCreate(item.run)),
+            )}
+          </>
         ) : (
           <>
             {menuItem("重命名会话", "Pencil", openRename)}
             {menuItem("生成标题", "Sparkles", () => void submitGenerateTitle())}
+            {menuItem("复制 agentId", "Copy", () => void copyAgentId(), {
+              disabled: pending,
+            })}
             {menuItem(
               "归档会话",
               "Archive",
@@ -673,7 +717,9 @@ export function NavigationActionMenu({
                 ? "分组操作"
                 : target.kind === "workspace"
                   ? "工作区操作"
-                  : "会话操作",
+                  : target.kind === "create"
+                    ? "新建"
+                    : "会话操作",
           )}：${label}`}
           style={{
             position: "absolute",
