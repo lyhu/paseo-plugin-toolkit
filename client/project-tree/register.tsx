@@ -31,6 +31,7 @@ import { allSidebarSnapshot, groupSidebarSnapshot } from "./group-projection";
 import { mountSidebarViewSwitcher } from "./view-switcher";
 import { useKnowledgeSpaceHeader } from "../workbench/knowledge-space";
 import { NavigationView } from "./navigation-view";
+import { FOCUS_SEARCH_ACTION } from "./navigation-controls";
 import {
   clearNavigationMemoryContext,
   navigationCollapsedKey,
@@ -763,6 +764,25 @@ export function registerProjectTree(client: PluginClientContext) {
     client.addScreen({ id: "project-tree", title: viewName, Component: Screen }),
   ];
 
+  /**
+   * 「聚焦侧栏搜索」动作与默认快捷键 Shift+Cmd/Ctrl+S：由已挂载的导航视图通过 useActionHandler 处理，
+   * 侧栏未挂载时不做任何事。旧版 Paseo 缺少该能力时静默跳过。
+   */
+  const registerFocusSearch = () => {
+    const cleanups: Array<() => void | Promise<void>> = [];
+    if (typeof client.addAction !== "function" || typeof client.addKeybinding !== "function")
+      return cleanups;
+    try {
+      cleanups.push(
+        client.addAction({ id: FOCUS_SEARCH_ACTION, title: tr("聚焦侧栏搜索"), context: "global" }),
+      );
+      cleanups.push(client.addKeybinding({ action: FOCUS_SEARCH_ACTION, combo: "Mod+Shift+S" }));
+    } catch {
+      /* 快捷键不可用时不影响侧栏 */
+    }
+    return cleanups;
+  };
+
   const registerSidebar = () => {
     const canUseSdkView =
       trialEnabled && Boolean(configurationHost) && typeof client.addSidebarView === "function";
@@ -774,6 +794,7 @@ export function registerProjectTree(client: PluginClientContext) {
             title: viewName,
             Component: BoundView,
           }),
+          ...registerFocusSearch(),
         ];
       } catch {
         /* 失败时回退旧入口 */

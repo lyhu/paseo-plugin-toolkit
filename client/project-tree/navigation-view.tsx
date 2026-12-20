@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, Text, type TextInput, View } from "react-native";
 import {
   getPaseoClient,
+  useActionHandler,
   useAgents,
   useProjects,
   useWorkspaces,
@@ -13,16 +14,24 @@ import type { CatalogSnapshot, CatalogWorkspace } from "./catalog";
 import type { WorkbenchModel, WorkbenchProject } from "../workbench/types";
 import { browse, projectIdentityIndex, type Branch, type Mode, workspaceHints } from "./navigation";
 import { createLiveAgentTracker, type LiveAgent, workspaceKey } from "./agent-state";
-import { clearFilters, type Filters, searchNavigation } from "./navigation-search";
+import {
+  clearFilters,
+  type Filters,
+  normalizeFilters,
+  searchNavigation,
+} from "./navigation-search";
 import { observeAgents } from "../agent-directory";
 import {
   getNavigationMemoryContext,
   readNavigationCollapsed,
+  readNavigationOptions,
   setNavigationMemoryContext,
   writeNavigationCollapsed,
+  writeNavigationOptions,
 } from "./navigation-device";
 import { Icon, ProjectIcon, ProviderIcon, useToast } from "@getpaseo/plugin/client/ui";
 import {
+  FOCUS_SEARCH_ACTION,
   hasActiveFilters,
   hoverTransition,
   NavigationControls,
@@ -40,7 +49,9 @@ import {
   type NavigationMenuAnchor,
   type NavigationMenuTarget,
 } from "./navigation-actions";
-import { SessionStatusDot, sortSessions, topLiveState, type StatusColors } from "./tree-status";
+import { SessionStatusDot, topLiveState, type StatusColors } from "./tree-status";
+import { sortSessions, sortWorkspaces, type NavigationOptions } from "./navigation-sort";
+import { LiveStrip, liveStripAgents } from "./live-strip";
 import { useWorkspaceCreate } from "./workspace-create";
 
 export interface NavigationViewProps extends PluginSidebarViewProps {
@@ -420,7 +431,6 @@ export function NavigationView({
   theme,
   active,
   navigation,
-  layout,
   dismiss,
 }: NavigationViewProps) {
   const colors = theme.colors;
@@ -434,16 +444,23 @@ export function NavigationView({
   };
   const toast = useToast();
   const listRef = useRef<ScrollView>(null);
-  const [width, setWidth] = useState(365);
   const searchInputRef = useRef<TextInput | null>(null);
   const initialMemory = getNavigationMemoryContext(configurationHost);
-
-  const [mode, setMode] = useState<Mode>(initialMemory?.mode ?? "project");
-  const [filters, updateFilters] = useState<Filters>(initialMemory?.filters ?? clearFilters());
-  const [filterOpen, setFilterOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState<Set<string>>(() =>
-    readNavigationCollapsed(configurationHost, initialMemory?.mode ?? "project"),
+  // 排序与视图选项按设备保存；浏览方式优先沿用本次会话内存中的选择。
+  const [navOptions, setNavOptions] = useState<NavigationOptions>(() =>
+    readNavigationOptions(configurationHost),
   );
+
+  const [mode, setMode] = useState<Mode>(() => initialMemory?.mode ?? navOptions.mode);
+  const [filters, updateFilters] = useState<Filters>(() =>
+    initialMemory?.filters ? normalizeFilters(initialMemory.filters) : clearFilters(),
+  );
+  const [collapsed, setCollapsed] = useState<Set<string>>(() =>
+    readNavigationCollapsed(configurationHost, initialMemory?.mode ?? navOptions.mode),
+  );
+  useActionHandler(FOCUS_SEARCH_ACTION, () => {
+    searchInputRef.current?.focus();
+  });
   // 工作区折叠状态按设备保存，默认全部展开；与浏览方式无关。
   const [collapsedWorkspaces, setCollapsedWorkspaces] = useState(() =>
     readNavigationCollapsed(configurationHost, "collapsed-workspaces"),
@@ -771,6 +788,65 @@ export function NavigationView({
     saveCollapsedWorkspaces(toggleKey(collapsedWorkspaces, wsKey));
   };
 
+  /** 排序与视图菜单：保存到本设备，浏览方式同时切换当前视图。 */
+  const changeOptions = (next: NavigationOptions) => {
+    setNavOptions(next);
+    writeNavigationOptions(configurationHost, next);
+    if (next.mode !== mode) {
+      setMode(next.mode);
+      setLocateNotice(null);
+    }
+  };
+
+  /** 筛选菜单中的 Provider 选项：来自当前在线 Host 上的会话。 */
+  const providers = useMemo(() => {
+    const set = new Set<string>();
+    for (const agent of trackerRef.current.agents.values()) {
+      if (agent.provider) set.add(agent.provider);
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agentVersion]);
+
+  /** 实时状态条：只取当前侧栏可见工作区中的会话。 */
+  const stripAgents = useMemo(
+    () =>
+      liveStripAgents(
+        [...trackerRef.current.agents.values()].filter((agent) =>
+          workspaceLookup.has(workspaceKey(agent.hostId, agent.workspaceId)),
+        ),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [agentVersion, workspaceLookup],
+  );
+
+  // 全部折叠 / 全部展开：作用于项目（或 Host、分组）分区与「已置顶」区域；展开时同时展开所有工作区。
+  const foldableKeys = [
+    ...(pinnedRows.length > 0 ? ["pinned"] : []),
+    ...directory.branches.map((branch) => branch.key),
+  ];
+  const allCollapsed = foldableKeys.length > 0 && foldableKeys.every((key) => folded.has(key));
+  const toggleAll = () => {
+    if (allCollapsed) {
+      if (filtering) {
+        setFoldedResults(new Set());
+        setResultToggles(new Set());
+      } else {
+        setCollapsed(new Set());
+        writeNavigationCollapsed(configurationHost, mode, new Set());
+        saveCollapsedWorkspaces(new Set());
+      }
+      return;
+    }
+    const next = new Set(foldableKeys);
+    if (filtering) {
+      setFoldedResults(next);
+      return;
+    }
+    setCollapsed(next);
+    writeNavigationCollapsed(configurationHost, mode, next);
+  };
+
   const openWorkspaceRow = (ws: CatalogWorkspace) => {
     const host = hostMap.get(ws.serverId);
     const online = host?.status === "online";
@@ -1006,6 +1082,21 @@ export function NavigationView({
     setLocateKey(JSON.stringify([branch.key, wsKey]));
   };
 
+  /** 实时状态条点按：在树中展开并滚动到该会话所在的工作区；被筛选隐藏时只打开不定位。 */
+  const locateAgent = (agent: LiveAgent) => {
+    const wsKey = workspaceKey(agent.hostId, agent.workspaceId);
+    const ws = workspaceLookup.get(wsKey);
+    if (!ws) return;
+    const ownerKey = JSON.stringify([ws.serverId, ws.projectId]);
+    if (filtering && !workspacesByProject.get(ownerKey)?.includes(ws)) return;
+    const branches = directory.branches.filter((b) => b.ids.includes(ownerKey));
+    const branch = branches.find((b) => !folded.has(b.key)) ?? branches[0];
+    if (!branch) return;
+    if (folded.has(branch.key)) toggleCollapsed(branch.key);
+    if (workspaceCollapsed(wsKey)) toggleWorkspace(wsKey);
+    setLocateKey(JSON.stringify([branch.key, wsKey]));
+  };
+
   const workspaceCreateTarget = (
     ws: CatalogWorkspace,
     ref: WorkspaceRef | undefined,
@@ -1119,7 +1210,7 @@ export function NavigationView({
     const hostLabel = host?.label || ws.serverId;
     const wsKey = workspaceKey(ws.serverId, ws.id);
     const isActive = active?.workspace?.hostId === ws.serverId && active?.workspace?.id === ws.id;
-    const sessions = sortSessions(agentsByWorkspace.get(wsKey) ?? []);
+    const sessions = sortSessions(agentsByWorkspace.get(wsKey) ?? [], navOptions.sessionSort);
     const hint = hints.get(wsKey);
     const ref = workspaceById.get(wsKey);
     const enabled = hostOnline && snapshot.coverage[ws.serverId] === "ready" && Boolean(ref);
@@ -1139,11 +1230,7 @@ export function NavigationView({
         ? tr("状态未知")
         : undefined;
     return (
-      <View
-        key={wsKey}
-        ref={isActive || !active.workspace ? rowRef(rowKey) : undefined}
-        style={{ gap: 2 }}
-      >
+      <View key={wsKey} ref={rowRef(rowKey)} style={{ gap: 2 }}>
         <WorkspaceLine
           name={ws.name}
           active={isActive}
@@ -1447,16 +1534,36 @@ export function NavigationView({
         </ProjectLine>
         {!isCollapsed ? (
           <View style={guideStyle(palette, navMetrics.space.sm + 6)}>
+            {projectMode || branch.workspacesOnly ? (
+              <>
+                {/* 同一项目跨 Host 的工作区合并排序；无工作区的实例占位行放在最后。 */}
+                {sortWorkspaces(
+                  visibleIds.flatMap((id) =>
+                    projectLookup.has(id) ? (workspacesByProject.get(id) ?? []) : [],
+                  ),
+                  navOptions.workspaceSort,
+                ).map((ws) =>
+                  renderWorkspace(ws, { foldKey: branch.key, showHost: visibleIds.length > 1 }),
+                )}
+                {visibleIds.map((id) => {
+                  const project = projectLookup.get(id);
+                  if (!project || (workspacesByProject.get(id) ?? []).length > 0) return null;
+                  return renderEmptyProject(project, branch.key, projectMode);
+                })}
+              </>
+            ) : null}
             {visibleIds.map((id) => {
               const project = projectLookup.get(id);
-              if (!project) return null;
-              const workspaces = workspacesByProject.get(project.id) ?? [];
+              if (!project || projectMode || branch.workspacesOnly) return null;
+              const workspaces = sortWorkspaces(
+                workspacesByProject.get(project.id) ?? [],
+                navOptions.workspaceSort,
+              );
               if (workspaces.length === 0)
                 return renderEmptyProject(project, branch.key, projectMode);
               const rows = workspaces.map((ws) =>
                 renderWorkspace(ws, { foldKey: branch.key, showHost: visibleIds.length > 1 }),
               );
-              if (projectMode || branch.workspacesOnly) return rows;
               return (
                 <View key={JSON.stringify([branch.key, project.id])} style={{ gap: 2 }}>
                   {projectLabel(project)}
@@ -1470,11 +1577,8 @@ export function NavigationView({
     );
   };
 
-  const compactWidth = Boolean(layout?.compact) || width < 260;
-
   return (
     <View
-      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
       style={{
         flex: 1,
         backgroundColor: colors.surface0,
@@ -1489,9 +1593,13 @@ export function NavigationView({
         totalProjects={directory.projects.length}
         resultCount={filtering ? searchResult.hits.length : undefined}
         syncing={syncing}
-        mode={mode}
         filters={filters}
+        options={{ ...navOptions, mode }}
         counts={searchResult.counts}
+        providers={providers}
+        allCollapsed={allCollapsed}
+        onToggleAll={toggleAll}
+        onChangeOptions={changeOptions}
         hosts={snapshot.hosts.map((h) => ({
           id: h.serverId,
           label: h.label || h.serverId,
@@ -1501,22 +1609,15 @@ export function NavigationView({
           .filter((t) => t.id !== "all")
           .map((t) => ({ id: t.id, label: groupLabel(t) }))
           .concat({ id: "ungrouped", label: tr("未分组") })}
-        filterOpen={filterOpen}
-        compactWidth={compactWidth}
         hasActiveTarget={Boolean(active?.workspace || active?.agent)}
         searchInputRef={searchInputRef}
         onResetAll={() => {
           setFilters(clearFilters());
-          setMode("project");
-          setFilterOpen(false);
+          changeOptions({ ...navOptions, mode: "project" });
           listRef.current?.scrollTo({ y: 0, animated: false });
           setLocateNotice(null);
         }}
         onLocateActive={() => handleLocateActive()}
-        onSelectMode={(next) => {
-          setMode(next);
-          setLocateNotice(null);
-        }}
         onChangeFilters={(next) => {
           setFilters(next);
           setLocateNotice(null);
@@ -1525,7 +1626,20 @@ export function NavigationView({
           setFilters(clearFilters());
           setLocateNotice(null);
         }}
-        onToggleFilterOpen={() => setFilterOpen((v) => !v)}
+      />
+
+      <LiveStrip
+        theme={theme}
+        statusColors={statusColors}
+        agents={filtering ? [] : stripAgents}
+        activeAgent={active.agent}
+        workspaceName={(agent) =>
+          workspaceLookup.get(workspaceKey(agent.hostId, agent.workspaceId))?.name ?? ""
+        }
+        onOpen={(agent) => {
+          openAgentRow(agent);
+          locateAgent(agent);
+        }}
       />
 
       {locateNotice === "filtered" ? (

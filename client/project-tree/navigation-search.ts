@@ -9,7 +9,10 @@ export interface Filters {
   hosts: string[];
   groupId: string | null;
   connection: "all" | "online" | "offline";
-  state: LiveState | "none" | null;
+  /** 状态多选；"none" 表示「无 Agent」的工作区。为空时不按状态过滤。 */
+  states: Array<LiveState | "none">;
+  /** Provider 多选，按会话的 Provider 过滤。为空时不过滤。 */
+  providers: string[];
 }
 
 export interface SearchInput {
@@ -41,8 +44,20 @@ export const clearFilters = (): Filters => ({
   hosts: [],
   groupId: null,
   connection: "all",
-  state: null,
+  states: [],
+  providers: [],
 });
+
+/** 兼容旧版内存上下文中的单选 state 字段。 */
+export function normalizeFilters(value: Partial<Filters> & { state?: LiveState | "none" | null }) {
+  const base = clearFilters();
+  return {
+    ...base,
+    ...value,
+    states: value.states ?? (value.state ? [value.state] : []),
+    providers: value.providers ?? [],
+  } satisfies Filters as Filters;
+}
 
 export function foldText(value: string): string {
   return value.normalize("NFKC").trim().toLocaleLowerCase();
@@ -108,6 +123,16 @@ export function searchNavigation(input: SearchInput, filters: Filters): SearchOu
   }
 
   const hostFilterSet = filters.hosts.length > 0 ? new Set(filters.hosts) : null;
+  const liveStates = new Set(
+    filters.states.filter((state): state is LiveState => state !== "none"),
+  );
+  const wantNone = filters.states.includes("none");
+  const providerSet = filters.providers.length > 0 ? new Set(filters.providers) : null;
+  // 状态（不含「无 Agent」）或 Provider 条件会直接作用到会话上。
+  const agentFilter = liveStates.size > 0 || providerSet !== null;
+  const agentPasses = (agent: LiveAgent) =>
+    (liveStates.size === 0 || liveStates.has(agent.state)) &&
+    (!providerSet || providerSet.has(agent.provider ?? ""));
 
   // 保持浏览顺序
   const projectById = new Map<string, WorkbenchProject>(directory.projects.map((p) => [p.id, p]));
@@ -158,7 +183,7 @@ export function searchNavigation(input: SearchInput, filters: Filters): SearchOu
     if (workspaces.length === 0) {
       const missing = terms.filter((t) => !baseFields.some((f) => f.includes(t)));
       if (missing.length > 0) continue;
-      if (filters.state !== null) continue;
+      if (filters.states.length > 0 || providerSet) continue;
       matchedProjectIds.add(project.id);
       hits.push({ kind: "project", hostId, id: instance.projectId, projectKey: project.id });
       continue;
@@ -189,17 +214,13 @@ export function searchNavigation(input: SearchInput, filters: Filters): SearchOu
       }
 
       const key = workspaceKey(hostId, ws.id);
-      const showAgents = missing.length > 0 || (filters.state !== null && filters.state !== "none");
-      const shown =
-        filters.state === null
-          ? matchedAgents
-          : matchedAgents.filter((agent) => agent.state === filters.state);
-      if (
-        filters.state === "none" &&
-        (!isOnline || !readyHosts.has(hostId) || wsAgents.length || missing.length)
-      )
-        continue;
-      if (showAgents && !shown.length) continue;
+      const showAgents = missing.length > 0 || agentFilter;
+      const shown = agentFilter ? matchedAgents.filter(agentPasses) : matchedAgents;
+      const noneMatch =
+        wantNone && isOnline && readyHosts.has(hostId) && !wsAgents.length && !missing.length;
+      if (wantNone || agentFilter) {
+        if (!(noneMatch || (agentFilter && shown.length > 0))) continue;
+      } else if (showAgents && !shown.length) continue;
 
       // 父节点用于恢复原来的目录路径，不重复计入命中数量。
       const siblings = visibleWorkspaces.get(project.id) ?? [];
@@ -207,11 +228,11 @@ export function searchNavigation(input: SearchInput, filters: Filters): SearchOu
       visibleWorkspaces.set(project.id, siblings);
       visibleAgents.set(key, shown);
       matchedProjectIds.add(project.id);
-      if (showAgents) {
+      if (showAgents && shown.length) {
         revealAgents.add(key);
         for (const agent of shown)
           hits.push({ kind: "agent", hostId, id: agent.id, projectKey: project.id });
-      } else if (terms.length || filters.state === "none") {
+      } else if (terms.length || wantNone) {
         hits.push({ kind: "workspace", hostId, id: ws.id, projectKey: project.id });
       } else if (siblings.length === 1) {
         hits.push({ kind: "project", hostId, id: instance.projectId, projectKey: project.id });

@@ -59,9 +59,23 @@ describe("navigation local search", () => {
     ]);
 
     // 点击状态直接返回会话
-    const running = searchNavigation(input, { ...clearFilters(), state: "running" });
+    const running = searchNavigation(input, { ...clearFilters(), states: ["running"] });
     expect(running.hits).toHaveLength(3);
     expect(running.hits.every((h) => h.kind === "agent")).toBe(true);
+
+    // 状态多选取并集，Provider 只保留对应会话，「无 Agent」可与状态组合
+    const multi = searchNavigation(input, { ...clearFilters(), states: ["running", "permission"] });
+    expect(multi.hits).toHaveLength(4);
+    const codex = searchNavigation(input, { ...clearFilters(), providers: ["codex"] });
+    expect(codex.hits).toEqual([
+      { kind: "agent", hostId: "b", id: "1", projectKey: JSON.stringify(["b", "p"]) },
+    ]);
+    const none = searchNavigation(input, { ...clearFilters(), states: ["none"] });
+    expect(none.hits.every((hit) => hit.kind === "workspace")).toBe(true);
+    const mixed = searchNavigation(input, { ...clearFilters(), states: ["none", "error"] });
+    expect(mixed.hits.map((hit) => hit.kind).sort()).toEqual(
+      [...none.hits.map((hit) => hit.kind), "agent"].sort(),
+    );
 
     // 多 Host 取并集 + 分组交集
     const groupMulti = searchNavigation(input, {
@@ -81,7 +95,7 @@ it("excludes stale agent counts until the host directory is ready", () => {
   const input = buildSearchInput();
   const result = searchNavigation(
     { ...input, readyHosts: new Set(["a", "c", "d"]) },
-    { ...clearFilters(), state: "running" },
+    { ...clearFilters(), states: ["running"] },
   );
   expect(result.counts.running).toBe(2);
   expect(result.hits.some((hit) => hit.hostId === "b")).toBe(false);

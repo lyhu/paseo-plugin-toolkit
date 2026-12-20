@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Platform,
   Pressable,
@@ -8,42 +9,60 @@ import {
   type ViewStyle,
 } from "react-native";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { Icon, ProviderIcon, Shortcut } from "@getpaseo/plugin/client/ui";
 import { tr } from "../i18n";
 import type { Mode } from "./navigation";
 import type { Filters } from "./navigation-search";
 import type { LiveState } from "./agent-state";
+import type { NavigationOptions, SortKey } from "./navigation-sort";
+import {
+  NavigationDropdown,
+  type DropdownAnchor,
+  type DropdownSection,
+} from "./navigation-dropdown";
+
+/** 聚焦侧栏搜索框的插件动作 id（默认快捷键 Mod+Shift+S，可在 Paseo 设置 → 快捷键中修改）。 */
+export const FOCUS_SEARCH_ACTION = "focus-search";
 
 export interface NavigationControlsProps {
   theme: PluginSurfaceProps["theme"];
   totalProjects: number;
   resultCount?: number;
   syncing: boolean;
-  mode: Mode;
   filters: Filters;
+  options: NavigationOptions;
   counts: Record<LiveState, number>;
   hosts: ReadonlyArray<{ id: string; label: string; online: boolean }>;
   groups: ReadonlyArray<{ id: string; label: string }>;
-  filterOpen: boolean;
-  compactWidth: boolean;
+  providers: readonly string[];
   hasActiveTarget: boolean;
+  allCollapsed: boolean;
   searchInputRef?: React.RefObject<TextInput | null>;
   onResetAll(): void;
   onLocateActive(): void;
-  onSelectMode(mode: Mode): void;
   onChangeFilters(next: Filters): void;
   onClearFiltersKeepMode(): void;
-  onToggleFilterOpen(): void;
+  onChangeOptions(next: NavigationOptions): void;
+  onToggleAll(): void;
 }
 
-const MODES: ReadonlyArray<{ id: Mode; label: string }> = [
+export const MODES: ReadonlyArray<{ id: Mode; label: string }> = [
   { id: "project", label: "项目" },
   { id: "host", label: "Host" },
   { id: "name", label: "名称" },
   { id: "group", label: "分组" },
 ];
 
-const PRIMARY_STATES = ["permission", "running", "error"] as const;
+/** 筛选菜单中的状态顺序。 */
+const FILTER_STATES: readonly LiveState[] = [
+  "permission",
+  "running",
+  "error",
+  "starting",
+  "finished",
+  "idle",
+];
+
 export const stateLabels: Record<LiveState, string> = {
   permission: "待确认",
   running: "运行中",
@@ -185,65 +204,53 @@ export function StateMark({
   );
 }
 
-/** 筛选面板里的选项片：统一高度、圆角、边框与选中态。 */
-function FilterChip({
-  palette,
-  colors,
-  selected,
-  label,
-  children,
-  onPress,
-}: {
-  palette: Palette;
-  colors: PluginSurfaceProps["theme"]["colors"];
-  selected: boolean;
-  label?: string;
-  children?: React.ReactNode;
-  onPress(): void;
-}) {
-  return (
-    <NavButton
-      palette={palette}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      style={{
-        minHeight: navMetrics.height.chip + 2,
-        paddingHorizontal: navMetrics.space.sm + 2,
-        borderRadius: navMetrics.radius.pill,
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        borderWidth: 1,
-        borderColor: selected ? palette.blue + "66" : colors.border,
-        backgroundColor: selected ? palette.selected : colors.surface0,
-      }}
-    >
-      {children ?? (
-        <Text
-          numberOfLines={1}
-          style={{
-            color: selected ? palette.blue : colors.foreground,
-            fontSize: navMetrics.font.meta,
-            fontWeight: selected ? "600" : "400",
-          }}
-        >
-          {label}
-        </Text>
-      )}
-    </NavButton>
-  );
-}
-
 export function hasActiveFilters(filters: Filters): boolean {
   return Boolean(
     filters.text.trim() ||
     filters.hosts.length > 0 ||
     filters.groupId !== null ||
     filters.connection !== "all" ||
-    filters.state !== null,
+    filters.states.length > 0 ||
+    filters.providers.length > 0,
   );
+}
+
+/** Provider 标识的展示名：首字母大写，其余保持原样。 */
+export function providerLabel(provider: string) {
+  return provider ? provider[0]!.toUpperCase() + provider.slice(1) : provider;
+}
+
+function toggleIn<T>(list: readonly T[], value: T): T[] {
+  return list.includes(value) ? list.filter((entry) => entry !== value) : [...list, value];
+}
+
+const SORT_LABELS: Record<"workspace" | "session", Record<SortKey, string>> = {
+  workspace: {
+    "recent-desc": "最近活动（新→旧）",
+    "recent-asc": "最近活动（旧→新）",
+    "name-asc": "名称 A→Z",
+    "name-desc": "名称 Z→A",
+  },
+  session: {
+    "recent-desc": "最近输入（新→旧）",
+    "recent-asc": "最近输入（旧→新）",
+    "name-asc": "标题 A→Z",
+    "name-desc": "标题 Z→A",
+  },
+};
+
+function pressAnchor(event: unknown): DropdownAnchor {
+  const source = (event ?? {}) as {
+    nativeEvent?: { pageX?: number; pageY?: number };
+    pageX?: number;
+    pageY?: number;
+    clientX?: number;
+    clientY?: number;
+  };
+  const pointer = source.nativeEvent ?? source;
+  const x = Number(pointer.pageX ?? source.clientX ?? 0) || 0;
+  const y = Number(pointer.pageY ?? source.clientY ?? 0) || 0;
+  return x || y ? { x, y } : { x: 320, y: 96 };
 }
 
 export function NavigationControls({
@@ -251,40 +258,206 @@ export function NavigationControls({
   totalProjects,
   resultCount,
   syncing,
-  mode,
   filters,
+  options,
   counts,
   hosts,
   groups,
-  filterOpen,
-  compactWidth,
+  providers,
   hasActiveTarget,
+  allCollapsed,
   searchInputRef,
   onResetAll,
   onLocateActive,
-  onSelectMode,
   onChangeFilters,
   onClearFiltersKeepMode,
-  onToggleFilterOpen,
+  onChangeOptions,
+  onToggleAll,
 }: NavigationControlsProps) {
   const colors = theme.colors;
   const palette = navigationPalette(colors.surface0);
+  const [menu, setMenu] = useState<{ kind: "filter" | "sort"; anchor: DropdownAnchor } | null>(
+    null,
+  );
+  const [focused, setFocused] = useState(false);
 
   const filtered = hasActiveFilters(filters);
+  const structural = hasActiveFilters({ ...filters, text: "" });
   const conditions = [
+    ...filters.states.map((state) => (state === "none" ? tr("无 Agent") : tr(stateLabels[state]))),
+    ...filters.providers.map(providerLabel),
     ...hosts.filter((h) => filters.hosts.includes(h.id)).map((h) => h.label),
     groups.find((g) => g.id === filters.groupId)?.label,
     filters.connection !== "all" && tr(filters.connection === "online" ? "仅在线" : "仅离线"),
-    filters.state && (filters.state === "none" ? tr("无 Agent") : tr(stateLabels[filters.state])),
   ]
     .filter(Boolean)
     .join(" · ");
-  const visibleStates = PRIMARY_STATES.filter(
-    (state) => filterOpen || counts[state] > 0 || state === filters.state,
-  );
   const allLabel = syncing
     ? tr("已发现 {0} 项目 · 同步中", { "0": totalProjects })
     : tr("全部项目 {0}", { "0": totalProjects });
+
+  const filterSections: DropdownSection[] = [
+    {
+      key: "state",
+      title: tr("状态"),
+      items: [
+        ...FILTER_STATES.map((state) => ({
+          key: state,
+          label: tr(stateLabels[state]),
+          meta: counts[state] || undefined,
+          selected: filters.states.includes(state),
+          icon: <StateMark state={state} color={stateColor(state, palette, colors)} />,
+          onPress: () => onChangeFilters({ ...filters, states: toggleIn(filters.states, state) }),
+        })),
+        {
+          key: "none",
+          label: tr("无 Agent"),
+          selected: filters.states.includes("none"),
+          onPress: () =>
+            onChangeFilters({ ...filters, states: toggleIn(filters.states, "none" as const) }),
+        },
+      ],
+    },
+    ...(providers.length
+      ? [
+          {
+            key: "provider",
+            title: "Provider",
+            items: providers.map((provider) => ({
+              key: provider,
+              label: providerLabel(provider),
+              selected: filters.providers.includes(provider),
+              icon: <ProviderIcon provider={provider} size={14} color={colors.foregroundMuted} />,
+              onPress: () =>
+                onChangeFilters({ ...filters, providers: toggleIn(filters.providers, provider) }),
+            })),
+          },
+        ]
+      : []),
+    ...(hosts.length
+      ? [
+          {
+            key: "host",
+            title: "Host",
+            items: hosts.map((host) => ({
+              key: host.id,
+              label: host.label + (host.online ? "" : ` (${tr("离线")})`),
+              selected: filters.hosts.includes(host.id),
+              onPress: () =>
+                onChangeFilters({ ...filters, hosts: toggleIn(filters.hosts, host.id) }),
+            })),
+          },
+        ]
+      : []),
+    ...(groups.length
+      ? [
+          {
+            key: "group",
+            title: tr("分组"),
+            items: groups.map((group) => ({
+              key: group.id,
+              label: group.label,
+              selected: filters.groupId === group.id,
+              onPress: () =>
+                onChangeFilters({
+                  ...filters,
+                  groupId: filters.groupId === group.id ? null : group.id,
+                }),
+            })),
+          },
+        ]
+      : []),
+    {
+      key: "connection",
+      title: tr("在线"),
+      items: (["all", "online", "offline"] as const).map((connection) => ({
+        key: connection,
+        label: tr(
+          connection === "all" ? "全部连接" : connection === "online" ? "仅在线" : "仅离线",
+        ),
+        selected: filters.connection === connection,
+        onPress: () => onChangeFilters({ ...filters, connection }),
+      })),
+    },
+  ];
+
+  const sortSection = (scope: "workspace" | "session"): DropdownSection => ({
+    key: scope,
+    title: tr(scope === "workspace" ? "工作区排序" : "会话排序"),
+    items: (Object.keys(SORT_LABELS[scope]) as SortKey[]).map((key) => ({
+      key,
+      label: tr(SORT_LABELS[scope][key]),
+      selected: (scope === "workspace" ? options.workspaceSort : options.sessionSort) === key,
+      onPress: () =>
+        onChangeOptions(
+          scope === "workspace"
+            ? { ...options, workspaceSort: key }
+            : { ...options, sessionSort: key },
+        ),
+    })),
+  });
+  const sortSections: DropdownSection[] = [
+    {
+      key: "mode",
+      title: tr("浏览方式"),
+      items: MODES.map((entry) => ({
+        key: entry.id,
+        label: tr(entry.label),
+        selected: options.mode === entry.id,
+        onPress: () => onChangeOptions({ ...options, mode: entry.id }),
+      })),
+    },
+    sortSection("workspace"),
+    sortSection("session"),
+    {
+      key: "archived",
+      items: [
+        {
+          key: "include-archived",
+          label: tr("搜索包含已归档"),
+          selected: options.includeArchived,
+          onPress: () => onChangeOptions({ ...options, includeArchived: !options.includeArchived }),
+        },
+      ],
+    },
+  ];
+
+  const iconButton = (
+    label: string,
+    icon: string,
+    onPress: (event: unknown) => void,
+    extra?: { active?: boolean; dot?: boolean; expanded?: boolean },
+  ) => (
+    <NavButton
+      palette={palette}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={extra?.expanded === undefined ? undefined : { expanded: extra.expanded }}
+      onPress={onPress}
+      style={{
+        width: navMetrics.height.action,
+        height: navMetrics.height.action - 2,
+        justifyContent: "center",
+        alignItems: "center",
+        backgroundColor: extra?.active ? palette.selected : "transparent",
+      }}
+    >
+      <Icon name={icon} size={15} color={extra?.active ? palette.blue : colors.foregroundMuted} />
+      {extra?.dot ? (
+        <View
+          style={{
+            position: "absolute",
+            top: 4,
+            right: 4,
+            width: 6,
+            height: 6,
+            borderRadius: 3,
+            backgroundColor: palette.blue,
+          }}
+        />
+      ) : null}
+    </NavButton>
+  );
 
   return (
     <View style={{ gap: navMetrics.space.sm }}>
@@ -358,19 +531,19 @@ export function NavigationControls({
         </NavButton>
       </View>
 
-      {/* 搜索框 + 筛选 */}
+      {/* 搜索栏：输入框 + 快捷键提示 + 全部折叠 / 筛选 / 排序与视图 */}
       <View
         style={{
-          height: navMetrics.height.control + 2,
+          height: navMetrics.height.control + 4,
           flexDirection: "row",
           alignItems: "center",
-          gap: navMetrics.space.sm,
+          gap: navMetrics.space.xs,
           backgroundColor: colors.surface1,
           borderWidth: 1,
-          borderColor: filterOpen ? palette.blue + "66" : colors.border,
-          borderRadius: navMetrics.radius.box,
-          paddingLeft: 10,
-          paddingRight: 3,
+          borderColor: focused ? palette.blue + "99" : colors.border,
+          borderRadius: navMetrics.radius.pill + 6,
+          paddingLeft: 12,
+          paddingRight: 4,
         }}
       >
         <Icon name="Search" size={15} color={colors.foregroundMuted} />
@@ -379,6 +552,8 @@ export function NavigationControls({
           accessibilityLabel={tr("搜索项目、工作区或会话")}
           value={filters.text}
           onChangeText={(text) => onChangeFilters({ ...filters, text })}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           placeholder={tr("搜索项目、Host、分支或会话")}
           placeholderTextColor={colors.foregroundMuted}
           style={{
@@ -389,267 +564,32 @@ export function NavigationControls({
             fontSize: navMetrics.font.body,
           }}
         />
-        <NavButton
-          palette={palette}
-          accessibilityRole="button"
-          accessibilityLabel={tr("筛选")}
-          accessibilityState={{ expanded: filterOpen, selected: filterOpen }}
-          onPress={onToggleFilterOpen}
-          style={{
-            width: navMetrics.height.action,
-            height: navMetrics.height.action - 2,
-            justifyContent: "center",
-            alignItems: "center",
-            backgroundColor: filterOpen ? palette.selected : colors.surface2,
-          }}
-        >
-          <Icon
-            name="SlidersHorizontal"
-            color={filterOpen ? palette.blue : colors.foregroundMuted}
-            size={14}
-          />
-        </NavButton>
+        {!filters.text && !focused ? <Shortcut action={FOCUS_SEARCH_ACTION} /> : null}
+        <View
+          style={{ width: 1, height: 16, backgroundColor: colors.border, marginHorizontal: 2 }}
+        />
+        {iconButton(
+          tr(allCollapsed ? "全部展开" : "全部折叠"),
+          allCollapsed ? "ChevronsUpDown" : "ChevronsDownUp",
+          onToggleAll,
+        )}
+        {iconButton(
+          tr("筛选"),
+          "Filter",
+          (event) => setMenu({ kind: "filter", anchor: pressAnchor(event) }),
+          {
+            active: menu?.kind === "filter",
+            dot: structural,
+            expanded: menu?.kind === "filter",
+          },
+        )}
+        {iconButton(
+          tr("排序与视图"),
+          "ArrowUpDown",
+          (event) => setMenu({ kind: "sort", anchor: pressAnchor(event) }),
+          { active: menu?.kind === "sort", expanded: menu?.kind === "sort" },
+        )}
       </View>
-
-      {/* 四种浏览方式 */}
-      {compactWidth ? (
-        <NavButton
-          palette={palette}
-          accessibilityRole="button"
-          accessibilityLabel={tr("切换浏览方式")}
-          onPress={() => {
-            const index = MODES.findIndex((m) => m.id === mode);
-            onSelectMode(MODES[(index + 1) % MODES.length]!.id);
-          }}
-          style={{
-            minHeight: navMetrics.height.control,
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            paddingHorizontal: 10,
-            borderWidth: 1,
-            borderColor: colors.border,
-            backgroundColor: colors.surface1,
-          }}
-        >
-          <Text style={{ color: colors.foreground, fontSize: navMetrics.font.meta }}>
-            {tr("浏览方式")}：{tr(MODES.find((m) => m.id === mode)?.label ?? "项目")}
-          </Text>
-          <Icon name="ChevronsUpDown" size={12} color={colors.foregroundMuted} />
-        </NavButton>
-      ) : (
-        <View
-          style={{
-            flexDirection: "row",
-            borderBottomWidth: 1,
-            borderBottomColor: colors.border,
-          }}
-        >
-          {MODES.map((entry) => {
-            const selected = mode === entry.id;
-            return (
-              <NavButton
-                palette={palette}
-                key={entry.id}
-                accessibilityRole="button"
-                accessibilityLabel={tr(entry.label)}
-                accessibilityState={{ selected }}
-                hoverColor={palette.hover}
-                onPress={() => onSelectMode(entry.id)}
-                style={{
-                  flex: 1,
-                  alignItems: "flex-start",
-                  paddingLeft: navMetrics.space.sm,
-                  paddingTop: 7,
-                  marginBottom: -1,
-                  borderBottomLeftRadius: 0,
-                  borderBottomRightRadius: 0,
-                }}
-              >
-                <View>
-                  <Text
-                    style={{
-                      color: selected ? colors.foreground : colors.foregroundMuted,
-                      fontSize: navMetrics.font.body,
-                      fontWeight: selected ? "600" : "400",
-                    }}
-                  >
-                    {tr(entry.label)}
-                  </Text>
-                  <View
-                    style={{
-                      marginTop: 7,
-                      height: 2,
-                      borderRadius: 1,
-                      backgroundColor: selected ? palette.blue : "transparent",
-                    }}
-                  />
-                </View>
-              </NavButton>
-            );
-          })}
-        </View>
-      )}
-
-      {/* 实时状态筛选：待确认 / 运行中 / 异常 */}
-      {visibleStates.length > 0 && (
-        <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
-          {visibleStates.map((state) => {
-            const selected = filters.state === state;
-            const color = selected || counts[state] ? palette[state] : colors.foregroundMuted;
-            const label = tr(stateLabels[state]) + " " + counts[state];
-            return (
-              <NavButton
-                palette={palette}
-                key={state}
-                hoverColor={palette[state] + (selected ? "38" : "16")}
-                accessibilityRole="button"
-                accessibilityLabel={label}
-                accessibilityState={{ selected }}
-                onPress={() => onChangeFilters({ ...filters, state: selected ? null : state })}
-                style={{
-                  paddingHorizontal: 10,
-                  minHeight: navMetrics.height.chip,
-                  flexDirection: "row",
-                  justifyContent: "center",
-                  alignItems: "center",
-                  gap: 5,
-                  borderRadius: navMetrics.radius.pill,
-                  backgroundColor: selected ? color + "26" : colors.surface1,
-                  borderWidth: 1,
-                  borderColor: selected ? color + "99" : "transparent",
-                }}
-              >
-                <StateMark
-                  state={state}
-                  color={color}
-                  label={tr(stateLabels[state])}
-                  weight="500"
-                />
-                <Text style={{ color, fontWeight: "600", fontSize: navMetrics.font.meta }}>
-                  {counts[state]}
-                </Text>
-              </NavButton>
-            );
-          })}
-        </View>
-      )}
-
-      {/* 筛选面板 */}
-      {filterOpen ? (
-        <View
-          style={{
-            padding: navMetrics.space.sm,
-            borderRadius: navMetrics.radius.box,
-            borderWidth: 1,
-            borderColor: colors.border,
-            backgroundColor: colors.surface1,
-            gap: navMetrics.space.sm,
-          }}
-        >
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-            <FilterChip
-              palette={palette}
-              colors={colors}
-              label={tr("无 Agent")}
-              selected={filters.state === "none"}
-              onPress={() =>
-                onChangeFilters({
-                  ...filters,
-                  state: filters.state === "none" ? null : "none",
-                })
-              }
-            />
-            {(["idle", "starting", "finished"] as const).map((state) => {
-              const selected = filters.state === state;
-              return (
-                <FilterChip
-                  key={state}
-                  palette={palette}
-                  colors={colors}
-                  label={tr(stateLabels[state])}
-                  selected={selected}
-                  onPress={() => onChangeFilters({ ...filters, state: selected ? null : state })}
-                >
-                  <StateMark
-                    state={state}
-                    color={selected ? palette.blue : colors.foreground}
-                    label={tr(stateLabels[state])}
-                    weight={selected ? "600" : "400"}
-                  />
-                </FilterChip>
-              );
-            })}
-          </View>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-            {(["all", "online", "offline"] as const).map((conn) => (
-              <FilterChip
-                key={conn}
-                palette={palette}
-                colors={colors}
-                label={tr(conn === "all" ? "全部连接" : conn === "online" ? "仅在线" : "仅离线")}
-                selected={filters.connection === conn}
-                onPress={() => onChangeFilters({ ...filters, connection: conn })}
-              />
-            ))}
-          </View>
-
-          {hosts.length > 0 ? (
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-              {hosts.map((host) => {
-                const selected = filters.hosts.includes(host.id);
-                return (
-                  <FilterChip
-                    key={host.id}
-                    palette={palette}
-                    colors={colors}
-                    label={host.label}
-                    selected={selected}
-                    onPress={() => {
-                      const nextHosts = selected
-                        ? filters.hosts.filter((id) => id !== host.id)
-                        : [...filters.hosts, host.id];
-                      onChangeFilters({ ...filters, hosts: nextHosts });
-                    }}
-                  >
-                    <Text
-                      numberOfLines={1}
-                      style={{
-                        color: selected ? palette.blue : colors.foreground,
-                        fontSize: navMetrics.font.meta,
-                        fontWeight: selected ? "600" : "400",
-                      }}
-                    >
-                      {host.label}
-                      {host.online ? "" : ` (${tr("离线")})`}
-                    </Text>
-                  </FilterChip>
-                );
-              })}
-            </View>
-          ) : null}
-
-          {groups.length > 0 ? (
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-              {groups.map((group) => {
-                const selected = filters.groupId === group.id;
-                return (
-                  <FilterChip
-                    key={group.id}
-                    palette={palette}
-                    colors={colors}
-                    label={group.label}
-                    selected={selected}
-                    onPress={() =>
-                      onChangeFilters({ ...filters, groupId: selected ? null : group.id })
-                    }
-                  />
-                );
-              })}
-            </View>
-          ) : null}
-        </View>
-      ) : null}
 
       {/* 已选条件清除条 */}
       {filtered ? (
@@ -689,6 +629,60 @@ export function NavigationControls({
           </NavButton>
         </View>
       ) : null}
+
+      <NavigationDropdown
+        anchor={menu?.kind === "filter" ? menu.anchor : null}
+        title={tr("筛选")}
+        theme={theme}
+        sections={filterSections}
+        onClose={() => setMenu(null)}
+        footer={
+          <Pressable
+            accessibilityRole="menuitem"
+            accessibilityLabel={tr("清除筛选")}
+            accessibilityState={{ disabled: !structural }}
+            disabled={!structural}
+            onPress={() => onChangeFilters({ ...clearStructural(filters) })}
+            style={{
+              minHeight: 30,
+              justifyContent: "center",
+              paddingHorizontal: 8,
+              opacity: structural ? 1 : 0.45,
+            }}
+          >
+            <Text style={{ color: palette.blue, fontSize: 13 }}>{tr("清除筛选")}</Text>
+          </Pressable>
+        }
+      />
+      <NavigationDropdown
+        anchor={menu?.kind === "sort" ? menu.anchor : null}
+        title={tr("排序与视图")}
+        theme={theme}
+        sections={sortSections}
+        onClose={() => setMenu(null)}
+      />
     </View>
   );
+}
+
+/** 清除筛选条件但保留搜索文字。 */
+function clearStructural(filters: Filters): Filters {
+  return {
+    ...filters,
+    hosts: [],
+    groupId: null,
+    connection: "all",
+    states: [],
+    providers: [],
+  };
+}
+
+function stateColor(
+  state: LiveState,
+  palette: Palette,
+  colors: PluginSurfaceProps["theme"]["colors"],
+) {
+  if (state === "permission" || state === "running" || state === "error") return palette[state];
+  if (state === "finished") return colors.statusSuccess ?? palette.blue;
+  return colors.foregroundMuted;
 }

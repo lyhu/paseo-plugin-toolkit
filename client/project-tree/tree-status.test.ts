@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" }, View: () => null }));
 
-const { sortSessions, topLiveState } = await import("./tree-status");
+const { topLiveState } = await import("./tree-status");
+const { sortSessions, sortWorkspaces } = await import("./navigation-sort");
 const { createLiveAgentTracker } = await import("./agent-state");
 
 describe("tree-status", () => {
@@ -14,6 +15,22 @@ describe("tree-status", () => {
       { id: "d", activityAt: "2026-02-01T00:00:00Z" },
     ]);
     expect(sorted.map((item) => item.id)).toEqual(["d", "a", "b", "c"]);
+  });
+
+  it("会话与工作区支持最近活动正/倒序与名称排序，并保持稳定", () => {
+    const sessions = [
+      { id: "1", title: "beta", activityAt: "2026-01-02T00:00:00Z" },
+      { id: "2", title: "Alpha 10", activityAt: "2026-01-01T00:00:00Z" },
+      { id: "3", title: "alpha 9" },
+    ];
+    expect(sortSessions(sessions, "recent-asc").map((s) => s.id)).toEqual(["3", "2", "1"]);
+    expect(sortSessions(sessions, "name-asc").map((s) => s.id)).toEqual(["3", "2", "1"]);
+    expect(sortSessions(sessions, "name-desc").map((s) => s.id)).toEqual(["1", "2", "3"]);
+    const ws = (name: string, lastActivityAt?: string) =>
+      ({ serverId: "h", projectId: "p", id: name, name, cwd: "/", lastActivityAt }) as const;
+    const list = [ws("b"), ws("a", "2026-01-01T00:00:00Z"), ws("c")];
+    expect(sortWorkspaces(list).map((w) => w.name)).toEqual(["a", "b", "c"]);
+    expect(sortWorkspaces(list, "name-desc").map((w) => w.name)).toEqual(["c", "b", "a"]);
   });
 
   it("取最高优先级状态：待确认 > 异常 > 运行中 > 启动中 > 已完成 > 空闲", () => {

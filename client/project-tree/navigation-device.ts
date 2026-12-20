@@ -1,6 +1,12 @@
 import { readDevicePreference, writeDevicePreference } from "./device";
 import type { Mode } from "./navigation";
 import type { Filters } from "./navigation-search";
+import {
+  defaultNavigationOptions,
+  SORT_KEYS,
+  type NavigationOptions,
+  type SortKey,
+} from "./navigation-sort";
 
 /** 折叠偏好的存储范围：各浏览方式独立保存，工作区折叠状态与浏览方式无关。 */
 export type CollapsedScope = Mode | "expanded-pins" | "collapsed-workspaces";
@@ -76,6 +82,46 @@ export function writeNavigationCollapsed(
     );
   } catch {
     /* 读取/写入失败时保留内存状态 */
+  }
+}
+
+export function navigationOptionsKey(configurationHost: string): string {
+  return JSON.stringify([configurationHost, "sidebar-v2", "options"]);
+}
+
+const MODES = new Set<Mode>(["project", "host", "name", "group"]);
+
+/** 读取本设备的排序与视图选项；字段缺失或无效时回退默认值。 */
+export function readNavigationOptions(configurationHost: string): NavigationOptions {
+  const fallback = defaultNavigationOptions();
+  try {
+    const raw = readDevicePreference(navigationOptionsKey(configurationHost));
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<Record<keyof NavigationOptions, unknown>>;
+    const sort = (value: unknown, base: SortKey) =>
+      SORT_KEYS.includes(value as SortKey) ? (value as SortKey) : base;
+    return {
+      mode: MODES.has(parsed.mode as Mode) ? (parsed.mode as Mode) : fallback.mode,
+      workspaceSort: sort(parsed.workspaceSort, fallback.workspaceSort),
+      sessionSort: sort(parsed.sessionSort, fallback.sessionSort),
+      includeArchived:
+        typeof parsed.includeArchived === "boolean"
+          ? parsed.includeArchived
+          : fallback.includeArchived,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function writeNavigationOptions(
+  configurationHost: string,
+  options: NavigationOptions,
+): void {
+  try {
+    writeDevicePreference(navigationOptionsKey(configurationHost), JSON.stringify(options));
+  } catch {
+    /* 设备存储不可用时保留内存状态 */
   }
 }
 

@@ -18,21 +18,6 @@ export function topLiveState(agents: Iterable<Pick<LiveAgent, "state">>): LiveSt
   return LIVE_STATE_ORDER.find((state) => states.has(state));
 }
 
-/**
- * 会话按最近一次用户输入时间倒序排列；时间相同或缺失时按 id 保持稳定，
- * 避免运行中的会话因输出刷新而上下跳动。
- */
-export function sortSessions<T extends Pick<LiveAgent, "id" | "activityAt">>(
-  agents: readonly T[],
-): T[] {
-  return [...agents].sort((a, b) => {
-    const left = a.activityAt ? Date.parse(a.activityAt) || 0 : 0;
-    const right = b.activityAt ? Date.parse(b.activityAt) || 0 : 0;
-    if (left !== right) return right - left;
-    return a.id.localeCompare(b.id);
-  });
-}
-
 const SPINNER_SIZE = 12;
 
 /** 运行中的蓝色转圈动画：Web 用 SVG + CSS 动画（尊重减少动态效果偏好），原生用 Animated。 */

@@ -21,11 +21,13 @@ const mocks = vi.hoisted(() => ({
   createTerminal: vi.fn(async () => ({ id: "t-1" })),
   workspaceRef: vi.fn(),
   writeDevicePreference: vi.fn(),
+  actionHandlers: new Map<string, () => void>(),
 }));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const React = await import("react");
   return {
     Icon: () => null,
+    Shortcut: () => null,
     copyText: mocks.copyText,
     useToast: () => mocks.toast,
     ProviderIcon: ({ provider }: any) =>
@@ -114,6 +116,9 @@ vi.mock("@getpaseo/plugin/client", () => ({
   useWorkspaces: () => [aWsRef, bWsRef],
   useAgents: () => [miniAgentRef],
   useTerminals: () => [],
+  useActionHandler: (action: string, handler: () => void) => {
+    mocks.actionHandlers.set(action, handler);
+  },
   getPaseoClient: (hostId: string) => ({
     workspaces: {
       ref: (id: string) => {
@@ -267,6 +272,12 @@ describe("NavigationView", () => {
         input.dispatchEvent(new Event("input", { bubbles: true }));
       });
     };
+    /** 浏览方式移入「排序与视图」下拉菜单：打开菜单、选择后关闭。 */
+    const selectMode = async (label: string) => {
+      await clickButton("排序与视图");
+      await clickButton(label);
+      await clickButton("关闭菜单");
+    };
     const dispose = async () => {
       await act(async () => root.unmount());
       container.remove();
@@ -279,6 +290,7 @@ describe("NavigationView", () => {
       hover,
       navigation,
       search,
+      selectMode,
       dispose,
       client,
       model,
@@ -311,7 +323,9 @@ describe("NavigationView", () => {
     ).not.toBeNull();
     expect(button("接口文档 · 空闲")?.querySelector("[data-provider-icon]")).toBeNull();
     // 运行中的会话用蓝色转圈动画，且不拦截点击。
-    const spinners = container.querySelectorAll<SVGSVGElement>("svg[data-toolkit-running-dot]");
+    const spinners = [
+      ...container.querySelectorAll<SVGSVGElement>("svg[data-toolkit-running-dot]"),
+    ].filter((svg) => !svg.closest('[data-testid="nav-live-strip"]'));
     expect(spinners).toHaveLength(3);
     for (const spinner of spinners) {
       expect(spinner.closest("button")?.getAttribute("aria-label")).toMatch(
@@ -375,14 +389,14 @@ describe("NavigationView", () => {
   });
 
   it("四种视图共享置顶顺序，搜索去重并保留原位置", async () => {
-    const { container, clickButton, search, dispose, navigation } = await renderView([
+    const { container, clickButton, selectMode, search, dispose, navigation } = await renderView([
       '["b","w1"]',
       '["a","w1"]',
       '["a","w2"]',
     ]);
     const section = () => container.querySelector('[data-testid="nav-branch-pinned"]');
     for (const mode of ["项目", "Host", "名称", "分组"]) {
-      await clickButton(mode);
+      await selectMode(mode);
       const text = section()!.textContent!;
       expect(text).toMatch(/release[\s\S]*api\/main[\s\S]*web\/main/);
       expect(
@@ -419,29 +433,30 @@ describe("NavigationView", () => {
   });
 
   it("keeps matching ancestors in every mode and restores collapsed branches after search", async () => {
-    const { container, clickButton, search, dispose } = await renderView();
+    const { container, clickButton, selectMode, search, dispose } = await renderView();
+    const tree = () => byTestId(container, "nav-branch-" + projectKey)?.textContent ?? "";
     const branch = (name: string) =>
       container
         .querySelector(`button[aria-label="${name}"]`)
         ?.closest('[data-testid^="nav-branch-"]');
     await clickButton("tom-product");
-    expect(container.textContent).not.toContain("release");
+    expect(tree()).not.toContain("release");
     await search("验证发布包");
     expect(branch("tom-product")?.textContent).toContain("release");
     expect(branch("tom-product")?.textContent).toContain("验证发布包");
     expect(container.textContent).not.toContain("构建前端");
     await search("");
-    expect(container.textContent).not.toContain("release");
+    expect(tree()).not.toContain("release");
     await search("web/main");
     expect(branch("tom-product")?.textContent).toContain("web/main");
     expect(container.textContent).not.toContain("api/main");
-    await clickButton("Host");
+    await selectMode("Host");
     expect(branch("170")?.textContent).toContain("tom-product");
     expect(branch("170")?.textContent).toContain("web/main");
     expect(branch("mini")).toBeUndefined();
-    await clickButton("名称");
+    await selectMode("名称");
     expect(branch("tom-product")?.textContent).toContain("web/main");
-    await clickButton("分组");
+    await selectMode("分组");
     expect(branch("产品开发")?.textContent).toContain("web/main");
     expect(branch("产品开发")?.textContent).not.toContain("tom-product");
     expect(branch("维护")?.textContent).toContain("tom-product");
@@ -646,14 +661,14 @@ describe("NavigationView", () => {
   });
 
   it("offers group and workspace actions from right-click", async () => {
-    const { button, clickButton, rightClick, dispose } = await renderView();
-    await clickButton("分组");
+    const { button, clickButton, selectMode, rightClick, dispose } = await renderView();
+    await selectMode("分组");
     await rightClick("产品开发");
     expect(button("重命名分组")).not.toBeNull();
     expect(button("删除分组")).not.toBeNull();
     await clickButton("关闭导航操作菜单");
 
-    await clickButton("项目");
+    await selectMode("项目");
     await rightClick("main (api/main) · 170");
     expect(button("置顶工作区")).not.toBeNull();
     expect(button("重命名 workspace")).not.toBeNull();
@@ -662,15 +677,73 @@ describe("NavigationView", () => {
   });
 
   it("空项目占位行支持右键打开项目快捷菜单，但不提供置顶", async () => {
-    const { button, clickButton, rightClick, dispose } = await renderView();
+    const { button, clickButton, selectMode, rightClick, dispose } = await renderView();
     const emptyLabel = "blank · mini · 暂无工作区";
     await rightClick(emptyLabel);
     expect(button("置顶项目")).toBeNull();
     expect(button("重命名项目")).not.toBeNull();
     expect(button("移除项目")).not.toBeNull();
     await clickButton("关闭导航操作菜单");
-    await clickButton("Host");
+    await selectMode("Host");
     expect(button(emptyLabel)).not.toBeNull();
+    await dispose();
+  });
+  it("搜索栏下方的实时状态条列出需要关注的会话，点按打开并在树中定位", async () => {
+    const { container, button, clickButton, search, navigation, dispose } = await renderView();
+    const strip = () => byTestId(container, "nav-live-strip");
+    expect(strip()?.textContent).toContain("构建前端");
+    expect(strip()?.textContent).toContain("侧栏回归");
+    expect(strip()?.textContent).not.toContain("接口文档");
+    await clickButton("展开/折叠：release");
+    expect(button("验证发布包 · 运行中")).toBeNull();
+    await clickButton("验证发布包 · 运行中 · release");
+    expect(navigation.openAgent).toHaveBeenCalledWith(miniAgentRef);
+    expect(button("验证发布包 · 运行中")).not.toBeNull();
+    // 搜索或筛选时让位给结果列表。
+    await search("release");
+    expect(strip()).toBeUndefined();
+    await dispose();
+  });
+
+  it("全部折叠 / 全部展开作用于所有分区与已置顶区域", async () => {
+    const { button, clickButton, dispose } = await renderView(['["b","w1"]']);
+    await clickButton("全部折叠");
+    expect(button("tom-product")?.getAttribute("aria-expanded")).toBe("false");
+    expect(button("已置顶")?.getAttribute("aria-expanded")).toBe("false");
+    expect(button("验证发布包 · 运行中")).toBeNull();
+    await clickButton("全部展开");
+    expect(button("tom-product")?.getAttribute("aria-expanded")).toBe("true");
+    expect(button("已置顶")?.getAttribute("aria-expanded")).toBe("true");
+    expect(button("全部折叠")).not.toBeNull();
+    await dispose();
+  });
+
+  it("筛选菜单按状态多选，排序菜单可按名称排序工作区", async () => {
+    mocks.writeDevicePreference.mockClear();
+    const { container, clickButton, dispose } = await renderView();
+    const tree = () => byTestId(container, "nav-branch-" + projectKey)?.textContent ?? "";
+    await clickButton("筛选");
+    await clickButton("异常");
+    await clickButton("关闭菜单");
+    expect(container.textContent).toContain("侧栏回归");
+    expect(container.textContent).not.toContain("构建前端");
+    await clickButton("清除");
+    await clickButton("排序与视图");
+    await clickButton("名称 Z→A");
+    expect(tree()).toMatch(/release[\s\S]*api\/main/);
+    await clickButton("名称 A→Z");
+    expect(tree()).toMatch(/api\/main[\s\S]*release/);
+    expect(mocks.writeDevicePreference).toHaveBeenCalledWith(
+      JSON.stringify(["a", "sidebar-v2", "options"]),
+      expect.stringContaining('"workspaceSort":"name-asc"'),
+    );
+    await dispose();
+  });
+
+  it("快捷键动作「聚焦侧栏搜索」把焦点移到搜索框", async () => {
+    const { container, dispose } = await renderView();
+    await act(async () => mocks.actionHandlers.get("focus-search")?.());
+    expect(document.activeElement).toBe(container.querySelector("input"));
     await dispose();
   });
 });
