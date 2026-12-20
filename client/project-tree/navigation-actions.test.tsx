@@ -409,23 +409,33 @@ describe("NavigationActionMenu", () => {
     expect(failed.onClose).not.toHaveBeenCalled();
   });
 
-  it("runs workspace + menu items and keeps the menu open on failure", async () => {
+  it("工作区菜单顶部是新建项，并用分隔线与工作区操作隔开；失败时菜单保持打开", async () => {
     const createAgent = vi.fn();
     const createTerminal = vi.fn(async () => {
       throw new Error("offline");
     });
     const target: NavigationMenuTarget = {
-      kind: "create",
-      name: "release",
-      enabled: true,
-      anchor: { x: 1, y: 1 },
-      items: [
+      ...workspaceTarget,
+      cwd: "/a/release",
+      createItems: [
         { label: "新建 Agent 会话", icon: "MessageSquarePlus", run: createAgent },
         { label: "新建终端", icon: "SquareTerminal", run: createTerminal },
       ],
     };
     const view = renderMenu(target);
-    expect(view.container.querySelector('[aria-label="新建：release"]')).not.toBeNull();
+    const order = [...document.body.querySelectorAll('[role="menuitem"], [role="separator"]')].map(
+      (node) => node.getAttribute("aria-label") ?? "---",
+    );
+    expect(order).toEqual([
+      "新建 Agent 会话",
+      "新建终端",
+      "---",
+      "置顶工作区",
+      "重命名 workspace",
+      "复制路径",
+      "---",
+      "归档 workspace",
+    ]);
     await view.click("新建 Agent 会话");
     expect(createAgent).toHaveBeenCalledTimes(1);
     expect(view.onClose).toHaveBeenCalledTimes(1);
@@ -435,6 +445,12 @@ describe("NavigationActionMenu", () => {
     expect(failed.onClose).not.toHaveBeenCalled();
     const offline = renderMenu({ ...target, enabled: false });
     expect(offline.button("新建终端")?.disabled).toBe(true);
+  });
+
+  it("没有新建项时工作区菜单不在顶部画分隔线", () => {
+    renderMenu(workspaceTarget);
+    const first = document.body.querySelector('[role="menuitem"], [role="separator"]');
+    expect(first?.getAttribute("aria-label")).toBe("置顶工作区");
   });
 
   it("disables editing while a session is busy", () => {

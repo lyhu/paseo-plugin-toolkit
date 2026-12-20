@@ -489,7 +489,6 @@ describe("NavigationView", () => {
     expect(navigation.openAgent).toHaveBeenCalledTimes(1);
     expect(navigation.openAgent.mock.calls[0]![0]).toBe(miniAgentRef);
     expect(button("backup · lab")?.disabled).toBe(true);
-    expect(button("新建：backup")?.disabled).toBe(true);
     await dispose();
   });
 
@@ -599,11 +598,12 @@ describe("NavigationView", () => {
     mocks.copyText.mockClear();
     const { container, button, hover, clickButton, model, navigation, dispose } =
       await renderView();
-    expect(button("新建：release")).not.toBeNull();
+    // 工作区行不再有「+」，新建项移入「…」菜单。
+    expect(button("新建：release")).toBeNull();
     expect(button("置顶工作区")).toBeNull();
     expect(button("更多：main")).toBeNull();
     await hover("release · mini");
-    expect(button("新建：release")).not.toBeNull();
+    expect(button("更多：release")).not.toBeNull();
     await hover("release · mini", false);
     await hover("main (api/main) · 170");
     await clickButton("置顶工作区");
@@ -625,18 +625,22 @@ describe("NavigationView", () => {
     await dispose();
   });
 
-  it("工作区「+」菜单可新建 Agent 会话与终端", async () => {
+  it("工作区「…」菜单顶部可新建 Agent 会话与终端", async () => {
     mocks.createTerminal.mockClear();
     mocks.workspaceRef.mockClear();
-    const { button, clickButton, navigation, dispose } = await renderView();
-    await clickButton("新建：release");
+    const { button, clickButton, hover, navigation, dispose } = await renderView();
+    const openMore = async () => {
+      await hover("release · mini");
+      await clickButton("更多：release");
+    };
+    await openMore();
     expect(button("新建 Agent 会话")).not.toBeNull();
     expect(button("新建终端")).not.toBeNull();
     await clickButton("新建 Agent 会话");
     // 目标工作区未激活时先打开它，激活后再触发原生新建 Agent 快捷键。
     expect(navigation.openWorkspace).toHaveBeenCalledWith(bWsRef);
     expect(button("新建 Agent 会话")).toBeNull();
-    await clickButton("新建：release");
+    await openMore();
     await act(async () => {
       button("新建终端")!.click();
       await Promise.resolve();

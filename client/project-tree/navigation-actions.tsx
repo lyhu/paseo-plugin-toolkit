@@ -51,6 +51,8 @@ export type NavigationMenuTarget =
       cwd?: string;
       enabled: boolean;
       anchor: NavigationMenuAnchor;
+      /** 菜单顶部的新建项（新建 Agent 会话、新建终端等），由侧栏按平台与能力生成。 */
+      createItems?: ReadonlyArray<{ label: string; icon: string; run(): void | Promise<void> }>;
     }
   | {
       kind: "session";
@@ -62,14 +64,6 @@ export type NavigationMenuTarget =
       enabled: boolean;
       busy: boolean;
       anchor: NavigationMenuAnchor;
-    }
-  | {
-      /** 工作区行尾「+」快捷菜单：项由侧栏按平台与能力生成。 */
-      kind: "create";
-      name: string;
-      enabled: boolean;
-      anchor: NavigationMenuAnchor;
-      items: ReadonlyArray<{ label: string; icon: string; run(): void | Promise<void> }>;
     };
 
 type Step =
@@ -405,7 +399,10 @@ export function NavigationActionMenu({
     return (
       <View key={labelText}>
         {options.separatorBefore ? (
-          <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 4 }} />
+          <View
+            role="separator"
+            style={{ height: 1, backgroundColor: colors.border, marginVertical: 4 }}
+          />
         ) : null}
         <Pressable
           accessibilityRole="menuitem"
@@ -605,6 +602,9 @@ export function NavigationActionMenu({
           </>
         ) : target.kind === "workspace" ? (
           <>
+            {target.createItems?.map((item) =>
+              menuItem(item.label, item.icon, () => void runCreate(item.run)),
+            )}
             {menuItem(
               pinned ? "取消置顶工作区" : "置顶工作区",
               "Pin",
@@ -612,7 +612,10 @@ export function NavigationActionMenu({
                 setPinned(key, !pinned);
                 close();
               },
-              { disabled: pending || !model.editable },
+              {
+                disabled: pending || !model.editable,
+                separatorBefore: Boolean(target.createItems?.length),
+              },
             )}
             {menuItem("重命名 workspace", "Pencil", openRename)}
             {target.cwd
@@ -626,12 +629,6 @@ export function NavigationActionMenu({
                 setStep("archive-workspace");
               },
               { separatorBefore: true },
-            )}
-          </>
-        ) : target.kind === "create" ? (
-          <>
-            {target.items.map((item) =>
-              menuItem(item.label, item.icon, () => void runCreate(item.run)),
             )}
           </>
         ) : (
@@ -717,9 +714,7 @@ export function NavigationActionMenu({
                 ? "分组操作"
                 : target.kind === "workspace"
                   ? "工作区操作"
-                  : target.kind === "create"
-                    ? "新建"
-                    : "会话操作",
+                  : "会话操作",
           )}：${label}`}
           style={{
             position: "absolute",

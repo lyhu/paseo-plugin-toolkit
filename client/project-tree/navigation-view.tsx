@@ -228,7 +228,6 @@ function WorkspaceLine({
   onTogglePin,
   onArchive,
   onOpenMenu,
-  onOpenCreate,
   children,
 }: {
   name: string;
@@ -242,7 +241,6 @@ function WorkspaceLine({
   onTogglePin?: () => void;
   onArchive: (anchor: NavigationMenuAnchor) => void;
   onOpenMenu: (anchor: NavigationMenuAnchor) => void;
-  onOpenCreate: (anchor: NavigationMenuAnchor) => void;
   children: React.ReactNode;
 }) {
   const row = useRowActivity();
@@ -322,16 +320,6 @@ function WorkspaceLine({
           <Icon name="MoreHorizontal" size={15} color={muted} />
         </NavButton>
       )}
-      <NavButton
-        palette={palette}
-        accessibilityRole="button"
-        accessibilityLabel={tr("新建：{0}", { "0": name })}
-        disabled={!enabled}
-        onPress={(event) => onOpenCreate(pointerAnchor(event))}
-        style={{ ...rowActionStyle, opacity: enabled ? 1 : 0.4 }}
-      >
-        <Icon name="Plus" size={15} color={muted} />
-      </NavButton>
     </View>
   );
 }
@@ -1103,17 +1091,9 @@ export function NavigationView({
     setLocateKey(JSON.stringify([branch.key, wsKey]));
   };
 
-  const workspaceCreateTarget = (
-    ws: CatalogWorkspace,
-    ref: WorkspaceRef | undefined,
-    enabled: boolean,
-    anchor: NavigationMenuAnchor,
-  ): NavigationMenuTarget => ({
-    kind: "create",
-    name: ws.name,
-    enabled: enabled && Boolean(ref),
-    anchor,
-    items: !ref
+  /** 工作区「…」/ 右键菜单顶部的新建项，与下方的工作区操作用分隔线隔开。 */
+  const workspaceCreateItems = (ref: WorkspaceRef | undefined) =>
+    !ref
       ? []
       : creator.canCreateAgent
         ? [
@@ -1124,8 +1104,7 @@ export function NavigationView({
             },
             { label: "新建终端", icon: "SquareTerminal", run: () => creator.createTerminal(ref) },
           ]
-        : [{ label: "打开工作区", icon: "FolderOpen", run: () => navigation.openWorkspace(ref) }],
-  });
+        : [{ label: "打开工作区", icon: "FolderOpen", run: () => navigation.openWorkspace(ref) }];
 
   const renderSession = (
     agent: LiveAgent,
@@ -1228,6 +1207,7 @@ export function NavigationView({
       cwd: ws.cwd,
       enabled,
       anchor: { x: 0, y: 0 },
+      createItems: workspaceCreateItems(ref),
     };
     const rowKey = JSON.stringify([options.foldKey, wsKey]);
     const isCollapsed = sessions.length > 0 && workspaceCollapsed(wsKey);
@@ -1266,7 +1246,6 @@ export function NavigationView({
             setActionMenu({ ...workspaceTarget, anchor, confirmArchive: true })
           }
           onOpenMenu={(anchor) => setActionMenu({ ...workspaceTarget, anchor })}
-          onOpenCreate={(anchor) => setActionMenu(workspaceCreateTarget(ws, ref, enabled, anchor))}
           palette={palette}
         >
           {sessions.length > 0 ? (
