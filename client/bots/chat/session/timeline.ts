@@ -1,6 +1,6 @@
 import type { PaseoAgent, PaseoApi } from "../../paseo";
 import { mergeEntries } from "../stream/model";
-import { dropTimeline, recallTimeline, rememberTimeline, type TimelineCursor } from "../timeline-cache";
+import { dropTimeline, recallTimeline, rememberTimeline } from "../timeline-cache";
 
 type AgentHandle = ReturnType<PaseoApi["agents"]["ref"]>;
 type TimelinePage = Awaited<ReturnType<AgentHandle["timeline"]["refetch"]>>;
@@ -13,11 +13,20 @@ const TIMELINE_PAGE_SIZE = 40;
 /** A chat's whole timeline, oldest first, page by page (a transcript needs all of it). */
 export async function fullTimeline(api: PaseoApi, agentId: string): Promise<ChatEntry[]> {
   const handle = api.agents.ref(agentId);
-  let page = await handle.timeline.refetch({ direction: "tail", projection: "projected", limit: 200 });
+  let page = await handle.timeline.refetch({
+    direction: "tail",
+    projection: "projected",
+    limit: 200,
+  });
   if (page.error) throw new Error(page.error);
   let entries = page.entries;
   for (let pages = 0; pages < 100 && page.hasOlder && page.startCursor; pages++) {
-    page = await handle.timeline.refetch({ direction: "before", cursor: page.startCursor, projection: "projected", limit: 200 });
+    page = await handle.timeline.refetch({
+      direction: "before",
+      cursor: page.startCursor,
+      projection: "projected",
+      limit: 200,
+    });
     if (page.error) throw new Error(page.error);
     if (page.entries.length === 0) break;
     entries = mergeEntries(entries, page.entries);
@@ -40,7 +49,15 @@ export interface TimelineWindow {
 }
 
 export function emptyWindow(): TimelineWindow {
-  return { entries: [], agent: null, loading: false, error: null, hasOlder: false, loadingOlder: false, retrying: false };
+  return {
+    entries: [],
+    agent: null,
+    loading: false,
+    error: null,
+    hasOlder: false,
+    loadingOlder: false,
+    retrying: false,
+  };
 }
 
 export interface ChatTimelineOptions {
@@ -170,7 +187,12 @@ export class ChatTimeline {
       this.emit();
     }
     void this.handle.timeline
-      .refetch({ direction: "before", cursor: before, projection: "projected", limit: TIMELINE_PAGE_SIZE })
+      .refetch({
+        direction: "before",
+        cursor: before,
+        projection: "projected",
+        limit: TIMELINE_PAGE_SIZE,
+      })
       .then((page) => {
         if (this.disposed) return;
         if (this.endCursor?.epoch !== before.epoch) {
@@ -179,7 +201,12 @@ export class ChatTimeline {
           return;
         }
         if (page.error) throw new Error(page.error);
-        if (page.staleCursor || page.reset || page.gap || (page.startCursor && page.startCursor.epoch !== before.epoch)) {
+        if (
+          page.staleCursor ||
+          page.reset ||
+          page.gap ||
+          (page.startCursor && page.startCursor.epoch !== before.epoch)
+        ) {
           this.loadingOlder = false;
           this.emit();
           void this.sync("tail");
@@ -251,31 +278,58 @@ export class ChatTimeline {
   // on daemons that don't support whole-turn pagination yet.
   private async restoreWindow(tail: TimelinePage): Promise<TimelinePage> {
     let result = tail;
-    const oldest = this.startCursor && this.startCursor.epoch === tail.startCursor?.epoch ? this.startCursor.seq : null;
+    const oldest =
+      this.startCursor && this.startCursor.epoch === tail.startCursor?.epoch
+        ? this.startCursor.seq
+        : null;
     const count = Math.max(this.entries.length, tail.entries.length);
     while (!this.disposed && result.startCursor && result.entries.length > 0) {
       const first = result.entries[0]!;
       const covered = oldest !== null ? first.seqStart <= oldest : result.entries.length >= count;
       if (covered) {
-        const boundary = oldest !== null
-          ? result.entries.findLastIndex((entry) => entry.seqStart <= oldest)
-          : result.entries.length - count;
-        const prompt = result.entries.findLastIndex((entry, index) => index <= boundary && entry.item.type === "user_message");
+        const boundary =
+          oldest !== null
+            ? result.entries.findLastIndex((entry) => entry.seqStart <= oldest)
+            : result.entries.length - count;
+        const prompt = result.entries.findLastIndex(
+          (entry, index) => index <= boundary && entry.item.type === "user_message",
+        );
         if (prompt >= 0) {
-          result = { ...result, entries: result.entries.slice(prompt), startCursor: { ...result.startCursor, seq: result.entries[prompt]!.seqStart }, hasOlder: result.hasOlder || prompt > 0 };
+          result = {
+            ...result,
+            entries: result.entries.slice(prompt),
+            startCursor: { ...result.startCursor, seq: result.entries[prompt]!.seqStart },
+            hasOlder: result.hasOlder || prompt > 0,
+          };
           break;
         }
       }
       if (!result.hasOlder) break;
       const before = result.startCursor;
-      const older = await this.handle.timeline.refetch({ direction: "before", cursor: before, projection: "projected", limit: TIMELINE_PAGE_SIZE });
+      const older = await this.handle.timeline.refetch({
+        direction: "before",
+        cursor: before,
+        projection: "projected",
+        limit: TIMELINE_PAGE_SIZE,
+      });
       if (older.error) throw new Error(older.error);
-      if (older.reset || older.staleCursor || older.gap || older.startCursor?.epoch !== before.epoch) {
+      if (
+        older.reset ||
+        older.staleCursor ||
+        older.gap ||
+        older.startCursor?.epoch !== before.epoch
+      ) {
         throw new Error("Chat history changed while refreshing. Retry to load it again.");
       }
       if (!older.entries.length) break;
-      if (!older.startCursor || older.startCursor.seq >= before.seq) throw new Error("Chat history did not advance while refreshing.");
-      result = { ...result, entries: mergeEntries(result.entries, older.entries), startCursor: older.startCursor, hasOlder: older.hasOlder };
+      if (!older.startCursor || older.startCursor.seq >= before.seq)
+        throw new Error("Chat history did not advance while refreshing.");
+      result = {
+        ...result,
+        entries: mergeEntries(result.entries, older.entries),
+        startCursor: older.startCursor,
+        hasOlder: older.hasOlder,
+      };
     }
     return result;
   }
@@ -289,8 +343,11 @@ export class ChatTimeline {
     try {
       let recoveryError: string | null = null;
       if (this.restoreCards && mode === "tail") {
-        try { await this.restore(); }
-        catch (error) { recoveryError = `Could not restore saved cards: ${message(error)}`; }
+        try {
+          await this.restore();
+        } catch (error) {
+          recoveryError = `Could not restore saved cards: ${message(error)}`;
+        }
         if (this.disposed) return;
       }
       let replace = mode === "tail" || this.endCursor === null;
@@ -317,17 +374,31 @@ export class ChatTimeline {
 
       for (let pages = 0; pages < 25 && !this.disposed; pages++) {
         let page = replace
-          ? await this.handle.timeline.refetch({ direction: "tail", projection: "projected", limit: TIMELINE_PAGE_SIZE })
-          : await this.handle.timeline.refetch({ direction: "after", cursor: this.endCursor!, projection: "projected", limit: TIMELINE_PAGE_SIZE });
+          ? await this.handle.timeline.refetch({
+              direction: "tail",
+              projection: "projected",
+              limit: TIMELINE_PAGE_SIZE,
+            })
+          : await this.handle.timeline.refetch({
+              direction: "after",
+              cursor: this.endCursor!,
+              projection: "projected",
+              limit: TIMELINE_PAGE_SIZE,
+            });
         if (this.disposed) return;
         if (page.error) throw new Error(page.error);
         // The warm window is still current when the fresh tail begins where it
         // ends: merging it in needs no rebuilding, and no extra page reads.
-        const joinsWarm = replace
-          && snapshotEpoch !== null && page.epoch === snapshotEpoch
-          && !page.reset && !page.staleCursor && !page.gap
-          && this.startCursor !== null && page.endCursor !== null
-          && page.endCursor.seq + 1 >= this.startCursor.seq;
+        const joinsWarm =
+          replace &&
+          snapshotEpoch !== null &&
+          page.epoch === snapshotEpoch &&
+          !page.reset &&
+          !page.staleCursor &&
+          !page.gap &&
+          this.startCursor !== null &&
+          page.endCursor !== null &&
+          page.endCursor.seq + 1 >= this.startCursor.seq;
         if (joinsWarm) {
           this.hasOlder = this.hasOlder || page.hasOlder;
           commit(page, true);

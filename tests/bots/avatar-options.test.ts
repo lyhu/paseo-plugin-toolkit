@@ -10,7 +10,9 @@ describe("avatar styles", () => {
     expect(avatarStyle(legacy.avatar.style)).toBe("pixel");
     expect(avatarStyle("unknown-future-style")).toBe("pixel");
     for (const { value } of AVATAR_STYLE_OPTIONS) {
-      const parsed = botSettings.schema.parse({ bots: [{ ...legacy, avatar: { ...legacy.avatar, style: value } }] });
+      const parsed = botSettings.schema.parse({
+        bots: [{ ...legacy, avatar: { ...legacy.avatar, style: value } }],
+      });
       expect(parsed.bots[0]!.avatar.style).toBe(value);
     }
   });
@@ -21,7 +23,11 @@ describe("avatar styles", () => {
       expect(smoothAvatar("inbox", style)).toEqual(first);
       expect(smoothAvatar("research", style)).not.toEqual(first);
       expect(smoothAvatar("inbox", style, 3)).not.toEqual(smoothAvatar("inbox", style, 4));
-      const identities = new Set(Array.from({ length: 50 }, (_, index) => JSON.stringify(smoothAvatar(String(index), style))));
+      const identities = new Set(
+        Array.from({ length: 50 }, (_, index) =>
+          JSON.stringify(smoothAvatar(String(index), style)),
+        ),
+      );
       expect(identities.size).toBeGreaterThan(40);
     }
     expect(smoothAvatar("inbox", "modern")).not.toEqual(smoothAvatar("inbox", "orbital"));
@@ -33,7 +39,11 @@ describe("avatar styles", () => {
         const light = smoothAvatar(String(seed), style, seed % PALETTE_COUNT);
         const dark = smoothAvatar(String(seed), style, seed % PALETTE_COUNT, true);
         expect(luminance(dark.background)).toBeLessThan(0.5);
-        expect(dark.layers).toEqual(light.layers.map((layer) => layer.color === light.background ? { ...layer, color: dark.background } : layer));
+        expect(dark.layers).toEqual(
+          light.layers.map((layer) =>
+            layer.color === light.background ? { ...layer, color: dark.background } : layer,
+          ),
+        );
         for (const layer of dark.layers) {
           expect(layer.x).toBeGreaterThanOrEqual(0);
           expect(layer.y).toBeGreaterThanOrEqual(0);
@@ -46,8 +56,12 @@ describe("avatar styles", () => {
   });
 
   it("normalizes out-of-range palette indexes without losing the avatar", () => {
-    expect(smoothAvatar("bot", "modern", -1)).toEqual(smoothAvatar("bot", "modern", PALETTE_COUNT - 1));
-    expect(smoothAvatar("bot", "orbital", PALETTE_COUNT + 2)).toEqual(smoothAvatar("bot", "orbital", 2));
+    expect(smoothAvatar("bot", "modern", -1)).toEqual(
+      smoothAvatar("bot", "modern", PALETTE_COUNT - 1),
+    );
+    expect(smoothAvatar("bot", "orbital", PALETTE_COUNT + 2)).toEqual(
+      smoothAvatar("bot", "orbital", 2),
+    );
     expect(smoothAvatar("bot", "modern", NaN)).toEqual(smoothAvatar("bot", "modern"));
   });
 });

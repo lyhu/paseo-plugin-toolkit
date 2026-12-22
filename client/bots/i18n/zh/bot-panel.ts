@@ -41,15 +41,18 @@ export const botPanel: Record<string, string> = {
   Tokens: "Token",
   Cost: "费用",
   "summary setup prompt preview tokens": "摘要 设置 提示词 预览 token",
-  "description picture color face upload generate speech speak tts": "描述 图片 颜色 头像 上传 生成 语音 朗读 tts",
+  "description picture color face upload generate speech speak tts":
+    "描述 图片 颜色 头像 上传 生成 语音 朗读 tts",
   "system prompt soul behaviour behavior": "系统 提示词 常驻指令 行为",
   "skill github SKILL.md library": "技能 库 SKILL.md",
   "playbook process guidance triggers steps procedure": "操作手册 流程 指导 触发词 步骤",
   "memory notes remember undo journal log": "记忆 笔记 记住 撤销 日志",
   "schedule routine daily interval cron automation": "日程 例程 每天 间隔 cron 自动化",
-  "folder directory path mcp tools apps composio gmail slack grants library": "文件夹 目录 路径 mcp 工具 应用 composio gmail slack 授权 库",
+  "folder directory path mcp tools apps composio gmail slack grants library":
+    "文件夹 目录 路径 mcp 工具 应用 composio gmail slack 授权 库",
   "effort reasoning": "强度 推理",
-  "approval permissions ask auto bots contact delegate commands allowlist shell": "审批 权限 询问 自动 bot 联系 委派 命令 白名单 shell",
+  "approval permissions ask auto bots contact delegate commands allowlist shell":
+    "审批 权限 询问 自动 bot 联系 委派 命令 白名单 shell",
   "undo restore changes": "撤销 恢复 更改",
   usage: "用量",
   "Untitled bot": "未命名 Bot",
@@ -88,9 +91,11 @@ export const botPanel: Record<string, string> = {
   "Email Manager": "邮件管理员",
   "One line: what the bot does": "一句话：这个 Bot 做什么",
   "Describe what your bot does": "描述你的 Bot 做什么",
-  "Who the bot is. Shown in the bot list and given to the agent.": "这个 Bot 是谁。会显示在 Bot 列表中并交给 Agent。",
+  "Who the bot is. Shown in the bot list and given to the agent.":
+    "这个 Bot 是谁。会显示在 Bot 列表中并交给 Agent。",
   "At the {{max}} character limit": "已达到 {{max}} 字符上限",
-  "Triages my inbox every morning and drafts replies in my voice.": "每天早上整理我的收件箱，并用我的语气起草回复。",
+  "Triages my inbox every morning and drafts replies in my voice.":
+    "每天早上整理我的收件箱，并用我的语气起草回复。",
   Style: "风格",
   "New face": "新面孔",
   "Draws a different one": "换一个不同的面孔",
@@ -104,7 +109,8 @@ export const botPanel: Record<string, string> = {
   "Optional. Replaces the built-in avatar": "可选。会替换内置头像",
   Seed: "种子",
   "The same seed and style always draw the same avatar": "相同的种子和风格总是画出相同的头像",
-  "Replies are read with this computer's voices. Voices differ between devices; a missing one reads with the default.": "回复使用本机语音朗读。不同设备的语音不同；缺失的语音会用默认语音朗读。",
+  "Replies are read with this computer's voices. Voices differ between devices; a missing one reads with the default.":
+    "回复使用本机语音朗读。不同设备的语音不同；缺失的语音会用默认语音朗读。",
   "{{name}} isn't on this device": "{{name}} 不在本设备上",
   "Hear it": "试听",
   "Reads a sentence in this voice": "用这个语音朗读一句话",
@@ -114,82 +120,102 @@ export const botPanel: Record<string, string> = {
   "Reads each reply as it finishes, while its chat is open": "每条回复完成时，若其会话打开则朗读",
 
   // Agent: access
-  "Added on top of the MCP servers the provider already loads. Paseo's own tools are always included. Add and edit servers in Skills & Tools.": "在 Provider 已加载的 MCP 服务器之上追加。Paseo 自带的工具始终包含在内。请在“技能与工具”中添加和编辑服务器。",
+  "Added on top of the MCP servers the provider already loads. Paseo's own tools are always included. Add and edit servers in Skills & Tools.":
+    "在 Provider 已加载的 MCP 服务器之上追加。Paseo 自带的工具始终包含在内。请在“技能与工具”中添加和编辑服务器。",
   Shared: "共享",
   "Choose a folder": "选择一个文件夹",
   "Use an absolute path": "请使用绝对路径",
-  "Where the bot's chats run. The shared folder keeps every bot chat in one Bots workspace.": "Bot 会话运行的位置。共享文件夹会把每个 Bot 会话放在同一个 Bots 工作区。",
+  "Where the bot's chats run. The shared folder keeps every bot chat in one Bots workspace.":
+    "Bot 会话运行的位置。共享文件夹会把每个 Bot 会话放在同一个 Bots 工作区。",
   Folder: "文件夹",
   Path: "路径",
   "Empty uses the shared Bots folder": "留空则使用共享的 Bots 文件夹",
   "A folder on the bot's host": "Bot 所在主机上的文件夹",
   "Shared Bots folder": "共享的 Bots 文件夹",
-  "Tools from the bot's MCP servers it may use without asking, one \"server/tool\" per line. Only providers with exact tool grants (Claude, Codex, OpenCode) accept these.": "Bot 可无需询问即可使用的、来自其 MCP 服务器的工具，每行一个“服务器/工具”。仅支持精确工具授权的 Provider（Claude、Codex、OpenCode）接受这些配置。",
+  'Tools from the bot\'s MCP servers it may use without asking, one "server/tool" per line. Only providers with exact tool grants (Claude, Codex, OpenCode) accept these.':
+    "Bot 可无需询问即可使用的、来自其 MCP 服务器的工具，每行一个“服务器/工具”。仅支持精确工具授权的 Provider（Claude、Codex、OpenCode）接受这些配置。",
   "{{count}} valid": "{{count}} 个有效",
   "{{count}} ignored": "{{count}} 个已忽略",
   "OAuth approvals": "OAuth 审批",
-  "With this Paseo version, automatic approval of individual OAuth tools is available only with Claude. Other providers use their normal approval prompts.": "在此 Paseo 版本中，仅 Claude 支持对单个 OAuth 工具自动审批。其他 Provider 使用其常规审批提示。",
+  "With this Paseo version, automatic approval of individual OAuth tools is available only with Claude. Other providers use their normal approval prompts.":
+    "在此 Paseo 版本中，仅 Claude 支持对单个 OAuth 工具自动审批。其他 Provider 使用其常规审批提示。",
   "Always allowed tools": "始终允许的工具",
   "Checking...": "检查中...",
   "Couldn't read the host's settings": "无法读取主机设置",
   "Included in every chat": "包含在每个会话中",
   "Turned off": "已关闭",
-  "Other agents, workspaces, terminals, schedules and the browser": "其他 Agent、工作区、终端、日程和浏览器",
+  "Other agents, workspaces, terminals, schedules and the browser":
+    "其他 Agent、工作区、终端、日程和浏览器",
   "Off for {{provider}} on {{host}}": "在 {{host}} 上对 {{provider}} 关闭",
   "Off for every agent on {{host}}": "在 {{host}} 上对所有 Agent 关闭",
   "Paseo's MCP server is off on {{host}}": "Paseo 的 MCP 服务器在 {{host}} 上已关闭",
-  "Paseo gives every agent it starts its own tools, bots included. Changing this changes it for all agents on the host.": "Paseo 会为它启动的每个 Agent（包括 Bot）提供自带工具。修改此项会影响该主机上的所有 Agent。",
+  "Paseo gives every agent it starts its own tools, bots included. Changing this changes it for all agents on the host.":
+    "Paseo 会为它启动的每个 Agent（包括 Bot）提供自带工具。修改此项会影响该主机上的所有 Agent。",
   "Turning on...": "正在开启...",
   "Turn on": "开启",
 
   // Agent: model
   "Choose a provider": "选择 Provider",
-  "The provider and model each new chat and routine run starts with.": "每个新会话和例程运行所使用的 Provider 与模型。",
+  "The provider and model each new chat and routine run starts with.":
+    "每个新会话和例程运行所使用的 Provider 与模型。",
   "Choose a provider first": "请先选择 Provider",
   "Where it runs": "运行位置",
-  "The Paseo host the bot's chats start on, and an agent profile that fills in the settings above.": "Bot 会话启动所在的 Paseo 主机，以及一个用于填充上述设置的 Agent 配置。",
-  "{{host}} is offline, so its providers can't be listed": "{{host}} 已离线，因此无法列出其 Provider",
+  "The Paseo host the bot's chats start on, and an agent profile that fills in the settings above.":
+    "Bot 会话启动所在的 Paseo 主机，以及一个用于填充上述设置的 Agent 配置。",
+  "{{host}} is offline, so its providers can't be listed":
+    "{{host}} 已离线，因此无法列出其 Provider",
   "This host": "此主机",
   "Fills in provider, model, mode and thinking": "填充 Provider、模型、模式和思考设置",
 
   // Agent: permissions
   Approval: "审批",
-  "How much the bot may do before asking you. Also applies to its routines.": "Bot 在询问你之前可以执行多少操作。同样适用于其例程。",
+  "How much the bot may do before asking you. Also applies to its routines.":
+    "Bot 在询问你之前可以执行多少操作。同样适用于其例程。",
   "Pick a provider under Model to see its modes": "在“模型”下选择 Provider 以查看其模式",
   "Other bots": "其他 Bot",
-  "Whether this bot may ask other bots on this host for help. Each request starts a chat under the other bot, which works with its own settings.": "此 Bot 是否可以请求该主机上的其他 Bot 帮忙。每次请求都会在另一个 Bot 下开启一个会话，该会话使用它自己的设置。",
-  "You approve each request, when the mode asks before using tools": "当模式在使用工具前询问时，每次请求都由你批准",
+  "Whether this bot may ask other bots on this host for help. Each request starts a chat under the other bot, which works with its own settings.":
+    "此 Bot 是否可以请求该主机上的其他 Bot 帮忙。每次请求都会在另一个 Bot 下开启一个会话，该会话使用它自己的设置。",
+  "You approve each request, when the mode asks before using tools":
+    "当模式在使用工具前询问时，每次请求都由你批准",
   "Without asking you first": "无需先询问你",
   Never: "从不",
   Commands: "命令",
-  "Commands this bot runs without asking you: the exact command, in the exact folder. Add one with Always allow on the command's approval card.": "此 Bot 无需询问你即可运行的命令：完全相同的命令，在完全相同的文件夹中。可在命令的审批卡片上选择“始终允许”来添加。",
+  "Commands this bot runs without asking you: the exact command, in the exact folder. Add one with Always allow on the command's approval card.":
+    "此 Bot 无需询问你即可运行的命令：完全相同的命令，在完全相同的文件夹中。可在命令的审批卡片上选择“始终允许”来添加。",
   "{{count}} command": "{{count}} 条命令",
   "{{count}} commands": "{{count}} 条命令",
   "None yet": "暂无",
-  "None yet. Add one with Always allow on a command's approval card.": "暂无。可在命令的审批卡片上选择“始终允许”来添加。",
+  "None yet. Add one with Always allow on a command's approval card.":
+    "暂无。可在命令的审批卡片上选择“始终允许”来添加。",
 
   // Knowledge: soul
-  "{{what}} live on the host that stores this bot, so they only apply while the bot runs there.": "{{what}}存放在保存此 Bot 的主机上，因此仅在 Bot 于该主机运行时生效。",
+  "{{what}} live on the host that stores this bot, so they only apply while the bot runs there.":
+    "{{what}}存放在保存此 Bot 的主机上，因此仅在 Bot 于该主机运行时生效。",
   Instructions: "指令",
-  "Comes right after the bot's identity in the system prompt and outranks memory and skills.": "紧跟在系统提示词中的 Bot 身份之后，优先级高于记忆和技能。",
+  "Comes right after the bot's identity in the system prompt and outranks memory and skills.":
+    "紧跟在系统提示词中的 Bot 身份之后，优先级高于记忆和技能。",
   "How the bot behaves in every chat": "Bot 在每个会话中的行为方式",
   Size: "大小",
   "{{size}} of {{max}} KB": "{{size}} / {{max}} KB",
   Empty: "空",
   "Over the {{max}} KB limit": "超过 {{max}} KB 上限",
-  "You manage my email. Draft replies in my voice; never send without asking.": "你负责管理我的邮件。用我的语气起草回复；未经询问绝不发送。",
+  "You manage my email. Draft replies in my voice; never send without asking.":
+    "你负责管理我的邮件。用我的语气起草回复；未经询问绝不发送。",
   "{{size}} / {{max}} KB": "{{size}} / {{max}} KB",
 
   // Knowledge: skills
-  "Switched-on skills are listed in the bot's prompt and read when a task needs them. Add and edit skills in Skills & Tools.": "已启用的技能会列在 Bot 的提示词中，并在任务需要时读取。请在“技能与工具”中添加和编辑技能。",
+  "Switched-on skills are listed in the bot's prompt and read when a task needs them. Add and edit skills in Skills & Tools.":
+    "已启用的技能会列在 Bot 的提示词中，并在任务需要时读取。请在“技能与工具”中添加和编辑技能。",
 
   // Knowledge: memory
   "Memory files": "记忆文件",
   "Could not load memory": "无法加载记忆",
   Files: "文件",
-  "The bot updates these itself as it learns; edit them to correct or add facts. MEMORY.md is loaded into every chat, topic files are read on demand.": "Bot 会随着学习自行更新这些文件；你可以编辑它们来纠正或补充事实。MEMORY.md 会加载到每个会话中，主题文件按需读取。",
+  "The bot updates these itself as it learns; edit them to correct or add facts. MEMORY.md is loaded into every chat, topic files are read on demand.":
+    "Bot 会随着学习自行更新这些文件；你可以编辑它们来纠正或补充事实。MEMORY.md 会加载到每个会话中，主题文件按需读取。",
   "{{lines}} lines · {{size}} KB": "{{lines}} 行 · {{size}} KB",
-  "{{injected}} of {{max}} lines · {{size}} of {{maxSize}} KB loaded into every chat": "已加载到每个会话：{{injected}} / {{max}} 行 · {{size}} / {{maxSize}} KB",
+  "{{injected}} of {{max}} lines · {{size}} of {{maxSize}} KB loaded into every chat":
+    "已加载到每个会话：{{injected}} / {{max}} 行 · {{size}} / {{maxSize}} KB",
   "Over the budget, so the end is left out": "超出预算，因此末尾被截断",
   "{{count}} change, with undo": "{{count}} 处更改，可撤销",
   "{{count}} changes, with undo": "{{count}} 处更改，可撤销",
@@ -197,13 +223,15 @@ export const botPanel: Record<string, string> = {
   "{{count}} day": "{{count}} 天",
   "{{count}} days": "{{count}} 天",
   "No entries yet": "暂无条目",
-  "Use up to 252 letters, numbers, spaces, dots and dashes": "最多使用 252 个字母、数字、空格、点和短横线",
+  "Use up to 252 letters, numbers, spaces, dots and dashes":
+    "最多使用 252 个字母、数字、空格、点和短横线",
   "Letters, numbers, spaces, dots and dashes": "字母、数字、空格、点和短横线",
   Create: "创建",
   "Discard changes": "放弃更改",
   "Discard your changes to {{label}}?": "放弃对 {{label}} 的更改？",
   "Delete topic file": "删除主题文件",
-  "Delete {{label}}? You can restore it from Memory → Changes.": "删除 {{label}}？你可以从“记忆 → 更改”中恢复它。",
+  "Delete {{label}}? You can restore it from Memory → Changes.":
+    "删除 {{label}}？你可以从“记忆 → 更改”中恢复它。",
   "Could not read memory": "无法读取记忆",
   "{{label}} contents": "{{label}} 内容",
   "- Prefers short replies\n- Works Mon-Fri, CET": "- 偏好简短回复\n- 周一至周五工作，CET",
@@ -211,7 +239,8 @@ export const botPanel: Record<string, string> = {
   // Knowledge: playbooks
   "Delete playbook": "删除操作手册",
   'Delete "{{name}}"? This cannot be undone.': "删除“{{name}}”？此操作无法撤销。",
-  "Steps for a kind of job. A chat gets a playbook when its first message mentions one of the playbook's trigger words, up to three at a time.": "针对某类工作的步骤。当会话的第一条消息提到操作手册的某个触发词时，该会话会获得一个操作手册，最多同时三个。",
+  "Steps for a kind of job. A chat gets a playbook when its first message mentions one of the playbook's trigger words, up to three at a time.":
+    "针对某类工作的步骤。当会话的第一条消息提到操作手册的某个触发词时，该会话会获得一个操作手册，最多同时三个。",
   "No playbooks yet": "暂无操作手册",
   "Untitled playbook": "未命名操作手册",
   "When a chat mentions {{triggers}}": "当会话提及 {{triggers}} 时",
@@ -220,11 +249,14 @@ export const botPanel: Record<string, string> = {
   "Month-end close": "月末结账",
   "Comma-separated words or phrases": "用逗号分隔的词或短语",
   "month end, close the books": "月末, 结账",
-  "Markdown. The bot follows these when a chat matches.": "Markdown。当会话匹配时，Bot 会遵循这些步骤。",
-  "1. Export last month's transactions.\n2. Reconcile them against the bank statement.\n3. ...": "1. 导出上个月的交易。\n2. 将它们与银行对账单核对。\n3. ...",
+  "Markdown. The bot follows these when a chat matches.":
+    "Markdown。当会话匹配时，Bot 会遵循这些步骤。",
+  "1. Export last month's transactions.\n2. Reconcile them against the bank statement.\n3. ...":
+    "1. 导出上个月的交易。\n2. 将它们与银行对账单核对。\n3. ...",
 
   // Overview
-  "Starts a chat where the bot interviews you and proposes its own instructions and memory": "开启一个会话，Bot 会在其中采访你，并提出自己的指令和记忆",
+  "Starts a chat where the bot interviews you and proposes its own instructions and memory":
+    "开启一个会话，Bot 会在其中采访你，并提出自己的指令和记忆",
   "About this bot": "关于此 Bot",
   Summary: "摘要",
   "What it does, reaches and won't do": "它做什么、能接触到什么、不会做什么",
@@ -241,7 +273,8 @@ export const botPanel: Record<string, string> = {
   " (paused)": "（已暂停）",
   "Only when you message it": "仅在你给它发消息时",
   "Won't": "不会",
-  "Asks before running commands and tools it isn't allowed to use.": "在运行未获允许的命令和工具前会先询问。",
+  "Asks before running commands and tools it isn't allowed to use.":
+    "在运行未获允许的命令和工具前会先询问。",
   "Can't contact other bots.": "无法联系其他 Bot。",
   "Asks before contacting other bots.": "在联系其他 Bot 前会先询问。",
   "Has no connected apps.": "没有已连接的应用。",
@@ -250,7 +283,8 @@ export const botPanel: Record<string, string> = {
   "Sent with every new chat": "随每个新会话发送",
 
   // History
-  "Each burst of edits is kept so you can undo it. Restoring keeps the current version here too.": "每次编辑爆发都会被保留，以便撤销。恢复时也会把当前版本保留在这里。",
+  "Each burst of edits is kept so you can undo it. Restoring keeps the current version here too.":
+    "每次编辑爆发都会被保留，以便撤销。恢复时也会把当前版本保留在这里。",
   "No earlier versions yet": "暂无历史版本",
   "Version from {{time}}": "{{time}} 的版本",
   "Changed since: {{changes}}": "相比之前更改：{{changes}}",
@@ -276,7 +310,8 @@ export const botPanel: Record<string, string> = {
 
   // Usage
   "All chats": "所有会话",
-  "From each chat's latest turn as reported by the provider. Archived chats aren't counted.": "来自每个会话由 Provider 报告的最新一轮。已归档的会话不计入。",
+  "From each chat's latest turn as reported by the provider. Archived chats aren't counted.":
+    "来自每个会话由 Provider 报告的最新一轮。已归档的会话不计入。",
   "{{count}} open": "{{count}} 个进行中",
   "{{count}} working now": "{{count}} 个正在工作",
   "{{input}} in · {{output}} out": "{{input}} 输入 · {{output}} 输出",
@@ -286,12 +321,15 @@ export const botPanel: Record<string, string> = {
   "Couldn't undo: {{error}}": "无法撤销：{{error}}",
   "The file was deleted.": "文件已被删除。",
   "Too large to show.": "太大，无法显示。",
-  "The earlier version was too large to keep, so this can't be undone.": "较早的版本太大，未能保留，因此无法撤销。",
+  "The earlier version was too large to keep, so this can't be undone.":
+    "较早的版本太大，未能保留，因此无法撤销。",
   "Undoing...": "正在撤销...",
   Undo: "撤销",
   "Memory changes": "记忆更改",
-  "Every change to the memory files, by the bot or by you. Undo puts a file back the way it was before that change.": "Bot 或你对记忆文件所做的每次更改。撤销会把文件恢复为那次更改之前的样子。",
-  "After each finished turn the app adds a line: what the bot said and which tools it used. It isn't loaded into chats; the bot looks things up in it with search_chats.": "每一轮结束后，应用会添加一行：Bot 说了什么、用了哪些工具。它不会加载到会话中；Bot 通过 search_chats 在其中查找内容。",
+  "Every change to the memory files, by the bot or by you. Undo puts a file back the way it was before that change.":
+    "Bot 或你对记忆文件所做的每次更改。撤销会把文件恢复为那次更改之前的样子。",
+  "After each finished turn the app adds a line: what the bot said and which tools it used. It isn't loaded into chats; the bot looks things up in it with search_chats.":
+    "每一轮结束后，应用会添加一行：Bot 说了什么、用了哪些工具。它不会加载到会话中；Bot 通过 search_chats 在其中查找内容。",
   "{{count}} entry": "{{count}} 条记录",
   "{{count}} entries": "{{count}} 条记录",
   "Delete log": "删除日志",
@@ -311,70 +349,83 @@ export const botPanel: Record<string, string> = {
   "{{who}} added {{lines}} to {{target}}": "{{who}}向 {{target}} 添加了 {{lines}}",
   "{{who}} removed {{lines}} from {{target}}": "{{who}}从 {{target}} 中移除了 {{lines}}",
   "{{who}} rewrote {{lines}} in {{target}}": "{{who}}重写了 {{target}} 中的 {{lines}}",
-  'from chat "{{title}}"': '来自聊天 “{{title}}”',
+  'from chat "{{title}}"': "来自聊天 “{{title}}”",
   Today: "今天",
   Yesterday: "昨天",
 
   // 项目（跨主机项目关联、远程 Agent、项目动态）
-  "Projects": "项目",
+  Projects: "项目",
   "Projects belong to bots on this host": "项目只属于本机上的 Bot",
-  "Project links, remote agents and their memory are kept by the host the plugin runs on.": "项目关联、远程 Agent 及其记忆都保存在运行插件的主机上。",
+  "Project links, remote agents and their memory are kept by the host the plugin runs on.":
+    "项目关联、远程 Agent 及其记忆都保存在运行插件的主机上。",
   "Linked projects": "已关联项目",
-  "Copies of the bot's project on any Paseo host (dev, test, prod...). The bot starts agents in them, and what it learns about each copy goes into its memory.": "Bot 负责的项目在各 Paseo 主机上的副本（开发、测试、生产……）。Bot 在其中启动 Agent，并把对每个副本的了解写入记忆。",
+  "Copies of the bot's project on any Paseo host (dev, test, prod...). The bot starts agents in them, and what it learns about each copy goes into its memory.":
+    "Bot 负责的项目在各 Paseo 主机上的副本（开发、测试、生产……）。Bot 在其中启动 Agent，并把对每个副本的了解写入记忆。",
   "Find projects": "查找项目",
-  "No linked projects yet. Find projects, or ask the bot to link its project.": "还没有关联项目。点“查找项目”，或让 Bot 自己关联它的项目。",
+  "No linked projects yet. Find projects, or ask the bot to link its project.":
+    "还没有关联项目。点“查找项目”，或让 Bot 自己关联它的项目。",
   "Remote agents": "远程 Agent",
-  "Agents the bot started in its projects. Reports come back to the chat that started them.": "Bot 在其项目中启动的 Agent。进度汇报会回到发起它们的对话。",
+  "Agents the bot started in its projects. Reports come back to the chat that started them.":
+    "Bot 在其项目中启动的 Agent。进度汇报会回到发起它们的对话。",
   "No agents yet": "还没有 Agent",
   "Report could not reach the original chat": "报告未能送达原对话",
-  "Stop active agents or wait for them to finish before unlinking.": "请先停止运行中的 Agent，或等它们完成后再取消关联。",
+  "Stop active agents or wait for them to finish before unlinking.":
+    "请先停止运行中的 Agent，或等它们完成后再取消关联。",
   "Project activity": "项目动态",
-  "Activity in linked projects from the bot, the settings panel, or people working directly on the hosts. It also goes into the bot's daily log and project memory.": "记录关联项目中由 Bot 发起、用户在设置面板中操作或直接在主机上进行的活动。也会写入 Bot 的每日日志和项目记忆。",
+  "Activity in linked projects from the bot, the settings panel, or people working directly on the hosts. It also goes into the bot's daily log and project memory.":
+    "记录关联项目中由 Bot 发起、用户在设置面板中操作或直接在主机上进行的活动。也会写入 Bot 的每日日志和项目记忆。",
   "Nothing recorded yet": "暂无记录",
   "Fleet admin": "机群管理员",
-  "A fleet admin (like the Bot Builder) sees every host, creates projects and workspaces anywhere, and links projects to other bots.": "机群管理员（如 Bot 构建器）能看到所有主机，在任意主机创建项目和工作区，并把项目关联给其他 Bot。",
+  "A fleet admin (like the Bot Builder) sees every host, creates projects and workspaces anywhere, and links projects to other bots.":
+    "机群管理员（如 Bot 构建器）能看到所有主机，在任意主机创建项目和工作区，并把项目关联给其他 Bot。",
   "Manage projects on every host and for other bots": "管理所有主机上的项目，并可替其他 Bot 管理",
   "directly on the host": "直接在主机上",
   "by the user in the panel": "用户在面板中操作",
   "by the bot": "由 Bot 发起",
   "Unlink project": "取消关联项目",
-  "Unlink {{name}}? Its notes are removed; the project itself stays on its host.": "取消关联 {{name}}？其笔记会被删除；项目本身仍保留在主机上。",
-  "Unlink": "取消关联",
+  "Unlink {{name}}? Its notes are removed; the project itself stays on its host.":
+    "取消关联 {{name}}？其笔记会被删除；项目本身仍保留在主机上。",
+  Unlink: "取消关联",
   "dev, test, staging, prod...": "dev、test、staging、prod……",
-  "Purpose": "用途",
-  "Notes": "笔记",
-  "What the bot knows about this copy: how to build, test and deploy, caveats. The bot keeps these up to date too.": "Bot 对这个副本的了解：如何构建、测试、部署，注意事项。Bot 也会自行更新。",
+  Purpose: "用途",
+  Notes: "笔记",
+  "What the bot knows about this copy: how to build, test and deploy, caveats. The bot keeps these up to date too.":
+    "Bot 对这个副本的了解：如何构建、测试、部署，注意事项。Bot 也会自行更新。",
   "Start agents": "启动 Agent",
   "The bot may start and steer agents here": "Bot 可以在这里启动并指挥 Agent",
   "Create workspaces": "创建工作区",
   "The bot may open new workspaces and worktrees here": "Bot 可以在这里新建工作区和 worktree",
   "No workspaces seen yet": "尚未发现工作区",
-  "default": "默认",
+  default: "默认",
   "Set default": "设为默认",
   "Clear default": "取消默认",
   "Workspace notes: {{name}}": "工作区笔记：{{name}}",
-  "Check": "检查",
+  Check: "检查",
   "Linked {{count}} project copies": "已关联 {{count}} 个项目副本",
-  "Searches the projects on this host and every connected host. Copies with the same git remote or folder name are grouped.": "搜索本机和所有已连接主机上的项目。git remote 或文件夹名相同的副本会归为一组。",
+  "Searches the projects on this host and every connected host. Copies with the same git remote or folder name are grouped.":
+    "搜索本机和所有已连接主机上的项目。git remote 或文件夹名相同的副本会归为一组。",
   "Project name": "项目名",
-  "Words from its name, repo or folder; empty lists everything": "项目名、仓库或文件夹中的词；留空列出全部",
+  "Words from its name, repo or folder; empty lists everything":
+    "项目名、仓库或文件夹中的词；留空列出全部",
   "Searching...": "搜索中……",
   "No matching projects": "没有匹配的项目",
   "{{count}} copies": "{{count}} 个副本",
   "Link all": "全部关联",
   "linked to {{names}}": "已关联到 {{names}}",
-  "Linked": "已关联",
-  "Link": "关联",
-  "Online": "在线",
-  "Offline": "离线",
-  "Missing": "已不存在",
-  "Unchecked": "未检查",
+  Linked: "已关联",
+  Link: "关联",
+  Online: "在线",
+  Offline: "离线",
+  Missing: "已不存在",
+  Unchecked: "未检查",
   "Environment label": "环境标签",
   "Agents at once": "同时运行的 Agent 数",
-  "How many agents the bot may run here at the same time (1-8). The bot can lower it, not raise it.": "Bot 在这里最多同时运行几个 Agent（1–8）。Bot 自己只能调低，不能调高。",
+  "How many agents the bot may run here at the same time (1-8). The bot can lower it, not raise it.":
+    "Bot 在这里最多同时运行几个 Agent（1–8）。Bot 自己只能调低，不能调高。",
   "Enter a whole number from 1 to 8": "请输入 1 到 8 之间的整数",
   "Agent provider": "Agent 的 Provider",
-  "Provider for agents started here, such as claude or codex. Empty uses the bot's own when the host has it.": "在这里启动 Agent 时使用的 Provider，例如 claude 或 codex。留空时，若该主机有 Bot 自己的 Provider 就用它。",
+  "Provider for agents started here, such as claude or codex. Empty uses the bot's own when the host has it.":
+    "在这里启动 Agent 时使用的 Provider，例如 claude 或 codex。留空时，若该主机有 Bot 自己的 Provider 就用它。",
   "Agent model": "Agent 的模型",
   "Model for that provider. Empty uses its default.": "该 Provider 的模型。留空使用其默认模型。",
 };

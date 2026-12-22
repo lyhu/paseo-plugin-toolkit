@@ -1,10 +1,19 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { clearTimelineCache, dropAgentTimelines, dropHostTimelines, dropTimeline, recallTimeline, rememberTimeline, timelineCacheSize } from "../../client/bots/chat/timeline-cache";
+import {
+  clearTimelineCache,
+  dropAgentTimelines,
+  dropHostTimelines,
+  dropTimeline,
+  recallTimeline,
+  rememberTimeline,
+  timelineCacheSize,
+} from "../../client/bots/chat/timeline-cache";
 
 type Entry = { seqStart: number; text: string };
 type Cursor = { epoch: string; seq: number };
 
-const entries = (from: number, count: number): Entry[] => Array.from({ length: count }, (_, i) => ({ seqStart: from + i, text: `item ${from + i}` }));
+const entries = (from: number, count: number): Entry[] =>
+  Array.from({ length: count }, (_, i) => ({ seqStart: from + i, text: `item ${from + i}` }));
 
 function snapshot(from: number, count: number, epoch = "e1") {
   const items = entries(from, count);
@@ -24,7 +33,9 @@ describe("warm timeline snapshots", () => {
   it("recalls the window it was given, including its cursors", () => {
     rememberTimeline<Entry, Cursor>("local", "chat", snapshot(41, 20));
     const hit = recallTimeline<Entry, Cursor>("local", "chat");
-    expect(hit?.entries.map((entry) => entry.seqStart)).toEqual(Array.from({ length: 20 }, (_, i) => i + 41));
+    expect(hit?.entries.map((entry) => entry.seqStart)).toEqual(
+      Array.from({ length: 20 }, (_, i) => i + 41),
+    );
     expect(hit?.startCursor).toEqual({ epoch: "e1", seq: 41 });
     expect(hit?.endCursor).toEqual({ epoch: "e1", seq: 60 });
     expect(hit?.hasOlder).toBe(true);
@@ -44,7 +55,8 @@ describe("warm timeline snapshots", () => {
   });
 
   it("keeps only the newest chats, dropping the longest untouched one", () => {
-    for (let chat = 0; chat < 8; chat++) rememberTimeline<Entry, Cursor>("local", `chat-${chat}`, snapshot(1, 2));
+    for (let chat = 0; chat < 8; chat++)
+      rememberTimeline<Entry, Cursor>("local", `chat-${chat}`, snapshot(1, 2));
     // Touching chat-0 keeps it warm while chat-1 becomes the oldest.
     expect(recallTimeline<Entry, Cursor>("local", "chat-0")).not.toBeNull();
     rememberTimeline<Entry, Cursor>("local", "chat-8", snapshot(1, 2));

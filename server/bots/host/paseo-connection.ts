@@ -23,11 +23,15 @@ export class PaseoConnection {
   onAttach(listener: PaseoListener): () => void {
     this.listeners.add(listener);
     if (this.api) listener(this.api);
-    return () => { this.listeners.delete(listener); };
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   /** 是否已经拿到插件会话提供的 API（而不是 server 自建的 fallback 连接）。 */
-  get hasPluginApi(): boolean { return this.borrowed; }
+  get hasPluginApi(): boolean {
+    return this.borrowed;
+  }
 
   get paseo(): PaseoApi | null {
     return this.api;
@@ -35,7 +39,8 @@ export class PaseoConnection {
 
   /** 当前 Paseo API；未连接时抛出 agent 能展示的错误（bootstrap 失败原因优先）。 */
   requirePaseo(): PaseoApi {
-    if (!this.api) throw new Error(this.bootstrapError ?? "Paseo is still connecting. Try again shortly.");
+    if (!this.api)
+      throw new Error(this.bootstrapError ?? "Paseo is still connecting. Try again shortly.");
     return this.api;
   }
 }

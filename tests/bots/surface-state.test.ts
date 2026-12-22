@@ -1,25 +1,48 @@
 import { describe, expect, it } from "vitest";
-import { applyBack, initialSurfaceState, surfaceReducer, type SurfaceRoute } from "../../client/bots/surface/state";
+import {
+  applyBack,
+  initialSurfaceState,
+  surfaceReducer,
+  type SurfaceRoute,
+} from "../../client/bots/surface/state";
 import type { Bot } from "../../shared/bots/bot";
 import { makeBot } from "./helpers";
 
-const route = (patch: Partial<SurfaceRoute> = {}): SurfaceRoute => ({ screen: "bots", params: {}, compact: false, hostId: "host-1", ...patch });
+const route = (patch: Partial<SurfaceRoute> = {}): SurfaceRoute => ({
+  screen: "bots",
+  params: {},
+  compact: false,
+  hostId: "host-1",
+  ...patch,
+});
 
 describe("Bots surface state", () => {
   it("derives selection and overlays from a restored route", () => {
-    const chat = initialSurfaceState(route({ screen: "bot-chat", params: { botId: "bot-1", chatId: "chat-1", title: "Support" } }));
+    const chat = initialSurfaceState(
+      route({ screen: "bot-chat", params: { botId: "bot-1", chatId: "chat-1", title: "Support" } }),
+    );
     expect(chat.selection).toEqual({ botId: "bot-1", chatId: "chat-1" });
     expect(chat.panel).toEqual({ open: false, section: null });
     expect(chat.teamMap).toBe(false);
     expect(chat.libraryView).toBeNull();
 
-    const settings = initialSurfaceState(route({ screen: "bot-section", params: { botId: "bot-1", section: "identity" }, section: "identity" }));
+    const settings = initialSurfaceState(
+      route({
+        screen: "bot-section",
+        params: { botId: "bot-1", section: "identity" },
+        section: "identity",
+      }),
+    );
     expect(settings.panel).toEqual({ open: true, section: "identity" });
 
     // 桌面路由可以把设置面板带在聊天旁边；compact 下只有路由明确要求才打开。
-    const desktopPanel = initialSurfaceState(route({ screen: "bot-chat", params: { botId: "bot-1", panel: "open" }, compact: false }));
+    const desktopPanel = initialSurfaceState(
+      route({ screen: "bot-chat", params: { botId: "bot-1", panel: "open" }, compact: false }),
+    );
     expect(desktopPanel.panel.open).toBe(true);
-    const compactPanel = initialSurfaceState(route({ screen: "bots", params: { botId: "bot-1", panel: "open" }, compact: true }));
+    const compactPanel = initialSurfaceState(
+      route({ screen: "bots", params: { botId: "bot-1", panel: "open" }, compact: true }),
+    );
     expect(compactPanel.panel.open).toBe(false);
   });
 
@@ -27,9 +50,13 @@ describe("Bots surface state", () => {
     const teams = initialSurfaceState(route({ screen: "bot-teams", compact: true }));
     expect(teams.teamMap).toBe(true);
 
-    const library = initialSurfaceState(route({ screen: "bot-library-item", params: { kind: "mcp", itemId: "server-1" } }));
+    const library = initialSurfaceState(
+      route({ screen: "bot-library-item", params: { kind: "mcp", itemId: "server-1" } }),
+    );
     expect(library.libraryView).toEqual({ target: { kind: "mcp", id: "server-1" } });
-    const apps = initialSurfaceState(route({ screen: "bot-library-item", params: { kind: "apps" } }));
+    const apps = initialSurfaceState(
+      route({ screen: "bot-library-item", params: { kind: "apps" } }),
+    );
     expect(apps.libraryView).toEqual({ target: { kind: "apps" } });
   });
 
@@ -42,7 +69,10 @@ describe("Bots surface state", () => {
     state = surfaceReducer(state, { type: "OPEN_TEAM_MAP" }).state;
     state = surfaceReducer(state, { type: "OPEN_LIBRARY", target: null }).state;
 
-    const reset = surfaceReducer(state, { type: "ROUTE_RESET", route: route({ screen: "bot-teams", compact: true }) }).state;
+    const reset = surfaceReducer(state, {
+      type: "ROUTE_RESET",
+      route: route({ screen: "bot-teams", compact: true }),
+    }).state;
     expect(reset.teamMap).toBe(true);
     expect(reset.pendingView).toBe(false);
     expect(reset.libraryView).toBeNull();
@@ -54,11 +84,20 @@ describe("Bots surface state", () => {
 
   it("uses the same Back priority as Paseo on compact screens", () => {
     let state = initialSurfaceState(route({ compact: true }));
-    state = surfaceReducer(state, { type: "SET_SELECTION", selection: { botId: "bot-1", chatId: "chat-1" } }).state;
+    state = surfaceReducer(state, {
+      type: "SET_SELECTION",
+      selection: { botId: "bot-1", chatId: "chat-1" },
+    }).state;
     state = surfaceReducer(state, { type: "OPEN_TEAM_MAP" }).state;
     state = surfaceReducer(state, { type: "OPEN_PENDING" }).state;
-    state = surfaceReducer(state, { type: "SET_PANEL", panel: { open: true, section: "identity" } }).state;
-    state = surfaceReducer(state, { type: "OPEN_LIBRARY", target: { kind: "skill", id: "owner/repo/skill" } }).state;
+    state = surfaceReducer(state, {
+      type: "SET_PANEL",
+      panel: { open: true, section: "identity" },
+    }).state;
+    state = surfaceReducer(state, {
+      type: "OPEN_LIBRARY",
+      target: { kind: "skill", id: "owner/repo/skill" },
+    }).state;
 
     // Skills & Tools 的条目先回到列表，再关闭。
     let step = applyBack(state, true);
@@ -93,7 +132,10 @@ describe("Bots surface state", () => {
 
   it("stops at the desktop overlays and leaves Team map/chat to the host", () => {
     let state = initialSurfaceState(route());
-    state = surfaceReducer(state, { type: "SET_SELECTION", selection: { botId: "bot-1", chatId: null } }).state;
+    state = surfaceReducer(state, {
+      type: "SET_SELECTION",
+      selection: { botId: "bot-1", chatId: null },
+    }).state;
     state = surfaceReducer(state, { type: "OPEN_TEAM_MAP" }).state;
     state = surfaceReducer(state, { type: "OPEN_PENDING" }).state;
 
@@ -110,7 +152,10 @@ describe("Bots surface state", () => {
     let state = initialSurfaceState(route({ compact: true }));
     state = surfaceReducer(state, { type: "OPEN_TEAM_MAP" }).state;
     state = surfaceReducer(state, { type: "OPEN_PENDING" }).state;
-    state = surfaceReducer(state, { type: "SELECT", selection: { botId: "bot-1", chatId: "chat-1" } }).state;
+    state = surfaceReducer(state, {
+      type: "SELECT",
+      selection: { botId: "bot-1", chatId: "chat-1" },
+    }).state;
     expect(state.selection).toEqual({ botId: "bot-1", chatId: "chat-1" });
     expect(state.teamMap).toBe(false);
     expect(state.pendingView).toBe(false);
@@ -120,7 +165,10 @@ describe("Bots surface state", () => {
     let state = initialSurfaceState(route({ compact: true }));
     state = surfaceReducer(state, { type: "OPEN_TEAM_MAP" }).state;
     const bot: Bot = makeBot();
-    state = surfaceReducer(state, { type: "SET_SELECTION", selection: { botId: bot.id, chatId: "chat-1" } }).state;
+    state = surfaceReducer(state, {
+      type: "SET_SELECTION",
+      selection: { botId: bot.id, chatId: "chat-1" },
+    }).state;
     expect(state.teamMap).toBe(true);
     expect(state.selection?.chatId).toBe("chat-1");
   });

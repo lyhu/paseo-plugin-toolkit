@@ -7,10 +7,15 @@ import type { PaseoApi } from "../../client/bots/paseo";
 const restoreCards = vi.hoisted(() => vi.fn(async () => ({})));
 vi.mock("@getpaseo/plugin/client", () => ({ useRpc: () => restoreCards }));
 
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
+  true;
 
 const entry = (seq: number, type = "assistant_message", text = `item ${seq}`) => ({
-  provider: "claude", seqStart: seq, seqEnd: seq, timestamp: "2026-11-15T12:00:00Z", item: { type, text },
+  provider: "claude",
+  seqStart: seq,
+  seqEnd: seq,
+  timestamp: "2026-11-15T12:00:00Z",
+  item: { type, text },
 });
 
 interface Chat {
@@ -44,7 +49,9 @@ function makeApi() {
   const hold = (agentId: string): (() => void) => {
     const chat = chatOf(agentId);
     let release!: () => void;
-    chat.gate = new Promise<void>((resolve) => { release = resolve; });
+    chat.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     return () => {
       const gate = chat.gate;
       chat.gate = null;
@@ -62,18 +69,31 @@ function makeApi() {
           refresh: async () => null,
           timeline: {
             subscribe: () => () => {},
-            refetch: async (options: { direction: "tail" | "after" | "before"; cursor?: { epoch: string; seq: number }; limit: number }) => {
+            refetch: async (options: {
+              direction: "tail" | "after" | "before";
+              cursor?: { epoch: string; seq: number };
+              limit: number;
+            }) => {
               calls.push({ agentId, direction: options.direction });
               const gate = chatOf(agentId).gate;
               if (gate) await gate;
               const chat = chatOf(agentId);
               const all = chat.entries;
-              const selected = options.direction === "tail"
-                ? all.slice(-options.limit)
-                : options.direction === "after"
-                  ? all.filter((item) => item.seqStart > (options.cursor?.seq ?? 0)).slice(0, options.limit)
-                  : all.filter((item) => item.seqStart < (options.cursor?.seq ?? Number.POSITIVE_INFINITY)).slice(-options.limit);
-              const cursor = (item: ReturnType<typeof entry> | undefined) => (item ? { epoch: chat.epoch, seq: item.seqStart } : null);
+              const selected =
+                options.direction === "tail"
+                  ? all.slice(-options.limit)
+                  : options.direction === "after"
+                    ? all
+                        .filter((item) => item.seqStart > (options.cursor?.seq ?? 0))
+                        .slice(0, options.limit)
+                    : all
+                        .filter(
+                          (item) =>
+                            item.seqStart < (options.cursor?.seq ?? Number.POSITIVE_INFINITY),
+                        )
+                        .slice(-options.limit);
+              const cursor = (item: ReturnType<typeof entry> | undefined) =>
+                item ? { epoch: chat.epoch, seq: item.seqStart } : null;
               return {
                 entries: selected,
                 epoch: chat.epoch,
@@ -98,10 +118,16 @@ function makeApi() {
 }
 
 /** The visible text of each entry, in order. */
-const texts = (state: ChatState): (string | undefined)[] => state.entries.map((entry) => (entry.item as { text?: string }).text);
+const texts = (state: ChatState): (string | undefined)[] =>
+  state.entries.map((entry) => (entry.item as { text?: string }).text);
 
 let root: ReactTestRenderer | undefined;
-afterEach(async () => { if (root) await act(async () => root!.unmount()); root = undefined; restoreCards.mockReset(); clearTimelineCache(); });
+afterEach(async () => {
+  if (root) await act(async () => root!.unmount());
+  root = undefined;
+  restoreCards.mockReset();
+  clearTimelineCache();
+});
 beforeEach(() => clearTimelineCache());
 
 async function openChat(api: PaseoApi, initial: { agentId: string; hostKey: string }) {
@@ -110,18 +136,27 @@ async function openChat(api: PaseoApi, initial: { agentId: string; hostKey: stri
     state = useChat(api, agentId, true, hostKey);
     return null;
   }
-  const render = (next: { agentId: string; hostKey: string }) => <Harness agentId={next.agentId} hostKey={next.hostKey} />;
-  await act(async () => { root = create(render(initial)); });
+  const render = (next: { agentId: string; hostKey: string }) => (
+    <Harness agentId={next.agentId} hostKey={next.hostKey} />
+  );
+  await act(async () => {
+    root = create(render(initial));
+  });
   return {
     state: () => state,
-    go: async (next: { agentId: string; hostKey: string }) => { await act(async () => root!.update(render(next))); },
+    go: async (next: { agentId: string; hostKey: string }) => {
+      await act(async () => root!.update(render(next)));
+    },
   };
 }
 
 describe("returning to a chat", () => {
   it("shows the chat's own last window while the network is still answering, without reloading pages", async () => {
     const world = makeApi();
-    world.chatOf("a").entries = [entry(1, "user_message", "prompt a"), entry(2, "assistant_message", "answer a")];
+    world.chatOf("a").entries = [
+      entry(1, "user_message", "prompt a"),
+      entry(2, "assistant_message", "answer a"),
+    ];
     world.chatOf("b").entries = [entry(1, "user_message", "prompt b")];
     const chat = await openChat(world.api, { agentId: "a", hostKey: "h1" });
     expect(texts(chat.state())).toEqual(["prompt a", "answer a"]);
@@ -138,7 +173,9 @@ describe("returning to a chat", () => {
 
     await act(async () => releaseA());
     expect(texts(chat.state())).toEqual(["prompt a", "answer a"]);
-    expect(world.calls.filter((call) => call.agentId === "a" && call.direction === "before")).toHaveLength(0);
+    expect(
+      world.calls.filter((call) => call.agentId === "a" && call.direction === "before"),
+    ).toHaveLength(0);
   });
 
   it("keeps a first open on the loading path until the timeline answers", async () => {
@@ -155,13 +192,19 @@ describe("returning to a chat", () => {
 
   it("discards a snapshot from another epoch instead of mixing two histories", async () => {
     const world = makeApi();
-    world.chatOf("a").entries = [entry(1, "user_message", "old prompt"), entry(2, "assistant_message", "old answer")];
+    world.chatOf("a").entries = [
+      entry(1, "user_message", "old prompt"),
+      entry(2, "assistant_message", "old answer"),
+    ];
     const chat = await openChat(world.api, { agentId: "a", hostKey: "h1" });
     world.chatOf("b").entries = [entry(1, "user_message", "other chat")];
     await chat.go({ agentId: "b", hostKey: "h1" });
 
     const releaseA = world.hold("a");
-    world.chatOf("a").entries = [entry(1, "user_message", "new prompt"), entry(2, "assistant_message", "new answer")];
+    world.chatOf("a").entries = [
+      entry(1, "user_message", "new prompt"),
+      entry(2, "assistant_message", "new answer"),
+    ];
     world.chatOf("a").epoch = "e2";
     await chat.go({ agentId: "a", hostKey: "h1" });
     expect(texts(chat.state())).toEqual(["old prompt", "old answer"]);
@@ -169,7 +212,9 @@ describe("returning to a chat", () => {
     await act(async () => releaseA());
     expect(texts(chat.state())).toEqual(["new prompt", "new answer"]);
     expect(JSON.stringify(chat.state().entries)).not.toContain("old ");
-    expect(world.calls.filter((call) => call.agentId === "a" && call.direction === "before")).toHaveLength(0);
+    expect(
+      world.calls.filter((call) => call.agentId === "a" && call.direction === "before"),
+    ).toHaveLength(0);
   });
 
   it("never shows a snapshot from another host, even for the same agent id", async () => {

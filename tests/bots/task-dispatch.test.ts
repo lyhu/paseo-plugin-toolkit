@@ -13,7 +13,12 @@ import { fakeHost, makeBot } from "./helpers";
 
 const shared = vi.hoisted(() => ({
   startChat: vi.fn(),
-  launches: [] as { agentId: string; prompt: string; labels: Record<string, string>; title: string }[],
+  launches: [] as {
+    agentId: string;
+    prompt: string;
+    labels: Record<string, string>;
+    title: string;
+  }[],
 }));
 
 vi.mock("../../server/bots/chats", () => ({ startChat: shared.startChat }));
@@ -31,7 +36,18 @@ function fakePaseo(options: FakePaseoOptions = {}) {
         refresh: async () => {
           refreshed.push(agentId);
           if (options.refresh) return options.refresh(agentId);
-          return { agent: { id: agentId, status: "running", labels: {}, title: null, pendingPermissions: [], lastError: null, archivedAt: null, metadata: {} } };
+          return {
+            agent: {
+              id: agentId,
+              status: "running",
+              labels: {},
+              title: null,
+              pendingPermissions: [],
+              lastError: null,
+              archivedAt: null,
+              metadata: {},
+            },
+          };
         },
       }),
     },
@@ -68,10 +84,22 @@ describe("task dispatch orchestration", () => {
   beforeEach(() => {
     shared.launches.length = 0;
     shared.startChat.mockReset();
-    shared.startChat.mockImplementation(async (_host: unknown, _relay: unknown, _target: unknown, input: { agentId: string; prompt: string; labels: Record<string, string>; title: string }) => {
-      shared.launches.push({ agentId: input.agentId, prompt: input.prompt, labels: input.labels, title: input.title });
-      return input.agentId;
-    });
+    shared.startChat.mockImplementation(
+      async (
+        _host: unknown,
+        _relay: unknown,
+        _target: unknown,
+        input: { agentId: string; prompt: string; labels: Record<string, string>; title: string },
+      ) => {
+        shared.launches.push({
+          agentId: input.agentId,
+          prompt: input.prompt,
+          labels: input.labels,
+          title: input.title,
+        });
+        return input.agentId;
+      },
+    );
   });
 
   function setup(options: FakePaseoOptions = {}) {
@@ -85,7 +113,9 @@ describe("task dispatch orchestration", () => {
   }
 
   async function newTask(patch: { maxAttempts?: number } = {}) {
-    return storeMod.taskStore().create({ objective: "Ship the release", targetBotId: "worker", requester: bot, ...patch });
+    return storeMod
+      .taskStore()
+      .create({ objective: "Ship the release", targetBotId: "worker", requester: bot, ...patch });
   }
 
   it("starts a worker chat with the bot, worker, asked-by, asked-in and notify labels, then marks the attempt running", async () => {
@@ -93,7 +123,11 @@ describe("task dispatch orchestration", () => {
     const task = await newTask();
 
     const result = JSON.parse(await dispatchMod.dispatchTask(caller, task.taskId)) as {
-      taskId: string; dispatchId: string; agentId: string; status: string; message: string;
+      taskId: string;
+      dispatchId: string;
+      agentId: string;
+      status: string;
+      message: string;
     };
     expect(result).toMatchObject({ taskId: task.taskId, status: "dispatched" });
     expect(result.dispatchId).toMatch(/^d-[a-z0-9]{12}$/);
@@ -116,7 +150,9 @@ describe("task dispatch orchestration", () => {
     const saved = (await storeMod.taskStore().get(task.taskId))!;
     expect(saved.status).toBe("dispatched");
     expect(saved.activeDispatchId).toBe(result.dispatchId);
-    expect(saved.attempts.find((attempt) => attempt.dispatchId === result.dispatchId)?.state).toBe("running");
+    expect(saved.attempts.find((attempt) => attempt.dispatchId === result.dispatchId)?.state).toBe(
+      "running",
+    );
   });
 
   it("reports a not-dispatched task with the existing JSON fields and starts no chat", async () => {
@@ -125,11 +161,19 @@ describe("task dispatch orchestration", () => {
     // left, so the store auto-fails it and returns it from dispatch().
     const task = await newTask({ maxAttempts: 1 });
     await storeMod.taskStore().dispatch({ taskId: task.taskId, agentId: "prior-worker" });
-    const { gate } = await storeMod.taskStore().createGate({ taskId: task.taskId, question: "Continue?", interactionId: "int-not-dispatched" });
+    const { gate } = await storeMod.taskStore().createGate({
+      taskId: task.taskId,
+      question: "Continue?",
+      interactionId: "int-not-dispatched",
+    });
     await storeMod.taskStore().resolveGate({ gateId: gate.gateId, value: "yes" });
 
     const result = JSON.parse(await dispatchMod.dispatchTask(caller, task.taskId)) as {
-      taskId: string; dispatchId: string; agentId: string; status: string; message: string;
+      taskId: string;
+      dispatchId: string;
+      agentId: string;
+      status: string;
+      message: string;
     };
     expect(result.taskId).toBe(task.taskId);
     expect(result.status).toBe("failed");
@@ -151,7 +195,9 @@ describe("task dispatch orchestration", () => {
     const task = await newTask();
     shared.startChat.mockRejectedValueOnce(boom);
 
-    await expect(dispatchMod.dispatchTaskToBot(host, null as never, task.taskId)).rejects.toBe(boom);
+    await expect(dispatchMod.dispatchTaskToBot(host, null as never, task.taskId)).rejects.toBe(
+      boom,
+    );
     expect(refreshed).toHaveLength(1);
 
     const saved = (await storeMod.taskStore().get(task.taskId))!;
@@ -161,11 +207,17 @@ describe("task dispatch orchestration", () => {
   });
 
   it("throws the unknown message when the refresh probe is unreachable", async () => {
-    const { host } = setup({ refresh: async () => { throw new Error("host unreachable"); } });
+    const { host } = setup({
+      refresh: async () => {
+        throw new Error("host unreachable");
+      },
+    });
     const task = await newTask();
     shared.startChat.mockRejectedValueOnce(new Error("create timed out"));
 
-    await expect(dispatchMod.dispatchTaskToBot(host, null as never, task.taskId)).rejects.toThrow(/could not be confirmed/);
+    await expect(dispatchMod.dispatchTaskToBot(host, null as never, task.taskId)).rejects.toThrow(
+      /could not be confirmed/,
+    );
 
     const saved = (await storeMod.taskStore().get(task.taskId))!;
     // An unreachable probe cannot rule the chat in or out, so the attempt stays live.
@@ -174,11 +226,15 @@ describe("task dispatch orchestration", () => {
   });
 
   it("reports unknown and marks the attempt running when the probe finds the chat", async () => {
-    const { host, refreshed } = setup({ refresh: async (agentId) => ({ agent: { id: agentId, status: "running" } }) });
+    const { host, refreshed } = setup({
+      refresh: async (agentId) => ({ agent: { id: agentId, status: "running" } }),
+    });
     const task = await newTask();
     shared.startChat.mockRejectedValueOnce(new Error("create timed out"));
 
-    await expect(dispatchMod.dispatchTaskToBot(host, null as never, task.taskId)).rejects.toThrow(/exists but starting it could not be confirmed/);
+    await expect(dispatchMod.dispatchTaskToBot(host, null as never, task.taskId)).rejects.toThrow(
+      /exists but starting it could not be confirmed/,
+    );
     expect(refreshed).toHaveLength(1);
 
     const saved = (await storeMod.taskStore().get(task.taskId))!;

@@ -2,7 +2,7 @@ import type { PaseoAgent } from "@getpaseo/client";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { enhancePromptRpc } from "../../../shared/chat-view/enhance";
 import type { FeatureDomain } from "../feature";
-import { currentLocale, subscribeLocale, tr } from "../locale";
+import { currentLocale, subscribeLocale, tr } from "../../i18n";
 import { createEnhanceComposerItem } from "./item";
 import { submitEnhanceIntent } from "./intent";
 import { createComposerOwnerLookup } from "./owner";
@@ -66,33 +66,55 @@ export function createEnhanceDomain(client: PluginClientContext): FeatureDomain<
   let removeCommand: Cleanup | undefined;
   let removeItem: Cleanup | undefined;
   let enabled = false;
+  let disposed = false;
+  let transition: Promise<void> = Promise.resolve();
+  let epoch = 0;
 
-  const unmount = () => {
-    void removeCommand?.();
+  const enqueue = (task: () => Promise<void>) => {
+    transition = transition.then(task, task);
+    return transition;
+  };
+  const unmountCommand = async () => {
+    const remove = removeCommand;
     removeCommand = undefined;
-    void removeItem?.();
+    await remove?.();
+  };
+  const unmount = async () => {
+    const command = removeCommand;
+    const item = removeItem;
+    removeCommand = undefined;
     removeItem = undefined;
+    await Promise.all([command?.(), item?.()]);
   };
   const resetSessions = () => {
     for (const session of sessions.values()) session.reset();
   };
   const unsubscribeLocale = subscribeLocale(() => {
-    if (!enabled) return;
-    void removeCommand?.();
-    removeCommand = addCommand();
+    if (disposed || !enabled) return;
+    const current = ++epoch;
+    void enqueue(async () => {
+      await unmountCommand();
+      if (disposed || !enabled || current !== epoch) return;
+      removeCommand = addCommand();
+    });
   });
 
   return {
     settingKey: "enhanceEnabled",
     setEnabled(next) {
-      if (next === enabled) return;
+      if (disposed || next === enabled) return;
       enabled = next;
+      const current = ++epoch;
       if (enabled) {
-        removeItem = client.addComposerItem({ id: "enhance-prompt", Component });
-        removeCommand = addCommand();
+        void enqueue(async () => {
+          await unmount();
+          if (disposed || !enabled || current !== epoch) return;
+          removeItem = client.addComposerItem({ id: "enhance-prompt", Component });
+          removeCommand = addCommand();
+        });
       } else {
-        unmount();
         resetSessions();
+        void enqueue(unmount);
       }
     },
     registerAgent(agent: PaseoAgent) {
@@ -104,12 +126,19 @@ export function createEnhanceDomain(client: PluginClientContext): FeatureDomain<
       session?.reset();
       sessions.delete(agentId);
     },
-    dispose() {
+    async dispose() {
+      if (disposed) {
+        await transition;
+        return;
+      }
+      disposed = true;
+      enabled = false;
+      epoch++;
       unsubscribeLocale();
-      unmount();
       resetSessions();
       sessions.clear();
       lookup.dispose();
+      await enqueue(unmount);
     },
   };
 }

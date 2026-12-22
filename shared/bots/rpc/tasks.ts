@@ -142,7 +142,10 @@ export const gateResolveRpc = defineRpc({
 
 export const inboxListRpc = defineRpc({
   name: "bots.inbox.list",
-  input: z.object({ unackedOnly: z.boolean().optional(), kinds: z.array(DeliveryKind).max(DELIVERY_KINDS.length).optional() }),
+  input: z.object({
+    unackedOnly: z.boolean().optional(),
+    kinds: z.array(DeliveryKind).max(DELIVERY_KINDS.length).optional(),
+  }),
   output: z.object({ deliveries: z.array(InboxDeliverySchema) }),
 });
 

@@ -281,39 +281,108 @@ it("hydrates host catalog and device layout, and saves with the latest accepted 
   await act(async () => h.model.removeMemory("memory"));
   expect(h.rpc).toHaveBeenCalledWith(removeWorkbenchMemory, { id: "memory", revision: 7 });
 });
-it("rejects concurrent writes and ignores a delayed poll older than a successful mutation", async () => {
+it("serializes concurrent preference and pin writes and ignores a delayed poll older than a successful mutation", async () => {
   const h = await setup(),
     poll = deferred<unknown>(),
-    save = deferred<unknown>();
+    firstSave = deferred<unknown>();
   const defaultRPC = h.rpc.getMockImplementation()!;
-  h.rpc.mockImplementation(async (contract, input) =>
-    contract === readWorkbenchState
-      ? poll.promise
-      : contract === saveWorkbenchPreferences
-        ? save.promise
-        : defaultRPC(contract, input),
-  );
-  let refresh!: Promise<void>, mutation!: Promise<void>;
+  let held = true;
+  h.rpc.mockImplementation(async (contract, input) => {
+    if (contract === readWorkbenchState) return poll.promise;
+    if (contract === saveWorkbenchPreferences && held) {
+      held = false;
+      return firstSave.promise;
+    }
+    return defaultRPC(contract, input);
+  });
+  let refresh!: Promise<void>, first!: Promise<void>, second!: Promise<void>;
   await act(async () => {
     refresh = h.model.refresh();
-    mutation = h.model.savePreferences({ pinnedWorkspaces: ["new"] });
+    first = h.model.savePreferences({ hostOrder: ["mini", "pro"] });
+    second = h.model.updatePinned!((pins) => ["pinned-ws", ...pins]);
   });
-  await expect(h.model.savePreferences({ pinnedWorkspaces: ["concurrent"] })).rejects.toThrow(
-    "正在保存",
-  );
+  // 乐观置顶立即生效，且不会因 savePreferences 正在进行而抛出 busy 错误。
+  expect(h.model.preferences.pinnedWorkspaces).toEqual(["pinned-ws"]);
   await act(async () => {
-    save.resolve({
+    const afterFirst = {
       ...h.saved,
       revision: 6,
-      preferences: { ...h.saved.preferences, pinnedWorkspaces: ["new"] },
-    });
-    await mutation;
+      preferences: { ...h.saved.preferences, hostOrder: ["mini", "pro"] },
+    };
+    h.saved = afterFirst;
+    firstSave.resolve(afterFirst);
+    await Promise.all([first, second]);
   });
   await act(async () => {
-    poll.resolve(h.saved);
+    poll.resolve({ ...defaultWorkbenchState(), revision: 5 });
     await refresh;
   });
-  expect(h.model.preferences.pinnedWorkspaces).toEqual(["new"]);
+  const saves = h.rpc.mock.calls.filter(([contract]) => contract === saveWorkbenchPreferences);
+  expect(saves.map(([, input]) => (input as { revision: number }).revision)).toEqual([5, 6]);
+  expect(h.model.preferences.hostOrder).toEqual(["mini", "pro"]);
+  expect(h.model.preferences.pinnedWorkspaces).toEqual(["pinned-ws"]);
+});
+
+it("shares a single store and 3s poll per host, omitting readSearchStatus from periodic polls", async () => {
+  const h = await setup();
+  const initialSearchStatusCalls = h.rpc.mock.calls.filter(
+    ([contract]) => contract === readSearchStatus,
+  ).length;
+  expect(initialSearchStatusCalls).toBe(1);
+  expect(vi.getTimerCount()).toBe(1);
+  await act(async () => vi.advanceTimersByTimeAsync(3000));
+  expect(h.rpc.mock.calls.filter(([contract]) => contract === readSearchStatus).length).toBe(1);
+  await act(async () => h.model.refresh());
+  expect(h.rpc.mock.calls.filter(([contract]) => contract === readSearchStatus).length).toBe(2);
+});
+
+it("resets store state cleanly when switching host.id", async () => {
+  vi.useFakeTimers();
+  dom = new JSDOM("<div id='root'></div>");
+  vi.stubGlobal("window", dom.window);
+  vi.stubGlobal("document", dom.window.document);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  mocks.load.mockResolvedValue(undefined);
+  const catalog = createCatalog();
+  catalog.hosts([
+    { serverId: "pro", label: "Pro", status: "online" },
+    { serverId: "mini", label: "Mini", status: "online" },
+  ]);
+  catalog.restore();
+  catalog.connection(true);
+  const stateA = {
+    ...defaultWorkbenchState(),
+    revision: 5,
+    preferences: { ...defaultWorkbenchState().preferences, pinnedWorkspaces: ["ws-a"] },
+  };
+  const stateB = {
+    ...defaultWorkbenchState(),
+    revision: 1,
+    preferences: { ...defaultWorkbenchState().preferences, pinnedWorkspaces: ["ws-b"] },
+  };
+  let activeHost = "pro";
+  const rpc = vi.fn(async (contract: unknown) => {
+    if (contract === readWorkbenchState) return activeHost === "pro" ? stateA : stateB;
+    if (contract === readPersonalAI) return { root: "", initialized: false, skills: [] };
+    if (contract === listCreationPlans || contract === readSearchStatus) return [];
+    return undefined;
+  });
+  let model!: WorkbenchModel;
+  function Harness({ hostId }: { hostId: string }) {
+    model = useWorkbenchModel(
+      { rpc } as never,
+      { host: { id: hostId } } as PluginScreenProps,
+      catalog.read(),
+      async () => {},
+    );
+    return null;
+  }
+  root = createRoot(document.getElementById("root")!);
+  await act(async () => root!.render(createElement(Harness, { hostId: "pro" })));
+  expect(model.preferences.pinnedWorkspaces).toEqual(["ws-a"]);
+  activeHost = "mini";
+  await act(async () => root!.render(createElement(Harness, { hostId: "mini" })));
+  expect(model.preferences.pinnedWorkspaces).toEqual(["ws-b"]);
 });
 it("maps search and indexing results to full host addresses and marks offline history", async () => {
   const h = await setup();

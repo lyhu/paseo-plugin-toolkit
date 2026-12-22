@@ -9,7 +9,9 @@ import type { PaseoApi } from "./paseo";
 export function isOutcomeUnknownError(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
   const message = error instanceof Error ? error.message : String(error);
-  return code === "agent_request_outcome_unknown" || message.includes("agent_request_outcome_unknown");
+  return (
+    code === "agent_request_outcome_unknown" || message.includes("agent_request_outcome_unknown")
+  );
 }
 
 export interface IdleDeliveryInput {
@@ -33,7 +35,10 @@ export type IdleDeliveryResult =
  * 仅在目标 chat 属于指定 bot 且当前空闲（无活跃 turn、无待审批权限）时，
  * 使用幂等 messageId 投递一条消息。
  */
-export async function deliverToIdleBotChat(paseo: PaseoApi, input: IdleDeliveryInput): Promise<IdleDeliveryResult> {
+export async function deliverToIdleBotChat(
+  paseo: PaseoApi,
+  input: IdleDeliveryInput,
+): Promise<IdleDeliveryResult> {
   if (input.stopped?.()) return { kind: "stopped" };
   try {
     const chat = await inspectBotChat(paseo, input.agentId, { throwOnError: true });

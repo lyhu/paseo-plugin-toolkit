@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePaseo, useRpc, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import { copyText, Icon } from "@getpaseo/plugin/client/react-native";
@@ -24,7 +24,7 @@ import {
 } from "../../shared/session-title/contracts";
 import { validManualTitle } from "../../shared/session-title/title";
 import { tr, useLocale } from "../i18n";
-import { Button, Field, Label, Surface } from "../quick-questions/ui";
+import { Button, Field, Label, Surface } from "../ui/primitives";
 import {
   formatSessionTime,
   readWorkspaceSessions,
@@ -82,6 +82,10 @@ export function SessionTitlePanel(props: PluginWorkspacePanelProps) {
   const viewable = useRef(({ viewableItems }: { viewableItems: ViewToken<PaseoAgent>[] }) =>
     setVisible(new Set(viewableItems.map(({ item }) => item.id))),
   ).current;
+  const statusById = useMemo(
+    () => new Map((status.data ?? []).map((entry) => [entry.agentId, entry])),
+    [status.data],
+  );
   const sessions = (query.data ?? []).filter(
     (agent) =>
       (filter === "all" || Boolean(agent.archivedAt) === (filter === "archived")) &&
@@ -164,6 +168,7 @@ export function SessionTitlePanel(props: PluginWorkspacePanelProps) {
         </View>
         <Field value={search} onChangeText={setSearch} placeholder={tr("搜索会话")} />
         {query.isError ? <Label error>{tr("会话列表读取失败，请刷新重试。")}</Label> : null}
+        {status.isError ? <Label error>{tr("命名状态读取失败，请刷新重试。")}</Label> : null}
         {!props.navigation ? (
           <Label error>{tr("当前客户端不支持会话导航，请更新 Paseo。")}</Label>
         ) : null}
@@ -191,7 +196,7 @@ export function SessionTitlePanel(props: PluginWorkspacePanelProps) {
             index={index}
             props={props}
             time={formatSessionTime(sessionTime(item), now, locale)}
-            status={status.data?.find((entry) => entry.agentId === item.id)}
+            status={statusById.get(item.id)}
             started={(job) => {
               cache.setQueryData<NamingStatus[]>(statusKey, (old = []) => [
                 ...old.filter((entry) => entry.agentId !== item.id),
@@ -298,10 +303,17 @@ function SessionRow({
       start({ agentId: agent.id, workspaceId: props.workspaceId, expectedTitle: agent.title }),
     onSuccess: started,
   });
-  const phase =
-    naming.data && (!status?.at || (naming.data.at && status.at < naming.data.at))
-      ? naming.data.phase
-      : status?.phase;
+  const phase = (() => {
+    if (status?.jobId && naming.data?.id && status.jobId === naming.data.id) {
+      return status.phase;
+    }
+    if (!naming.data) return status?.phase;
+    if (!status?.at) return naming.data.phase;
+    if (naming.data.at && Date.parse(status.at) < Date.parse(naming.data.at)) {
+      return naming.data.phase;
+    }
+    return status.phase;
+  })();
   const priorPhase = useRef(phase);
   useEffect(() => {
     if (busyPhase(priorPhase.current) && phase === "done") changed();

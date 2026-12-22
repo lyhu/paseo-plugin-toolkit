@@ -7,18 +7,38 @@ import type { ModelStore } from "../models/storage";
 import { endpointLabel, type TitleFailureEvent, type TitleTrace } from "./failure-log";
 import { analyzeConversation } from "./model";
 import {
+  checkCanceled,
   InvalidTitleError,
   TITLE_MESSAGES,
   TitleFailureError,
   type TitleFailureReason,
   type TitleFailureStage,
 } from "./errors";
-import { preserveArchiveTitle, titleDecision } from "./policy";
 import { isSameTitle, validManualTitle } from "../../shared/session-title/title";
-import { historyFingerprint, checkCanceled, readConversation, type History } from "./history";
+import { historyFingerprint, readConversation, type History } from "./history";
 import { renameSession } from "./rename";
-import type { TitleStore } from "./storage";
+import type { TitleState, TitleStore } from "./storage";
 import { ProviderFailure } from "../../shared/models/failure";
+
+function establishedTitle(state: TitleState) {
+  return (
+    state.establishedTitle ??
+    state.jobs.findLast((job) => job.result?.applied)?.result?.analysis.title ??
+    (state.result?.applied ? state.result.analysis.title : null)
+  );
+}
+
+function preserveArchiveTitle(state: TitleState, title: string | null) {
+  return state.protected || !!state.pendingManual || (!!title && establishedTitle(state) !== title);
+}
+
+function titleDecision(state: TitleState, source: TitleJob["source"], result: TitleResult) {
+  if (source !== "command" && state.protected) return "summary";
+  if (source === "archive" && preserveArchiveTitle(state, result.previousTitle)) return "summary";
+  if (source === "automatic" && establishedTitle(state) && !result.analysis.changed)
+    return "summary";
+  return isSameTitle(result.previousTitle, result.analysis.title) ? "unchanged" : "write";
+}
 
 function safeError(error: unknown) {
   if (error instanceof ProviderFailure && error.kind === "truncatedOutput")
@@ -55,6 +75,26 @@ export function createTitleService(options: {
   const jobs = new Map<string, TitleJob>();
   const versions = new Map<string, number>();
   const recovering = new Set<string>();
+  const MAX_TRACKED_ENTRIES = 512;
+  function pruneMap<V>(map: Map<string, V>) {
+    if (map.size <= MAX_TRACKED_ENTRIES) return;
+    for (const key of map.keys()) {
+      if (map.size <= MAX_TRACKED_ENTRIES) break;
+      if (!tasks.has(key) && !recovering.has(key)) map.delete(key);
+    }
+  }
+  function setTrackedJob(id: string, job: TitleJob) {
+    jobs.delete(id);
+    jobs.set(id, job);
+    pruneMap(jobs);
+  }
+  function bumpVersion(id: string) {
+    const next = (versions.get(id) ?? 0) + 1;
+    versions.delete(id);
+    versions.set(id, next);
+    pruneMap(versions);
+    return next;
+  }
   const blocked = new Set(
     options.store
       .list()
@@ -98,7 +138,11 @@ export function createTitleService(options: {
       message: input.message,
       outcome: input.outcome,
       secondary: input.secondary,
-      durationMs: input.job?.at ? Math.max(0, Date.now() - Date.parse(input.job.at)) : undefined,
+      durationMs: (() => {
+        if (!input.job?.at) return undefined;
+        const parsed = Date.parse(input.job.at);
+        return Number.isFinite(parsed) ? Math.max(0, Date.now() - parsed) : undefined;
+      })(),
       settings: input.settings,
       rounds: state?.rounds,
       title: input.title ?? null,
@@ -129,13 +173,13 @@ export function createTitleService(options: {
       error: null,
       result: null,
     };
-    jobs.set(id, job);
+    setTrackedJob(id, job);
     saveJob(id, job);
     return job;
   }
   const invalidate = (id: string) => {
     if (blocked.has(id)) return;
-    versions.set(id, (versions.get(id) ?? 0) + 1);
+    bumpVersion(id);
     const active = tasks.get(id);
     if (active) for (const controller of active.controllers) controller.abort();
     const job = jobs.get(id) ?? options.store.read(id).jobs.at(-1);
@@ -184,7 +228,11 @@ export function createTitleService(options: {
     }
     return createChatClient(config);
   };
-  function enqueue(id: string, work: (signal: AbortSignal, version: number) => Promise<void>) {
+  function enqueue(
+    id: string,
+    work: (signal: AbortSignal, version: number) => Promise<void>,
+    options?: { rejectOnCancel?: boolean },
+  ) {
     if (blocked.has(id)) throw new TitleFailureError("session.deleting", TITLE_MESSAGES.deleting);
     const current = tasks.get(id);
     const prior = current?.done;
@@ -195,7 +243,15 @@ export function createTitleService(options: {
     const done = Promise.resolve(prior)
       .catch(() => {})
       .then(async () => {
-        if (disposed || controller.signal.aborted) return;
+        if (disposed || controller.signal.aborted) {
+          if (options?.rejectOnCancel) {
+            throw new TitleFailureError(
+              disposed ? "session.stopped" : "canceled",
+              disposed ? TITLE_MESSAGES.stopped : TITLE_MESSAGES.canceled,
+            );
+          }
+          return;
+        }
         await work(controller.signal, version);
       })
       .finally(() => {
@@ -530,6 +586,72 @@ export function createTitleService(options: {
         );
       }
   }
+  async function recover(paseo: PaseoApi) {
+    if (disposed) return { resumed: 0 };
+    let resumed = 0;
+    for (const state of options.store.list()) {
+      const id = state.agentId;
+      if (
+        !id ||
+        !state.archiveRequest ||
+        blocked.has(id) ||
+        state.deleting ||
+        tasks.has(id) ||
+        recovering.has(id)
+      )
+        continue;
+      const job = state.jobs.find((entry) => entry.id === state.archiveRequest!.jobId);
+      if (!job) continue;
+      recovering.add(id);
+      let inspected = false;
+      try {
+        const agent = await ensureIdle(paseo, id, true);
+        inspected = true;
+        if (
+          state.workspaceId !== (agent.workspaceId ?? null) ||
+          !agent.archivedAt ||
+          (state.archiveRequest.archivedAt &&
+            state.archiveRequest.archivedAt !== agent.archivedAt) ||
+          agent.title !== state.archiveRequest.title ||
+          (agent.lastUserMessageAt ?? null) !== state.archiveRequest.lastUserMessageAt
+        )
+          throw new TitleFailureError("archive.unverified", TITLE_MESSAGES.archiveUnverified);
+        options.store.update(id, (value) => ({
+          ...value,
+          archivedAt: agent.archivedAt ?? null,
+          archiveRequest: value.archiveRequest
+            ? { ...value.archiveRequest, archivedAt: agent.archivedAt ?? null }
+            : null,
+        }));
+        job.phase = "queued";
+        job.error = null;
+        setTrackedJob(id, job);
+        saveJob(id, job);
+        void runTitle(paseo, id, job);
+        resumed++;
+      } catch (error) {
+        job.phase = "error";
+        job.error = TITLE_MESSAGES.archiveUnverified;
+        report(failure({ id, job, stage: "recover", error, message: job.error }));
+        saveJob(id, job);
+        options.store.update(id, (value) => ({
+          ...value,
+          archiveRequest: inspected ? null : value.archiveRequest,
+          error: job.error,
+        }));
+      } finally {
+        recovering.delete(id);
+      }
+    }
+    return { resumed };
+  }
+  function launchArchiveTitle(paseo: PaseoApi, id: string, job: TitleJob) {
+    // 启动 runTitle 前先持久化状态为 reading，避免晚到的 archive hook 重复启动或覆盖已完成状态。
+    job.phase = "reading";
+    setTrackedJob(id, job);
+    saveJob(id, job);
+    void runTitle(paseo, id, job);
+  }
   return {
     async rename(
       paseo: PaseoApi,
@@ -545,65 +667,69 @@ export function createTitleService(options: {
         throw new TitleFailureError("session.titleChanged", TITLE_MESSAGES.titleOrWorkspaceChanged);
       invalidate(id);
       options.store.update(id, (state) => ({ ...state, archiveRequest: null }));
-      await enqueue(id, async (signal) => {
-        const current = await ensureIdle(paseo, id, true);
-        if (current.workspaceId !== workspaceId || current.title !== previousTitle)
-          throw new TitleFailureError(
-            "session.titleChanged",
-            TITLE_MESSAGES.titleOrWorkspaceChanged,
-          );
-        checkCanceled(signal);
-        const same = isSameTitle(previousTitle, title);
-        if (!same) {
-          try {
-            await (options.rename ?? renameSession)(id, title, signal);
-          } catch (error) {
-            const actual = await paseo.agents
-              .ref(id)
-              .refresh()
-              .catch(() => null);
-            if (
-              !actual ||
-              actual.agent.workspaceId !== workspaceId ||
-              actual.agent.title !== title
-            ) {
-              if (!actual)
-                options.store.update(id, (v) => ({
-                  ...v,
-                  pendingManual: { previousTitle, title, workspaceId },
-                }));
-              else if (
-                actual.agent.title !== previousTitle ||
-                actual.agent.workspaceId !== workspaceId
-              )
-                options.store.update(id, (v) => ({
-                  ...v,
-                  protected: true,
-                  protectionReason: "external",
-                }));
-              throw error;
+      await enqueue(
+        id,
+        async (signal) => {
+          const current = await ensureIdle(paseo, id, true);
+          if (current.workspaceId !== workspaceId || current.title !== previousTitle)
+            throw new TitleFailureError(
+              "session.titleChanged",
+              TITLE_MESSAGES.titleOrWorkspaceChanged,
+            );
+          checkCanceled(signal);
+          const same = isSameTitle(previousTitle, title);
+          if (!same) {
+            try {
+              await (options.rename ?? renameSession)(id, title, signal);
+            } catch (error) {
+              const actual = await paseo.agents
+                .ref(id)
+                .refresh()
+                .catch(() => null);
+              if (
+                !actual ||
+                actual.agent.workspaceId !== workspaceId ||
+                actual.agent.title !== title
+              ) {
+                if (!actual)
+                  options.store.update(id, (v) => ({
+                    ...v,
+                    pendingManual: { previousTitle, title, workspaceId },
+                  }));
+                else if (
+                  actual.agent.title !== previousTitle ||
+                  actual.agent.workspaceId !== workspaceId
+                )
+                  options.store.update(id, (v) => ({
+                    ...v,
+                    protected: true,
+                    protectionReason: "external",
+                  }));
+                throw error;
+              }
             }
           }
-        }
-        await verify(
-          paseo,
-          id,
-          { expectedTitle: same ? previousTitle : title, workspaceId },
-          signal,
-          true,
-        );
-        options.store.update(id, (state) => ({
-          ...state,
-          agentId: id,
-          workspaceId,
-          result: state.result?.retryable ? { ...state.result, retryable: false } : state.result,
-          pendingManual: undefined,
-          title: same ? previousTitle : title,
-          protected: true,
-          protectionReason: "manual",
-          error: null,
-        }));
-      });
+          await verify(
+            paseo,
+            id,
+            { expectedTitle: same ? previousTitle : title, workspaceId },
+            signal,
+            true,
+          );
+          options.store.update(id, (state) => ({
+            ...state,
+            agentId: id,
+            workspaceId,
+            result: state.result?.retryable ? { ...state.result, retryable: false } : state.result,
+            pendingManual: undefined,
+            title: same ? previousTitle : title,
+            protected: true,
+            protectionReason: "manual",
+            error: null,
+          }));
+        },
+        { rejectOnCancel: true },
+      );
       return { renamed: true };
     },
     async block(id: string) {
@@ -672,12 +798,12 @@ export function createTitleService(options: {
       }));
       if (!state.archiveRequest) return invalidate(id);
       if (!paseo || disposed || recovering.has(id)) return;
+      const tracked = jobs.get(id);
+      if (tracked && tracked.id === state.archiveRequest.jobId && tracked.phase !== "queued")
+        return;
       const job = state.jobs.find((entry) => entry.id === state.archiveRequest!.jobId);
       if (job?.phase === "queued") {
-        job.phase = "reading";
-        saveJob(id, job);
-        jobs.set(id, job);
-        void runTitle(paseo, id, job);
+        launchArchiveTitle(paseo, id, job);
       }
     },
     invalidate,
@@ -692,7 +818,7 @@ export function createTitleService(options: {
         if (working(jobs.get(id)) && jobs.get(id)?.source === "command") return;
         // 旧会话无法仅凭文本可靠恢复完成与重试边界。
         if (!initial.observedCreation) return;
-        return enqueue(id, async (signal, version) => {
+        await enqueue(id, async (signal, version) => {
           let job: TitleJob | undefined;
           const trace: TitleTrace = {};
           try {
@@ -841,7 +967,7 @@ export function createTitleService(options: {
       if (disposed) throw new TitleFailureError("session.stopped", TITLE_MESSAGES.stopped);
       const initial = options.store.read(id);
       if (initial.archiveRequest) {
-        await this.recover(paseo);
+        await recover(paseo);
         return { archived: Boolean(options.store.read(id).archivedAt) };
       }
       const agent = await ensureIdle(paseo, id, true);
@@ -870,15 +996,15 @@ export function createTitleService(options: {
             ? { ...state.archiveRequest, archivedAt: archived.archivedAt }
             : null,
         }));
-        void runTitle(paseo, id, job);
+        launchArchiveTitle(paseo, id, job);
         return { archived: true };
       } catch (error) {
-        // A timed-out acknowledgement does not prove the archive failed. Verify without repeating it.
+        // 超时回执不能证明归档失败：只核对状态而不重复调用 archive()。
         let actual: PaseoAgent | undefined;
         try {
           actual = (await paseo.agents.ref(id).refresh())?.agent;
         } catch {
-          /* Keep the durable intent for recovery. */
+          /* 保留持久化意图以便恢复。 */
         }
         if (actual?.archivedAt) {
           options.store.update(id, (state) => ({
@@ -888,7 +1014,7 @@ export function createTitleService(options: {
               ? { ...state.archiveRequest, archivedAt: actual.archivedAt ?? null }
               : null,
           }));
-          void runTitle(paseo, id, job);
+          launchArchiveTitle(paseo, id, job);
           return { archived: true };
         }
         job.phase = "error";
@@ -931,64 +1057,7 @@ export function createTitleService(options: {
       }));
       return job;
     },
-    async recover(paseo: PaseoApi) {
-      if (disposed) return { resumed: 0 };
-      let resumed = 0;
-      for (const state of options.store.list()) {
-        const id = state.agentId;
-        if (
-          !id ||
-          !state.archiveRequest ||
-          blocked.has(id) ||
-          state.deleting ||
-          tasks.has(id) ||
-          recovering.has(id)
-        )
-          continue;
-        const job = state.jobs.find((entry) => entry.id === state.archiveRequest!.jobId);
-        if (!job) continue;
-        recovering.add(id);
-        let inspected = false;
-        try {
-          const agent = await ensureIdle(paseo, id, true);
-          inspected = true;
-          if (
-            state.workspaceId !== (agent.workspaceId ?? null) ||
-            !agent.archivedAt ||
-            (state.archiveRequest.archivedAt &&
-              state.archiveRequest.archivedAt !== agent.archivedAt) ||
-            agent.title !== state.archiveRequest.title ||
-            (agent.lastUserMessageAt ?? null) !== state.archiveRequest.lastUserMessageAt
-          )
-            throw new TitleFailureError("archive.unverified", TITLE_MESSAGES.archiveUnverified);
-          options.store.update(id, (value) => ({
-            ...value,
-            archivedAt: agent.archivedAt ?? null,
-            archiveRequest: value.archiveRequest
-              ? { ...value.archiveRequest, archivedAt: agent.archivedAt ?? null }
-              : null,
-          }));
-          jobs.set(id, job);
-          job.phase = "queued";
-          job.error = null;
-          void runTitle(paseo, id, job);
-          resumed++;
-        } catch (error) {
-          job.phase = "error";
-          job.error = TITLE_MESSAGES.archiveUnverified;
-          report(failure({ id, job, stage: "recover", error, message: job.error }));
-          saveJob(id, job);
-          options.store.update(id, (value) => ({
-            ...value,
-            archiveRequest: inspected ? null : value.archiveRequest,
-            error: job.error,
-          }));
-        } finally {
-          recovering.delete(id);
-        }
-      }
-      return { resumed };
-    },
+    recover,
     cancel(id: string, jobId?: string) {
       if (blocked.has(id)) return false;
       const state = options.store.read(id);
@@ -1013,18 +1082,39 @@ export function createTitleService(options: {
       if (!job || job.phase !== "error" || job.result?.id !== result.id || !result.retryable)
         throw new TitleFailureError("session.changed", TITLE_MESSAGES.changed);
       let applied = false;
-      await enqueue(id, async (signal) => {
-        try {
-          applied = await commitTitle(paseo, job, result, signal, true);
-        } catch (error) {
-          job.phase = "error";
-          throw error;
-        }
-        if (applied) {
-          job.feedback = undefined;
-          saveJob(id, job);
-        }
-      });
+      await enqueue(
+        id,
+        async (signal) => {
+          try {
+            applied = await commitTitle(paseo, job, result, signal, true);
+            if (applied) {
+              job.feedback = undefined;
+            }
+            setTrackedJob(id, job);
+            saveJob(id, job);
+          } catch (error) {
+            const aborted = signal.aborted;
+            job.phase = aborted ? "canceled" : "error";
+            job.error = aborted ? null : safeError(error);
+            setTrackedJob(id, job);
+            saveJob(id, job);
+            if (!aborted) {
+              report(
+                failure({
+                  id,
+                  job,
+                  stage: "applying",
+                  error,
+                  message: job.error!,
+                }),
+              );
+              options.store.update(id, (state) => ({ ...state, error: job.error }));
+            }
+            throw error;
+          }
+        },
+        { rejectOnCancel: true },
+      );
       return { applied };
     },
     async dispose() {

@@ -6,7 +6,16 @@ import type { Routine } from "../../shared/bots/bot";
 import { fakeHost, makeBot } from "./helpers";
 
 function routine(patch: Partial<Routine> = {}): Routine {
-  return { id: "rt-h", name: "Hook", prompt: "Handle the event.", enabled: true, schedule: { kind: "webhook" }, resultsChatId: null, createdAt: new Date().toISOString(), ...patch };
+  return {
+    id: "rt-h",
+    name: "Hook",
+    prompt: "Handle the event.",
+    enabled: true,
+    schedule: { kind: "webhook" },
+    resultsChatId: null,
+    createdAt: new Date().toISOString(),
+    ...patch,
+  };
 }
 
 describe("webhook idempotency", () => {
@@ -25,23 +34,42 @@ describe("webhook idempotency", () => {
     const { Relay } = await import("../../server/bots/relay");
     const { RoutineScheduler } = await import("../../server/bots/scheduler");
     const host = fakeHost([makeBot({ id: "bot-h", routines: [routine()] })]);
-    host.attach({ agents: { ref: () => ({ refresh: async () => ({ agent: { status: "idle", archivedAt: null } }), timeline: { append: async () => {} } }) } } as never);
+    host.attach({
+      agents: {
+        ref: () => ({
+          refresh: async () => ({ agent: { status: "idle", archivedAt: null } }),
+          timeline: { append: async () => {} },
+        }),
+      },
+    } as never);
     const scheduler = new RoutineScheduler(host, new Relay(host, []), { autoStart: false });
     let started = 0;
-    (scheduler as unknown as { newChat: (...args: unknown[]) => Promise<string> }).newChat = async () => `chat-${++started}`;
+    (scheduler as unknown as { newChat: (...args: unknown[]) => Promise<string> }).newChat =
+      async () => `chat-${++started}`;
     const { url } = await scheduler.webhookUrl("rt-h");
-    const post = (body: string, headers: Record<string, string> = {}) => fetch(url, { method: "POST", headers: { "content-type": "text/plain", ...headers }, body });
+    const post = (body: string, headers: Record<string, string> = {}) =>
+      fetch(url, { method: "POST", headers: { "content-type": "text/plain", ...headers }, body });
     return { scheduler, post, started: () => started };
   }
 
   it("starts one run for the same source, key and body, and answers the retry with it", async () => {
     const { scheduler, post, started } = await setup();
-    const first = await post("order 42", { "idempotency-key": "evt-1", "x-webhook-source": "stripe" });
+    const first = await post("order 42", {
+      "idempotency-key": "evt-1",
+      "x-webhook-source": "stripe",
+    });
     expect(first.status).toBe(202);
     const firstBody = (await first.json()) as { status: string; chat: string };
-    const second = await post("order 42", { "idempotency-key": "evt-1", "x-webhook-source": "stripe" });
+    const second = await post("order 42", {
+      "idempotency-key": "evt-1",
+      "x-webhook-source": "stripe",
+    });
     expect(second.status).toBe(200);
-    expect(await second.json()).toEqual({ status: firstBody.status, replayed: true, chat: firstBody.chat });
+    expect(await second.json()).toEqual({
+      status: firstBody.status,
+      replayed: true,
+      chat: firstBody.chat,
+    });
     expect(started()).toBe(1);
     expect((await scheduler.status()).routines["rt-h"]!.runs).toHaveLength(1);
   });

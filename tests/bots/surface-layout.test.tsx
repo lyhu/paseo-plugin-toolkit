@@ -10,16 +10,25 @@ vi.mock("react-native", () => ({
 vi.mock("@getpaseo/plugin/client/ui", () => ({ Icon: "Icon" }));
 vi.mock("../../client/bots/screen-navigation", () => ({ parentScreen: () => null }));
 vi.mock("../../client/bots/native", () => ({ nativeTokens: () => ({ surfaceSidebar: "#000" }) }));
-vi.mock("../../client/bots/ui/Columns", () => ({ SlideOver: "SlideOver", ResizeHandle: "ResizeHandle" }));
+vi.mock("../../client/bots/ui/Columns", () => ({
+  SlideOver: "SlideOver",
+  ResizeHandle: "ResizeHandle",
+}));
 vi.mock("../../client/bots/typography", () => ({ ui: (size: number) => size }));
 
 import { SurfaceLayout } from "../../client/bots/surface/SurfaceLayout";
 
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
+  true;
 
 function render(patch: Partial<SurfaceLayoutProps> = {}): ReactTestRenderer {
   const props: SurfaceLayoutProps = {
-    colors: { border: "#111", foregroundMuted: "#666", surface0: "#fff", surface1: "#eee" } as never,
+    colors: {
+      border: "#111",
+      foregroundMuted: "#666",
+      surface0: "#fff",
+      surface1: "#eee",
+    } as never,
     layout: { compact: false } as never,
     routed: false,
     screen: "bots",
@@ -60,7 +69,8 @@ const collectText = (node: Json, out: string[] = []): string[] => {
 };
 const texts = (tree: ReactTestRenderer) => collectText(tree.toJSON() as Json);
 
-const byType = (tree: ReactTestRenderer, type: string) => tree.root.findAll((node) => (node.type as unknown) === type);
+const byType = (tree: ReactTestRenderer, type: string) =>
+  tree.root.findAll((node) => (node.type as unknown) === type);
 
 describe("Bots surface layout", () => {
   it("renders the routed branch: mobile navigation, then tabs+sidebar unless a page replaces them", () => {
@@ -71,7 +81,13 @@ describe("Bots surface layout", () => {
     const replaced = render({ routed: true, screen: "bot-chat", paneActive: true });
     expect(texts(replaced)).toEqual(["Bots", "PANE"]);
 
-    const library = render({ routed: true, screen: "bot-chat", libraryScreen: "LIBRARY", settingsPanel: "SETTINGS", paneActive: true });
+    const library = render({
+      routed: true,
+      screen: "bot-chat",
+      libraryScreen: "LIBRARY",
+      settingsPanel: "SETTINGS",
+      paneActive: true,
+    });
     expect(texts(library)).toEqual(["Bots", "LIBRARY"]);
 
     // bots 根路由没有额外返回导航。
@@ -83,7 +99,13 @@ describe("Bots surface layout", () => {
     const tree = render({ layout: { compact: true } as never, paneActive: true });
     expect(texts(tree)).toEqual(["TAB_SWITCHER", "SIDEBAR", "PANE"]);
 
-    const withPanels = render({ layout: { compact: true } as never, paneActive: true, settingsPanel: "SETTINGS", libraryScreen: "LIBRARY", columns: { list: 320, panel: 672 } });
+    const withPanels = render({
+      layout: { compact: true } as never,
+      paneActive: true,
+      settingsPanel: "SETTINGS",
+      libraryScreen: "LIBRARY",
+      columns: { list: 320, panel: 672 },
+    });
     expect(texts(withPanels)).toEqual(["TAB_SWITCHER", "SIDEBAR", "PANE", "SETTINGS", "LIBRARY"]);
     const slideOvers = byType(withPanels, "SlideOver");
     expect(slideOvers).toHaveLength(3);
@@ -104,7 +126,13 @@ describe("Bots surface layout", () => {
   it("renders the settings panel as a right column with two resize handles", () => {
     const onResizePanel = vi.fn();
     const onCommitPanel = vi.fn();
-    const tree = render({ paneActive: true, settingsPanel: "SETTINGS", columns: { list: 320, panel: 672 }, onResizePanel, onCommitPanel });
+    const tree = render({
+      paneActive: true,
+      settingsPanel: "SETTINGS",
+      columns: { list: 320, panel: 672 },
+      onResizePanel,
+      onCommitPanel,
+    });
     expect(texts(tree)).toEqual(["TAB_ROW", "SIDEBAR", "PANE", "SETTINGS"]);
     const handles = byType(tree, "ResizeHandle");
     expect(handles.map((handle) => handle.props.side)).toEqual(["right", "left"]);

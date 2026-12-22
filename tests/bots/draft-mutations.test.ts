@@ -1,27 +1,61 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { listenForDraftMutation, mutateDraft, type DraftContent } from "../../client/bots/chat/composer/draft-mutations";
-import { appendDraftText, restoreFailedSend, type ComposerDraft } from "../../client/bots/chat/composer/logic";
+import {
+  listenForDraftMutation,
+  mutateDraft,
+  type DraftContent,
+} from "../../client/bots/chat/composer/draft-mutations";
+import {
+  appendDraftText,
+  restoreFailedSend,
+  type ComposerDraft,
+} from "../../client/bots/chat/composer/logic";
 import type { ComposerAttachment } from "../../shared/bots/attachments";
 
-const note = (id: string): ComposerAttachment => ({ kind: "text", id, name: `${id}.txt`, text: id, size: 1 });
-const content = (text: string, attachments: ComposerAttachment[] = []): DraftContent => ({ text, attachments });
+const note = (id: string): ComposerAttachment => ({
+  kind: "text",
+  id,
+  name: `${id}.txt`,
+  text: id,
+  size: 1,
+});
+const content = (text: string, attachments: ComposerAttachment[] = []): DraftContent => ({
+  text,
+  attachments,
+});
 const removers: (() => void)[] = [];
-afterEach(() => { for (const remove of removers.splice(0)) remove(); });
+afterEach(() => {
+  for (const remove of removers.splice(0)) remove();
+});
 
 function memory(initial: Record<string, DraftContent> = {}) {
   const values = new Map(Object.entries(initial));
   return {
     load: vi.fn(async () => {}),
-    get: (key: string): ComposerDraft | null => values.has(key) ? { ...values.get(key)!, updatedAt: 1 } : null,
-    set: vi.fn((key: string, value: DraftContent | null) => { if (value) values.set(key, value); else values.delete(key); }),
+    get: (key: string): ComposerDraft | null =>
+      values.has(key) ? { ...values.get(key)!, updatedAt: 1 } : null,
+    set: vi.fn((key: string, value: DraftContent | null) => {
+      if (value) values.set(key, value);
+      else values.delete(key);
+    }),
     values,
   };
 }
 
-function mounted(store: ReturnType<typeof memory>, key: string, initial: DraftContent, active = true) {
+function mounted(
+  store: ReturnType<typeof memory>,
+  key: string,
+  initial: DraftContent,
+  active = true,
+) {
   let current = initial;
-  const apply = vi.fn((next: DraftContent, _focus: boolean) => { current = next; });
-  const remove = listenForDraftMutation(store, key, { isActive: () => active, read: () => current, apply });
+  const apply = vi.fn((next: DraftContent, _focus: boolean) => {
+    current = next;
+  });
+  const remove = listenForDraftMutation(store, key, {
+    isActive: () => active,
+    read: () => current,
+    apply,
+  });
   removers.push(remove);
   return { current: () => current, apply, remove };
 }
@@ -32,7 +66,9 @@ describe("draft mutations across tab switches", () => {
     const target = mounted(store, "chat", content("new typing", [note("new")]));
     const failed = content("failed message", [note("failed")]);
     await mutateDraft(store, "chat", (current) => restoreFailedSend(failed, current));
-    expect(target.current()).toEqual(content("failed message\nnew typing", [note("failed"), note("new")]));
+    expect(target.current()).toEqual(
+      content("failed message\nnew typing", [note("failed"), note("new")]),
+    );
     expect(target.apply).toHaveBeenCalledWith(target.current(), false);
     expect(store.values.get("chat")).toEqual(target.current());
     expect(store.load).not.toHaveBeenCalled();
@@ -44,7 +80,10 @@ describe("draft mutations across tab switches", () => {
     old.remove();
     const current = mounted(store, "chat", content("keep this", [note("current")]));
     old.remove(); // A repeated cleanup must not unregister the replacement.
-    await mutateDraft(store, "chat", (draft) => ({ ...draft, attachments: [...draft.attachments, note("upload")] }));
+    await mutateDraft(store, "chat", (draft) => ({
+      ...draft,
+      attachments: [...draft.attachments, note("upload")],
+    }));
     expect(current.current()).toEqual(content("keep this", [note("current"), note("upload")]));
     expect(old.apply).not.toHaveBeenCalled();
     expect(current.apply).toHaveBeenCalledWith(current.current(), false);
@@ -53,7 +92,9 @@ describe("draft mutations across tab switches", () => {
   it("hydrates and uses the freshest stored draft when no composer is visible", async () => {
     const store = memory({ chat: content("stale") });
     const hidden = mounted(store, "chat", content("old route"), false);
-    store.load = vi.fn(async () => { store.values.set("chat", content("saved newer", [note("keep")])); });
+    store.load = vi.fn(async () => {
+      store.values.set("chat", content("saved newer", [note("keep")]));
+    });
     await mutateDraft(store, "chat", (current) => restoreFailedSend(content("failed"), current));
     expect(store.values.get("chat")).toEqual(content("failed\nsaved newer", [note("keep")]));
     expect(hidden.current()).toEqual(store.values.get("chat"));
@@ -63,9 +104,13 @@ describe("draft mutations across tab switches", () => {
   it("rechecks ownership after slow hydration to preserve typing in a newly opened tab", async () => {
     const store = memory({ chat: content("stored") });
     let finish!: () => void;
-    const ready = new Promise<void>((resolve) => { finish = resolve; });
+    const ready = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
     store.load = vi.fn(() => ready);
-    const pending = mutateDraft(store, "chat", (current) => restoreFailedSend(content("failed"), current));
+    const pending = mutateDraft(store, "chat", (current) =>
+      restoreFailedSend(content("failed"), current),
+    );
     const target = mounted(store, "chat", content("typed while loading"));
     finish();
     await pending;
@@ -75,9 +120,15 @@ describe("draft mutations across tab switches", () => {
   it("merges concurrent late uploads once each", async () => {
     const store = memory({ chat: content("keep") });
     let finish!: () => void;
-    const ready = new Promise<void>((resolve) => { finish = resolve; });
+    const ready = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
     store.load = vi.fn(() => ready);
-    const append = (attachment: ComposerAttachment) => mutateDraft(store, "chat", (current) => ({ ...current, attachments: [...current.attachments, attachment] }));
+    const append = (attachment: ComposerAttachment) =>
+      mutateDraft(store, "chat", (current) => ({
+        ...current,
+        attachments: [...current.attachments, attachment],
+      }));
     const first = append(note("one"));
     const second = append(note("two"));
     finish();
@@ -92,7 +143,10 @@ describe("draft mutations across tab switches", () => {
     const visible = mounted(store, "chat", content("current"));
     const otherKey = mounted(store, "other", content("other key"));
     const otherHost = mounted(otherStore, "chat", content("other installation"));
-    const mutate = vi.fn((current: DraftContent) => ({ ...current, text: appendDraftText(current.text, "quote") }));
+    const mutate = vi.fn((current: DraftContent) => ({
+      ...current,
+      text: appendDraftText(current.text, "quote"),
+    }));
     await mutateDraft(store, "chat", mutate, { focus: true });
     expect(mutate).toHaveBeenCalledOnce();
     expect(visible.current().text).toBe("current\n\nquote");
@@ -108,18 +162,29 @@ describe("draft mutations across tab switches", () => {
     const store = memory();
     const first = mounted(store, "chat", content("old"));
     const second = mounted(store, "chat", content("new"));
-    await mutateDraft(store, "chat", (current) => ({ ...current, text: appendDraftText(current.text, "addition") }));
+    await mutateDraft(store, "chat", (current) => ({
+      ...current,
+      text: appendDraftText(current.text, "addition"),
+    }));
     expect(first.current()).toEqual(content("new\n\naddition"));
     expect(second.current()).toEqual(first.current());
   });
 
   it("does not touch another draft when loading or mutation fails", async () => {
     const store = memory({ chat: content("keep"), other: content("other") });
-    store.load = vi.fn(async () => { throw new Error("storage unavailable"); });
-    await expect(mutateDraft(store, "chat", () => content("replacement"))).rejects.toThrow("storage unavailable");
+    store.load = vi.fn(async () => {
+      throw new Error("storage unavailable");
+    });
+    await expect(mutateDraft(store, "chat", () => content("replacement"))).rejects.toThrow(
+      "storage unavailable",
+    );
     expect(store.set).not.toHaveBeenCalled();
     mounted(store, "chat", content("keep"));
-    await expect(mutateDraft(store, "chat", () => { throw new Error("invalid mutation"); })).rejects.toThrow("invalid mutation");
+    await expect(
+      mutateDraft(store, "chat", () => {
+        throw new Error("invalid mutation");
+      }),
+    ).rejects.toThrow("invalid mutation");
     expect(store.values.get("chat")).toEqual(content("keep"));
     expect(store.values.get("other")).toEqual(content("other"));
   });

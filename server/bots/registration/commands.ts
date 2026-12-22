@@ -10,10 +10,17 @@ export interface CommandsRegistrationDeps {
 }
 
 /** 已保存命令的 allowlist 查询、增删，以及权限 hook 里的自动批准。 */
-export function registerCommands(server: PluginServerContext, { commands, host }: CommandsRegistrationDeps): void {
+export function registerCommands(
+  server: PluginServerContext,
+  { commands, host }: CommandsRegistrationDeps,
+): void {
   server.handle(commandListRpc, async ({ botId }) => ({ rules: await commands.list(botId) }));
-  server.handle(commandAllowRpc, async ({ botId, command, cwd }) => ({ rule: await commands.add(botId, command, cwd) }));
-  server.handle(commandRemoveRpc, async ({ botId, id }) => ({ ok: await commands.remove(botId, id) }));
+  server.handle(commandAllowRpc, async ({ botId, command, cwd }) => ({
+    rule: await commands.add(botId, command, cwd),
+  }));
+  server.handle(commandRemoveRpc, async ({ botId, id }) => ({
+    ok: await commands.remove(botId, id),
+  }));
   // bot 保存过的命令（精确命令 + 精确目录）在这里直接批准，不再弹权限询问。
   server.addHook("agent.permission.before", async ({ agent, request }, context) => {
     host.attach(context.paseo);
@@ -24,6 +31,8 @@ export function registerCommands(server: PluginServerContext, { commands, host }
     await context.paseo.agents
       .ref(agent.id)
       .respondToPermission({ requestId: request.id, response: { behavior: "allow" } })
-      .catch((error: unknown) => console.error("paseo-bots: couldn't approve an allowed command", error));
+      .catch((error: unknown) =>
+        console.error("paseo-bots: couldn't approve an allowed command", error),
+      );
   });
 }

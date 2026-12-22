@@ -166,7 +166,7 @@ export interface WorkbenchModel {
   cancelPlan(id: string, revision: number): Promise<void>;
   editPlan?(
     plan: WorkbenchPlan,
-    update: { title: string; serverId: string; path: string },
+    update: { title: string; serverId: string; path: string; workspaceId?: string },
   ): Promise<void>;
 }
 export type WorkbenchModelHook = (props: PluginScreenProps) => WorkbenchModel;

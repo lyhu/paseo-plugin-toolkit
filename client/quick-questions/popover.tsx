@@ -5,10 +5,10 @@ import { useMutation } from "@tanstack/react-query";
 import { useAgent, useRpc, type PluginButtonContentProps } from "@getpaseo/plugin/client";
 import { copyText, Icon, useToast } from "@getpaseo/plugin/client/react-native";
 import { sendQuestion } from "../../shared/quick-questions/contracts";
-import { getComposerAccess } from "../chat-view/enhance/dom";
+import { getComposerAccess } from "../web/composer-bridge";
 import { getDraftComposerAccess, resolveEditTarget, sendDraftComposer } from "./draft-composer";
 import { useQuestions } from "./queries";
-import { Label, Surface, useColors } from "./ui";
+import { Label, Surface, useColors } from "../ui/primitives";
 
 /**
  * React Native Web drops `title` from View's prop whitelist, so write it on the host node. Native

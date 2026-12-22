@@ -53,4 +53,11 @@ describe("GitHub tool presentation", () => {
     };
     expect(githubOutputValue(output)).toEqual({ items: [{ name: "README.md" }] });
   });
+
+  it("guards parseEmbeddedJson against oversized or brace-heavy logs", () => {
+    const hugeBraceLog = "{".repeat(50_000) + "not json";
+    const start = Date.now();
+    expect(githubOutputValue(hugeBraceLog)).toBe(hugeBraceLog);
+    expect(Date.now() - start).toBeLessThan(200);
+  });
 });

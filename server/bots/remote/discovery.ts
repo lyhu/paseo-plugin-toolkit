@@ -1,4 +1,12 @@
-import { groupName, guessEnv, matchScore, projectGroup, type HostScan, type ProjectCandidate, type ProjectLink } from "../../../shared/bots/projects";
+import {
+  groupName,
+  guessEnv,
+  matchScore,
+  projectGroup,
+  type HostScan,
+  type ProjectCandidate,
+  type ProjectLink,
+} from "../../../shared/bots/projects";
 import { botsHomePath } from "../bot-home";
 import type { PaseoApi } from "../paseo";
 import { RemoteError, type HostEntry, type RemoteHosts } from "./hosts";
@@ -22,14 +30,32 @@ function withTimeout<T>(work: Promise<T>, ms: number, what: string): Promise<T> 
   ]);
 }
 
-interface RawProject { projectId: string | null; projectKey?: string | null; projectDisplayName?: string | null; projectRootPath?: string | null }
-interface RawWorkspace { id: string; projectDisplayName?: string | null; projectRootPath?: string | null; projectId: string | null; name?: string | null; title?: string | null; workspaceDirectory?: string | null; branch?: string | null; background?: boolean; archivedAt?: string | null }
+interface RawProject {
+  projectId: string | null;
+  projectKey?: string | null;
+  projectDisplayName?: string | null;
+  projectRootPath?: string | null;
+}
+interface RawWorkspace {
+  id: string;
+  projectDisplayName?: string | null;
+  projectRootPath?: string | null;
+  projectId: string | null;
+  name?: string | null;
+  title?: string | null;
+  workspaceDirectory?: string | null;
+  branch?: string | null;
+  background?: boolean;
+  archivedAt?: string | null;
+}
 
 /** Read every page before deciding a name is unique or a workspace has disappeared. */
-export async function allEntries<T>(read: (page: { limit: number; cursor?: string }) => Promise<{
-  entries: readonly T[];
-  pageInfo?: { hasMore: boolean; nextCursor?: string | null };
-}>): Promise<T[]> {
+export async function allEntries<T>(
+  read: (page: { limit: number; cursor?: string }) => Promise<{
+    entries: readonly T[];
+    pageInfo?: { hasMore: boolean; nextCursor?: string | null };
+  }>,
+): Promise<T[]> {
   const entries: T[] = [];
   const cursors = new Set<string>();
   let cursor: string | undefined;
@@ -43,76 +69,156 @@ export async function allEntries<T>(read: (page: { limit: number; cursor?: strin
   }
 }
 
-export async function visibleWorkspaces(api: PaseoApi, projectId?: string): Promise<RawWorkspace[]> {
-  const entries = await allEntries((page) => api.workspaces.list({ filter: { includeBackground: false, ...(projectId ? { projectId } : {}) }, page }));
-  return (entries as RawWorkspace[]).filter((workspace) => !workspace.background && !workspace.archivedAt && (!projectId || workspace.projectId === projectId));
+export async function visibleWorkspaces(
+  api: PaseoApi,
+  projectId?: string,
+): Promise<RawWorkspace[]> {
+  const entries = await allEntries((page) =>
+    api.workspaces.list({
+      filter: { includeBackground: false, ...(projectId ? { projectId } : {}) },
+      page,
+    }),
+  );
+  return (entries as RawWorkspace[]).filter(
+    (workspace) =>
+      !workspace.background &&
+      !workspace.archivedAt &&
+      (!projectId || workspace.projectId === projectId),
+  );
 }
 
 /** The projects and workspaces of one host, leaving out the Bots project and background workspaces. */
-export async function readHostProjects(api: PaseoApi, self: boolean): Promise<{ projects: RawProject[]; workspaces: RawWorkspace[] }> {
-  const [{ projects }, workspaces] = await Promise.all([api.projects.list(), visibleWorkspaces(api)]);
+export async function readHostProjects(
+  api: PaseoApi,
+  self: boolean,
+): Promise<{ projects: RawProject[]; workspaces: RawWorkspace[] }> {
+  const [{ projects }, workspaces] = await Promise.all([
+    api.projects.list(),
+    visibleWorkspaces(api),
+  ]);
   const botsRoot = self ? normalize(botsHomePath()) : null;
   return {
-    projects: (projects as RawProject[]).filter((project) => project.projectId && (!botsRoot || normalize(project.projectRootPath) !== botsRoot)),
+    projects: (projects as RawProject[]).filter(
+      (project) =>
+        project.projectId && (!botsRoot || normalize(project.projectRootPath) !== botsRoot),
+    ),
     workspaces,
   };
 }
 
-export function workspaceName(workspace: Pick<RawWorkspace, "title" | "name" | "workspaceDirectory">): string {
-  return workspace.title?.trim() || workspace.name?.trim() || (workspace.workspaceDirectory ?? "").split("/").pop() || "workspace";
+export function workspaceName(
+  workspace: Pick<RawWorkspace, "title" | "name" | "workspaceDirectory">,
+): string {
+  return (
+    workspace.title?.trim() ||
+    workspace.name?.trim() ||
+    (workspace.workspaceDirectory ?? "").split("/").pop() ||
+    "workspace"
+  );
 }
 
-export function candidatesOf(host: Pick<HostEntry, "serverId" | "label" | "self">, data: { projects: RawProject[]; workspaces: RawWorkspace[] }, links: readonly ProjectLink[], botNames: ReadonlyMap<string, string>, query: string): ProjectCandidate[] {
+export function candidatesOf(
+  host: Pick<HostEntry, "serverId" | "label" | "self">,
+  data: { projects: RawProject[]; workspaces: RawWorkspace[] },
+  links: readonly ProjectLink[],
+  botNames: ReadonlyMap<string, string>,
+  query: string,
+): ProjectCandidate[] {
   return data.projects.map((project) => {
     const workspaces = data.workspaces
       .filter((workspace) => workspace.projectId === project.projectId)
-      .map((workspace) => ({ id: workspace.id, name: workspaceName(workspace), directory: workspace.workspaceDirectory ?? null, branch: workspace.branch ?? null }));
+      .map((workspace) => ({
+        id: workspace.id,
+        name: workspaceName(workspace),
+        directory: workspace.workspaceDirectory ?? null,
+        branch: workspace.branch ?? null,
+      }));
     const base = {
       serverId: host.serverId,
       hostLabel: host.label,
       self: host.self,
       projectId: project.projectId!,
       projectKey: project.projectKey ?? null,
-      projectName: project.projectDisplayName?.trim() || normalize(project.projectRootPath).split("/").pop() || project.projectId!,
+      projectName:
+        project.projectDisplayName?.trim() ||
+        normalize(project.projectRootPath).split("/").pop() ||
+        project.projectId!,
       rootPath: project.projectRootPath ?? null,
       workspaces,
     };
     return {
       ...base,
       score: matchScore(query, base),
-      linkedBy: links.filter((link) => link.serverId === host.serverId && link.projectId === base.projectId).map((link) => botNames.get(link.botId) ?? link.botId),
-      envGuess: guessEnv(host.label, base.rootPath, ...workspaces.map((workspace) => workspace.branch)),
+      linkedBy: links
+        .filter((link) => link.serverId === host.serverId && link.projectId === base.projectId)
+        .map((link) => botNames.get(link.botId) ?? link.botId),
+      envGuess: guessEnv(
+        host.label,
+        base.rootPath,
+        ...workspaces.map((workspace) => workspace.branch),
+      ),
     };
   });
 }
 
 /** Prefer an exact id. Repeated display names always require an id. */
-export function byIdOrName<T extends { id: string }>(items: readonly T[], ref: string, names: (item: T) => (string | null | undefined)[]): T | undefined {
+export function byIdOrName<T extends { id: string }>(
+  items: readonly T[],
+  ref: string,
+  names: (item: T) => (string | null | undefined)[],
+): T | undefined {
   const exact = items.find((item) => item.id === ref.trim());
   if (exact) return exact;
   const key = ref.trim().toLowerCase();
-  const matches = items.filter((item) => names(item).some((name) => name && name.trim().toLowerCase() === key));
-  if (matches.length > 1) throw new RemoteError("AMBIGUOUS", `"${ref}" matches multiple entries. Use an id: ${matches.map((item) => item.id).join(", ")}.`);
+  const matches = items.filter((item) =>
+    names(item).some((name) => name && name.trim().toLowerCase() === key),
+  );
+  if (matches.length > 1)
+    throw new RemoteError(
+      "AMBIGUOUS",
+      `"${ref}" matches multiple entries. Use an id: ${matches.map((item) => item.id).join(", ")}.`,
+    );
   return matches[0];
 }
 
 /** A name can also be another workspace's folder or project. Only ids and full paths take precedence. */
-export function findHostWorkspace<T extends Pick<RawWorkspace, "id" | "title" | "name" | "workspaceDirectory" | "projectDisplayName" | "projectRootPath">>(workspaces: readonly T[], ref: string): T | undefined {
+export function findHostWorkspace<
+  T extends Pick<
+    RawWorkspace,
+    "id" | "title" | "name" | "workspaceDirectory" | "projectDisplayName" | "projectRootPath"
+  >,
+>(workspaces: readonly T[], ref: string): T | undefined {
   const key = ref.trim();
   if (key.startsWith("/")) {
-    const paths = workspaces.filter((workspace) => workspace.workspaceDirectory && normalize(workspace.workspaceDirectory) === normalize(key));
+    const paths = workspaces.filter(
+      (workspace) =>
+        workspace.workspaceDirectory && normalize(workspace.workspaceDirectory) === normalize(key),
+    );
     return byIdOrName(paths, key, () => [key]);
   }
   return byIdOrName(workspaces, key, (workspace) => {
     const directory = normalize(workspace.workspaceDirectory);
     const main = directory && directory === normalize(workspace.projectRootPath);
-    return [workspace.title, workspace.name, directory.split("/").pop(), main ? workspace.projectDisplayName : null];
+    return [
+      workspace.title,
+      workspace.name,
+      directory.split("/").pop(),
+      main ? workspace.projectDisplayName : null,
+    ];
   });
 }
 
 export function resolveHost(entries: readonly HostEntry[], ref: string): HostEntry {
-  const host = byIdOrName(entries.map((entry) => ({ ...entry, id: entry.serverId })), ref, (entry) => [entry.label]);
-  if (!host) throw new RemoteError("NO_HOST", `No host "${ref}". Hosts: ${entries.map((entry) => entry.label).join(", ")}.`);
+  const host = byIdOrName(
+    entries.map((entry) => ({ ...entry, id: entry.serverId })),
+    ref,
+    (entry) => [entry.label],
+  );
+  if (!host)
+    throw new RemoteError(
+      "NO_HOST",
+      `No host "${ref}". Hosts: ${entries.map((entry) => entry.label).join(", ")}.`,
+    );
   return host;
 }
 
@@ -122,7 +228,15 @@ export interface DiscoveryResult {
 }
 
 /** Scans every online host (or the given ones) in parallel; a host that fails is reported, not fatal. */
-export async function discoverProjects(remote: RemoteHosts, input: { query?: string; hosts?: string[]; links: readonly ProjectLink[]; botNames: ReadonlyMap<string, string> }): Promise<DiscoveryResult> {
+export async function discoverProjects(
+  remote: RemoteHosts,
+  input: {
+    query?: string;
+    hosts?: string[];
+    links: readonly ProjectLink[];
+    botNames: ReadonlyMap<string, string>;
+  },
+): Promise<DiscoveryResult> {
   const entries = await remote.list();
   const hostIds = new Set(input.hosts?.map((ref) => resolveHost(entries, ref).serverId));
   const wanted = entries.filter((entry) => !hostIds.size || hostIds.has(entry.serverId));
@@ -131,21 +245,55 @@ export async function discoverProjects(remote: RemoteHosts, input: { query?: str
   await Promise.all(
     wanted.map(async (entry) => {
       if (entry.status !== "online") {
-        hosts.push({ serverId: entry.serverId, hostLabel: entry.label, self: entry.self, status: entry.status, error: entry.error });
+        hosts.push({
+          serverId: entry.serverId,
+          hostLabel: entry.label,
+          self: entry.self,
+          status: entry.status,
+          error: entry.error,
+        });
         return;
       }
       try {
-        const data = await remote.use(entry.serverId, (api) => withTimeout(readHostProjects(api, entry.self), SCAN_TIMEOUT_MS, `Reading ${entry.label}`), { checkOnline: false });
-        candidates.push(...candidatesOf(entry, data, input.links, input.botNames, input.query ?? ""));
-        hosts.push({ serverId: entry.serverId, hostLabel: entry.label, self: entry.self, status: "online", error: null });
+        const data = await remote.use(
+          entry.serverId,
+          (api) =>
+            withTimeout(
+              readHostProjects(api, entry.self),
+              SCAN_TIMEOUT_MS,
+              `Reading ${entry.label}`,
+            ),
+          { checkOnline: false },
+        );
+        candidates.push(
+          ...candidatesOf(entry, data, input.links, input.botNames, input.query ?? ""),
+        );
+        hosts.push({
+          serverId: entry.serverId,
+          hostLabel: entry.label,
+          self: entry.self,
+          status: "online",
+          error: null,
+        });
       } catch (error) {
-        hosts.push({ serverId: entry.serverId, hostLabel: entry.label, self: entry.self, status: "error", error: error instanceof Error ? error.message : String(error) });
+        hosts.push({
+          serverId: entry.serverId,
+          hostLabel: entry.label,
+          self: entry.self,
+          status: "error",
+          error: error instanceof Error ? error.message : String(error),
+        });
       }
     }),
   );
   const order = new Map(entries.map((entry, index) => [entry.serverId, index]));
   hosts.sort((a, b) => (order.get(a.serverId) ?? 0) - (order.get(b.serverId) ?? 0));
-  candidates.sort((a, b) => b.score - a.score || a.projectName.localeCompare(b.projectName) || (order.get(a.serverId) ?? 0) - (order.get(b.serverId) ?? 0));
+  candidates.sort(
+    (a, b) =>
+      b.score - a.score ||
+      a.projectName.localeCompare(b.projectName) ||
+      (order.get(a.serverId) ?? 0) - (order.get(b.serverId) ?? 0),
+  );
   return { hosts, candidates };
 }
 
@@ -170,7 +318,10 @@ export function groupCandidates(candidates: readonly ProjectCandidate[]): Candid
 }
 
 /** The single best group for a query, or null when nothing matches well or two groups tie. */
-export function bestGroup(candidates: readonly ProjectCandidate[], minScore = 0.5): CandidateGroup | null {
+export function bestGroup(
+  candidates: readonly ProjectCandidate[],
+  minScore = 0.5,
+): CandidateGroup | null {
   const groups = groupCandidates(candidates).filter((group) => group.score >= minScore);
   if (groups.length === 0) return null;
   if (groups.length > 1 && groups[1]!.score >= groups[0]!.score) return null;

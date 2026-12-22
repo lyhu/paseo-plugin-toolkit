@@ -1,0 +1,79 @@
+import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+import { createKeyedJsonStore } from "./keyed-json";
+
+const roots: string[] = [];
+const schema = z.object({
+  revision: z.number().int().nonnegative(),
+  value: z.string(),
+});
+
+function setup(maxEntries = 2) {
+  const directory = mkdtempSync(join(tmpdir(), "toolkit-keyed-json-"));
+  roots.push(directory);
+  const store = createKeyedJsonStore({
+    directory,
+    schema,
+    create: () => ({ revision: 0, value: "init" }),
+    concurrencyError: "stale",
+    maxEntries,
+  });
+  return { directory, store };
+}
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+describe("keyed JSON store", () => {
+  it("supports read, update with optional expectedRevision, remove, and list", () => {
+    const { store } = setup();
+    expect(store.read("a")).toEqual({ revision: 0, value: "init" });
+    expect(store.update("a", (cur) => ({ ...cur, value: "one" }))).toEqual({
+      revision: 1,
+      value: "one",
+    });
+    expect(() => store.update("a", 0, (cur) => ({ ...cur, value: "bad" }))).toThrow("stale");
+    expect(store.update("a", 1, (cur) => ({ ...cur, value: "two" }))).toEqual({
+      revision: 2,
+      value: "two",
+    });
+    expect(store.list()).toEqual([{ revision: 2, value: "two" }]);
+    store.remove("a");
+    expect(store.list()).toEqual([]);
+    expect(store.read("a")).toEqual({ revision: 0, value: "init" });
+  });
+
+  it("evicts least recently used entries and refreshes on external change", () => {
+    const { store, directory } = setup(2);
+    store.update("a", (cur) => ({ ...cur, value: "A" }));
+    store.update("b", (cur) => ({ ...cur, value: "B" }));
+    store.update("c", (cur) => ({ ...cur, value: "C" }));
+    expect(
+      store
+        .list()
+        .map((item) => item.value)
+        .sort(),
+    ).toEqual(["A", "B", "C"]);
+    const badFile = join(directory, `${"0".repeat(64)}.json`);
+    writeFileSync(badFile, "{not-json");
+    const list = store.list();
+    expect(list.map((item) => item.value).sort()).toEqual(["A", "B", "C"]);
+    rmSync(badFile);
+    expect(statSync(directory).mode & 0o777).toBe(0o700);
+  });
+
+  it("rejects symlink files on read", () => {
+    const { directory, store } = setup();
+    const real = join(directory, "real.json");
+    writeFileSync(real, JSON.stringify({ revision: 0, value: "secret" }));
+    store.update("a", (cur) => ({ ...cur, value: "ok" }));
+    const file = join(directory, `${"f".repeat(64)}.json`);
+    symlinkSync(real, file);
+    expect(store.list()).toEqual([{ revision: 1, value: "ok" }]);
+    expect(readFileSync(real, "utf8")).toContain("secret");
+  });
+});

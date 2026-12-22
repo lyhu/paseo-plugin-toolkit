@@ -1,5 +1,15 @@
 import { z } from "zod";
-import { applyChanges, botDetails, ChangesSchema, providerInfo, readyProvider, resolveChanges, setupOverview, type AppAccountInfo, type ApplyContext } from "../../../shared/bots/changes";
+import {
+  applyChanges,
+  botDetails,
+  ChangesSchema,
+  providerInfo,
+  readyProvider,
+  resolveChanges,
+  setupOverview,
+  type AppAccountInfo,
+  type ApplyContext,
+} from "../../../shared/bots/changes";
 import { proposalReply } from "../../../shared/bots/proposals";
 import { providerEntries } from "../../../shared/bots/providers";
 import { accounts, status } from "../composio";
@@ -17,10 +27,23 @@ async function hostContext(host: BotsHost): Promise<ApplyContext> {
   if ((await status()).configured) {
     // Accounts go by the names the user gave them, or Composio's word ids; their sign-in (an email) only matches.
     const list = await accounts().catch(() => null);
-    apps = list ? list.accounts.map((account) => ({ id: account.id, slug: account.slug, names: [account.alias, account.wordId, account.name].filter((name): name is string => !!name) })) : null;
+    apps = list
+      ? list.accounts.map((account) => ({
+          id: account.id,
+          slug: account.slug,
+          names: [account.alias, account.wordId, account.name].filter(
+            (name): name is string => !!name,
+          ),
+        }))
+      : null;
   }
   const entries = snapshot ? providerEntries(snapshot) : [];
-  return { now: new Date().toISOString(), provider: snapshot ? readyProvider(entries) : "", providers: snapshot ? providerInfo(entries) : null, accounts: apps };
+  return {
+    now: new Date().toISOString(),
+    provider: snapshot ? readyProvider(entries) : "",
+    providers: snapshot ? providerInfo(entries) : null,
+    accounts: apps,
+  };
 }
 
 async function readValues(host: BotsHost) {
@@ -33,7 +56,9 @@ export const getSetup = defineTool({
   name: "get_setup",
   description:
     "Read the bot setup on this Paseo: the bots, teams, the library of skills and MCP servers, connected apps, what new bots start with, presets, and the providers with their models and approval modes. Name a bot to get everything about it, including its instructions, playbooks and routines. Read it before propose_changes.",
-  input: z.object({ bot: z.string().max(100).optional().describe("A bot's name or id, for its full details.") }),
+  input: z.object({
+    bot: z.string().max(100).optional().describe("A bot's name or id, for its full details."),
+  }),
   async run({ bot }, { host }) {
     const values = await readValues(host);
     if (bot) return botDetails(values, bot);
@@ -47,7 +72,11 @@ export const proposeChanges = defineTool({
   description:
     "Propose changes to the bot setup: create, edit or delete bots (name, instructions, model, approval mode, avatar, skills, MCP servers, connected apps, tool grants, playbooks, routines), teams (members, Chief of Staff, shared instructions, logo), library skills and MCP servers, what new bots start with, and presets. Put every change for one request in one call, in order; later changes can refer to bots and teams created earlier by name. The user reviews them together on a card in this chat and applies or dismisses them. Read get_setup first for the current setup and valid ids.",
   input: z.object({
-    summary: z.string().min(1).max(300).describe("One line saying what the changes do, shown on the card."),
+    summary: z
+      .string()
+      .min(1)
+      .max(300)
+      .describe("One line saying what the changes do, shown on the card."),
     changes: ChangesSchema,
   }),
   async run({ summary, changes }, { bot, agentId, host }) {
@@ -56,7 +85,15 @@ export const proposeChanges = defineTool({
     const resolved = resolveChanges(changes, context);
     // A dry run finds mistakes now, while they can still be fixed; the app applies the changes for real.
     applyChanges(values, resolved, context);
-    const proposal = await createProposal({ botId: bot.id, agentId, kind: "changes", data: { summary: summary.trim(), changes: resolved, provider: context.provider } });
-    return proposalReply(proposal.id, changes.length === 1 ? "the change" : `these ${changes.length} changes`);
+    const proposal = await createProposal({
+      botId: bot.id,
+      agentId,
+      kind: "changes",
+      data: { summary: summary.trim(), changes: resolved, provider: context.provider },
+    });
+    return proposalReply(
+      proposal.id,
+      changes.length === 1 ? "the change" : `these ${changes.length} changes`,
+    );
   },
 });

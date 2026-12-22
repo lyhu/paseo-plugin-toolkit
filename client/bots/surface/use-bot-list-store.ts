@@ -9,7 +9,10 @@ type Mutate = (values: BotSettingsValues) => BotSettingsValues;
  * 把草稿/列表偏好 store 接到 React。store 本身不依赖 React；
  * 这里只负责订阅变化与卸载时的 flush。
  */
-export function useBotListStore(latest: { current: BotSettingsState }, commit: (mutate: Mutate) => Promise<boolean>) {
+export function useBotListStore(
+  latest: { current: BotSettingsState },
+  commit: (mutate: Mutate) => Promise<boolean>,
+) {
   const deps = useRef({ latest, commit });
   deps.current = { latest, commit };
   const storeRef = useRef<BotListStore | null>(null);

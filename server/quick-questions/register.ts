@@ -48,19 +48,29 @@ export function registerQuickQuestions(
     const unchanged = summaryVersion(job) === known;
     return { unchanged, job: unchanged ? null : job };
   });
-  server.handle(saveQuestions, ({ workspaceId, revision, questions, enabled }) => {
+  async function ensureFeatureEnabled() {
+    if (!(await readFeatures()).quickQuestionsEnabled)
+      throw new LocalizedError("quickQuestions.error.featureDisabled");
+  }
+  server.handle(saveQuestions, async ({ workspaceId, revision, questions, enabled }) => {
+    await ensureFeatureEnabled();
     storage.save(workspaceId, revision, (current) => ({ ...current, questions, enabled }));
     return publicData(workspaceId);
   });
-  server.handle(saveSummarySettings, ({ workspaceId, revision, historyLimit, summaryPrompt }) => {
-    storage.save(workspaceId, revision, (current) => ({
-      ...current,
-      historyLimit,
-      summaryPrompt: summaryPrompt ?? current.summaryPrompt,
-    }));
-    return publicData(workspaceId);
-  });
+  server.handle(
+    saveSummarySettings,
+    async ({ workspaceId, revision, historyLimit, summaryPrompt }) => {
+      await ensureFeatureEnabled();
+      storage.save(workspaceId, revision, (current) => ({
+        ...current,
+        historyLimit,
+        summaryPrompt: summaryPrompt ?? current.summaryPrompt,
+      }));
+      return publicData(workspaceId);
+    },
+  );
   server.handle(startSummary, async ({ workspaceId }, { paseo }) => {
+    await ensureFeatureEnabled();
     const workspace = await paseo.workspaces.ref(workspaceId).refresh();
     if (!workspace) throw new LocalizedError("quickQuestions.error.workspaceUnavailable");
     const settings = storage.read(workspaceId);
@@ -72,13 +82,15 @@ export function registerQuickQuestions(
       settings.summaryPrompt,
     );
   });
-  server.handle(removeCandidate, ({ workspaceId, jobId, candidateId }) =>
-    jobs.removeCandidate(workspaceId, jobId, candidateId),
-  );
+  server.handle(removeCandidate, async ({ workspaceId, jobId, candidateId }) => {
+    await ensureFeatureEnabled();
+    return jobs.removeCandidate(workspaceId, jobId, candidateId);
+  });
   server.handle(readSummary, ({ workspaceId }) => jobs.read(workspaceId));
   server.handle(cancelSummary, ({ workspaceId }) => ({ canceled: jobs.cancel(workspaceId) }));
   server.handle(sendQuestion, async ({ workspaceId, agentId, text }, { paseo }) => {
-    if (!(await readFeatures()).quickQuestionsEnabled || !storage.read(workspaceId).enabled)
+    await ensureFeatureEnabled();
+    if (!storage.read(workspaceId).enabled)
       throw new LocalizedError("quickQuestions.error.featureDisabled");
     const agent = paseo.agents.ref(agentId);
     const result = await agent.refresh();

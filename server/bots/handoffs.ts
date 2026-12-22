@@ -2,7 +2,17 @@ import { createHash, randomUUID } from "node:crypto";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { foldText } from "../../shared/bots/activity";
 import { BOT_LABEL, type Bot } from "../../shared/bots/bot";
-import { ASKED_BY_LABEL, ASKED_IN_LABEL, ASK_NOTIFY_LABEL, HANDOFF_CARD, HANDOFF_REQUEST_METADATA, HandoffCardSchema, handoffStatusRpc, type HandoffCard, type HandoffStatus } from "../../shared/bots/handoff";
+import {
+  ASKED_BY_LABEL,
+  ASKED_IN_LABEL,
+  ASK_NOTIFY_LABEL,
+  HANDOFF_CARD,
+  HANDOFF_REQUEST_METADATA,
+  HandoffCardSchema,
+  handoffStatusRpc,
+  type HandoffCard,
+  type HandoffStatus,
+} from "../../shared/bots/handoff";
 import { newUuid } from "../../shared/bots/uuid";
 import { chatHasAccess, inspectBotChat, readChatReply } from "./chat-inspection";
 import { startChat } from "./chats";
@@ -29,7 +39,11 @@ export interface HandoffChatState {
   reply: string;
 }
 
-export function describeHandoffChat(chat: Pick<HandoffChatState, "state" | "error" | "reply">, who: string, chatId: string): string {
+export function describeHandoffChat(
+  chat: Pick<HandoffChatState, "state" | "error" | "reply">,
+  who: string,
+  chatId: string,
+): string {
   switch (chat.state) {
     case "running":
       return `${who} is still working in chat ${chatId}. Use check_chat with that id for the answer.`;
@@ -44,12 +58,19 @@ export function describeHandoffChat(chat: Pick<HandoffChatState, "state" | "erro
   }
 }
 
-export async function readHandoffChat(paseo: PaseoApi, chatId: string, callerBotId?: string): Promise<HandoffChatState> {
+export async function readHandoffChat(
+  paseo: PaseoApi,
+  chatId: string,
+  callerBotId?: string,
+): Promise<HandoffChatState> {
   const chat = await inspectBotChat(
     paseo,
     chatId,
     callerBotId
-      ? { access: { kind: "owner", botId: callerBotId, allowAskedBy: true }, deniedMessage: "You can only check your own chats and ones you started with ask_bot." }
+      ? {
+          access: { kind: "owner", botId: callerBotId, allowAskedBy: true },
+          deniedMessage: "You can only check your own chats and ones you started with ask_bot.",
+        }
       : {},
   );
   if (!chat) throw new Error("There's no chat with that id.");
@@ -71,7 +92,10 @@ export class HandoffService {
   private readonly delegations: Delegations;
   private readonly continuing = new Set<string>();
 
-  constructor(private readonly host: BotsHost, delegations?: Delegations) {
+  constructor(
+    private readonly host: BotsHost,
+    delegations?: Delegations,
+  ) {
     this.delegations = delegations ?? new Delegations();
   }
 
@@ -84,23 +108,43 @@ export class HandoffService {
     notify: boolean,
     messageId = `bots-followup-${randomUUID()}`,
   ): Promise<boolean> {
-    if (this.continuing.has(chatId)) throw new Error("This chat is already receiving a follow-up. Use check_chat before sending another message.");
+    if (this.continuing.has(chatId))
+      throw new Error(
+        "This chat is already receiving a follow-up. Use check_chat before sending another message.",
+      );
     this.continuing.add(chatId);
     try {
       const paseo = this.host.requirePaseo();
       const chat = await inspectBotChat(paseo, chatId, {
         access: { kind: "delegation", targetBotId, requesterBotId: requester.bot.id },
-        deniedMessage: "You can only continue a chat your bot started with ask_bot for this target bot.",
+        deniedMessage:
+          "You can only continue a chat your bot started with ask_bot for this target bot.",
         throwOnError: true,
       });
       if (!chat) throw new Error("There's no chat with that id.");
-      if (chat.archived) throw new Error("That delegated chat is archived. Start a new request instead.");
-      if (chat.pendingPermission) throw new Error("The delegated chat is waiting for the user to approve something. Use check_chat after approval before sending a follow-up.");
-      if (chat.busy) throw new Error("The other bot is still working. Use check_chat before sending a follow-up.");
+      if (chat.archived)
+        throw new Error("That delegated chat is archived. Start a new request instead.");
+      if (chat.pendingPermission)
+        throw new Error(
+          "The delegated chat is waiting for the user to approve something. Use check_chat after approval before sending a follow-up.",
+        );
+      if (chat.busy)
+        throw new Error(
+          "The other bot is still working. Use check_chat before sending a follow-up.",
+        );
       const ref = paseo.agents.ref(chatId);
-      await ref.setMetadata({ [HANDOFF_REQUEST_METADATA]: { requesterBotId: requester.bot.id, requesterAgentId: requester.agentId, notify } });
+      await ref.setMetadata({
+        [HANDOFF_REQUEST_METADATA]: {
+          requesterBotId: requester.bot.id,
+          requesterAgentId: requester.agentId,
+          notify,
+        },
+      });
       try {
-        await ref.send(askPrompt(requester.bot.name, message), { messageId, activeTurnBehavior: "steer" });
+        await ref.send(askPrompt(requester.bot.name, message), {
+          messageId,
+          activeTurnBehavior: "steer",
+        });
         return true;
       } catch {
         // The provider may already have accepted it. Do not encourage a second dispatch.
@@ -126,22 +170,38 @@ export class HandoffService {
     const { bot } = requester;
     const paseo = this.host.requirePaseo();
     const digest = createHash("sha256").update(message).digest("hex");
-    const identity = requestKey ? { requesterBotId: bot.id, requesterAgentId: requester.agentId, targetBotId: target.id, requestKey } : null;
+    const identity = requestKey
+      ? {
+          requesterBotId: bot.id,
+          requesterAgentId: requester.agentId,
+          targetBotId: target.id,
+          requestKey,
+        }
+      : null;
     let chatId = existingChatId?.trim() ?? "";
     let dispatch = false;
-    const messageId = identity ? followupMessageId(bot.id, requester.agentId, target.id, requestKey!) : undefined;
+    const messageId = identity
+      ? followupMessageId(bot.id, requester.agentId, target.id, requestKey!)
+      : undefined;
 
     if (!chatId) {
       if (identity) {
         const claim = await this.delegations.claim({ ...identity, digest, agentId: newUuid() });
-        if (claim.kind === "conflict") throw new Error("This request_key was already used with a different message. Send a new request_key for a new request, or check the earlier chat.");
+        if (claim.kind === "conflict")
+          throw new Error(
+            "This request_key was already used with a different message. Send a new request_key for a new request, or check the earlier chat.",
+          );
         if (claim.kind === "new") {
           chatId = claim.binding.agentId;
           dispatch = true;
         } else {
           // The host may already have accepted the first attempt: look before sending again.
-          const snapshot = await paseo.agents.ref(claim.binding.agentId).refresh().catch(() => "unreachable" as const);
-          if (snapshot === "unreachable") return `This request_key was already used (chat ${claim.binding.agentId}), but Paseo could not confirm it. The outcome is unknown; do not send it again. Use check_chat with that id, or a new request_key only if the user confirms the first attempt never started.`;
+          const snapshot = await paseo.agents
+            .ref(claim.binding.agentId)
+            .refresh()
+            .catch(() => "unreachable" as const);
+          if (snapshot === "unreachable")
+            return `This request_key was already used (chat ${claim.binding.agentId}), but Paseo could not confirm it. The outcome is unknown; do not send it again. Use check_chat with that id, or a new request_key only if the user confirms the first attempt never started.`;
           if (snapshot) {
             await this.delegations.mark(claim.binding.key, "dispatched");
             chatId = claim.binding.agentId;
@@ -165,19 +225,30 @@ export class HandoffService {
           agentId: chatId,
           prompt: askPrompt(bot.name, message),
           title: `${bot.name}: ${foldText(message, 60)}`,
-          labels: { [ASKED_BY_LABEL]: bot.id, [ASKED_IN_LABEL]: requester.agentId, [ASK_NOTIFY_LABEL]: String(notify) },
+          labels: {
+            [ASKED_BY_LABEL]: bot.id,
+            [ASKED_IN_LABEL]: requester.agentId,
+            [ASK_NOTIFY_LABEL]: String(notify),
+          },
         });
       } catch (error) {
-        if (identity) await this.delegations.mark(delegationKey(identity), "failed").catch(() => {});
+        if (identity)
+          await this.delegations.mark(delegationKey(identity), "failed").catch(() => {});
         // A failed create may still have been accepted: verify before inviting a retry.
-        const existing = await paseo.agents.ref(chatId).refresh().catch(() => "unreachable" as const);
+        const existing = await paseo.agents
+          .ref(chatId)
+          .refresh()
+          .catch(() => "unreachable" as const);
         if (existing && existing !== "unreachable") throw error;
         return `Asking ${target.name} (chat ${chatId}) could not be confirmed. Do not send it again; check the host, then reuse the same request_key to retry.`;
       }
-      if (identity) await this.delegations.mark(delegationKey(identity), "dispatched").catch(() => {});
+      if (identity)
+        await this.delegations.mark(delegationKey(identity), "dispatched").catch(() => {});
     }
 
-    const confirmed = existingChatId ? await this.continueChat(requester, target.id, chatId, message, notify, messageId) : true;
+    const confirmed = existingChatId
+      ? await this.continueChat(requester, target.id, chatId, message, notify, messageId)
+      : true;
     const handoff: HandoffCard = {
       requesterBotId: bot.id,
       requesterAgentId: requester.agentId,
@@ -189,14 +260,31 @@ export class HandoffService {
       status: { state: "running", reply: "", error: null },
     };
     await publishHandoff(paseo, handoff);
-    if (!confirmed) return `The follow-up to ${target.name} in chat ${chatId} could not be confirmed. It may already be running. Do not send it again; use check_chat with that id to check its status.`;
-    const manual = notify ? "" : " No completion update will arrive. Use check_chat to retrieve the result.";
-    if (!wait) return `Asked ${target.name} in chat ${chatId}.${manual || " Use check_chat with that id for the answer."}`;
-    await paseo.agents.ref(chatId).waitForFinish(HANDOFF_WAIT_MS).catch(() => null);
+    if (!confirmed)
+      return `The follow-up to ${target.name} in chat ${chatId} could not be confirmed. It may already be running. Do not send it again; use check_chat with that id to check its status.`;
+    const manual = notify
+      ? ""
+      : " No completion update will arrive. Use check_chat to retrieve the result.";
+    if (!wait)
+      return `Asked ${target.name} in chat ${chatId}.${manual || " Use check_chat with that id for the answer."}`;
+    await paseo.agents
+      .ref(chatId)
+      .waitForFinish(HANDOFF_WAIT_MS)
+      .catch(() => null);
     try {
       const chat = await readHandoffChat(paseo, chatId);
-      await publishHandoff(paseo, { ...handoff, status: { state: chat.state === "idle" ? "finished" : chat.state, reply: chat.reply.slice(0, 6000), error: chat.error?.slice(0, 1000) ?? null } });
-      return describeHandoffChat(chat, target.name, chatId) + (chat.state === "permission" || chat.state === "running" ? manual : "");
+      await publishHandoff(paseo, {
+        ...handoff,
+        status: {
+          state: chat.state === "idle" ? "finished" : chat.state,
+          reply: chat.reply.slice(0, 6000),
+          error: chat.error?.slice(0, 1000) ?? null,
+        },
+      });
+      return (
+        describeHandoffChat(chat, target.name, chatId) +
+        (chat.state === "permission" || chat.state === "running" ? manual : "")
+      );
     } catch {
       // The task was accepted. Report its handle rather than inviting a second dispatch.
       return `Asked ${target.name} in chat ${chatId}, but its status could not be checked. Do not ask again; use check_chat with that id for the answer.`;
@@ -208,12 +296,23 @@ export class HandoffService {
 export async function publishHandoff(paseo: PaseoApi, card: HandoffCard): Promise<void> {
   try {
     const data = HandoffCardSchema.parse(card);
-    await paseo.agents.ref(card.requesterAgentId).timeline.append({ type: "plugin", id: `handoff:${card.targetAgentId}`, ...HANDOFF_CARD, data: { ...data } });
-  } catch (error) { console.error("paseo-bots: could not display a bot handoff", error); }
+    await paseo.agents.ref(card.requesterAgentId).timeline.append({
+      type: "plugin",
+      id: `handoff:${card.targetAgentId}`,
+      ...HANDOFF_CARD,
+      data: { ...data },
+    });
+  } catch (error) {
+    console.error("paseo-bots: could not display a bot handoff", error);
+  }
 }
 
 /** Match check_chat's bot ownership so later requests cannot invalidate earlier handoff cards. */
-export async function handoffStatus(host: BotsHost, requesterAgentId: string, targetAgentId: string): Promise<HandoffStatus | null> {
+export async function handoffStatus(
+  host: BotsHost,
+  requesterAgentId: string,
+  targetAgentId: string,
+): Promise<HandoffStatus | null> {
   const paseo = host.requirePaseo();
   const [requester, target] = await Promise.all([
     inspectBotChat(paseo, requesterAgentId, { throwOnError: true }),
@@ -221,7 +320,8 @@ export async function handoffStatus(host: BotsHost, requesterAgentId: string, ta
   ]);
   if (!requester || !target) return null;
   const requesterBotId = requester.labels[BOT_LABEL];
-  if (!requesterBotId || !chatHasAccess(target, { kind: "asked-by", requesterBotId })) throw new Error("This bot conversation belongs to another request.");
+  if (!requesterBotId || !chatHasAccess(target, { kind: "asked-by", requesterBotId }))
+    throw new Error("This bot conversation belongs to another request.");
   const { text: reply } = await readChatReply(paseo, targetAgentId, { limit: 80 });
   return {
     state: target.archived ? "archived" : target.state === "idle" ? "finished" : target.state,
@@ -232,18 +332,33 @@ export async function handoffStatus(host: BotsHost, requesterAgentId: string, ta
 
 export function registerHandoffs(server: PluginServerContext, host: BotsHost): () => Promise<void> {
   const notifications = new HandoffNotifications(host);
-  const retry = () => { if (host.paseo) void notifications.retry().catch((error: unknown) => console.error("paseo-bots: could not retry bot completion updates", error)); };
+  const retry = () => {
+    if (host.paseo)
+      void notifications
+        .retry()
+        .catch((error: unknown) =>
+          console.error("paseo-bots: could not retry bot completion updates", error),
+        );
+  };
   const detach = host.onAttach(retry);
   const timer = setInterval(retry, 30_000);
   timer.unref();
   server.addHook("agent.turn.after", async (event, context) => {
     host.attach(context.paseo);
-    await notifications.finished(event, context.paseo).catch((error: unknown) => console.error("paseo-bots: could not notify the requesting chat", error));
+    await notifications
+      .finished(event, context.paseo)
+      .catch((error: unknown) =>
+        console.error("paseo-bots: could not notify the requesting chat", error),
+      );
     retry();
   });
   server.handle(handoffStatusRpc, async ({ requesterAgentId, targetAgentId }, context) => {
     host.attach(context.paseo);
     return { status: await handoffStatus(host, requesterAgentId, targetAgentId) };
   });
-  return async () => { clearInterval(timer); detach(); await notifications.stop(); };
+  return async () => {
+    clearInterval(timer);
+    detach();
+    await notifications.stop();
+  };
 }

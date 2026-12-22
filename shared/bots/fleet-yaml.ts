@@ -17,7 +17,8 @@ function stripComment(line: string): string {
       continue;
     }
     if (char === '"' || char === "'") quote = char;
-    else if (char === "#" && (index === 0 || /\s/.test(line[index - 1]!))) return line.slice(0, index);
+    else if (char === "#" && (index === 0 || /\s/.test(line[index - 1]!)))
+      return line.slice(0, index);
   }
   return line;
 }
@@ -25,7 +26,8 @@ function stripComment(line: string): string {
 function scalar(raw: string): unknown {
   const text = raw.trim();
   if (!text) return null;
-  if ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'"))) return text.slice(1, -1).replace(/\\(["'])/g, "$1");
+  if ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'")))
+    return text.slice(1, -1).replace(/\\(["'])/g, "$1");
   if (text.startsWith("{") && text.endsWith("}")) return flowMap(text.slice(1, -1).trim());
   if (text.startsWith("[") && text.endsWith("]")) {
     const inner = text.slice(1, -1).trim();
@@ -61,10 +63,26 @@ function splitFlow(text: string): string[] {
       if (char === quote) quote = null;
       continue;
     }
-    if (char === '"' || char === "'") { quote = char; current += char; continue; }
-    if (char === "{" || char === "[") { depth += 1; current += char; continue; }
-    if (char === "}" || char === "]") { depth -= 1; current += char; continue; }
-    if (char === "," && depth === 0) { parts.push(current); current = ""; continue; }
+    if (char === '"' || char === "'") {
+      quote = char;
+      current += char;
+      continue;
+    }
+    if (char === "{" || char === "[") {
+      depth += 1;
+      current += char;
+      continue;
+    }
+    if (char === "}" || char === "]") {
+      depth -= 1;
+      current += char;
+      continue;
+    }
+    if (char === "," && depth === 0) {
+      parts.push(current);
+      current = "";
+      continue;
+    }
     current += char;
   }
   if (current.trim()) parts.push(current);
@@ -81,15 +99,23 @@ class Reader {
   private index = 0;
   constructor(private readonly lines: Line[]) {}
 
-  done(): boolean { return this.index >= this.lines.length; }
-  peek(): Line | undefined { return this.lines[this.index]; }
-  next(): Line { return this.lines[this.index++]!; }
+  done(): boolean {
+    return this.index >= this.lines.length;
+  }
+  peek(): Line | undefined {
+    return this.lines[this.index];
+  }
+  next(): Line {
+    return this.lines[this.index++]!;
+  }
 
   parseBlock(indent: number): unknown {
     const line = this.peek();
     if (!line) return null;
     if (line.indent < indent) return null;
-    return line.text.startsWith("- ") || line.text === "-" ? this.parseSequence(line.indent) : this.parseMapping(line.indent);
+    return line.text.startsWith("- ") || line.text === "-"
+      ? this.parseSequence(line.indent)
+      : this.parseMapping(line.indent);
   }
 
   private parseSequence(indent: number): unknown[] {
@@ -104,7 +130,10 @@ class Reader {
         continue;
       }
       const pair = rest.startsWith("{") || rest.startsWith("[") ? null : keyValue(rest);
-      if (!pair) { items.push(scalar(rest)); continue; }
+      if (!pair) {
+        items.push(scalar(rest));
+        continue;
+      }
       // A mapping item: its first key sits on the dash line; siblings follow
       // at the dash's content indent.
       const object: Record<string, unknown> = {};
@@ -136,11 +165,19 @@ class Reader {
     return object;
   }
 
-  private assign(object: Record<string, unknown>, entry: { key: string; rest: string }, indent: number): void {
-    if (entry.rest) { object[entry.key] = scalar(entry.rest); return; }
+  private assign(
+    object: Record<string, unknown>,
+    entry: { key: string; rest: string },
+    indent: number,
+  ): void {
+    if (entry.rest) {
+      object[entry.key] = scalar(entry.rest);
+      return;
+    }
     const line = this.peek();
     if (line && line.indent > indent) object[entry.key] = this.parseBlock(line.indent);
-    else if (line && line.indent === indent && (line.text.startsWith("- ") || line.text === "-")) object[entry.key] = this.parseSequence(indent);
+    else if (line && line.indent === indent && (line.text.startsWith("- ") || line.text === "-"))
+      object[entry.key] = this.parseSequence(indent);
     else object[entry.key] = null;
   }
 }

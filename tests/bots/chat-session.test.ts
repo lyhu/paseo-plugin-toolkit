@@ -16,13 +16,14 @@ import {
 } from "../../client/bots/chat/session/outbox";
 import { clearTimelineCache, rememberTimeline } from "../../client/bots/chat/timeline-cache";
 
-const entry = (seq: number, type = "assistant_message", text = `item ${seq}`): ChatEntry => ({
-  provider: "claude",
-  seqStart: seq,
-  seqEnd: seq,
-  timestamp: "2026-11-15T12:00:00Z",
-  item: { type, text },
-} as unknown as ChatEntry);
+const entry = (seq: number, type = "assistant_message", text = `item ${seq}`): ChatEntry =>
+  ({
+    provider: "claude",
+    seqStart: seq,
+    seqEnd: seq,
+    timestamp: "2026-11-15T12:00:00Z",
+    item: { type, text },
+  }) as unknown as ChatEntry;
 
 const cursor = (seq: number, epoch = "e1") => ({ epoch, seq });
 
@@ -44,8 +45,18 @@ function page(options: PageOptions) {
   return {
     entries,
     epoch: options.epoch ?? "e1",
-    startCursor: options.startCursor === undefined ? (entries[0] ? cursor(entries[0].seqStart) : null) : options.startCursor,
-    endCursor: options.endCursor === undefined ? (entries.at(-1) ? cursor(entries.at(-1)!.seqStart) : null) : options.endCursor,
+    startCursor:
+      options.startCursor === undefined
+        ? entries[0]
+          ? cursor(entries[0].seqStart)
+          : null
+        : options.startCursor,
+    endCursor:
+      options.endCursor === undefined
+        ? entries.at(-1)
+          ? cursor(entries.at(-1)!.seqStart)
+          : null
+        : options.endCursor,
     hasOlder: options.hasOlder ?? false,
     hasNewer: options.hasNewer ?? false,
     reset: options.reset ?? false,
@@ -64,9 +75,9 @@ function handleOf(tail: () => ReturnType<typeof page>, before?: () => ReturnType
     refresh: async () => null,
     timeline: {
       subscribe: () => () => {},
-      refetch: vi.fn(async (options: { direction: string }) => (
-        options.direction === "before" ? (before?.() ?? page({ entries: [] })) : tail()
-      )),
+      refetch: vi.fn(async (options: { direction: string }) =>
+        options.direction === "before" ? (before?.() ?? page({ entries: [] })) : tail(),
+      ),
     },
   };
 }
@@ -79,7 +90,9 @@ function session(handle: ReturnType<typeof handleOf>, hostKey = "local") {
     agentId: "chat",
     restoreCards: false,
     restore: async () => ({}),
-    onWindow: (next) => { window = next; },
+    onWindow: (next) => {
+      window = next;
+    },
   });
   return { timeline, window: () => window };
 }
@@ -88,10 +101,15 @@ beforeEach(() => clearTimelineCache());
 
 describe("chat session timeline", () => {
   it("loads the tail into a window without exposing cursors", async () => {
-    const entries = [entry(1, "user_message"), ...Array.from({ length: 39 }, (_, i) => entry(i + 2))];
+    const entries = [
+      entry(1, "user_message"),
+      ...Array.from({ length: 39 }, (_, i) => entry(i + 2)),
+    ];
     const { timeline, window } = session(handleOf(() => page({ entries, hasOlder: true })));
     await timeline.start();
-    expect(window().entries.map((item) => item.seqStart)).toEqual(entries.map((item) => item.seqStart));
+    expect(window().entries.map((item) => item.seqStart)).toEqual(
+      entries.map((item) => item.seqStart),
+    );
     expect(window().hasOlder).toBe(true);
     expect(window().loading).toBe(false);
     // Nothing cursor-shaped leaks into the public window.
@@ -117,14 +135,19 @@ describe("chat session timeline", () => {
 
   it("replaces a warm window from another epoch instead of splicing it", async () => {
     rememberTimeline<ChatEntry, { epoch: string; seq: number }>("local", "chat", {
-      entries: [entry(1, "user_message", "old prompt"), entry(2, "assistant_message", "old answer")],
+      entries: [
+        entry(1, "user_message", "old prompt"),
+        entry(2, "assistant_message", "old answer"),
+      ],
       agent: null,
       hasOlder: false,
       epoch: "e1",
       startCursor: cursor(1),
       endCursor: cursor(2),
     });
-    const fresh = Array.from({ length: 40 }, (_, i) => entry(i + 1, "assistant_message", `new ${i + 1}`));
+    const fresh = Array.from({ length: 40 }, (_, i) =>
+      entry(i + 1, "assistant_message", `new ${i + 1}`),
+    );
     const { timeline, window } = session(handleOf(() => page({ entries: fresh, epoch: "e2" })));
     await timeline.start();
     expect(window().entries).toHaveLength(40);
@@ -134,10 +157,12 @@ describe("chat session timeline", () => {
   it("loads an older page and keeps the window in order", async () => {
     const tail = Array.from({ length: 20 }, (_, i) => entry(i + 21));
     const older = Array.from({ length: 20 }, (_, i) => entry(i + 1));
-    const { timeline, window } = session(handleOf(
-      () => page({ entries: tail, hasOlder: false }),
-      () => page({ entries: older, hasOlder: false }),
-    ));
+    const { timeline, window } = session(
+      handleOf(
+        () => page({ entries: tail, hasOlder: false }),
+        () => page({ entries: older, hasOlder: false }),
+      ),
+    );
     await timeline.start();
     timeline.loadOlder();
     await vi.waitFor(() => expect(window().loadingOlder).toBe(false));
@@ -147,7 +172,9 @@ describe("chat session timeline", () => {
   });
 
   it("reports a failed sync and keeps whatever was shown", async () => {
-    const { timeline, window } = session(handleOf(() => page({ entries: [], error: "daemon unavailable" })));
+    const { timeline, window } = session(
+      handleOf(() => page({ entries: [], error: "daemon unavailable" })),
+    );
     await timeline.start();
     expect(window().loading).toBe(false);
     expect(window().error).toContain("daemon unavailable");
@@ -155,8 +182,21 @@ describe("chat session timeline", () => {
 });
 
 describe("chat session outbox", () => {
-  const image = (id: string): ComposerAttachment => ({ kind: "image", id, name: `${id}.png`, mimeType: "image/png", size: 4, data: "AAAA" });
-  const note = (id: string): ComposerAttachment => ({ kind: "text", id, name: `${id}.md`, size: 2, text: "hi" });
+  const image = (id: string): ComposerAttachment => ({
+    kind: "image",
+    id,
+    name: `${id}.png`,
+    mimeType: "image/png",
+    size: 4,
+    data: "AAAA",
+  });
+  const note = (id: string): ComposerAttachment => ({
+    kind: "text",
+    id,
+    name: `${id}.md`,
+    size: 2,
+    text: "hi",
+  });
 
   beforeEach(() => {
     clearSentAttachments();
@@ -167,29 +207,67 @@ describe("chat session outbox", () => {
     const send = vi.fn(async () => ({}));
     const api = { agents: { ref: () => ({ send }) } } as unknown as PaseoApi;
     const onStart = vi.fn(async () => {});
-    await deliverOutgoing({ api, agentId: "chat", sessionKey: "agent:local:chat", isLocal: true, message: { text: "  hello  ", attachments: [image("a")] }, sendBehavior: "steer", onStart });
+    await deliverOutgoing({
+      api,
+      agentId: "chat",
+      sessionKey: "agent:local:chat",
+      isLocal: true,
+      message: { text: "  hello  ", attachments: [image("a")] },
+      sendBehavior: "steer",
+      onStart,
+    });
     expect(onStart).not.toHaveBeenCalled();
     expect(send).toHaveBeenCalledTimes(1);
-    const [text, options] = send.mock.calls[0] as unknown as [string, { messageId: string; activeTurnBehavior: string; images: unknown[] }];
+    const [text, options] = send.mock.calls[0] as unknown as [
+      string,
+      { messageId: string; activeTurnBehavior: string; images: unknown[] },
+    ];
     expect(text).toBe("hello");
     expect(options.activeTurnBehavior).toBe("steer");
     expect(options.images).toHaveLength(1);
-    expect(sentAttachments("agent:local:chat", { text, messageId: options.messageId })).toHaveLength(1);
+    expect(
+      sentAttachments("agent:local:chat", { text, messageId: options.messageId }),
+    ).toHaveLength(1);
   });
 
   it("starts a new chat with the first message when no agent exists yet", async () => {
-    const onStart = vi.fn(async (_message: { text: string; messageId: string; images: unknown[]; attachments: unknown[] }) => {});
-    await deliverOutgoing({ api: null, agentId: null, sessionKey: "new:local:bot", isLocal: true, message: { text: "first", attachments: [note("n")] }, sendBehavior: "queue", onStart });
+    const onStart = vi.fn(
+      async (_message: {
+        text: string;
+        messageId: string;
+        images: unknown[];
+        attachments: unknown[];
+      }) => {},
+    );
+    await deliverOutgoing({
+      api: null,
+      agentId: null,
+      sessionKey: "new:local:bot",
+      isLocal: true,
+      message: { text: "first", attachments: [note("n")] },
+      sendBehavior: "queue",
+      onStart,
+    });
     expect(onStart).toHaveBeenCalledTimes(1);
     const message = onStart.mock.calls[0]![0];
     expect(message.text).toBe("first");
     expect(message.attachments).toHaveLength(1);
-    expect(sentAttachments("new:local:bot", { text: "first", messageId: message.messageId })).toHaveLength(1);
+    expect(
+      sentAttachments("new:local:bot", { text: "first", messageId: message.messageId }),
+    ).toHaveLength(1);
   });
 
   it("sends a placeholder when only attachments were picked", async () => {
     const onStart = vi.fn(async (_message: { text: string }) => {});
-    await deliverOutgoing({ api: null, agentId: null, sessionKey: "new:local:bot", isLocal: false, message: { text: "   ", attachments: [note("n")] }, sendBehavior: "steer", onStart });
+    await deliverOutgoing({
+      api: null,
+      agentId: null,
+      sessionKey: "new:local:bot",
+      isLocal: false,
+      message: { text: "   ", attachments: [note("n")] },
+      sendBehavior: "steer",
+      onStart,
+    });
     expect(onStart.mock.calls[0]![0].text).toBe("See the attached files.");
   });
 
@@ -210,7 +288,9 @@ describe("chat session outbox", () => {
 
   it("matches a sent message by client id before falling back to text, within its chat", () => {
     rememberSent("chat", "server-id", "hello", [image("a")]);
-    expect(sentAttachments("chat", { text: "hello", clientMessageId: "server-id" })).toHaveLength(1);
+    expect(sentAttachments("chat", { text: "hello", clientMessageId: "server-id" })).toHaveLength(
+      1,
+    );
     expect(sentAttachments("chat", { text: "hello" })).toHaveLength(1);
     expect(sentAttachments("chat", { text: "other" })).toHaveLength(0);
     expect(sentAttachments("other", { text: "hello" })).toHaveLength(0);

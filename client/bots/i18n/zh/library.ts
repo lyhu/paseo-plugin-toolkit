@@ -30,7 +30,8 @@ export const library: Record<string, string> = {
   "Couldn't delete the files: {{error}}": "无法删除文件：{{error}}",
 
   // ---------------------------------------------------------------- parts
-  "Switched-on bots get this {{noun}} in every new chat.": "开启的 Bot 会在每个新聊天中获得此{{noun}}。",
+  "Switched-on bots get this {{noun}} in every new chat.":
+    "开启的 Bot 会在每个新聊天中获得此{{noun}}。",
   skill: "技能",
   server: "服务器",
   app: "应用",
@@ -43,7 +44,8 @@ export const library: Record<string, string> = {
   "SKILL.md changed since you reviewed it": "SKILL.md 在你审核后已更改",
   "Review before bots use it": "Bot 使用前请审核",
   "Bots stop using it until you read the new version.": "在你阅读新版本之前，Bot 将停止使用它。",
-  "Skills from outside arrive switched off. Read it, then turn it on.": "外部技能默认关闭。请阅读后再开启。",
+  "Skills from outside arrive switched off. Read it, then turn it on.":
+    "外部技能默认关闭。请阅读后再开启。",
   Skill: "技能",
   "Review it to turn it on": "审核后才能开启",
   "When off, no bot gets this skill": "关闭时，没有 Bot 会获得此技能",
@@ -56,14 +58,16 @@ export const library: Record<string, string> = {
   "Delete skill": "删除技能",
   "Removes it from the library and from every bot": "从库中以及所有 Bot 中移除",
   "Delete skill?": "删除技能？",
-  'Delete "{{id}}"? Its files are removed and no bot will get it any more.': '删除"{{id}}"？其文件将被移除，任何 Bot 都不会再获得它。',
+  'Delete "{{id}}"? Its files are removed and no bot will get it any more.':
+    '删除"{{id}}"？其文件将被移除，任何 Bot 都不会再获得它。',
 
   // ---------------------------------------------------------------- McpPage
   "Connecting...": "连接中...",
   "{{count}} tools · ": "{{count}} 个工具 · ",
   "checked {{time}}": "检查于 {{time}}",
   "Test before bots use it": "Bot 使用前请测试",
-  "New servers arrive switched off. The test starts it on this host and lists its tools; it turns on once it connects.": "新服务器默认关闭。测试会在此主机上启动它并列出其工具；连接成功后即开启。",
+  "New servers arrive switched off. The test starts it on this host and lists its tools; it turns on once it connects.":
+    "新服务器默认关闭。测试会在此主机上启动它并列出其工具；连接成功后即开启。",
   "Testing...": "测试中...",
   "Test and turn on": "测试并开启",
   Server: "服务器",
@@ -71,7 +75,8 @@ export const library: Record<string, string> = {
   "Test it to turn it on": "测试后才能开启",
   Connection: "连接",
   Tools: "工具",
-  'Connects the way an agent would and lists what the server offers. Use these names for "Always allowed" in a bot\'s Access settings.': '以 Agent 的方式连接并列出服务器提供的工具。在 Bot 的访问设置中，将这些名称用于"始终允许"。',
+  'Connects the way an agent would and lists what the server offers. Use these names for "Always allowed" in a bot\'s Access settings.':
+    '以 Agent 的方式连接并列出服务器提供的工具。在 Bot 的访问设置中，将这些名称用于"始终允许"。',
   "Test again": "再次测试",
   "Test connection": "测试连接",
   "Starting the server and listing its tools...": "正在启动服务器并列出其工具...",
@@ -87,10 +92,13 @@ export const library: Record<string, string> = {
   // ---------------------------------------------------------------- AppsPage
   "Couldn't load Composio status": "无法加载 Composio 状态",
   Composio: "Composio",
-  "This host uses a saved project key. Sign in to switch to your personal Composio account and its apps. Existing project connections stay in their original project.": "此主机使用保存的项目密钥。登录后可切换到你的个人 Composio 账号及其应用。现有的项目连接仍保留在原项目中。",
-  "Sign in to your Composio account in your browser, then choose which apps your bots can use. Your credentials stay on this host.": "在浏览器中登录你的 Composio 账号，然后选择 Bot 可以使用哪些应用。你的凭据保留在此主机上。",
+  "This host uses a saved project key. Sign in to switch to your personal Composio account and its apps. Existing project connections stay in their original project.":
+    "此主机使用保存的项目密钥。登录后可切换到你的个人 Composio 账号及其应用。现有的项目连接仍保留在原项目中。",
+  "Sign in to your Composio account in your browser, then choose which apps your bots can use. Your credentials stay on this host.":
+    "在浏览器中登录你的 Composio 账号，然后选择 Bot 可以使用哪些应用。你的凭据保留在此主机上。",
   "Waiting for Composio approval": "等待 Composio 批准",
-  "Check that the browser shows code {{code}}. Sign-in expires at {{time}}.": "确认浏览器显示代码 {{code}}。登录将于 {{time}} 过期。",
+  "Check that the browser shows code {{code}}. Sign-in expires at {{time}}.":
+    "确认浏览器显示代码 {{code}}。登录将于 {{time}} 过期。",
   "Continue sign-in": "继续登录",
   "Open browser": "打开浏览器",
   "Cancel sign-in": "取消登录",
@@ -107,43 +115,55 @@ export const library: Record<string, string> = {
   "No apps": "没有应用",
   "Waiting...": "等待中...",
   Connect: "连接",
-  "Showing {{shown}} of {{total}}. Search to find more.": "显示 {{shown}} / {{total}}。搜索以查找更多。",
+  "Showing {{shown}} of {{total}}. Search to find more.":
+    "显示 {{shown}} / {{total}}。搜索以查找更多。",
   "Composio account": "Composio 账号",
   "Connected with a saved project key": "使用保存的项目密钥连接",
   "Sign out": "退出登录",
   "Sign out of Composio?": "退出 Composio？",
-  "Bots lose access to connected apps on this host until you sign in again. Your app connections stay in Composio.": "在你重新登录之前，Bot 将无法访问此主机上的已连接应用。你的应用连接仍保留在 Composio 中。",
+  "Bots lose access to connected apps on this host until you sign in again. Your app connections stay in Composio.":
+    "在你重新登录之前，Bot 将无法访问此主机上的已连接应用。你的应用连接仍保留在 Composio 中。",
 
   // ---------------------------------------------------------------- AppPage
   "Waiting for sign-in": "等待登录",
-  "Sign-in failed or expired. Connect it again from Connected apps.": "登录失败或已过期。请从已连接应用中重新连接。",
+  "Sign-in failed or expired. Connect it again from Connected apps.":
+    "登录失败或已过期。请从已连接应用中重新连接。",
   "Disconnect {{name}}?": "断开 {{name}}？",
-  "Bots can't use it until it's connected again. Composio revokes the sign-in.": "在你重新连接之前，Bot 无法使用它。Composio 会撤销登录。",
+  "Bots can't use it until it's connected again. Composio revokes the sign-in.":
+    "在你重新连接之前，Bot 无法使用它。Composio 会撤销登录。",
   Disconnect: "断开连接",
   "Couldn't disconnect: {{error}}": "无法断开连接：{{error}}",
   Accounts: "账号",
-  "The sign-ins Composio keeps for this app on this host. Name them to tell them apart; bots pick an account by its name.": "Composio 为此应用在此主机上保留的登录。为它们命名以便区分；Bot 会根据名称选择账号。",
+  "The sign-ins Composio keeps for this app on this host. Name them to tell them apart; bots pick an account by its name.":
+    "Composio 为此应用在此主机上保留的登录。为它们命名以便区分；Bot 会根据名称选择账号。",
   "Add another account": "添加另一个账号",
-  "Sign in with a second account, like a work and a personal one": "使用第二个账号登录，例如工作和个人账号",
+  "Sign in with a second account, like a work and a personal one":
+    "使用第二个账号登录，例如工作和个人账号",
   "Name this account": "命名此账号",
   "Add another {{name}} account": "添加另一个 {{name}} 账号",
   work: "工作",
 
   // ---------------------------------------------------------------- SkillSheets
   "From GitHub or a link": "从 GitHub 或链接",
-  "A repository or folder brings in every SKILL.md inside it (up to 30). Importing a skill that's already here updates it.": "仓库或文件夹会导入其中每个 SKILL.md（最多 30 个）。导入已存在的技能会更新它。",
+  "A repository or folder brings in every SKILL.md inside it (up to 30). Importing a skill that's already here updates it.":
+    "仓库或文件夹会导入其中每个 SKILL.md（最多 30 个）。导入已存在的技能会更新它。",
   '"owner/repo", a GitHub folder or a SKILL.md link': '"owner/repo"、GitHub 文件夹或 SKILL.md 链接',
   "Couldn't import: {{error}}": "无法导入：{{error}}",
   "Lowercase letters, numbers and dashes": "小写字母、数字和连字符",
   "When to use it": "何时使用",
   "Bots see this line and decide from it": "Bot 会看到这一行并据此决定",
   "Use when asked for the weekly status report": "当被要求提供每周状态报告时使用",
-  "Markdown. Bots read it before a task the skill covers.": "Markdown。Bot 会在此技能覆盖的任务前阅读它。",
+  "Markdown. Bots read it before a task the skill covers.":
+    "Markdown。Bot 会在此技能覆盖的任务前阅读它。",
   "Create skill": "创建技能",
-  "Add a description: line to the frontmatter so bots know when to use it": "在前置元数据中添加 description: 行，让 Bot 知道何时使用它",
-  "Bots read this before a task it covers and follow it like instructions. Turn it on only if you trust all of it.": "Bot 会在此技能覆盖的任务前阅读它，并像指令一样遵循。只有当你完全信任它时才开启。",
-  "{{count}} other file comes with it ({{files}}), which bots can read too.": "还附带 {{count}} 个其他文件（{{files}}），Bot 也可以读取。",
-  "{{count}} other files come with it ({{files}}), which bots can read too.": "还附带 {{count}} 个其他文件（{{files}}），Bot 也可以读取。",
+  "Add a description: line to the frontmatter so bots know when to use it":
+    "在前置元数据中添加 description: 行，让 Bot 知道何时使用它",
+  "Bots read this before a task it covers and follow it like instructions. Turn it on only if you trust all of it.":
+    "Bot 会在此技能覆盖的任务前阅读它，并像指令一样遵循。只有当你完全信任它时才开启。",
+  "{{count}} other file comes with it ({{files}}), which bots can read too.":
+    "还附带 {{count}} 个其他文件（{{files}}），Bot 也可以读取。",
+  "{{count}} other files come with it ({{files}}), which bots can read too.":
+    "还附带 {{count}} 个其他文件（{{files}}），Bot 也可以读取。",
   "Not now": "暂不",
   "Couldn't save: {{error}}": "无法保存：{{error}}",
   "Review {{id}}": "审核 {{id}}",
@@ -168,26 +188,31 @@ export const library: Record<string, string> = {
   Authentication: "身份验证",
   "Headers or no authentication": "请求头或无身份验证",
   "OAuth sign-in": "OAuth 登录",
-  "Save this server, then connect your account. OAuth credentials stay on the host.": "保存此服务器，然后连接你的账号。OAuth 凭据保留在主机上。",
+  "Save this server, then connect your account. OAuth credentials stay on the host.":
+    "保存此服务器，然后连接你的账号。OAuth 凭据保留在主机上。",
   "Add any required authentication in Headers below.": "在下方请求头中添加所需身份验证。",
   Arguments: "参数",
   "Separated by spaces. Quote arguments that contain spaces.": "以空格分隔。含空格的参数请加引号。",
-  "Optional additional headers, one KEY=value per line. OAuth supplies Authorization.": "可选的额外请求头，每行一个 KEY=value。OAuth 会提供 Authorization。",
+  "Optional additional headers, one KEY=value per line. OAuth supplies Authorization.":
+    "可选的额外请求头，每行一个 KEY=value。OAuth 会提供 Authorization。",
   "KEY=value, one per line": "KEY=value，每行一个",
   "Add server": "添加服务器",
   "Import MCP servers": "导入 MCP 服务器",
   "On this computer": "此计算机上",
-  "Servers other apps have set up here. Pick one to review its JSON before adding.": "其他应用在此设置的服务器。选择一个以在添加前查看其 JSON。",
+  "Servers other apps have set up here. Pick one to review its JSON before adding.":
+    "其他应用在此设置的服务器。选择一个以在添加前查看其 JSON。",
   "{{count}} server": "{{count}} 个服务器",
   "{{count}} servers": "{{count}} 个服务器",
   Use: "使用",
   JSON: "JSON",
-  'Paste {"mcpServers": {...}} from Claude Code, Cursor or a .mcp.json file. Servers arrive switched off until a test connects to them; a name that is already taken gets a number added.': '粘贴来自 Claude Code、Cursor 或 .mcp.json 文件的 {"mcpServers": {...}}。服务器在测试连接之前默认关闭；已占用的名称会自动添加数字。',
+  'Paste {"mcpServers": {...}} from Claude Code, Cursor or a .mcp.json file. Servers arrive switched off until a test connects to them; a name that is already taken gets a number added.':
+    '粘贴来自 Claude Code、Cursor 或 .mcp.json 文件的 {"mcpServers": {...}}。服务器在测试连接之前默认关闭；已占用的名称会自动添加数字。',
   "Add servers": "添加服务器",
 
   // ---------------------------------------------------------------- McpOAuth
   OAuth: "OAuth",
-  "Sign in through your browser. Credentials are stored on this Paseo host, separate from bot settings and exports. Reopen existing OAuth chats after reconnecting. If you change a server from header authentication to OAuth, start a new chat.": "通过浏览器登录。凭据存储在此 Paseo 主机上，与 Bot 设置和导出分开。重新连接后请重新打开现有的 OAuth 聊天。如果将服务器从请求头身份验证改为 OAuth，请开始新聊天。",
+  "Sign in through your browser. Credentials are stored on this Paseo host, separate from bot settings and exports. Reopen existing OAuth chats after reconnecting. If you change a server from header authentication to OAuth, start a new chat.":
+    "通过浏览器登录。凭据存储在此 Paseo 主机上，与 Bot 设置和导出分开。重新连接后请重新打开现有的 OAuth 聊天。如果将服务器从请求头身份验证改为 OAuth，请开始新聊天。",
   "Checking sign-in…": "正在检查登录…",
   Account: "账号",
   "Waiting for browser approval": "等待浏览器批准",
@@ -198,9 +223,11 @@ export const library: Record<string, string> = {
   "This sign-in expires at {{time}}.": "此登录将于 {{time}} 过期。",
   "Canceling…": "正在取消…",
   "Signing in from another device?": "从另一台设备登录？",
-  "Use this if the browser cannot reach the callback on your Paseo host.": "如果浏览器无法访问 Paseo 主机上的回调，请使用此项。",
+  "Use this if the browser cannot reach the callback on your Paseo host.":
+    "如果浏览器无法访问 Paseo 主机上的回调，请使用此项。",
   "Copy the full callback URL": "复制完整的回调 URL",
-  "After approving access, your browser may show an unreachable local page. Copy its entire address, including every query parameter, and paste it below. A code by itself cannot complete sign-in.": "批准访问后，浏览器可能显示一个无法访问的本地页面。复制其完整地址（包括所有查询参数），并粘贴到下方。仅凭代码无法完成登录。",
+  "After approving access, your browser may show an unreachable local page. Copy its entire address, including every query parameter, and paste it below. A code by itself cannot complete sign-in.":
+    "批准访问后，浏览器可能显示一个无法访问的本地页面。复制其完整地址（包括所有查询参数），并粘贴到下方。仅凭代码无法完成登录。",
   "Callback URL": "回调 URL",
   "Finish sign-in": "完成登录",
   "Finishing…": "正在完成…",
@@ -213,15 +240,19 @@ export const library: Record<string, string> = {
   "Removes this server's saved credentials from the host.": "从此主机移除此服务器保存的凭据。",
   "Disconnecting…": "正在断开…",
   "Client registration": "客户端注册",
-  "Most servers register automatically. Configure a client only if the server requires one.": "大多数服务器会自动注册。仅在服务器要求时配置客户端。",
+  "Most servers register automatically. Configure a client only if the server requires one.":
+    "大多数服务器会自动注册。仅在服务器要求时配置客户端。",
   "Client ID": "客户端 ID",
   "Automatic registration": "自动注册",
-  "Leave empty for discovery and automatic registration. An HTTPS URL can identify client metadata.": "留空以进行发现和自动注册。HTTPS URL 可标识客户端元数据。",
+  "Leave empty for discovery and automatic registration. An HTTPS URL can identify client metadata.":
+    "留空以进行发现和自动注册。HTTPS URL 可标识客户端元数据。",
   "Client secret": "客户端密钥",
   "Saved on host": "已保存在主机上",
   Optional: "可选",
-  "Leave blank to keep the saved secret for the same client ID.": "留空以保留同一客户端 ID 已保存的密钥。",
-  "Only needed for a confidential client. Sent directly to the host when connecting.": "仅机密客户端需要。连接时直接发送到主机。",
+  "Leave blank to keep the saved secret for the same client ID.":
+    "留空以保留同一客户端 ID 已保存的密钥。",
+  "Only needed for a confidential client. Sent directly to the host when connecting.":
+    "仅机密客户端需要。连接时直接发送到主机。",
   "Redirect URI": "重定向 URI",
 
   // ---------------------------------------------------------------- Bot 面板选择器
@@ -230,12 +261,14 @@ export const library: Record<string, string> = {
   "{{count}} tools": "{{count}} 个工具",
   "{{name}} tools and account": "{{name}} 的工具和账号",
   "Use {{name}}": "使用 {{name}}",
-  "Apps signed in through Composio on this host. Switched-on apps are reachable through the bot's composio MCP server. Open one to limit its tools or keep the bot to one account.": "在此主机上通过 Composio 登录的应用。开启的应用可通过 Bot 的 composio MCP 服务器访问。打开一个应用以限制其工具或将 Bot 限制到一个账号。",
+  "Apps signed in through Composio on this host. Switched-on apps are reachable through the bot's composio MCP server. Open one to limit its tools or keep the bot to one account.":
+    "在此主机上通过 Composio 登录的应用。开启的应用可通过 Bot 的 composio MCP 服务器访问。打开一个应用以限制其工具或将 Bot 限制到一个账号。",
   "Only bots on this host can use connected apps": "只有此主机上的 Bot 可以使用已连接应用",
   "Sign-in failed. Connect it again in Skills & Tools.": "登录失败。请在技能与工具中重新连接。",
   "With any account, the bot picks one by its name.": "使用任意账号时，Bot 会根据名称选择一个。",
   "Any account": "任意账号",
-  "Read-only allows the tools Composio marks as only reading, including ones it adds later.": "只读会允许 Composio 标记为仅读取的工具，包括其之后新增的工具。",
+  "Read-only allows the tools Composio marks as only reading, including ones it adds later.":
+    "只读会允许 Composio 标记为仅读取的工具，包括其之后新增的工具。",
   "Allowed tools": "允许的工具",
   "{{read}} of {{total}} tools": "{{read}} / {{total}} 个工具",
   "All tools": "所有工具",

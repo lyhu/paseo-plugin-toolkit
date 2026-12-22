@@ -81,7 +81,15 @@ function migrateLegacyHome(): Promise<void> {
  * memory, skills and uploads live so its chats can read and update them.
  */
 export function botDataPath(botId: string): string {
-  if (!botId || botId === "." || botId === ".." || /[\\/\0]/.test(botId)) throw new Error("Invalid bot ID.");
+  if (
+    !botId ||
+    botId === "." ||
+    botId === ".." ||
+    botId.includes("/") ||
+    botId.includes("\\") ||
+    botId.includes("\0")
+  )
+    throw new Error("Invalid bot ID.");
   return join(botsHomePath(), botId);
 }
 
@@ -97,7 +105,11 @@ export async function ensureBotsHome() {
   await migrateLegacyHome();
   const path = botsHomePath();
   await mkdir(path, { recursive: true });
-  await writeFile(join(path, "README.md"), "paseo-bots: one folder per bot, each the working folder of that bot's workspace.\n", { flag: "w" });
+  await writeFile(
+    join(path, "README.md"),
+    "paseo-bots: one folder per bot, each the working folder of that bot's workspace.\n",
+    { flag: "w" },
+  );
   await writeFile(join(path, "icon.svg"), PROJECT_ICON, { flag: "w" });
   return { path };
 }

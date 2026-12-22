@@ -36,7 +36,12 @@ export interface ProviderEntryLike {
     isSelectable?: boolean;
     isDefault?: boolean;
     defaultThinkingOptionId?: string;
-    thinkingOptions?: Array<{ id: string; label: string; description?: string; isDefault?: boolean }>;
+    thinkingOptions?: Array<{
+      id: string;
+      label: string;
+      description?: string;
+      isDefault?: boolean;
+    }>;
   }>;
   modes?: Array<{ id: string; label: string; description?: string }>;
   defaultModeId?: string | null;
@@ -91,14 +96,18 @@ export function buildAgentControls(input: {
   const firstSelectableId = sourceModels.find((model) => model.isSelectable !== false)?.id ?? null;
   const modelId = agentModel || botModel || defaultModelId || firstSelectableId || null;
 
-  const currentModel = modelId ? sourceModels.find((model) => model.id === modelId) ?? null : null;
+  const currentModel = modelId
+    ? (sourceModels.find((model) => model.id === modelId) ?? null)
+    : null;
 
-  const thinkingOptions: AgentControlOption[] = (currentModel?.thinkingOptions ?? []).map((option) => ({
-    id: option.id,
-    label: option.label,
-    description: option.description,
-    isDefault: option.isDefault,
-  }));
+  const thinkingOptions: AgentControlOption[] = (currentModel?.thinkingOptions ?? []).map(
+    (option) => ({
+      id: option.id,
+      label: option.label,
+      description: option.description,
+      isDefault: option.isDefault,
+    }),
+  );
 
   let thinking: AgentControlValue | null = null;
   if (thinkingOptions.length > 0) {

@@ -28,7 +28,12 @@ afterEach(async () => {
 
 function setup() {
   const host = fakeHost([bot]);
-  const human = { id: "human", status: "idle", workspaceId: "main", lastUserMessageAt: "2026-01-01T00:00:00Z" };
+  const human = {
+    id: "human",
+    status: "idle",
+    workspaceId: "main",
+    lastUserMessageAt: "2026-01-01T00:00:00Z",
+  };
   const other = { ...human, id: "another", labels: { [DISPATCHED_BY_LABEL]: "bot-2" } };
   const list = vi.fn(async ({ page }: { page: { cursor?: string } }) => ({
     entries: page.cursor ? [{ agent: human }] : [{ agent: other }],
@@ -36,15 +41,30 @@ function setup() {
   }));
   host.attach({
     hosts: { list: async () => ({ self: { serverId: "srv", label: "dev" }, hosts: [] }) },
-    projects: { list: async () => ({ projects: [{ projectId: "shop", projectRootPath: "/shop" }] }) },
-    workspaces: { list: async ({ page }: { page?: { cursor?: string } }) => ({
-      entries: [{ id: page?.cursor ? "main" : "duplicate", projectId: "shop", name: "shop-main" }],
-      pageInfo: { hasMore: !page?.cursor, nextCursor: page?.cursor ? null : "second" },
-    }) },
-    agents: { list, ref: () => ({ timeline: { refetch: async () => ({ entries: [
-      { item: { type: "user_message", text: "check" } },
-      { item: { type: "assistant_message", text: "fixed" } },
-    ] }) } }) },
+    projects: {
+      list: async () => ({ projects: [{ projectId: "shop", projectRootPath: "/shop" }] }),
+    },
+    workspaces: {
+      list: async ({ page }: { page?: { cursor?: string } }) => ({
+        entries: [
+          { id: page?.cursor ? "main" : "duplicate", projectId: "shop", name: "shop-main" },
+        ],
+        pageInfo: { hasMore: !page?.cursor, nextCursor: page?.cursor ? null : "second" },
+      }),
+    },
+    agents: {
+      list,
+      ref: () => ({
+        timeline: {
+          refetch: async () => ({
+            entries: [
+              { item: { type: "user_message", text: "check" } },
+              { item: { type: "assistant_message", text: "fixed" } },
+            ],
+          }),
+        },
+      }),
+    },
   } as never);
   remote = new RemoteServices(host);
   return { host, human, other, list };
@@ -54,9 +74,14 @@ it("distinguishes panel links and removals from fleet-admin bot operations with 
   setup();
   for (const source of ["panel", "bot"] as const) {
     const actor = { canGrant: true, ...(source === "panel" ? { source } : {}) };
-    const { linked: [link] } = await remote.link(bot, [{ ref }], actor);
+    const {
+      linked: [link],
+    } = await remote.link(bot, [{ ref }], actor);
     await remote.unlink(bot, link!.id, false, actor);
-    expect((await remote.activity.forBot(bot.id)).slice(-2)).toMatchObject([{ kind: "linked", source }, { kind: "unlinked", source }]);
+    expect((await remote.activity.forBot(bot.id)).slice(-2)).toMatchObject([
+      { kind: "linked", source },
+      { kind: "unlinked", source },
+    ]);
   }
 });
 
@@ -67,7 +92,9 @@ it("finds an existing chat's fast next turn on page two exactly once, ignoring o
   other.id = "another-dispatch";
   await remote.observer.tick();
   await remote.observer.tick();
-  const direct = (await remote.activity.forBot(bot.id)).filter((entry) => entry.source === "direct");
+  const direct = (await remote.activity.forBot(bot.id)).filter(
+    (entry) => entry.source === "direct",
+  );
   expect(direct).toMatchObject([{ agentId: "human", kind: "agent_finished", summary: "fixed" }]);
 });
 
@@ -79,23 +106,33 @@ it("keeps work performed after a failed baseline, without importing earlier hist
   expect(result.errors.join(" ")).toContain("baseline");
   human.lastUserMessageAt = new Date(Date.now() + 500).toISOString();
   await remote.observer.tick();
-  expect((await remote.activity.forBot(bot.id)).map((item) => item.kind)).toEqual(["linked", "agent_finished"]);
+  expect((await remote.activity.forBot(bot.id)).map((item) => item.kind)).toEqual([
+    "linked",
+    "agent_finished",
+  ]);
 });
 
 it("preserves a restricted link on re-link and requires an explicit admin grant", async () => {
   setup();
-  const { linked: [link] } = await remote.link(bot, [{ ref, allow: [] }]);
+  const {
+    linked: [link],
+  } = await remote.link(bot, [{ ref, allow: [] }]);
   const request = { ref, allow: ["dispatch" as const] };
   expect((await remote.link(bot, [request])).errors).toHaveLength(1);
   expect((await remote.links.get(link.id))?.allow).toEqual([]);
-  expect((await remote.link(bot, [request], { canGrant: true })).linked[0]?.allow).toEqual(["dispatch"]);
+  expect((await remote.link(bot, [request], { canGrant: true })).linked[0]?.allow).toEqual([
+    "dispatch",
+  ]);
 });
 
 it("prunes the last bot on a ready settings update, never on unreadable settings", async () => {
   const { host } = setup();
   let notify!: (state: unknown) => void;
   const off = vi.fn();
-  host.settings.subscribe = vi.fn((listener) => { notify = listener as typeof notify; return off; });
+  host.settings.subscribe = vi.fn((listener) => {
+    notify = listener as typeof notify;
+    return off;
+  });
   await remote.link(bot, [{ ref }]);
   remote.start();
   notify({ status: "invalid" });
@@ -115,9 +152,20 @@ it("can read and re-save an oversized legacy ledger, retaining active and unsent
   const now = new Date().toISOString();
   const rows = Array.from({ length: 350 }, (_, i) => {
     const row = DispatchSchema.parse({
-      id: "dsp_" + String(i).padStart(16, "0"), idempotencyKey: "key", digest: "d", botId: bot.id, chatId: "chat",
-      linkId: null, serverId: "srv", workspaceId: "main", agentId: String(i), title: "test", state: i === 0 ? "running" : "done",
-      lastReply: "文".repeat(4000), createdAt: now, updatedAt: i === 1 ? "2020-01-01" : now,
+      id: "dsp_" + String(i).padStart(16, "0"),
+      idempotencyKey: "key",
+      digest: "d",
+      botId: bot.id,
+      chatId: "chat",
+      linkId: null,
+      serverId: "srv",
+      workspaceId: "main",
+      agentId: String(i),
+      title: "test",
+      state: i === 0 ? "running" : "done",
+      lastReply: "文".repeat(4000),
+      createdAt: now,
+      updatedAt: i === 1 ? "2020-01-01" : now,
     });
     return i === 0 ? row : withReport(row, "state", now, i !== 1);
   });
@@ -132,48 +180,73 @@ it("can read and re-save an oversized legacy ledger, retaining active and unsent
 
 it("redacts credentials in remote URLs and query parameters", () => {
   expect(redactSecrets('password="a long secret"')).toBe("password=[redacted]");
-  expect(redactSecrets("https://user:private@host/shop?password=secret&env=dev")).toBe("https://[redacted]@host/shop?password=[redacted]&env=dev");
+  expect(redactSecrets("https://user:private@host/shop?password=secret&env=dev")).toBe(
+    "https://[redacted]@host/shop?password=[redacted]&env=dev",
+  );
 });
 
 it("upgrades a status-only observer snapshot without replaying historical replies", async () => {
   const { human } = setup();
-  const { linked: [link] } = await remote.link(bot, [{ ref }]);
-  await remote.activity.change((state) => { delete state.seen[link.id].messages; });
+  const {
+    linked: [link],
+  } = await remote.link(bot, [{ ref }]);
+  await remote.activity.change((state) => {
+    delete state.seen[link.id].messages;
+  });
   await remote.observer.tick();
   expect((await remote.activity.forBot(bot.id)).map((entry) => entry.kind)).toEqual(["linked"]);
   human.lastUserMessageAt = "2026-01-02T00:00:00Z";
   await remote.observer.tick();
-  expect((await remote.activity.forBot(bot.id)).map((entry) => entry.kind)).toEqual(["linked", "agent_finished"]);
+  expect((await remote.activity.forBot(bot.id)).map((entry) => entry.kind)).toEqual([
+    "linked",
+    "agent_finished",
+  ]);
 });
 
 it("keeps the last readable activity document if a write would exceed the read limit", async () => {
   setup();
   await remote.link(bot, [{ ref }]);
   const saved = await remote.activity.read();
-  await expect(remote.activity.change((state) => {
-    state.seen.large = { agents: {}, workspaces: ["文".repeat(3_000_000)] };
-  })).rejects.toThrow(/limit/);
+  await expect(
+    remote.activity.change((state) => {
+      state.seen.large = { agents: {}, workspaces: ["文".repeat(3_000_000)] };
+    }),
+  ).rejects.toThrow(/limit/);
   expect(await remote.activity.read()).toEqual(saved);
 });
 
 it("prioritizes live workspaces and notes when archiving a full list", () => {
   const now = new Date().toISOString();
   const known = Array.from({ length: 100 }, (_, i) => ({
-    id: String(i), name: String(i), branch: null, directory: null, notes: i === 0 ? "release" : "",
-    firstSeenAt: now, lastSeenAt: now, archived: false,
+    id: String(i),
+    name: String(i),
+    branch: null,
+    directory: null,
+    notes: i === 0 ? "release" : "",
+    firstSeenAt: now,
+    lastSeenAt: now,
+    archived: false,
   }));
   const merged = mergeWorkspaces(known, [{ ...known[1], id: "live" }], now);
   expect(merged).toHaveLength(100);
-  expect(merged).toContainEqual(expect.objectContaining({ id: "0", notes: "release", archived: true }));
+  expect(merged).toContainEqual(
+    expect.objectContaining({ id: "0", notes: "release", archived: true }),
+  );
   expect(merged).toContainEqual(expect.objectContaining({ id: "live", archived: false }));
 });
 
 it("checks all workspace pages before selecting a name or an exact id", async () => {
   const { host } = setup();
-  const { linked: [link] } = await remote.link(bot, [{ ref }]);
+  const {
+    linked: [link],
+  } = await remote.link(bot, [{ ref }]);
   expect(link.workspaces.map((workspace) => workspace.id)).toEqual(["duplicate", "main"]);
-  await expect(resolveWorkspace(host.requirePaseo(), link, "shop-main", false)).rejects.toThrow("AMBIGUOUS");
-  await expect(resolveWorkspace(host.requirePaseo(), link, "main", false)).resolves.toMatchObject({ id: "main" });
+  await expect(resolveWorkspace(host.requirePaseo(), link, "shop-main", false)).rejects.toThrow(
+    "AMBIGUOUS",
+  );
+  await expect(resolveWorkspace(host.requirePaseo(), link, "main", false)).resolves.toMatchObject({
+    id: "main",
+  });
 });
 
 it("reports partial success when the link was saved but the log failed", async () => {

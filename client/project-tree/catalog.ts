@@ -267,6 +267,21 @@ export function createCatalog(cache?: z.infer<typeof catalogCacheSchema>) {
       }
       publish({ ...snapshot, hosts, catalogs, errors, coverage });
     },
+    resetSource() {
+      organized = emptyTree();
+      const coverage: Record<string, HostCoverage> = {};
+      for (const host of snapshot.hosts) {
+        coverage[host.serverId] = "loading";
+      }
+      publish({
+        ...snapshot,
+        catalogs: {},
+        errors: {},
+        coverage,
+        tree: organized,
+        initialized: false,
+      });
+    },
     restore(cache?: z.infer<typeof catalogCacheSchema>) {
       organized = cache?.tree ?? emptyTree();
       const retained = new Set(snapshot.hosts.map((host) => host.serverId));
@@ -420,10 +435,6 @@ export function workspaceSessionCount(
     workspaceSessions(snapshot, workspace).length
   );
 }
-export function projectTreeChildren(snapshot: CatalogSnapshot, parentId: string | null) {
-  return catalogIndex(snapshot).children.get(parentId) ?? [];
-}
-
 export function projectAvailable(
   snapshot: CatalogSnapshot,
   members: Array<{ serverId: string; projectId: string }>,

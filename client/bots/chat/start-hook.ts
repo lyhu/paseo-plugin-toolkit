@@ -15,11 +15,14 @@ export function useChatStarter(): {
   const ensureHome = useRpc(ensureBotHomeRpc);
   const compose = useRpc(systemPromptRpc);
   const mount = useRpc(mountRpc);
-  const ports = useMemo<StartChatPorts>(() => ({
-    ensureHome: (input) => ensureHome(input),
-    compose: (input) => compose(input),
-    mount: (input) => mount(input),
-  }), [ensureHome, compose, mount]);
+  const ports = useMemo<StartChatPorts>(
+    () => ({
+      ensureHome: (input) => ensureHome(input),
+      compose: (input) => compose(input),
+      mount: (input) => mount(input),
+    }),
+    [ensureHome, compose, mount],
+  );
   const start = useCallback((request: StartChatRequest) => startNewChat(ports, request), [ports]);
   const plan = useCallback((request: StartChatRequest) => planNewChat(ports, request), [ports]);
   return { start, plan };

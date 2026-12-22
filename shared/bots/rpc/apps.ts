@@ -3,13 +3,35 @@ import { z } from "zod";
 import { McpServerConfigSchema } from "../bot";
 import { BotId } from "./core";
 
-const AppCardSchema = z.object({ slug: z.string(), name: z.string(), description: z.string(), logo: z.string().nullable(), domain: z.string().nullable(), noAuth: z.boolean() });
-const AppAccountSchema = z.object({ id: z.string(), slug: z.string(), status: z.enum(["connected", "pending", "failed"]), alias: z.string().nullable(), name: z.string().nullable(), wordId: z.string().nullable() });
+const AppCardSchema = z.object({
+  slug: z.string(),
+  name: z.string(),
+  description: z.string(),
+  logo: z.string().nullable(),
+  domain: z.string().nullable(),
+  noAuth: z.boolean(),
+});
+const AppAccountSchema = z.object({
+  id: z.string(),
+  slug: z.string(),
+  status: z.enum(["connected", "pending", "failed"]),
+  alias: z.string().nullable(),
+  name: z.string().nullable(),
+  wordId: z.string().nullable(),
+});
 
 /** A sign-in a bot started, as its chat shows it. */
 export const APP_SIGN_IN_CARD = { kind: "app-sign-in", version: 1 } as const;
-export const AppSignInSchema = z.object({ slug: z.string(), url: z.string(), wordId: z.string().nullable(), alias: z.string().nullable() });
-const Alias = z.string().max(40).regex(/^[\w .@+-]*$/, "Use letters, numbers, spaces, dots and dashes");
+export const AppSignInSchema = z.object({
+  slug: z.string(),
+  url: z.string(),
+  wordId: z.string().nullable(),
+  alias: z.string().nullable(),
+});
+const Alias = z
+  .string()
+  .max(40)
+  .regex(/^[\w .@+-]*$/, "Use letters, numbers, spaces, dots and dashes");
 const AppSlug = z.string().regex(/^[a-z0-9_-]+$/);
 
 const ComposioLogin = z.object({ url: z.string().url(), code: z.string(), expiresAt: z.string() });
@@ -75,7 +97,9 @@ export const appsRenameRpc = defineRpc({
 export const appsToolsRpc = defineRpc({
   name: "bots.apps.tools",
   input: z.object({ slug: AppSlug }),
-  output: z.object({ tools: z.array(z.object({ slug: z.string(), name: z.string(), readOnly: z.boolean() })) }),
+  output: z.object({
+    tools: z.array(z.object({ slug: z.string(), name: z.string(), readOnly: z.boolean() })),
+  }),
 });
 
 export const appsDisconnectRpc = defineRpc({

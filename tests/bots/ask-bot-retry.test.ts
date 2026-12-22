@@ -6,13 +6,25 @@ import { fakeHost, makeBot } from "./helpers";
 
 const started: { agentId: string; prompt: string }[] = [];
 vi.mock("../../server/bots/chats", () => ({
-  startChat: vi.fn(async (_host: unknown, _relay: unknown, _bot: unknown, input: { agentId: string; prompt: string }) => {
-    started.push({ agentId: input.agentId, prompt: input.prompt });
-    return input.agentId;
-  }),
+  startChat: vi.fn(
+    async (
+      _host: unknown,
+      _relay: unknown,
+      _bot: unknown,
+      input: { agentId: string; prompt: string },
+    ) => {
+      started.push({ agentId: input.agentId, prompt: input.prompt });
+      return input.agentId;
+    },
+  ),
 }));
 
-interface FakeChat { status: string; labels: Record<string, string>; title?: string; reply?: string }
+interface FakeChat {
+  status: string;
+  labels: Record<string, string>;
+  title?: string;
+  reply?: string;
+}
 
 function fakePaseo(chats: Record<string, FakeChat>, reachable = true) {
   return {
@@ -21,11 +33,29 @@ function fakePaseo(chats: Record<string, FakeChat>, reachable = true) {
         refresh: async () => {
           if (!reachable) throw new Error("host unreachable");
           const chat = chats[id];
-          return chat ? { agent: { id, status: chat.status, labels: chat.labels, title: chat.title ?? null, pendingPermissions: [], lastError: null, archivedAt: null, metadata: {} } } : null;
+          return chat
+            ? {
+                agent: {
+                  id,
+                  status: chat.status,
+                  labels: chat.labels,
+                  title: chat.title ?? null,
+                  pendingPermissions: [],
+                  lastError: null,
+                  archivedAt: null,
+                  metadata: {},
+                },
+              }
+            : null;
         },
         setMetadata: async () => {},
         send: async () => {},
-        waitForFinish: async () => ({ status: "idle", final: null, error: null, lastMessage: null }),
+        waitForFinish: async () => ({
+          status: "idle",
+          final: null,
+          error: null,
+          lastMessage: null,
+        }),
         timeline: { append: async () => {}, refetch: async () => ({ entries: [] }) },
       }),
     },
@@ -53,16 +83,28 @@ describe("ask_bot retryable identity", () => {
     // The mock records the reserved id; treat every started chat as visible on the host.
     const original = started.length;
     const caller = { bot: scout, agentId: "requester", host, relay: null as never };
-    const first = await askBot.run({ bot: "inbox", message: "Count the emails", request_key: "req-1", wait: false }, caller);
+    const first = await askBot.run(
+      { bot: "inbox", message: "Count the emails", request_key: "req-1", wait: false },
+      caller,
+    );
     const chatId = /chat ([\w-]+)/.exec(first)![1]!;
-    chats[chatId] = { status: "idle", labels: { "paseo-bots.bot": "inbox", "paseo-bots.asked-by": "scout" } };
+    chats[chatId] = {
+      status: "idle",
+      labels: { "paseo-bots.bot": "inbox", "paseo-bots.asked-by": "scout" },
+    };
     expect(started.length).toBe(original + 1);
 
-    const retry = await askBot.run({ bot: "inbox", message: "Count the emails", request_key: "req-1", wait: false }, caller);
+    const retry = await askBot.run(
+      { bot: "inbox", message: "Count the emails", request_key: "req-1", wait: false },
+      caller,
+    );
     expect(retry).toContain(`chat ${chatId}`);
     expect(started.length).toBe(original + 1);
     // A new key is a new request.
-    await askBot.run({ bot: "inbox", message: "Count the emails", request_key: "req-2", wait: false }, caller);
+    await askBot.run(
+      { bot: "inbox", message: "Count the emails", request_key: "req-2", wait: false },
+      caller,
+    );
     expect(started.length).toBe(original + 2);
   });
 
@@ -72,8 +114,16 @@ describe("ask_bot retryable identity", () => {
     const host = fakeHost([scout, makeBot({ id: "inbox", name: "Inbox" })]);
     host.attach(fakePaseo({}));
     const caller = { bot: scout, agentId: "requester", host, relay: null as never };
-    await askBot.run({ bot: "inbox", message: "First task", request_key: "req-3", wait: false }, caller);
-    await expect(askBot.run({ bot: "inbox", message: "Different task", request_key: "req-3", wait: false }, caller)).rejects.toThrow("already used with a different message");
+    await askBot.run(
+      { bot: "inbox", message: "First task", request_key: "req-3", wait: false },
+      caller,
+    );
+    await expect(
+      askBot.run(
+        { bot: "inbox", message: "Different task", request_key: "req-3", wait: false },
+        caller,
+      ),
+    ).rejects.toThrow("already used with a different message");
   });
 
   it("reports an unknown outcome rather than dispatching again when the host can't be read", async () => {
@@ -83,12 +133,21 @@ describe("ask_bot retryable identity", () => {
     const chats: Record<string, FakeChat> = {};
     host.attach(fakePaseo(chats));
     const caller = { bot: scout, agentId: "requester", host, relay: null as never };
-    const first = await askBot.run({ bot: "inbox", message: "Check prod", request_key: "req-4", wait: false }, caller);
+    const first = await askBot.run(
+      { bot: "inbox", message: "Check prod", request_key: "req-4", wait: false },
+      caller,
+    );
     const chatId = /chat ([\w-]+)/.exec(first)![1]!;
-    chats[chatId] = { status: "idle", labels: { "paseo-bots.bot": "inbox", "paseo-bots.asked-by": "scout" } };
+    chats[chatId] = {
+      status: "idle",
+      labels: { "paseo-bots.bot": "inbox", "paseo-bots.asked-by": "scout" },
+    };
     host.attach(fakePaseo(chats, false));
     const before = started.length;
-    const retry = await askBot.run({ bot: "inbox", message: "Check prod", request_key: "req-4", wait: false }, caller);
+    const retry = await askBot.run(
+      { bot: "inbox", message: "Check prod", request_key: "req-4", wait: false },
+      caller,
+    );
     expect(retry).toContain("outcome is unknown");
     expect(retry).toContain(chatId);
     expect(started.length).toBe(before);
@@ -96,10 +155,41 @@ describe("ask_bot retryable identity", () => {
 
   it("uses one stable follow-up message id for a keyed continuation", async () => {
     const { followupMessageId } = await import("../../server/bots/delegations");
-    const identity = { requesterBotId: "scout", requesterAgentId: "requester", targetBotId: "inbox", requestKey: "req-5" };
-    expect(followupMessageId(identity.requesterBotId, identity.requesterAgentId, identity.targetBotId, identity.requestKey))
-      .toBe(followupMessageId(identity.requesterBotId, identity.requesterAgentId, identity.targetBotId, identity.requestKey));
-    expect(followupMessageId(identity.requesterBotId, identity.requesterAgentId, identity.targetBotId, "req-6"))
-      .not.toBe(followupMessageId(identity.requesterBotId, identity.requesterAgentId, identity.targetBotId, identity.requestKey));
+    const identity = {
+      requesterBotId: "scout",
+      requesterAgentId: "requester",
+      targetBotId: "inbox",
+      requestKey: "req-5",
+    };
+    expect(
+      followupMessageId(
+        identity.requesterBotId,
+        identity.requesterAgentId,
+        identity.targetBotId,
+        identity.requestKey,
+      ),
+    ).toBe(
+      followupMessageId(
+        identity.requesterBotId,
+        identity.requesterAgentId,
+        identity.targetBotId,
+        identity.requestKey,
+      ),
+    );
+    expect(
+      followupMessageId(
+        identity.requesterBotId,
+        identity.requesterAgentId,
+        identity.targetBotId,
+        "req-6",
+      ),
+    ).not.toBe(
+      followupMessageId(
+        identity.requesterBotId,
+        identity.requesterAgentId,
+        identity.targetBotId,
+        identity.requestKey,
+      ),
+    );
   });
 });

@@ -42,6 +42,29 @@ export function createHistoryIndex(home = paseoHome()) {
   const hits = new Map<string, SearchHit>();
   const normalized = new Map<string, string>();
   const errors = new Map<string, IndexStatus>();
+  let loaded = false;
+  function ensureLoaded() {
+    if (loaded) return;
+    loaded = true;
+    if (!existsSync(directory)) return;
+    for (const file of readdirSync(directory).filter((x) => /^[a-f0-9]{64}\.json$/.test(x))) {
+      try {
+        const doc = documentSchema.parse(JSON.parse(readFileSync(join(directory, file), "utf8")));
+        documents.set(key(doc.session), doc);
+      } catch {
+        errors.set(file, {
+          serverId: "unknown",
+          agentId: file,
+          workspaceId: "unknown",
+          title: "损坏的索引分片",
+          status: "failed",
+          count: 0,
+          error: "索引损坏；原文件已保留，请清除并重新索引。",
+        });
+      }
+    }
+    for (const [id, doc] of documents) addPostings(id, doc);
+  }
   const hitKey = (documentId: string, hit: SearchHit) =>
     JSON.stringify([documentId, hit.epoch, hit.seq]);
   function removePostings(documentId: string) {
@@ -68,28 +91,11 @@ export function createHistoryIndex(home = paseoHome()) {
       }
     }
   }
-  if (existsSync(directory))
-    for (const file of readdirSync(directory).filter((x) => /^[a-f0-9]{64}\.json$/.test(x))) {
-      try {
-        const doc = documentSchema.parse(JSON.parse(readFileSync(join(directory, file), "utf8")));
-        documents.set(key(doc.session), doc);
-      } catch {
-        errors.set(file, {
-          serverId: "unknown",
-          agentId: file,
-          workspaceId: "unknown",
-          title: "损坏的索引分片",
-          status: "failed",
-          count: 0,
-          error: "索引损坏；原文件已保留，请清除并重新索引。",
-        });
-      }
-    }
-  for (const [id, doc] of documents) addPostings(id, doc);
   const filename = (session: SearchSession) =>
     join(directory, createHash("sha256").update(key(session)).digest("hex") + ".json");
   return {
     replace(session: SearchSession, entries: SearchHit[]) {
+      ensureLoaded();
       const document = documentSchema.parse({
         session,
         hits: entries,
@@ -102,6 +108,7 @@ export function createHistoryIndex(home = paseoHome()) {
       addPostings(id, document);
     },
     remove(session: SearchSession) {
+      ensureLoaded();
       if (
         session.serverId === "unknown" &&
         session.workspaceId === "unknown" &&
@@ -120,6 +127,7 @@ export function createHistoryIndex(home = paseoHome()) {
       documents.delete(id);
     },
     statuses(): IndexStatus[] {
+      ensureLoaded();
       return [
         ...[...documents.values()].map((d) => ({
           ...d.session,
@@ -131,6 +139,7 @@ export function createHistoryIndex(home = paseoHome()) {
       ];
     },
     search(query: string, serverId?: string, limit = 30) {
+      ensureLoaded();
       const q = normalize(query);
       let candidates: Iterable<string> = hits.keys();
       if (Array.from(q).length >= 3) {
@@ -235,8 +244,10 @@ export function createIndexJobs(
     try {
       job.state.status = "indexing";
       api = await acquire(session.serverId);
+      if (job.abort.signal.aborted) return;
       const agent = api.agents.ref(session.agentId);
       await agent.refresh();
+      if (job.abort.signal.aborted) return;
       if (agent.workspaceId !== session.workspaceId)
         throw new Error("会话工作区归属已改变，请刷新后重试。");
       const result = await collectSessionHistory(
@@ -262,7 +273,8 @@ export function createIndexJobs(
       try {
         await api?.dispose();
       } catch (error) {
-        job.state.error = `连接释放失败：${error instanceof Error ? error.message : String(error)}`;
+        // 释放连接异常仅记录日志，不覆盖已完成的成功态或原始业务错误。
+        console.warn(`[toolkit] 释放索引连接失败 (${session.serverId}):`, error);
       }
     }
   }

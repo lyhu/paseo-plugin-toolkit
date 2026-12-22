@@ -1,7 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseManifest, validateManifest, dependencyOrder, FleetBindingSchema } from "../../shared/bots/fleet";
+import {
+  parseManifest,
+  validateManifest,
+  dependencyOrder,
+  FleetBindingSchema,
+} from "../../shared/bots/fleet";
 import { parseJobCatalog } from "./support/jobs";
 
 const skillDir = join(import.meta.dirname, "../..", "skills", "paseo-env-bootstrap");
@@ -44,10 +49,27 @@ describe("environment manifest", () => {
       manifestRevision: "r3",
       externalDependencies: [],
       projects: [
-        { projectKey: "a", owner: "ops", dependsOn: ["ghost"], externalDependencies: [], environments: [{ environment: "dev", purpose: "x", policyRef: "p", instances: [{ serverId: "s", endpointRef: "e", rootPath: "/r", workspaces: [], schedules: [] }] }] },
+        {
+          projectKey: "a",
+          owner: "ops",
+          dependsOn: ["ghost"],
+          externalDependencies: [],
+          environments: [
+            {
+              environment: "dev",
+              purpose: "x",
+              policyRef: "p",
+              instances: [
+                { serverId: "s", endpointRef: "e", rootPath: "/r", workspaces: [], schedules: [] },
+              ],
+            },
+          ],
+        },
       ],
     };
-    expect(validateManifest(missing as never).some((issue) => issue.message.includes("ghost"))).toBe(true);
+    expect(
+      validateManifest(missing as never).some((issue) => issue.message.includes("ghost")),
+    ).toBe(true);
 
     const cyclic = {
       ...missing,
@@ -56,7 +78,9 @@ describe("environment manifest", () => {
         { ...missing.projects[0]!, projectKey: "b", dependsOn: ["a"] },
       ],
     };
-    expect(validateManifest(cyclic as never).some((issue) => issue.message.includes("cycle"))).toBe(true);
+    expect(validateManifest(cyclic as never).some((issue) => issue.message.includes("cycle"))).toBe(
+      true,
+    );
     expect(() => dependencyOrder(cyclic as never)).toThrow();
   });
 });
@@ -77,7 +101,9 @@ describe("fleet receipts", () => {
 
   it("reads identity-only receipts and legacy receipts with a fingerprint", () => {
     expect(FleetBindingSchema.safeParse(identity).success).toBe(true);
-    expect(FleetBindingSchema.safeParse({ ...identity, fingerprint: "fp:0123456789abcdef" }).success).toBe(true);
+    expect(
+      FleetBindingSchema.safeParse({ ...identity, fingerprint: "fp:0123456789abcdef" }).success,
+    ).toBe(true);
   });
 });
 

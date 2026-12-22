@@ -73,10 +73,29 @@ export type ProjectLink = z.infer<typeof ProjectLinkSchema>;
 
 // ---------------------------------------------------------------- dispatches
 
-export const DISPATCH_STATES = ["pending", "unknown", "dispatched", "running", "needs_input", "done", "failed", "host_offline", "interrupted", "stopped", "lost"] as const;
+export const DISPATCH_STATES = [
+  "pending",
+  "unknown",
+  "dispatched",
+  "running",
+  "needs_input",
+  "done",
+  "failed",
+  "host_offline",
+  "interrupted",
+  "stopped",
+  "lost",
+] as const;
 export type DispatchState = (typeof DISPATCH_STATES)[number];
 /** States that hold a concurrency slot and are watched. */
-export const ACTIVE_DISPATCH_STATES: readonly DispatchState[] = ["pending", "unknown", "dispatched", "running", "needs_input", "host_offline"];
+export const ACTIVE_DISPATCH_STATES: readonly DispatchState[] = [
+  "pending",
+  "unknown",
+  "dispatched",
+  "running",
+  "needs_input",
+  "host_offline",
+];
 /** States a dispatch can't leave: the remote agent is gone or was stopped. */
 export const CLOSED_DISPATCH_STATES: readonly DispatchState[] = ["interrupted", "stopped", "lost"];
 
@@ -123,9 +142,17 @@ export const DispatchSchema = z.object({
   /** Follow-ups sent with message_agent, part of the report id so a repeated failure after a retry still reports. */
   followUps: z.number().int().default(0),
   /** Message id to text digest, retained with the dispatch for keyed replays. */
-  followUpKeys: z.record(z.string(), z.object({ digest: z.string(), confirmed: z.boolean() })).optional(),
+  followUpKeys: z
+    .record(z.string(), z.object({ digest: z.string(), confirmed: z.boolean() }))
+    .optional(),
   /** A wake whose remote turn has yet to be observed. */
-  wake: z.object({ confirmed: z.boolean().optional(), previous: z.enum(["done", "failed"]), lastUserMessageAt: z.string().nullable() }).optional(),
+  wake: z
+    .object({
+      confirmed: z.boolean().optional(),
+      previous: z.enum(["done", "failed"]),
+      lastUserMessageAt: z.string().nullable(),
+    })
+    .optional(),
   lastReply: z.string().max(8000).nullable().default(null),
   pendingPermission: z.object({ id: z.string(), title: z.string() }).nullable().default(null),
   misses: z.number().int().default(0),
@@ -142,7 +169,17 @@ export type Dispatch = z.infer<typeof DispatchSchema>;
 
 // ---------------------------------------------------------------- activity
 
-export const ACTIVITY_KINDS = ["linked", "unlinked", "workspace_created", "workspace_archived", "agent_started", "agent_finished", "dispatch_started", "dispatch_finished", "note"] as const;
+export const ACTIVITY_KINDS = [
+  "linked",
+  "unlinked",
+  "workspace_created",
+  "workspace_archived",
+  "agent_started",
+  "agent_finished",
+  "dispatch_started",
+  "dispatch_finished",
+  "note",
+] as const;
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 
 export const ActivitySchema = z.object({
@@ -196,7 +233,9 @@ export interface HostScan {
 export function countedNames(names: readonly string[], separator = ", "): string {
   const counts = new Map<string, number>();
   for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
-  return [...counts].map(([name, count]) => (count > 1 ? `${name} ×${count}` : name)).join(separator);
+  return [...counts]
+    .map(([name, count]) => (count > 1 ? `${name} ×${count}` : name))
+    .join(separator);
 }
 
 /** Display name of a link: "name@env" or "name@host". */
@@ -216,7 +255,10 @@ export function guessEnv(...texts: (string | null | undefined)[]): string {
   for (const source of texts) {
     if (!source) continue;
     // A home folder names a user, not a role: /home/dev/shop isn't a dev copy.
-    const text = source.replace(/^\/(?:home|Users)\/[^/]+(?=\/|$)/, "").replace(/[_./:-]+/g, " ").replace(/\bpre +prod(uction)?\b/gi, "preprod");
+    const text = source
+      .replace(/^\/(?:home|Users)\/[^/]+(?=\/|$)/, "")
+      .replace(/[_./:-]+/g, " ")
+      .replace(/\bpre +prod(uction)?\b/gi, "preprod");
     for (const [env, pattern] of ENV_WORDS) if (pattern.test(text)) return env;
   }
   return "";
@@ -230,11 +272,21 @@ function tokens(text: string): string[] {
 }
 
 /** 0..1: the share of query tokens found in the candidate's name, key, path and workspaces. */
-export function matchScore(query: string, candidate: Pick<ProjectCandidate, "projectName" | "projectKey" | "rootPath" | "workspaces">): number {
+export function matchScore(
+  query: string,
+  candidate: Pick<ProjectCandidate, "projectName" | "projectKey" | "rootPath" | "workspaces">,
+): number {
   const wanted = [...new Set(tokens(query))];
   if (wanted.length === 0) return 0;
   const name = tokens(candidate.projectName).join(" ");
-  const haystack = [candidate.projectName, candidate.projectKey ?? "", candidate.rootPath ?? "", ...candidate.workspaces.map((workspace) => `${workspace.name} ${workspace.directory ?? ""}`)].join(" ").toLowerCase();
+  const haystack = [
+    candidate.projectName,
+    candidate.projectKey ?? "",
+    candidate.rootPath ?? "",
+    ...candidate.workspaces.map((workspace) => `${workspace.name} ${workspace.directory ?? ""}`),
+  ]
+    .join(" ")
+    .toLowerCase();
   let score = 0;
   for (const token of wanted) {
     if (name.split(" ").includes(token)) score += 1;
@@ -244,14 +296,24 @@ export function matchScore(query: string, candidate: Pick<ProjectCandidate, "pro
 }
 
 /** The name copies of one project share across hosts: the repository name for a git remote, else the folder name. */
-export function groupName(candidate: Pick<ProjectCandidate, "projectKey" | "rootPath" | "projectName">): string {
+export function groupName(
+  candidate: Pick<ProjectCandidate, "projectKey" | "rootPath" | "projectName">,
+): string {
   const key = projectGroup(candidate);
-  const name = key.startsWith("remote:") ? key.replace(/\.git$/i, "").replace(/\/+$/, "").split(/[/:]/).pop() : key.slice("name:".length);
+  const name = key.startsWith("remote:")
+    ? key
+        .replace(/\.git$/i, "")
+        .replace(/\/+$/, "")
+        .split(/[/:]/)
+        .pop()
+    : key.slice("name:".length);
   return name || candidate.projectName;
 }
 
 /** Candidates of the same project on different hosts share a group: the project key, else the folder name. */
-export function projectGroup(candidate: Pick<ProjectCandidate, "projectKey" | "rootPath" | "projectName">): string {
+export function projectGroup(
+  candidate: Pick<ProjectCandidate, "projectKey" | "rootPath" | "projectName">,
+): string {
   if (candidate.projectKey?.startsWith("remote:")) return candidate.projectKey;
   const folder = (candidate.rootPath ?? "").replace(/\/+$/, "").split("/").pop();
   return `name:${(folder || candidate.projectName).toLowerCase()}`;

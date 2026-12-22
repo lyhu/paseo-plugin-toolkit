@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { capMessageForRender, formatDuration, formatMessageTimestamp, utf8ByteLength } from "../../shared/bots/format";
+import {
+  capMessageForRender,
+  formatDuration,
+  formatMessageTimestamp,
+  utf8ByteLength,
+} from "../../shared/bots/format";
 
 describe("render limits", () => {
   it("caps long messages", () => {
@@ -28,9 +33,18 @@ describe("formatMessageTimestamp", () => {
     const today = new Date(2026, 4, 20, 10, 11);
     const threeDaysAgo = new Date(2026, 4, 17, 10, 11);
     const old = new Date(2026, 3, 14, 10, 11);
-    const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", hourCycle: new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).resolvedOptions().hourCycle }).format(today);
+    const time = new Intl.DateTimeFormat(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+      hourCycle: new Intl.DateTimeFormat(undefined, {
+        hour: "numeric",
+        minute: "2-digit",
+      }).resolvedOptions().hourCycle,
+    }).format(today);
     expect(formatMessageTimestamp(today, now)).toBe(time);
-    expect(formatMessageTimestamp(threeDaysAgo, now)).toContain(threeDaysAgo.toLocaleDateString(undefined, { weekday: "long" }));
+    expect(formatMessageTimestamp(threeDaysAgo, now)).toContain(
+      threeDaysAgo.toLocaleDateString(undefined, { weekday: "long" }),
+    );
     expect(formatMessageTimestamp(old, now)).toContain("2026");
   });
 });

@@ -83,10 +83,11 @@ export function createTimelinePager(
       fetching = false;
       if (pendingTail && !stopped) {
         pendingTail = false;
-        void load(true);
-      } else if (pendingOlder && !stopped && older) {
         pendingOlder = false;
-        void load(false);
+        void load(true);
+      } else if (pendingOlder && !stopped) {
+        pendingOlder = false;
+        if (older) void load(false);
       }
     }
   };
@@ -113,6 +114,8 @@ export function createTimelinePager(
       epoch = nextEpoch;
       cursor = null;
       older = true;
+      pendingTail = false;
+      pendingOlder = false;
       return true;
     },
     stop() {

@@ -27,6 +27,11 @@ export interface ChatClient {
   listModels(options?: { timeoutMs?: number }): Promise<string[]>;
 }
 
+export interface JsonChatClient extends ChatClient {
+  /** 请求模型返回 JSON（自动剥离 Markdown code fence 并解析）。 */
+  completeJson<T = unknown>(messages: ChatMessage[], options?: CompleteOptions): Promise<T>;
+}
+
 const DEFAULT_TIMEOUT_MS = 20_000;
 const completionSchema = z.object({
   choices: z
@@ -43,7 +48,12 @@ const catalogSchema = z.object({
 });
 
 export function validateBaseUrl(baseUrl: string) {
-  const url = new URL(baseUrl);
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    throw new LocalizedError("models.error.baseUrl");
+  }
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
     throw new LocalizedError("models.error.baseUrl");
 }
@@ -55,18 +65,27 @@ export function endpoint(baseUrl: string): string {
   return `${base}/v1/chat/completions`;
 }
 
+/** 剥离可选的 Markdown 代码块围栏并解析 JSON。 */
+export function parseJsonContent<T = unknown>(content: string): T {
+  const text = content
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "");
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new ProviderFailure("invalidResponse", "contentJson");
+  }
+}
+
 /**
  * One OpenAI-compatible transport: endpoint, auth, timeout, response envelope and error
  * redaction live here. Features keep their own prompts, retries and failure wording.
  */
-export function createChatClient(config: ModelConnection): ChatClient {
+export function createChatClient(config: ModelConnection): JsonChatClient {
   validateBaseUrl(config.baseUrl);
   const url = endpoint(config.baseUrl);
   const apiKey = config.apiKey.trim();
-  const headers = {
-    "content-type": "application/json",
-    ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
-  };
 
   async function request(
     target: string,
@@ -79,8 +98,17 @@ export function createChatClient(config: ModelConnection): ChatClient {
     if (signal?.aborted) controller.abort();
     else signal?.addEventListener("abort", abort, { once: true });
     const timer = setTimeout(abort, timeoutMs);
+    const headers: Record<string, string> = {
+      ...(init.body !== undefined ? { "content-type": "application/json" } : {}),
+      ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
+    };
     try {
-      const response = await fetch(target, { ...init, headers, signal: controller.signal });
+      const response = await fetch(target, {
+        ...init,
+        headers,
+        redirect: "error",
+        signal: controller.signal,
+      });
       // Provider error bodies can echo credentials or prompts; never return them through RPC.
       if (!response.ok)
         throw new ProviderFailure("http", "Model service request failed", response.status);
@@ -99,7 +127,7 @@ export function createChatClient(config: ModelConnection): ChatClient {
     }
   }
 
-  return {
+  const client: JsonChatClient = {
     async complete(messages, options = {}) {
       const payload = await request(
         url,
@@ -125,6 +153,10 @@ export function createChatClient(config: ModelConnection): ChatClient {
       if (!content) throw new ProviderFailure("emptyResponse", "");
       return { content, finishReason: choice.finish_reason ?? undefined };
     },
+    async completeJson<T = unknown>(messages: ChatMessage[], options: CompleteOptions = {}) {
+      const { content } = await client.complete(messages, { ...options, json: true });
+      return parseJsonContent<T>(content);
+    },
     async listModels(options = {}) {
       const payload = await request(
         url.replace(/\/chat\/completions$/, "/models"),
@@ -138,4 +170,5 @@ export function createChatClient(config: ModelConnection): ChatClient {
       );
     },
   };
+  return client;
 }

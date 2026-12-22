@@ -6,6 +6,7 @@ import {
   readdirSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -284,4 +285,34 @@ it("records only the model endpoint origin", () => {
     "https://models.example.com",
   );
   expect(endpointLabel("not a url")).toBeNull();
+});
+
+it("redacts JSON credentials, ignores invalid job.at, and refuses symlink log targets", () => {
+  const redacted = redactSecrets('{"apiKey": "top-secret-123", "token": "tok-456"}');
+  expect(redacted).not.toMatch(/top-secret-123|tok-456/);
+
+  const directory = home();
+  const log = createTitleFailureLog(directory);
+  log.record({
+    agentId: "agent-a",
+    stage: "reading",
+    job: job({ at: "not-a-date" }) as never,
+    error: new Error("failed"),
+    message: "failed",
+  });
+  expect(read(log.file)[0].durationMs).toBeUndefined();
+
+  const target = join(directory, "outside.jsonl");
+  writeFileSync(target, "original\n");
+  rmSync(log.file, { force: true });
+  symlinkSync(target, log.file);
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  log.record({
+    agentId: "agent-a",
+    stage: "reading",
+    error: new Error("boom"),
+    message: "boom",
+  });
+  expect(readFileSync(target, "utf8")).toBe("original\n");
+  expect(error).toHaveBeenCalled();
 });

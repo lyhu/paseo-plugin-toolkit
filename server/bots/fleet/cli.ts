@@ -1,35 +1,97 @@
 import { spawn } from "node:child_process";
 import type {
-  AgentRunInput, FleetTarget, ProjectInfo, ScheduleInfo, ScheduleInput, ScriptInfo, TargetStatus, WorkspaceCreateInput, WorkspaceInfo,
+  AgentRunInput,
+  FleetTarget,
+  ProjectInfo,
+  ScheduleInfo,
+  ScheduleInput,
+  ScriptInfo,
+  TargetStatus,
+  WorkspaceCreateInput,
+  WorkspaceInfo,
 } from "./target";
 
 // The real Paseo CLI, called with argument arrays only: manifest values are
 // data, never shell. Every command names its target with --host and asks for
 // --json, because a table is for people and a diff needs fields.
 
-export interface CommandResult { code: number; stdout: string; stderr: string }
-export type CommandRunner = (argv: string[], options: { timeoutMs: number }) => Promise<CommandResult>;
+export interface CommandResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+export type CommandRunner = (
+  argv: string[],
+  options: { timeoutMs: number },
+) => Promise<CommandResult>;
 
 export class FleetCliError extends Error {
-  constructor(readonly what: string, readonly code: number, readonly stderr: string) {
+  constructor(
+    readonly what: string,
+    readonly code: number,
+    readonly stderr: string,
+  ) {
     super(`${what} failed (exit ${code}): ${stderr.trim().slice(0, 400) || "no output"}`);
   }
 }
 
-/** Runs one command without a shell, capturing stdout/stderr and killing it on timeout. */
-export const nodeRunner: CommandRunner = (argv, { timeoutMs }) => new Promise((resolve, reject) => {
-  const child = spawn(argv[0]!, argv.slice(1), { stdio: ["ignore", "pipe", "pipe"], shell: false });
-  let stdout = "";
-  let stderr = "";
-  const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
-  child.stdout.setEncoding("utf8").on("data", (chunk: string) => { stdout += chunk; });
-  child.stderr.setEncoding("utf8").on("data", (chunk: string) => { stderr += chunk; });
-  child.on("error", (error) => { clearTimeout(timer); reject(error); });
-  child.on("close", (code) => { clearTimeout(timer); resolve({ code: code ?? -1, stdout, stderr }); });
-});
+const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
+
+/** Runs one command without a shell, capturing bounded stdout/stderr and killing it on timeout. */
+export const nodeRunner: CommandRunner = (argv, { timeoutMs }) =>
+  new Promise((resolve, reject) => {
+    const child = spawn(argv[0]!, argv.slice(1), {
+      stdio: ["ignore", "pipe", "pipe"],
+      shell: false,
+    });
+    let stdout = "";
+    let stderr = "";
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
+    let settled = false;
+    const finish = (err: Error | null, result?: CommandResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (err) reject(err);
+      else resolve(result!);
+    };
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish(new Error(`Command timed out after ${timeoutMs}ms: ${argv[0]}`));
+    }, timeoutMs);
+    timer.unref?.();
+    const append = (which: "stdout" | "stderr", chunk: string) => {
+      if (settled) return;
+      const size = Buffer.byteLength(chunk, "utf8");
+      if (which === "stdout") {
+        stdoutBytes += size;
+        if (stdoutBytes > MAX_OUTPUT_BYTES) {
+          child.kill("SIGKILL");
+          finish(new Error(`Command stdout exceeded ${MAX_OUTPUT_BYTES} bytes: ${argv[0]}`));
+          return;
+        }
+        stdout += chunk;
+      } else {
+        stderrBytes += size;
+        if (stderrBytes > MAX_OUTPUT_BYTES) {
+          child.kill("SIGKILL");
+          finish(new Error(`Command stderr exceeded ${MAX_OUTPUT_BYTES} bytes: ${argv[0]}`));
+          return;
+        }
+        stderr += chunk;
+      }
+    };
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => append("stdout", chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => append("stderr", chunk));
+    child.on("error", (error) => finish(error));
+    child.on("close", (code) => finish(null, { code: code ?? -1, stdout, stderr }));
+  });
 
 function record(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
 }
 
 function text(value: unknown): string | null {
@@ -84,28 +146,50 @@ function scheduleOf(raw: unknown): ScheduleInfo | null {
     cron: text(cadence.expression) ?? parsed?.[1] ?? null,
     every: text(cadence.duration) ?? text(cadence.every) ?? null,
     timezone: text(cadence.timezone) ?? parsed?.[2] ?? null,
-    provider: text(config.provider) ?? (text(target.type)?.startsWith("new-agent:") ? text(target.type)!.slice("new-agent:".length) : null),
+    provider:
+      text(config.provider) ??
+      (text(target.type)?.startsWith("new-agent:")
+        ? text(target.type)!.slice("new-agent:".length)
+        : null),
     cwd: text(config.cwd) ?? null,
     paused: text(entry.status) === "paused" || entry.paused === true,
   };
 }
 
 export class PaseoCli implements FleetTarget {
-  constructor(private readonly options: { runner?: CommandRunner; binary?: string; timeoutMs?: number; hosts?: Record<string, string> } = {}) {}
+  constructor(
+    private readonly options: {
+      runner?: CommandRunner;
+      binary?: string;
+      timeoutMs?: number;
+      hosts?: Record<string, string>;
+    } = {},
+  ) {}
 
-  private get runner(): CommandRunner { return this.options.runner ?? nodeRunner; }
-  private get binary(): string { return this.options.binary ?? "paseo"; }
-  private get timeoutMs(): number { return this.options.timeoutMs ?? 60_000; }
+  private get runner(): CommandRunner {
+    return this.options.runner ?? nodeRunner;
+  }
+  private get binary(): string {
+    return this.options.binary ?? "paseo";
+  }
+  private get timeoutMs(): number {
+    return this.options.timeoutMs ?? 60_000;
+  }
 
   /** A manifest's endpointRef is a logical name; the runner holds the actual host. */
   private host(endpoint: string): string {
     const resolved = this.options.hosts?.[endpoint];
-    if (this.options.hosts && !resolved) throw new Error(`No host is configured for endpoint ${endpoint}`);
+    if (this.options.hosts && !resolved)
+      throw new Error(`No host is configured for endpoint ${endpoint}`);
     return resolved ?? endpoint;
   }
 
   /** One CLI call with an explicit target and JSON output. */
-  async exec(endpoint: string, args: string[], what: string): Promise<{ json: unknown; stdout: string }> {
+  async exec(
+    endpoint: string,
+    args: string[],
+    what: string,
+  ): Promise<{ json: unknown; stdout: string }> {
     const argv = [this.binary, ...args, "--json", "--host", this.host(endpoint)];
     const result = await this.runner(argv, { timeoutMs: this.timeoutMs });
     if (result.code !== 0) throw new FleetCliError(what, result.code, result.stderr);
@@ -120,7 +204,7 @@ export class PaseoCli implements FleetTarget {
 
   async version(): Promise<string | null> {
     const result = await this.runner([this.binary, "--version"], { timeoutMs: this.timeoutMs });
-    return result.code === 0 ? result.stdout.trim().split(/\s+/)[0] ?? null : null;
+    return result.code === 0 ? (result.stdout.trim().split(/\s+/)[0] ?? null) : null;
   }
 
   async status(endpoint: string): Promise<TargetStatus> {
@@ -128,30 +212,54 @@ export class PaseoCli implements FleetTarget {
       const { json } = await this.exec(endpoint, ["status"], "paseo status");
       const entry = record(json);
       const serverId = text(entry.serverId) ?? text(record(entry.daemon).serverId);
-      return { reachable: true, serverId, version: text(entry.daemonVersion) ?? text(entry.version), error: null };
+      return {
+        reachable: true,
+        serverId,
+        version: text(entry.daemonVersion) ?? text(entry.version),
+        error: null,
+      };
     } catch (error) {
-      return { reachable: false, serverId: null, version: null, error: error instanceof Error ? error.message : String(error) };
+      return {
+        reachable: false,
+        serverId: null,
+        version: null,
+        error: error instanceof Error ? error.message : String(error),
+      };
     }
   }
 
   async projects(endpoint: string): Promise<ProjectInfo[]> {
     const { json } = await this.exec(endpoint, ["project", "ls"], "paseo project ls");
-    return list(json).map(projectOf).filter((entry): entry is ProjectInfo => entry !== null);
+    return list(json)
+      .map(projectOf)
+      .filter((entry): entry is ProjectInfo => entry !== null);
   }
 
   async workspaces(endpoint: string): Promise<WorkspaceInfo[]> {
-    const { json } = await this.exec(endpoint, ["workspace", "ls", "--background"], "paseo workspace ls");
-    return list(json).map(workspaceOf).filter((entry): entry is WorkspaceInfo => entry !== null);
+    const { json } = await this.exec(
+      endpoint,
+      ["workspace", "ls", "--background"],
+      "paseo workspace ls",
+    );
+    return list(json)
+      .map(workspaceOf)
+      .filter((entry): entry is WorkspaceInfo => entry !== null);
   }
 
   async schedules(endpoint: string): Promise<ScheduleInfo[]> {
     const { json } = await this.exec(endpoint, ["schedule", "ls", "--all"], "paseo schedule ls");
-    const listed = list(json).map(scheduleOf).filter((entry): entry is ScheduleInfo => entry !== null);
+    const listed = list(json)
+      .map(scheduleOf)
+      .filter((entry): entry is ScheduleInfo => entry !== null);
     // The list has a display cadence; inspect gives the fields a diff needs.
     const detailed: ScheduleInfo[] = [];
     for (const schedule of listed) {
       try {
-        const { json: inspected } = await this.exec(endpoint, ["schedule", "inspect", schedule.id], "paseo schedule inspect");
+        const { json: inspected } = await this.exec(
+          endpoint,
+          ["schedule", "inspect", schedule.id],
+          "paseo schedule inspect",
+        );
         detailed.push(scheduleOf(inspected) ?? schedule);
       } catch {
         detailed.push(schedule);
@@ -161,14 +269,33 @@ export class PaseoCli implements FleetTarget {
   }
 
   async createProject(endpoint: string, rootPath: string): Promise<ProjectInfo> {
-    const { json } = await this.exec(endpoint, ["project", "create", rootPath], "paseo project create");
+    const { json } = await this.exec(
+      endpoint,
+      ["project", "create", rootPath],
+      "paseo project create",
+    );
     const project = projectOf(json);
-    if (!project) throw new FleetCliError("paseo project create (no projectId)", 0, JSON.stringify(json).slice(0, 300));
+    if (!project)
+      throw new FleetCliError(
+        "paseo project create (no projectId)",
+        0,
+        JSON.stringify(json).slice(0, 300),
+      );
     return project;
   }
 
   async createWorkspace(endpoint: string, input: WorkspaceCreateInput): Promise<WorkspaceInfo> {
-    const args = ["workspace", "create", "--project", input.projectId, "--path", input.path, "--isolation", input.isolation, "--background"];
+    const args = [
+      "workspace",
+      "create",
+      "--project",
+      input.projectId,
+      "--path",
+      input.path,
+      "--isolation",
+      input.isolation,
+      "--background",
+    ];
     if (input.title) args.push("--title", input.title);
     if (input.isolation === "worktree") {
       args.push("--mode", "branch-off");
@@ -178,7 +305,12 @@ export class PaseoCli implements FleetTarget {
     }
     const { json } = await this.exec(endpoint, args, "paseo workspace create");
     const workspace = workspaceOf(json);
-    if (!workspace) throw new FleetCliError("paseo workspace create (no workspaceId)", 0, JSON.stringify(json).slice(0, 300));
+    if (!workspace)
+      throw new FleetCliError(
+        "paseo workspace create (no workspaceId)",
+        0,
+        JSON.stringify(json).slice(0, 300),
+      );
     return workspace;
   }
 
@@ -195,7 +327,12 @@ export class PaseoCli implements FleetTarget {
     if (input.cwd) args.push("--cwd", input.cwd);
     const { json } = await this.exec(endpoint, args, "paseo schedule create");
     const schedule = scheduleOf(json);
-    if (!schedule) throw new FleetCliError("paseo schedule create (no id)", 0, JSON.stringify(json).slice(0, 300));
+    if (!schedule)
+      throw new FleetCliError(
+        "paseo schedule create (no id)",
+        0,
+        JSON.stringify(json).slice(0, 300),
+      );
     if (!input.enabled) await this.setSchedulePaused(endpoint, schedule.id, true);
     return { ...schedule, paused: !input.enabled };
   }
@@ -208,25 +345,48 @@ export class PaseoCli implements FleetTarget {
     if (input.cwd) args.push("--cwd", input.cwd);
     const { json } = await this.exec(endpoint, args, "paseo schedule update");
     const schedule = scheduleOf(json);
-    if (!schedule) throw new FleetCliError("paseo schedule update (no id)", 0, JSON.stringify(json).slice(0, 300));
+    if (!schedule)
+      throw new FleetCliError(
+        "paseo schedule update (no id)",
+        0,
+        JSON.stringify(json).slice(0, 300),
+      );
     await this.setSchedulePaused(endpoint, id, !input.enabled);
     return { ...schedule, paused: !input.enabled };
   }
 
   async setSchedulePaused(endpoint: string, id: string, paused: boolean): Promise<void> {
-    await this.exec(endpoint, ["schedule", paused ? "pause" : "resume", id], `paseo schedule ${paused ? "pause" : "resume"}`);
+    await this.exec(
+      endpoint,
+      ["schedule", paused ? "pause" : "resume", id],
+      `paseo schedule ${paused ? "pause" : "resume"}`,
+    );
   }
 
   async scriptList(endpoint: string, workspaceId: string): Promise<ScriptInfo[]> {
-    const { json } = await this.exec(endpoint, ["script", "ls", "--workspace", workspaceId], "paseo script ls");
-    return list(json).map((raw) => {
-      const entry = record(raw);
-      return { name: text(entry.name) ?? "", command: text(entry.command), running: entry.running === true || text(entry.status) === "running" };
-    }).filter((entry) => entry.name);
+    const { json } = await this.exec(
+      endpoint,
+      ["script", "ls", "--workspace", workspaceId],
+      "paseo script ls",
+    );
+    return list(json)
+      .map((raw) => {
+        const entry = record(raw);
+        return {
+          name: text(entry.name) ?? "",
+          command: text(entry.command),
+          running: entry.running === true || text(entry.status) === "running",
+        };
+      })
+      .filter((entry) => entry.name);
   }
 
   async startScript(endpoint: string, name: string, workspaceId: string): Promise<void> {
-    await this.exec(endpoint, ["script", "start", name, "--workspace", workspaceId], "paseo script start");
+    await this.exec(
+      endpoint,
+      ["script", "start", name, "--workspace", workspaceId],
+      "paseo script start",
+    );
   }
 
   async runAgent(endpoint: string, input: AgentRunInput): Promise<{ agentId: string }> {
@@ -236,26 +396,38 @@ export class PaseoCli implements FleetTarget {
     if (input.cwd) args.push("--cwd", input.cwd);
     if (input.provider) args.push("--provider", input.provider);
     if (input.title) args.push("--title", input.title);
-    for (const [key, value] of Object.entries(input.labels ?? {})) args.push("--label", `${key}=${value}`);
-    args.push("--host", endpoint, input.prompt);
+    for (const [key, value] of Object.entries(input.labels ?? {}))
+      args.push("--label", `${key}=${value}`);
+    args.push("--host", this.host(endpoint), "--", input.prompt);
     const result = await this.runner([this.binary, ...args], { timeoutMs: this.timeoutMs });
     if (result.code !== 0) throw new FleetCliError("paseo run", result.code, result.stderr);
     let json: unknown = null;
-    try { json = JSON.parse(result.stdout.trim()); } catch { /* fall through */ }
+    try {
+      json = JSON.parse(result.stdout.trim());
+    } catch {
+      /* fall through */
+    }
     const entry = record(json);
     const agentId = text(entry.agentId) ?? text(entry.id) ?? text(record(entry.agent).id);
     if (!agentId) throw new FleetCliError("paseo run (no agentId)", 0, result.stdout.slice(0, 300));
     return { agentId };
   }
 
-  async inspectAgent(endpoint: string, agentId: string): Promise<{ status: string | null; labels: Record<string, string>; archivedAt: string | null }> {
+  async inspectAgent(
+    endpoint: string,
+    agentId: string,
+  ): Promise<{ status: string | null; labels: Record<string, string>; archivedAt: string | null }> {
     const { json } = await this.exec(endpoint, ["inspect", agentId], "paseo inspect");
     const entry = record(json);
     const agent = record(entry.agent);
     const rawLabels = record(agent.labels ?? entry.labels);
     return {
       status: text(agent.status) ?? text(entry.status),
-      labels: Object.fromEntries(Object.entries(rawLabels).flatMap(([key, value]) => typeof value === "string" ? [[key, value]] : [])),
+      labels: Object.fromEntries(
+        Object.entries(rawLabels).flatMap(([key, value]) =>
+          typeof value === "string" ? [[key, value]] : [],
+        ),
+      ),
       archivedAt: text(agent.archivedAt) ?? text(entry.archivedAt),
     };
   }

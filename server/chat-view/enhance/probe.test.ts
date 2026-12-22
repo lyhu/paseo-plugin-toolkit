@@ -85,6 +85,15 @@ it("classifies a library, a cli and a docs-only repository", async () => {
   expect((await collectEnvironmentProfile(docs)).projectKind).toBe("docs");
 });
 
+it("reports separate test directory convention and truncates oversized references", async () => {
+  const root = fixture({ "README.md": "a".repeat(10_000) });
+  mkdirSync(join(root, "tests"), { recursive: true });
+  const profile = await collectEnvironmentProfile(root);
+  expect(profile.conventions).toContain("使用独立测试目录");
+  expect(profile.conventions).not.toContain("测试与源码同目录并置");
+  expect(profile.references[0]?.excerpt.length).toBe(4096);
+});
+
 it("uses the shared endpoint, configured model and optional credentials", async () => {
   const requests: { url: unknown; init: RequestInit | undefined }[] = [];
   vi.stubGlobal("fetch", async (url: unknown, init?: RequestInit) => {

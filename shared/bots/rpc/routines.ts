@@ -47,7 +47,15 @@ export const RoutineWebhookRequestSchema = z.object({
 export type RoutineWebhookRequest = z.infer<typeof RoutineWebhookRequestSchema>;
 
 /** A run's card in the routine's results chat: a plugin timeline item that's replaced (same id) when the run finishes. */
-export const RoutineRunCardSchema = RoutineRunSchema.pick({ trigger: true, scheduledFor: true, status: true, agentId: true, output: true, outputPending: true, error: true }).extend({ routineName: z.string() });
+export const RoutineRunCardSchema = RoutineRunSchema.pick({
+  trigger: true,
+  scheduledFor: true,
+  status: true,
+  agentId: true,
+  output: true,
+  outputPending: true,
+  error: true,
+}).extend({ routineName: z.string() });
 export type RoutineRunCard = z.infer<typeof RoutineRunCardSchema>;
 export const ROUTINE_RUN_CARD = { kind: "routine-run", version: 1 } as const;
 
@@ -66,7 +74,12 @@ export type RoutineRecord = z.infer<typeof RoutineRecordSchema>;
 export const routineStatusRpc = defineRpc({
   name: "bots.routines.status",
   input: z.object({}),
-  output: z.object({ scheduler: z.boolean(), timeZone: z.string(), error: z.string().nullable(), routines: z.record(z.string(), RoutineRecordSchema) }),
+  output: z.object({
+    scheduler: z.boolean(),
+    timeZone: z.string(),
+    error: z.string().nullable(),
+    routines: z.record(z.string(), RoutineRecordSchema),
+  }),
 });
 
 export const routineRunNowRpc = defineRpc({
@@ -77,7 +90,13 @@ export const routineRunNowRpc = defineRpc({
 
 export const routineCancelRunRpc = defineRpc({
   name: "bots.routines.cancel-run",
-  input: z.object({ botId: BotId, routineId: z.string().min(1).max(100), runId: z.string().min(1).max(100) }).strict(),
+  input: z
+    .object({
+      botId: BotId,
+      routineId: z.string().min(1).max(100),
+      runId: z.string().min(1).max(100),
+    })
+    .strict(),
   output: z.object({ run: RoutineRunSchema, sessionReopened: z.boolean() }),
 });
 

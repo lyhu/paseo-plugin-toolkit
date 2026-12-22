@@ -4,7 +4,7 @@ import { SettingsSection } from "@getpaseo/plugin/client/ui";
 import { ModelConfiguration } from "../../models/settings";
 import { tr } from "../../i18n";
 import { ScopeBadge } from "../scope-badge";
-import { ThemeProvider } from "../../quick-questions/ui";
+import { ThemeProvider } from "../../ui/primitives";
 
 interface ModelsTabProps {
   theme: PluginSurfaceProps["theme"];

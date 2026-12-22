@@ -94,6 +94,7 @@ function renderMenu(
   editable = true,
   pinned = false,
   pinnedWorkspaces?: string[],
+  configurationHost?: string,
 ) {
   const preferences = {
     pinnedWorkspaces: pinnedWorkspaces ?? (pinned ? [JSON.stringify(["host-a", "ws-1"])] : []),
@@ -130,6 +131,7 @@ function renderMenu(
         theme={theme}
         model={model}
         client={client}
+        configurationHost={configurationHost}
         onClose={onClose}
         setPinned={setPinned}
         onGroupDeleted={onGroupDeleted}
@@ -522,5 +524,82 @@ describe("NavigationActionMenu", () => {
     expect(view.container.textContent).toContain("保存失败");
     expect(view.onClose).not.toHaveBeenCalled();
     expect(view.container.querySelector('input[aria-label="分组名称"]')).not.toBeNull();
+  });
+
+  it("archives non-configuration host sessions via native SDK without calling plugin RPC", async () => {
+    const archive = vi.fn(async () => ({ archivedAt: "2026-12-22T00:00:00Z" }));
+    const ref = vi.fn(() => ({ archive }));
+    api.getPaseoClient.mockReturnValue({ agents: { ref } });
+    const view = renderMenu(
+      { ...sessionTarget, hostId: "remote-b", agentId: "remote-agent" },
+      true,
+      false,
+      [],
+      "config-a",
+    );
+    expect(view.button("重命名会话")?.disabled).toBe(true);
+    expect(view.button("生成标题")?.disabled).toBe(true);
+    expect(view.button("删除会话")?.disabled).toBe(true);
+    await view.click("归档会话");
+    await view.click("归档会话");
+    expect(api.getPaseoClient).toHaveBeenCalledWith("remote-b");
+    expect(ref).toHaveBeenCalledWith("remote-agent");
+    expect(archive).toHaveBeenCalledOnce();
+    expect(view.client.rpc).not.toHaveBeenCalled();
+  });
+
+  it("rejects empty group names when creating a group from a project menu", async () => {
+    const view = renderMenu(
+      {
+        kind: "project",
+        pinKey: '["project","single","[\\"a\\",\\"p\\"]"]',
+        name: "tom-product",
+        projectIds: ['["a","p"]'],
+        enabled: true,
+        anchor: { x: 20, y: 20 },
+      },
+      true,
+      false,
+      [],
+      "a",
+    );
+    view.model.preferences.tabs = [];
+    await view.click("管理所属分组");
+    await view.click("新建分组");
+    expect(view.button("保存")?.disabled).toBe(true);
+    const inputEl = view.container.querySelector('input[aria-label="分组名称"]')!;
+    await act(async () => {
+      inputEl.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(view.container.textContent).toContain("请输入分组名称");
+    expect(view.model.savePreferences).not.toHaveBeenCalled();
+    expect(view.onClose).not.toHaveBeenCalled();
+  });
+
+  it("unpins workspaces belonging to a project when removing it (ADR-0001)", async () => {
+    const wsKey = JSON.stringify(["a", "w1"]);
+    const otherKey = JSON.stringify(["b", "w2"]);
+    const view = renderMenu(
+      {
+        kind: "project",
+        pinKey: '["project","single","[\\"a\\",\\"p\\"]"]',
+        aliases: ['["project","single","[\\"a\\",\\"p\\"]"]'],
+        workspaceKeys: [wsKey],
+        name: "tom-product",
+        projectIds: ['["a","p"]'],
+        enabled: true,
+        anchor: { x: 20, y: 20 },
+      },
+      true,
+      false,
+      [wsKey, otherKey],
+      "a",
+    );
+    await view.click("移除项目");
+    await view.click("移除项目");
+    expect(view.model.savePreferences).toHaveBeenCalledWith({
+      hiddenProjects: ['["a","p"]'],
+      pinnedWorkspaces: [otherKey],
+    });
   });
 });

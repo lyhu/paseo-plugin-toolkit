@@ -2,12 +2,26 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { Pressable } from "react-native";
 import { nativeTokens, useHover } from "../native";
-import { tooltip } from "./Tooltip";
+import { tooltip } from "../../ui/tooltip";
 
 type Colors = PluginTheme["colors"];
 
 /** The existing chat toolbar button, shared by Bots screens. */
-export function HeaderButton({ colors, compact, icon, label, expanded, onPress }: { colors: Colors; compact: boolean; icon: string; label: string; expanded?: boolean; onPress(): void }) {
+export function HeaderButton({
+  colors,
+  compact,
+  icon,
+  label,
+  expanded,
+  onPress,
+}: {
+  colors: Colors;
+  compact: boolean;
+  icon: string;
+  label: string;
+  expanded?: boolean;
+  onPress(): void;
+}) {
   const tokens = nativeTokens(colors);
   const { hovered, hoverProps } = useHover();
   const size = compact ? 32 : 26;
@@ -28,7 +42,11 @@ export function HeaderButton({ colors, compact, icon, label, expanded, onPress }
         backgroundColor: hovered || pressed ? tokens.interactionHighlight : "transparent",
       })}
     >
-      <Icon name={icon} size={16} color={compact ? colors.foregroundMuted : tokens.foregroundExtraMuted} />
+      <Icon
+        name={icon}
+        size={16}
+        color={compact ? colors.foregroundMuted : tokens.foregroundExtraMuted}
+      />
     </Pressable>
   );
 }

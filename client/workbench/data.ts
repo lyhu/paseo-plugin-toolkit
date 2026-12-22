@@ -1,5 +1,5 @@
 import { type PluginClientContext } from "@getpaseo/plugin/client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { type CatalogSnapshot } from "../project-tree/catalog";
 import { nativeWorkbenchProjects, nativeProjectPreferences } from "./native-projects";
 import {
@@ -34,83 +34,294 @@ import {
 } from "../../shared/workbench/search";
 import type { WorkbenchModel, WorkbenchSearchResult } from "./types";
 
+interface StoreSnapshot {
+  state: WorkbenchState;
+  ai: PersonalAIState;
+  plans: CreationPlan[];
+  status: IndexStatus[];
+  loading: boolean;
+  error: string;
+  optimisticPins: string[] | null;
+}
+
+interface PinEntry {
+  transform: (pins: string[]) => string[];
+}
+
+interface WorkbenchHostStore {
+  subscribe(listener: () => void): () => void;
+  getSnapshot(): StoreSnapshot;
+  acquire(): () => void;
+  setCatalog(catalog: CatalogSnapshot): void;
+  refresh(includeSearchStatus?: boolean): Promise<void>;
+  enqueueMutation<T>(task: () => Promise<T>): Promise<T>;
+  savePreferences(
+    update: Partial<WorkbenchModel["preferences"]>,
+    catalog: CatalogSnapshot,
+  ): Promise<void>;
+  updatePinned(transform: (pins: string[]) => string[], catalog: CatalogSnapshot): Promise<void>;
+  saveMemory(input: Parameters<WorkbenchModel["saveMemory"]>[0]): Promise<void>;
+  removeMemory(id: string): Promise<void>;
+  setAI(next: PersonalAIState): void;
+}
+
+const POLL_INTERVAL_MS = 3000;
+const storesByClient = new WeakMap<object, Map<string, WorkbenchHostStore>>();
+
+function createHostStore(client: PluginClientContext): WorkbenchHostStore {
+  let snapshot: StoreSnapshot = {
+    state: defaultWorkbenchState(),
+    ai: { root: "", initialized: false, skills: [] },
+    plans: [],
+    status: [],
+    loading: true,
+    error: "",
+    optimisticPins: null,
+  };
+  let catalogRef: CatalogSnapshot | null = null;
+  let mutating = false;
+  let mutationQueue: Promise<void> = Promise.resolve();
+  let pinOps: PinEntry[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let subscribers = 0;
+  let epoch = 0;
+  const listeners = new Set<() => void>();
+
+  const emit = (patch: Partial<StoreSnapshot>) => {
+    snapshot = { ...snapshot, ...patch };
+    for (const listener of listeners) listener();
+  };
+
+  const projectPins = () =>
+    pinOps.reduce(
+      (next, entry) => entry.transform(next),
+      snapshot.state.preferences.pinnedWorkspaces,
+    );
+
+  const acceptState = (next: WorkbenchState) => {
+    snapshot = { ...snapshot, state: next };
+    if (pinOps.length) {
+      snapshot = { ...snapshot, optimisticPins: projectPins() };
+    }
+    for (const listener of listeners) listener();
+  };
+
+  async function refresh(includeSearchStatus = true) {
+    const token = epoch;
+    const basePromises = [
+      client.rpc(readWorkbenchState, {}),
+      client.rpc(readPersonalAI, {}),
+      client.rpc(listCreationPlans, {}),
+    ] as const;
+    const [next, personal, operations, indexing] = includeSearchStatus
+      ? await Promise.all([...basePromises, client.rpc(readSearchStatus, {})])
+      : [...(await Promise.all(basePromises)), undefined];
+    if (subscribers === 0 || token !== epoch) return;
+    const patch: Partial<StoreSnapshot> = {
+      ai: personal,
+      plans: operations,
+      error: "",
+    };
+    if (indexing !== undefined) patch.status = indexing;
+    if (!mutating && next.revision >= snapshot.state.revision) {
+      patch.state = next;
+      if (pinOps.length) {
+        patch.optimisticPins = pinOps.reduce(
+          (acc, entry) => entry.transform(acc),
+          next.preferences.pinnedWorkspaces,
+        );
+      }
+    }
+    emit(patch);
+  }
+
+  function scheduleNext(token: number) {
+    if (subscribers === 0 || token !== epoch) return;
+    timer = setTimeout(() => {
+      void poll(token);
+    }, POLL_INTERVAL_MS);
+  }
+
+  async function poll(token: number, includeSearchStatus = false) {
+    try {
+      await refresh(includeSearchStatus);
+    } catch (cause) {
+      if (subscribers > 0 && token === epoch) emit({ error: String(cause) });
+    } finally {
+      if (subscribers > 0 && token === epoch) {
+        if (snapshot.loading) emit({ loading: false });
+        scheduleNext(token);
+      }
+    }
+  }
+
+  function enqueueMutation<T>(task: () => Promise<T>): Promise<T> {
+    const run = async () => {
+      mutating = true;
+      try {
+        return await task();
+      } finally {
+        mutating = false;
+      }
+    };
+    const result = mutationQueue.then(run, run);
+    mutationQueue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  function removePinEntry(entry: PinEntry) {
+    const index = pinOps.indexOf(entry);
+    if (index !== -1) pinOps.splice(index, 1);
+  }
+
+  return {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    getSnapshot() {
+      return snapshot;
+    },
+    setCatalog(catalog) {
+      catalogRef = catalog;
+    },
+    acquire() {
+      subscribers += 1;
+      if (subscribers === 1) {
+        const token = ++epoch;
+        // 首次挂载加载包含搜索状态，后续 3s 定时轮询不再拉取无 UI 消费的 readSearchStatus。
+        void poll(token, true);
+      }
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        subscribers = Math.max(0, subscribers - 1);
+        if (subscribers === 0) {
+          epoch += 1;
+          clearTimeout(timer);
+          timer = undefined;
+        }
+      };
+    },
+    refresh,
+    enqueueMutation,
+    savePreferences(update, catalog) {
+      catalogRef = catalog;
+      return enqueueMutation(async () => {
+        const activeCatalog = catalogRef ?? catalog;
+        const next = await client.rpc(saveWorkbenchPreferences, {
+          revision: snapshot.state.revision,
+          preferences: {
+            ...nativeProjectPreferences(activeCatalog, snapshot.state.preferences),
+            ...update,
+          },
+        });
+        acceptState(next);
+      });
+    },
+    updatePinned(transform, catalog) {
+      catalogRef = catalog;
+      const entry: PinEntry = { transform };
+      pinOps.push(entry);
+      emit({ optimisticPins: projectPins() });
+      const token = epoch;
+      return enqueueMutation(async () => {
+        if (subscribers === 0 || token !== epoch) {
+          removePinEntry(entry);
+          return;
+        }
+        const save = async () => {
+          const activeCatalog = catalogRef ?? catalog;
+          const next = await client.rpc(saveWorkbenchPreferences, {
+            revision: snapshot.state.revision,
+            preferences: {
+              ...nativeProjectPreferences(activeCatalog, snapshot.state.preferences),
+              pinnedWorkspaces: transform(snapshot.state.preferences.pinnedWorkspaces),
+            },
+          });
+          acceptState(next);
+        };
+        try {
+          try {
+            await save();
+          } catch {
+            if (subscribers === 0 || token !== epoch) return;
+            // 其他设备或其他操作已更新配置：读取最新状态后基于它重试一次。
+            const latest = await client.rpc(readWorkbenchState, {});
+            if (subscribers === 0 || token !== epoch) return;
+            if (latest.revision >= snapshot.state.revision) acceptState(latest);
+            await save();
+          }
+        } finally {
+          // 按对象引用移除，防止卸载早退路径发生双重弹出。
+          removePinEntry(entry);
+          emit({ optimisticPins: pinOps.length ? projectPins() : null });
+        }
+      });
+    },
+    saveMemory(input) {
+      return enqueueMutation(async () => {
+        const next = await client.rpc(saveWorkbenchMemory, {
+          ...input,
+          revision: snapshot.state.revision,
+        });
+        acceptState(next);
+      });
+    },
+    removeMemory(id) {
+      return enqueueMutation(async () => {
+        const next = await client.rpc(removeWorkbenchMemory, {
+          id,
+          revision: snapshot.state.revision,
+        });
+        acceptState(next);
+      });
+    },
+    setAI(next) {
+      emit({ ai: next });
+    },
+  };
+}
+
+function getHostStore(client: PluginClientContext, hostId: string): WorkbenchHostStore {
+  // 以 rpc 函数引用作为身份键，避免调用方每次渲染传入新的 { rpc } 包装对象时重建 store。
+  const storeKey = typeof client.rpc === "function" ? client.rpc : client;
+  let hostMap = storesByClient.get(storeKey);
+  if (!hostMap) {
+    hostMap = new Map();
+    storesByClient.set(storeKey, hostMap);
+  }
+  let store = hostMap.get(hostId);
+  if (!store) {
+    store = createHostStore(client);
+    hostMap.set(hostId, store);
+  }
+  return store;
+}
+
 export function useWorkbenchModel(
   client: PluginClientContext,
   props: { host: { id: string; label?: string } },
   catalog: CatalogSnapshot,
   refreshCatalog: () => Promise<void>,
 ): WorkbenchModel {
-  const [state, setState] = useState(defaultWorkbenchState);
-  const [ai, setAI] = useState<PersonalAIState>({ root: "", initialized: false, skills: [] });
-  const [plans, setPlans] = useState<CreationPlan[]>([]);
-  const [status, setStatus] = useState<IndexStatus[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const current = useRef(state);
-  const busy = useRef(false);
+  const store = getHostStore(client, props.host.id);
+  const storeSnapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const catalogRef = useRef(catalog);
   catalogRef.current = catalog;
-  // 置顶变更排队执行，界面显示叠加了待保存变更的乐观结果。
-  const pinOps = useRef<Array<(pins: string[]) => string[]>>([]);
-  const pinQueue = useRef<Promise<void>>(Promise.resolve());
-  const [optimisticPins, setOptimisticPins] = useState<string[] | null>(null);
-  const projectPins = () => {
-    const pins = current.current.preferences.pinnedWorkspaces;
-    return pinOps.current.reduce((next, op) => op(next), pins);
-  };
-  const alive = useRef(true);
-  const accept = (next: WorkbenchState) => {
-    current.current = next;
-    setState(next);
-  };
-  async function refresh() {
-    const [next, personal, operations, indexing] = await Promise.all([
-      client.rpc(readWorkbenchState, {}),
-      client.rpc(readPersonalAI, {}),
-      client.rpc(listCreationPlans, {}),
-      client.rpc(readSearchStatus, {}),
-    ]);
-    if (!alive.current) return;
-    if (!busy.current && next.revision >= current.current.revision) accept(next);
-    setAI(personal);
-    setPlans(operations);
-    setStatus(indexing);
-    setError("");
-  }
+  store.setCatalog(catalog);
+
   useEffect(() => {
-    alive.current = true;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      try {
-        await refresh();
-      } catch (cause) {
-        if (!cancelled) setError(String(cause));
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-          timer = setTimeout(() => {
-            void poll();
-          }, 3000);
-        }
-      }
-    };
-    void poll();
-    return () => {
-      cancelled = true;
-      alive.current = false;
-      clearTimeout(timer);
-    };
-  }, [props.host.id]);
-  async function mutate(action: () => Promise<WorkbenchState>) {
-    if (busy.current) throw new Error("正在保存，请稍后再试。");
-    busy.current = true;
-    try {
-      accept(await action());
-    } finally {
-      busy.current = false;
-    }
-  }
+    return store.acquire();
+  }, [store]);
+
+  const { state, ai, plans, status, loading, error, optimisticPins } = storeSnapshot;
   const hosts = catalog.hosts.map((host) => ({
     id: host.serverId,
     name: host.label,
@@ -159,56 +370,13 @@ export function useWorkbenchModel(
       ? `${status.filter((s) => s.status === "ready").length} 个会话已索引；${status.filter((s) => s.status === "indexing" || s.status === "queued").length} 个处理中${status.some((s) => s.status === "failed") ? "；存在失败任务，可重试" : ""}`
       : "尚未索引历史正文",
     async refresh() {
-      await Promise.all([refresh(), refreshCatalog()]);
+      await Promise.all([store.refresh(true), refreshCatalog()]);
     },
-    async savePreferences(update) {
-      await mutate(() =>
-        client.rpc(saveWorkbenchPreferences, {
-          revision: current.current.revision,
-          preferences: {
-            ...nativeProjectPreferences(catalogRef.current, current.current.preferences),
-            ...update,
-          },
-        }),
-      );
+    savePreferences(update) {
+      return store.savePreferences(update, catalogRef.current);
     },
     updatePinned(transform) {
-      pinOps.current.push(transform);
-      setOptimisticPins(projectPins());
-      const save = () =>
-        mutate(() =>
-          client.rpc(saveWorkbenchPreferences, {
-            revision: current.current.revision,
-            preferences: {
-              ...nativeProjectPreferences(catalogRef.current, current.current.preferences),
-              pinnedWorkspaces: transform(current.current.preferences.pinnedWorkspaces),
-            },
-          }),
-        );
-      const run = async () => {
-        if (!alive.current) {
-          pinOps.current.shift();
-          return;
-        }
-        try {
-          try {
-            await save();
-          } catch {
-            if (!alive.current) return;
-            // 其他设备或其他操作已更新配置：读取最新状态后基于它重试一次。
-            const latest = await client.rpc(readWorkbenchState, {});
-            if (!alive.current) return;
-            if (latest.revision >= current.current.revision) accept(latest);
-            await save();
-          }
-        } finally {
-          pinOps.current.shift();
-          if (alive.current) setOptimisticPins(pinOps.current.length ? projectPins() : null);
-        }
-      };
-      const result = pinQueue.current.then(run);
-      pinQueue.current = result.catch(() => undefined);
-      return result;
+      return store.updatePinned(transform, catalogRef.current);
     },
     async search(query, scope) {
       const needle = query.trim().toLocaleLowerCase();
@@ -286,47 +454,45 @@ export function useWorkbenchModel(
     },
     async indexSession(session) {
       await client.rpc(indexWorkbenchSession, { ...session, agentId: session.id });
-      await refresh();
+      await store.refresh(true);
     },
     async cancelIndex() {
       for (const item of status.filter((s) => s.status === "queued" || s.status === "indexing"))
         await client.rpc(cancelWorkbenchIndex, item);
-      await refresh();
+      await store.refresh(true);
     },
     async clearSearchIndex() {
       for (const item of status) await client.rpc(clearWorkbenchIndex, item);
-      await refresh();
+      await store.refresh(true);
     },
     async setAIReference(project) {
-      setAI(await client.rpc(setPersonalAIReference, { project }));
+      store.setAI(await client.rpc(setPersonalAIReference, { project }));
     },
-    async saveMemory(input) {
-      await mutate(() =>
-        client.rpc(saveWorkbenchMemory, { ...input, revision: current.current.revision }),
-      );
+    saveMemory(input) {
+      return store.saveMemory(input);
     },
-    async removeMemory(id) {
-      await mutate(() =>
-        client.rpc(removeWorkbenchMemory, { id, revision: current.current.revision }),
-      );
+    removeMemory(id) {
+      return store.removeMemory(id);
     },
     async toggleSkill(id, enabled) {
-      setAI(await client.rpc(toggleWorkbenchSkill, { slug: id, enabled }));
+      store.setAI(await client.rpc(toggleWorkbenchSkill, { slug: id, enabled }));
     },
     async saveSkill(input) {
-      setAI(await client.rpc(saveWorkbenchSkill, { ...input, description: input.name }));
+      store.setAI(await client.rpc(saveWorkbenchSkill, { ...input, description: input.name }));
     },
     async executePlan(id, revision) {
       await client.rpc(executeCreationPlan, { id, revision });
-      await Promise.all([refresh(), refreshCatalog()]);
+      await Promise.all([store.refresh(false), refreshCatalog()]);
     },
     async cancelPlan(id, revision) {
       await client.rpc(cancelCreationPlan, { id, revision });
-      await refresh();
+      await store.refresh(false);
     },
     async editPlan(plan, update) {
       const previous = plans.find((p) => p.id === plan.id);
       if (!previous) throw new Error("计划已变化，请刷新。");
+      const nextWorkspaceId =
+        "workspaceId" in update ? update.workspaceId : previous.payload.workspaceId;
       await client.rpc(editCreationPlan, {
         id: plan.id,
         revision: plan.revision,
@@ -334,10 +500,11 @@ export function useWorkbenchModel(
           ...previous.payload,
           name: update.title,
           serverId: update.serverId,
-          ...(update.path ? { path: update.path } : {}),
+          workspaceId: nextWorkspaceId,
+          ...(previous.payload.kind !== "session" && update.path ? { path: update.path } : {}),
         },
       });
-      await refresh();
+      await store.refresh(false);
     },
   };
 }

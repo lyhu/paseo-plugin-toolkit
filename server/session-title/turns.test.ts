@@ -79,3 +79,35 @@ it("limits provider history reads to two while visible rows load", async () => {
   expect(await Promise.all(requests)).toEqual(Array(4).fill({ count: 12 }));
   expect(peak).toBe(2);
 });
+
+it("cancels queued and active reads when the shared AbortSignal aborts", async () => {
+  const controller = new AbortController();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const refetch = vi.fn(async () => {
+    await gate;
+    return page;
+  });
+  const paseo = {
+    agents: {
+      ref: () => ({
+        refresh: async () => ({ agent: { workspaceId: "w" } }),
+        timeline: { refetch },
+      }),
+    },
+  } as unknown as PaseoApi;
+  const count = createSessionTurnCounter({ signal: controller.signal });
+  const requests = ["a", "b", "c", "d"].map((id) => count(paseo, id, "w"));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  controller.abort();
+  release();
+  expect(await Promise.all(requests)).toEqual([
+    { count: null },
+    { count: null },
+    { count: null },
+    { count: null },
+  ]);
+  expect(refetch).toHaveBeenCalledTimes(2);
+});

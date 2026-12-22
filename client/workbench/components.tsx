@@ -2,7 +2,6 @@ import { createContext, useContext, useEffect, useRef, type ReactNode } from "re
 import { Pressable, Text, TextInput, View, type TextInputProps } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, Modal } from "@getpaseo/plugin/client/ui";
-import { tr } from "../i18n";
 import { mountWideWorkbenchModal } from "../web";
 
 export const WorkbenchTheme = createContext<PluginTheme | null>(null);
@@ -256,33 +255,6 @@ export function Badge({ children, icon }: { children: ReactNode; icon?: string }
       <Copy muted size={12} lines={1}>
         {children}
       </Copy>
-    </View>
-  );
-}
-export function Section({
-  title,
-  detail,
-  children,
-}: {
-  title: string;
-  detail?: string;
-  children?: ReactNode;
-}) {
-  return (
-    <View style={{ gap: 14 }}>
-      <Row between>
-        <View style={{ gap: 3 }}>
-          <Copy size={19} strong>
-            {tr(title)}
-          </Copy>
-          {detail && (
-            <Copy muted size={12}>
-              {detail}
-            </Copy>
-          )}
-        </View>
-        {children}
-      </Row>
     </View>
   );
 }

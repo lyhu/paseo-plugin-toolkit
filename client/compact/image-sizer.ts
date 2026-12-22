@@ -1,22 +1,45 @@
+const MESSAGE_CONTAINER_SELECTORS = [
+  '[data-testid="assistant-message"]',
+  '[data-testid="user-message"]',
+  '[data-testid="folded-activity-group"]',
+] as const;
+
+const MESSAGE_CONTAINER_QUERY = MESSAGE_CONTAINER_SELECTORS.join(", ");
+const EXCLUDED_ANCESTOR_SELECTOR =
+  '[data-testid="toolkit-navigation"], [data-testid*="avatar"], [aria-label*="avatar"], [role="button"], [data-testid="attachment-lightbox"], [role="dialog"]';
+
+interface SavedStyleEntry {
+  value: string;
+  priority: string;
+  applied: string;
+}
+
+interface WeakRefLike<T extends object> {
+  deref(): T | undefined;
+}
+
+type WeakRefCtor = new <T extends object>(target: T) => WeakRefLike<T>;
+
+function getWeakRefCtor(): WeakRefCtor | undefined {
+  return typeof WeakRef === "function" ? (WeakRef as unknown as WeakRefCtor) : undefined;
+}
+
 /**
- * Natural image sizing for assistant response images.
- * Uses declarative CSS constraints to prevent images from stretching to 100% full width,
- * while preserving natural aspect ratio and rounded card styling.
- * Zero MutationObserver on document.body, zero layout shifts, zero scroll jitter.
+ * 对话消息容器内图片自然尺寸约束。
+ * - CSS 规则严格限定在消息容器内，避免影响导航栏、侧栏或弹窗等全局元素；
+ * - 使用 WeakMap + WeakRef 保存原始样式，防止已脱离文档的 DOM 被闭包强引用导致内存泄漏；
+ * - 通过 MutationObserver 与图片 load 事件覆盖动态新增/延迟加载的图片。
  */
 export function setupNaturalImageSizing(): () => void {
   if (typeof document === "undefined") {
     return () => {};
   }
 
-  // 提供商图标也可能带有 role="img"，导航内的按钮和父行必须保留自身布局。
   const navigation = '[data-testid="toolkit-navigation"]';
   const head = document.head || document.body;
   let styleEl: HTMLElement | null = null;
   if (head && typeof document.createElement === "function") {
     try {
-      // Defensively drop any stale tag left behind by a prior load whose
-      // cleanup didn't run, so cascade order never depends on leftover copies.
       if (typeof document.querySelectorAll === "function") {
         document.querySelectorAll('style[data-plugin="colorful-image-sizer"]').forEach((el) => {
           el.parentNode?.removeChild(el);
@@ -24,16 +47,13 @@ export function setupNaturalImageSizing(): () => void {
       }
       styleEl = document.createElement("style");
       styleEl.setAttribute("data-plugin", "colorful-image-sizer");
-      // Every thumbnail-compaction selector excludes descendants of the
-      // fullscreen attachment lightbox, so the compact box (max-height,
-      // min-height:0, flex-start alignment) never reaches the viewer that
-      // relies on those same properties to center and size the full image.
-      const thumbnailScope = `:not([role="dialog"] *):not([data-testid="attachment-lightbox"] *):not(${navigation} *)`;
-      styleEl.textContent = `
-        [role="button"]:has(> div[role="img"])${thumbnailScope},
-        [role="button"]:has([role="img"])${thumbnailScope},
-        div[role="img"]${thumbnailScope},
-        [role="img"]${thumbnailScope} {
+      const thumbnailExclusion = `:not([role="dialog"] *):not([data-testid="attachment-lightbox"] *):not(${navigation} *)`;
+      const rules = MESSAGE_CONTAINER_SELECTORS.map(
+        (scope) => `
+        ${scope} [role="button"]:has(> div[role="img"])${thumbnailExclusion},
+        ${scope} [role="button"]:has([role="img"])${thumbnailExclusion},
+        ${scope} div[role="img"]${thumbnailExclusion},
+        ${scope} [role="img"]${thumbnailExclusion} {
           max-width: 440px !important;
           max-height: 320px !important;
           margin-top: 0px !important;
@@ -45,7 +65,7 @@ export function setupNaturalImageSizing(): () => void {
           overflow: hidden !important;
         }
 
-        :has(> [role="img"])${thumbnailScope} {
+        ${scope} :has(> [role="img"])${thumbnailExclusion} {
           min-height: 0px !important;
           margin-top: 0px !important;
           margin-bottom: 0px !important;
@@ -53,16 +73,16 @@ export function setupNaturalImageSizing(): () => void {
           justify-content: flex-start !important;
         }
 
-        :has(> [role="button"]:has([role="img"]))${thumbnailScope} {
+        ${scope} :has(> [role="button"]:has([role="img"]))${thumbnailExclusion} {
           align-items: flex-start !important;
           justify-content: flex-start !important;
         }
 
-        div[role="img"] img${thumbnailScope},
-        [role="img"] img${thumbnailScope},
-        [role="button"] img${thumbnailScope},
-        a img${thumbnailScope},
-        [role="link"] img${thumbnailScope} {
+        ${scope} div[role="img"] img${thumbnailExclusion},
+        ${scope} [role="img"] img${thumbnailExclusion},
+        ${scope} [role="button"] img${thumbnailExclusion},
+        ${scope} a img${thumbnailExclusion},
+        ${scope} [role="link"] img${thumbnailExclusion} {
           max-width: 100% !important;
           max-height: 320px !important;
           width: auto !important;
@@ -70,46 +90,84 @@ export function setupNaturalImageSizing(): () => void {
           border-radius: 8px !important;
           object-fit: contain !important;
         }
-
-      `;
+      `,
+      ).join("\n");
+      styleEl.textContent = rules;
       head.appendChild(styleEl);
     } catch {
-      // Ignore if DOM doesn't support style creation
+      // 忽略测试桩或受限环境下的样式注入失败。
     }
   }
 
-  const restore: Array<() => void> = [];
-  function setStyle({ style }: HTMLElement, key: string, value: string) {
-    const previous = style.getPropertyValue(key);
-    const priority = style.getPropertyPriority(key);
-    style.setProperty(key, value, "important");
-    restore.push(() => {
-      if (style.getPropertyValue(key) === value && style.getPropertyPriority(key) === "important")
-        style.setProperty(key, previous, priority);
-    });
+  const savedStyles = new WeakMap<HTMLElement, Map<string, SavedStyleEntry>>();
+  const WeakRefImpl = getWeakRefCtor();
+  const trackedWeakRefs = new Set<WeakRefLike<HTMLElement>>();
+  const trackedFallback = new Set<HTMLElement>();
+  const pendingLoadCleanup = new Map<HTMLImageElement, () => void>();
+  let disposed = false;
+
+  function pruneDisconnectedFallback(): void {
+    for (const el of trackedFallback) {
+      if ((el as { isConnected?: boolean }).isConnected === false) {
+        trackedFallback.delete(el);
+      }
+    }
   }
 
-  const applyImageSizing = (img: HTMLImageElement) => {
-    if (
-      img.closest?.(navigation) ||
-      img.closest?.('[data-testid*="avatar"]') ||
-      img.closest?.('[aria-label*="avatar"]') ||
-      img.closest?.('[role="button"]') ||
-      img.closest?.('[data-testid="attachment-lightbox"]') ||
-      img.closest?.('[role="dialog"]')
-    ) {
-      return;
+  function setStyle(el: HTMLElement, key: string, value: string): void {
+    let entries = savedStyles.get(el);
+    if (!entries) {
+      entries = new Map();
+      savedStyles.set(el, entries);
+      if (WeakRefImpl) {
+        trackedWeakRefs.add(new WeakRefImpl(el));
+      } else {
+        pruneDisconnectedFallback();
+        trackedFallback.add(el);
+      }
     }
+    if (!entries.has(key)) {
+      entries.set(key, {
+        value: el.style.getPropertyValue(key),
+        priority: el.style.getPropertyPriority(key),
+        applied: value,
+      });
+    } else {
+      entries.get(key)!.applied = value;
+    }
+    el.style.setProperty(key, value, "important");
+  }
+
+  function isInsideMessageContainer(img: HTMLImageElement): boolean {
+    if (typeof img.closest !== "function") return false;
+    return img.closest(MESSAGE_CONTAINER_QUERY) != null;
+  }
+
+  function applyImageSizing(img: HTMLImageElement): void {
+    if (disposed) return;
+    if (!isInsideMessageContainer(img)) return;
+    if (img.closest?.(EXCLUDED_ANCESTOR_SELECTOR)) return;
 
     const nw = img.naturalWidth;
     const nh = img.naturalHeight;
     if (!nw || !nh || nw <= 0 || nh <= 0) {
+      if (
+        !img.complete &&
+        typeof img.addEventListener === "function" &&
+        !pendingLoadCleanup.has(img)
+      ) {
+        const onLoad = () => {
+          pendingLoadCleanup.delete(img);
+          applyImageSizing(img);
+        };
+        img.addEventListener("load", onLoad, { once: true });
+        pendingLoadCleanup.set(img, () => {
+          img.removeEventListener?.("load", onLoad);
+        });
+      }
       return;
     }
 
-    // Fit within a bounding box on both axes so tall portrait screenshots
-    // (e.g. full-height phone captures) don't render at near-natural height
-    // and blow out the compact activity feed's vertical rhythm.
     const MAX_WIDTH = 440;
     const MAX_HEIGHT = 320;
     const scale = Math.min(MAX_WIDTH / nw, MAX_HEIGHT / nh, 1);
@@ -173,21 +231,82 @@ export function setupNaturalImageSizing(): () => void {
     setStyle(img, "max-width", "100%");
     setStyle(img, "height", "auto");
     setStyle(img, "border-radius", "8px");
-  };
+  }
+
+  function scanRoot(root: ParentNode | Node): void {
+    const candidate = root as Partial<HTMLImageElement & ParentNode>;
+    if (candidate.tagName === "IMG") {
+      applyImageSizing(candidate as HTMLImageElement);
+    }
+    if (typeof candidate.querySelectorAll === "function") {
+      try {
+        candidate.querySelectorAll<HTMLImageElement>("img").forEach(applyImageSizing);
+      } catch {
+        // 忽略受限环境查询异常。
+      }
+    }
+  }
 
   try {
     if (typeof document.querySelectorAll === "function") {
-      document
-        .querySelectorAll<HTMLImageElement>('div[role="img"] img, img')
-        .forEach(applyImageSizing);
+      const selector = MESSAGE_CONTAINER_SELECTORS.map((scope) => `${scope} img`).join(", ");
+      document.querySelectorAll<HTMLImageElement>(selector).forEach(applyImageSizing);
     }
   } catch {
-    // Ignore query error in mock environments
+    // 忽略 mock 环境查询异常。
+  }
+
+  let observer: MutationObserver | null = null;
+  if (typeof MutationObserver === "function" && document.body) {
+    try {
+      observer = new MutationObserver((mutations) => {
+        for (const mutation of mutations) {
+          if (mutation.type !== "childList") continue;
+          mutation.addedNodes.forEach((node) => {
+            if (node.nodeType === 1) scanRoot(node);
+          });
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    } catch {
+      observer = null;
+    }
+  }
+
+  function restoreElementStyles(el: HTMLElement | undefined): void {
+    if (!el) return;
+    const entries = savedStyles.get(el);
+    if (!entries) return;
+    for (const [key, entry] of entries) {
+      if (
+        el.style.getPropertyValue(key) === entry.applied &&
+        el.style.getPropertyPriority(key) === "important"
+      ) {
+        el.style.setProperty(key, entry.value, entry.priority);
+      }
+    }
+    savedStyles.delete(el);
   }
 
   return () => {
-    for (const undo of restore.reverse()) undo();
-    restore.length = 0;
+    if (disposed) return;
+    disposed = true;
+    observer?.disconnect();
+    observer = null;
+
+    for (const removeLoad of pendingLoadCleanup.values()) removeLoad();
+    pendingLoadCleanup.clear();
+
+    for (const ref of trackedWeakRefs) {
+      restoreElementStyles(ref.deref());
+    }
+    trackedWeakRefs.clear();
+
+    for (const el of trackedFallback) {
+      restoreElementStyles(el);
+    }
+    trackedFallback.clear();
+
     if (styleEl && styleEl.parentNode) {
       styleEl.parentNode.removeChild(styleEl);
     }

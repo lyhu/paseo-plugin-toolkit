@@ -6,7 +6,7 @@ import * as Plugin from "@getpaseo/plugin";
 import * as ReactNative from "react-native-web";
 import { expect, it, vi } from "vitest";
 import { join, resolve } from "node:path";
-import { chatViewSettings } from "../../shared/chat-view/settings";
+import { chatViewSettings } from "../../shared/settings/plugin";
 import { projectTreeSettings } from "../../shared/project-tree/contracts";
 import { sessionTitleSettings } from "../../shared/session-title/contracts";
 import { editorHighlightSettings } from "../../shared/editor-highlight/contracts";
@@ -258,7 +258,11 @@ it("loads sticky questions and sent-message protection while preserving native u
   expect(remove).toHaveBeenCalledOnce();
   page.props.onSettingsChange(enabledValues);
   expect(addComposerPill).toHaveBeenCalledTimes(2);
+  const flushAsync = async () => {
+    for (let i = 0; i < 6; i += 1) await Promise.resolve();
+  };
   page.props.onSettingsChange({ ...enabledValues, enhanceEnabled: true });
+  await flushAsync();
   expect(addComposerPill).toHaveBeenCalledTimes(2);
   expect(addComposerItem).toHaveBeenCalledOnce();
   expect(addComposerItem.mock.calls[0]![0].id).toBe("enhance-prompt");
@@ -267,6 +271,7 @@ it("loads sticky questions and sent-message protection while preserving native u
   expect(addSlashCommand).toHaveBeenCalledWith(expect.objectContaining({ name: "learn" }));
   expect(addSlashCommand).toHaveBeenCalledWith(expect.objectContaining({ name: "session-title" }));
   page.props.onSettingsChange({ ...enabledValues, enhanceEnabled: false });
+  await flushAsync();
   expect(removeComposerItem).toHaveBeenCalledOnce();
   expect(addComposerPill).toHaveBeenCalledTimes(2);
   // Everything registered in the old language is registered again in the new one: the settings
@@ -274,6 +279,7 @@ it("loads sticky questions and sent-message protection while preserving native u
   const pillsBefore = addComposerPill.mock.calls.length;
   const commandsBefore = addSlashCommand.mock.calls.length;
   page.props.onSettingsChange({ ...enabledValues, language: "en-US" });
+  await flushAsync();
   expect(addSettingsScreen).toHaveBeenCalledTimes(2);
   expect(addSettingsScreen.mock.calls.slice(1).map(([entry]) => entry.title)).toEqual([
     "Toolkit Settings",
@@ -287,9 +293,10 @@ it("loads sticky questions and sent-message protection while preserving native u
   ).toEqual(["Generate a title from the conversation"]);
   const removeBots = addTimelineRenderer.mock.results[0]!.value;
   page.props.onSettingsChange({ ...enabledValues, language: "en-US", botsEnabled: false });
-  await Promise.resolve();
+  await flushAsync();
   expect(removeBots).toHaveBeenCalledOnce();
   page.props.onSettingsChange({ ...enabledValues, language: "en-US", botsEnabled: true });
+  await flushAsync();
   expect(addTimelineRenderer.mock.results.length).toBeGreaterThan(6);
   await cleanup();
   // sticky removed on disable, sticky removed again for the new language, then removed once

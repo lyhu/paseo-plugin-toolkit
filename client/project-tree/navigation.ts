@@ -1,6 +1,7 @@
 import type { CatalogProject, CatalogSnapshot, CatalogWorkspace } from "./catalog";
 import { orderedHosts } from "../workbench/host-order";
-import { groupLabel, projectsInGroup } from "../workbench/groups";
+import { groupLabel, nonAllGroups, projectsInGroup } from "../workbench/groups";
+import { conflictingProjectKeys } from "./native-groups";
 import type { WorkbenchPreferences, WorkbenchProject } from "../workbench/types";
 
 export type Mode = "project" | "host" | "name" | "group";
@@ -107,17 +108,7 @@ function projectIdentities(
   projects: WorkbenchProject[],
   catalogProjects: Map<string, CatalogProject>,
 ): Map<string, ProjectIdentity> {
-  const perHostKeyCount = new Map<string, number>();
-  const conflictingKeys = new Set<string>();
-
-  for (const project of catalogProjects.values()) {
-    const trimmed = project.key?.trim() ?? "";
-    if (!trimmed) continue;
-    const hostKey = JSON.stringify([project.serverId, trimmed]);
-    const count = (perHostKeyCount.get(hostKey) ?? 0) + 1;
-    perHostKeyCount.set(hostKey, count);
-    if (count > 1) conflictingKeys.add(trimmed);
-  }
+  const conflictingKeys = conflictingProjectKeys(catalogProjects.values());
 
   const own = new Map<string, { key: string; aliases: string[] }>();
   for (const project of projects) {
@@ -148,17 +139,6 @@ function projectIdentities(
     identities.set(id, { key, aliases: [...branchAliases.get(key)!] });
   }
   return identities;
-}
-
-/** 计算非系统项目的分支键与别名，包括已隐藏的项目。 */
-export function projectIdentityIndex(
-  snapshot: CatalogSnapshot,
-  projects: WorkbenchProject[],
-): Map<string, ProjectIdentity> {
-  return projectIdentities(
-    projects.filter((project) => !project.system),
-    collectCatalogProjects(snapshot),
-  );
 }
 
 /** 在一组已保存的键中查找与项目匹配的记录：优先当前键，其次按别名顺序。 */
@@ -281,8 +261,7 @@ export const browse: Browse = (snapshot, projects, preferences, mode) => {
   // mode === "group"
   const branches: Branch[] = [];
   const groupedIds = new Set<string>();
-  for (const tab of preferences.tabs) {
-    if (tab.id === "all") continue;
+  for (const tab of nonAllGroups(preferences.tabs)) {
     const items = projectsInGroup(visibleProjects, tab);
     for (const item of items) groupedIds.add(item.id);
     branches.push({

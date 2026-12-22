@@ -1,6 +1,5 @@
 import { expect, it } from "vitest";
-import { translate } from "./i18n";
-import { LocalizedError, localized, renderMessage } from "./chat-view/i18n";
+import { LocalizedError, localized, renderMessage, translate } from "./i18n";
 
 it("translates labels in both directions after a language change", () => {
   expect(translate("en-US", "快捷提问")).toBe("Quick questions");

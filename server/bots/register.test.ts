@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { chatViewSettings } from "../../shared/chat-view/settings";
+import { chatViewSettings } from "../../shared/settings/plugin";
 import { commandListRpc } from "../../shared/bots/rpc";
 import registerBots from "./register";
 

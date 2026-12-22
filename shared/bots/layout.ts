@@ -12,7 +12,10 @@ export const SETTINGS_NAV_WIDTH = { default: 150, min: 120, max: 320 };
  * 是否把列表当作触摸设备：触摸屏没有 hover，行上的操作需要一直可见。
  * 浏览器里的 iPad 用宽屏 web 布局但只能触摸，因此由屏幕能力决定，而不是布局。
  */
-export function isTouchLayout(layout: { compact: boolean; platform: string }, touchScreen: boolean): boolean {
+export function isTouchLayout(
+  layout: { compact: boolean; platform: string },
+  touchScreen: boolean,
+): boolean {
   return layout.compact || layout.platform !== "web" || touchScreen;
 }
 
@@ -34,7 +37,11 @@ export function fitListWidth(total: number, list: number): number {
  * - 面板最多压到 PANEL_WIDTH.min，列表最多压到 LIST_WIDTH.min；
  * - 压到底仍然不够，返回 `panel: null`（列表回退到 `fitListWidth`），让调用方走整屏兜底。
  */
-export function fitColumns(total: number, list: number, panel: number | null): { list: number; panel: number | null } {
+export function fitColumns(
+  total: number,
+  list: number,
+  panel: number | null,
+): { list: number; panel: number | null } {
   if (panel === null) return { list: fitListWidth(total, list), panel: null };
 
   let listWidth = clamp(list, LIST_WIDTH.min, LIST_WIDTH.max);

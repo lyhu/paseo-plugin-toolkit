@@ -11,7 +11,13 @@ export const PENDING_KINDS = ["permission", "proposal", "interaction", "task", "
 export type PendingKind = (typeof PENDING_KINDS)[number];
 
 /** 同一时刻的固定顺序：宿主权限最急，任务与 Gate 排在最后。 */
-const KIND_ORDER: Record<PendingKind, number> = { permission: 0, proposal: 1, interaction: 2, task: 3, gate: 4 };
+const KIND_ORDER: Record<PendingKind, number> = {
+  permission: 0,
+  proposal: 1,
+  interaction: 2,
+  task: 3,
+  gate: 4,
+};
 
 export const PendingItemSchema = z.object({
   botId: z.string(),
@@ -78,14 +84,19 @@ export function isPendingGate(gate: Gate): boolean {
 }
 
 function permissionTitle(input: PendingPermissionInput): string {
-  return input.title?.trim() || input.name?.trim() || input.description?.trim() || "Permission request";
+  return (
+    input.title?.trim() || input.name?.trim() || input.description?.trim() || "Permission request"
+  );
 }
 
 function proposalTitle(proposal: PendingProposalInput): string {
   switch (proposal.kind) {
-    case "skill": return proposal.data.name || "Skill proposal";
-    case "routine": return proposal.data.name || "Routine proposal";
-    case "changes": return proposal.data.summary || "Setup changes";
+    case "skill":
+      return proposal.data.name || "Skill proposal";
+    case "routine":
+      return proposal.data.name || "Routine proposal";
+    case "changes":
+      return proposal.data.summary || "Setup changes";
   }
 }
 
@@ -106,7 +117,9 @@ function compare(a: PendingItem, b: PendingItem): number {
   }
   const kind = KIND_ORDER[a.kind] - KIND_ORDER[b.kind];
   if (kind !== 0) return kind;
-  return `${a.botId}\0${a.agentId}\0${a.requestId}`.localeCompare(`${b.botId}\0${b.agentId}\0${b.requestId}`);
+  return `${a.botId}\0${a.agentId}\0${a.requestId}`.localeCompare(
+    `${b.botId}\0${b.agentId}\0${b.requestId}`,
+  );
 }
 
 function allowed(botId: string, policy: PendingPolicy): boolean {
@@ -131,7 +144,9 @@ function taskChat(task: Task, policy: PendingPolicy): ChatTarget | null {
     candidates.push({ botId: task.requester.botId, agentId: task.requester.agentId });
   }
   const dispatch = task.activeDispatchId;
-  const attempt = (dispatch ? task.attempts.find((item) => item.dispatchId === dispatch) : undefined) ?? task.attempts.at(-1);
+  const attempt =
+    (dispatch ? task.attempts.find((item) => item.dispatchId === dispatch) : undefined) ??
+    task.attempts.at(-1);
   if (attempt) candidates.push({ botId: task.targetBotId, agentId: attempt.agentId });
   return candidates.find((candidate) => allowed(candidate.botId, policy)) ?? null;
 }

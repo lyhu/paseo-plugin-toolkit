@@ -52,6 +52,11 @@ export function taskStore(): Tasks {
   return sharedStore;
 }
 
+/** 重置任务存储进程级单例，供插件卸载或测试隔离时调用。 */
+export function resetTaskStore(): void {
+  sharedStore = null;
+}
+
 interface State {
   tasks: Task[];
   receipts: Receipt[];
@@ -172,7 +177,7 @@ function digestOfTask(task: Task): string {
 }
 
 function deliveryIdFor(input: DeliveryKeyInput): string {
-  return `dlv-${deliveryKey(input).replace(/\0/g, "~")}`;
+  return `dlv-${deliveryKey(input).replaceAll("\0", "~")}`;
 }
 
 export class Tasks {
@@ -198,7 +203,9 @@ export class Tasks {
     try {
       return JSON.parse(text) as unknown;
     } catch (error) {
-      throw new Error(`Couldn't parse ${path}. The existing file was kept intact.`, { cause: error });
+      throw new Error(`Couldn't parse ${path}. The existing file was kept intact.`, {
+        cause: error,
+      });
     }
   }
 
@@ -219,12 +226,16 @@ export class Tasks {
     for (const [index, value] of (Array.isArray(tasksRaw) ? tasksRaw : []).entries()) {
       const parsed = TaskSchema.safeParse(value);
       if (!parsed.success) {
-        console.warn(`paseo-bots: skipped invalid task in ${this.tasksPath} at index ${index}: ${parsed.error.message}`);
+        console.warn(
+          `paseo-bots: skipped invalid task in ${this.tasksPath} at index ${index}: ${parsed.error.message}`,
+        );
         continue;
       }
       // A task can never hold more attempts than it allows; a row that does is corrupt.
       if (parsed.data.attempts.length > parsed.data.maxAttempts) {
-        console.warn(`paseo-bots: skipped task ${parsed.data.taskId} in ${this.tasksPath} at index ${index}: more attempts than its limit`);
+        console.warn(
+          `paseo-bots: skipped task ${parsed.data.taskId} in ${this.tasksPath} at index ${index}: more attempts than its limit`,
+        );
         continue;
       }
       tasks.push(parsed.data);
@@ -233,7 +244,9 @@ export class Tasks {
     for (const [index, value] of (Array.isArray(receiptsRaw) ? receiptsRaw : []).entries()) {
       const parsed = ReceiptSchema.safeParse(value);
       if (!parsed.success) {
-        console.warn(`paseo-bots: skipped invalid receipt in ${this.tasksPath} at index ${index}: ${parsed.error.message}`);
+        console.warn(
+          `paseo-bots: skipped invalid receipt in ${this.tasksPath} at index ${index}: ${parsed.error.message}`,
+        );
         continue;
       }
       receipts.push(parsed.data);
@@ -245,13 +258,16 @@ export class Tasks {
       deliveriesRaw = rawInbox;
     } else if (rawInbox && typeof rawInbox === "object") {
       deliveriesRaw = (rawInbox as { deliveries?: unknown }).deliveries ?? [];
-      if (!Array.isArray(deliveriesRaw)) throw new Error("The inbox file must contain a deliveries array.");
+      if (!Array.isArray(deliveriesRaw))
+        throw new Error("The inbox file must contain a deliveries array.");
     }
     const deliveries: InboxDelivery[] = [];
     for (const [index, value] of (Array.isArray(deliveriesRaw) ? deliveriesRaw : []).entries()) {
       const parsed = InboxDeliverySchema.safeParse(value);
       if (!parsed.success) {
-        console.warn(`paseo-bots: skipped invalid delivery in ${this.inboxPath} at index ${index}: ${parsed.error.message}`);
+        console.warn(
+          `paseo-bots: skipped invalid delivery in ${this.inboxPath} at index ${index}: ${parsed.error.message}`,
+        );
         continue;
       }
       deliveries.push(parsed.data);
@@ -262,14 +278,26 @@ export class Tasks {
   private async writeState(state: State): Promise<void> {
     for (const [index, task] of state.tasks.entries()) {
       const parsed = TaskSchema.safeParse(task);
-      if (!parsed.success) throw new Error(`Refusing to write invalid task at index ${index}: ${parsed.error.issues[0]?.message ?? "invalid"}`);
+      if (!parsed.success)
+        throw new Error(
+          `Refusing to write invalid task at index ${index}: ${parsed.error.issues[0]?.message ?? "invalid"}`,
+        );
     }
     for (const [index, delivery] of state.deliveries.entries()) {
       const parsed = InboxDeliverySchema.safeParse(delivery);
-      if (!parsed.success) throw new Error(`Refusing to write invalid delivery at index ${index}: ${parsed.error.issues[0]?.message ?? "invalid"}`);
+      if (!parsed.success)
+        throw new Error(
+          `Refusing to write invalid delivery at index ${index}: ${parsed.error.issues[0]?.message ?? "invalid"}`,
+        );
     }
-    await atomicWrite(this.tasksPath, JSON.stringify({ version: 1, tasks: state.tasks, receipts: state.receipts }, null, 2));
-    await atomicWrite(this.inboxPath, JSON.stringify({ version: 1, deliveries: state.deliveries }, null, 2));
+    await atomicWrite(
+      this.tasksPath,
+      JSON.stringify({ version: 1, tasks: state.tasks, receipts: state.receipts }, null, 2),
+    );
+    await atomicWrite(
+      this.inboxPath,
+      JSON.stringify({ version: 1, deliveries: state.deliveries }, null, 2),
+    );
   }
 
   /**
@@ -277,7 +305,13 @@ export class Tasks {
    * grows past its cap. Anything over the cap that cannot be evicted is an
    * error, never a silent truncation.
    */
-  private evictOldest<T>(items: T[], max: number, canEvict: (item: T) => boolean, timestamp: (item: T) => string, overflowMessage: string): void {
+  private evictOldest<T>(
+    items: T[],
+    max: number,
+    canEvict: (item: T) => boolean,
+    timestamp: (item: T) => string,
+    overflowMessage: string,
+  ): void {
     if (items.length <= max) return;
     const removable = items
       .filter(canEvict)
@@ -299,7 +333,10 @@ export class Tasks {
       `The task store is full (${MAX_TASKS} tasks). Finish or cancel a task before creating another.`,
     );
     for (const task of state.tasks) {
-      if (task.attempts.length > task.maxAttempts) throw new Error(`Task ${task.taskId} has more attempts than its limit (${task.maxAttempts}).`);
+      if (task.attempts.length > task.maxAttempts)
+        throw new Error(
+          `Task ${task.taskId} has more attempts than its limit (${task.maxAttempts}).`,
+        );
     }
     const liveTaskIds = new Set(state.tasks.map((task) => task.taskId));
     state.receipts = state.receipts.filter((receipt) => liveTaskIds.has(receipt.taskId));
@@ -328,7 +365,17 @@ export class Tasks {
   }
 
   /** Appends one delivery, or returns the existing one with the same stable id. */
-  private deliver(state: State, input: { kind: InboxDeliveryKind; taskId: string | null; dispatchId: string | null; seq: number; subject: string; body: string }): InboxDelivery {
+  private deliver(
+    state: State,
+    input: {
+      kind: InboxDeliveryKind;
+      taskId: string | null;
+      dispatchId: string | null;
+      seq: number;
+      subject: string;
+      body: string;
+    },
+  ): InboxDelivery {
     const deliveryId = deliveryIdFor(input);
     const existing = state.deliveries.find((delivery) => delivery.deliveryId === deliveryId);
     if (existing) return existing;
@@ -381,9 +428,15 @@ export class Tasks {
     return this.change((state) => {
       if (input.requestKey != null) {
         const identity = requesterIdentity(input.requester);
-        const existing = state.tasks.find((task) => task.requestKey === input.requestKey && requesterIdentity(task.requester) === identity);
+        const existing = state.tasks.find(
+          (task) =>
+            task.requestKey === input.requestKey && requesterIdentity(task.requester) === identity,
+        );
         if (existing) {
-          if (digestOfTask(existing) !== digest) throw new Error(`requestKey "${input.requestKey}" was already used for a different task.`);
+          if (digestOfTask(existing) !== digest)
+            throw new Error(
+              `requestKey "${input.requestKey}" was already used for a different task.`,
+            );
           return existing;
         }
       }
@@ -407,22 +460,29 @@ export class Tasks {
         updatedAt: at,
       };
       const parsed = TaskSchema.safeParse(task);
-      if (!parsed.success) throw new Error(`Cannot create this task: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`).join("; ")}`);
+      if (!parsed.success)
+        throw new Error(
+          `Cannot create this task: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`).join("; ")}`,
+        );
       state.tasks.push(parsed.data);
       return parsed.data;
     });
   }
 
   get(taskId: string): Promise<Task | null> {
-    return this.document.readQueued((state) => state.tasks.find((task) => task.taskId === taskId) ?? null);
+    return this.document.readQueued(
+      (state) => state.tasks.find((task) => task.taskId === taskId) ?? null,
+    );
   }
 
   list(filter: TaskFilter = {}): Promise<Task[]> {
-    return this.document.readQueued((state) => state.tasks.filter((task) => {
-      if (filter.statuses && !filter.statuses.includes(task.status)) return false;
-      if (filter.botId && task.targetBotId !== filter.botId) return false;
-      return true;
-    }));
+    return this.document.readQueued((state) =>
+      state.tasks.filter((task) => {
+        if (filter.statuses && !filter.statuses.includes(task.status)) return false;
+        if (filter.botId && task.targetBotId !== filter.botId) return false;
+        return true;
+      }),
+    );
   }
 
   /** The task a worker chat belongs to, preferring the most recently updated match. */
@@ -441,8 +501,11 @@ export class Tasks {
   activeAttemptForAgent(agentId: string): Promise<{ task: Task; attempt: Attempt } | null> {
     return this.document.readQueued((state) => {
       for (const task of state.tasks) {
-        const attempt = task.attempts.find((candidate) => candidate.agentId === agentId
-          && (candidate.state === "dispatched" || candidate.state === "running"));
+        const attempt = task.attempts.find(
+          (candidate) =>
+            candidate.agentId === agentId &&
+            (candidate.state === "dispatched" || candidate.state === "running"),
+        );
         if (attempt) return { task, attempt };
       }
       return null;
@@ -466,8 +529,10 @@ export class Tasks {
       const task = this.findTask(state, input.taskId);
       if (input.retryOf != null) {
         const source = task.attempts.find((attempt) => attempt.dispatchId === input.retryOf);
-        if (!source) throw new Error(`retryOf ${input.retryOf} is not an attempt of task ${task.taskId}.`);
-        if (task.activeDispatchId === input.retryOf) throw new Error(`retryOf cannot point at the active attempt ${input.retryOf}.`);
+        if (!source)
+          throw new Error(`retryOf ${input.retryOf} is not an attempt of task ${task.taskId}.`);
+        if (task.activeDispatchId === input.retryOf)
+          throw new Error(`retryOf cannot point at the active attempt ${input.retryOf}.`);
       }
       const check = canDispatch(task);
       if (!check.ok) {
@@ -478,17 +543,26 @@ export class Tasks {
           task.activeDispatchId = null;
           task.updatedAt = at;
           const last = task.attempts[task.attempts.length - 1];
-          if (last) this.escalation(state, task, last, "No attempts remain after the last failure.");
-          if (!last) throw new Error(`Task ${task.taskId} has no attempts left and no attempt to report.`);
+          if (last)
+            this.escalation(state, task, last, "No attempts remain after the last failure.");
+          if (!last)
+            throw new Error(`Task ${task.taskId} has no attempts left and no attempt to report.`);
           return { task, attempt: last };
         }
         throw new Error(check.reason);
       }
       for (const dependencyId of task.dependsOn) {
         const dependency = state.tasks.find((candidate) => candidate.taskId === dependencyId);
-        if (!dependency) throw new Error(`Task ${task.taskId} depends on unknown task ${dependencyId}.`);
-        if (dependency.status !== "completed") throw new Error(`Task ${task.taskId} depends on ${dependencyId}, which is ${dependency.status}, not completed.`);
-        if (dependency.acceptance === null) throw new Error(`Task ${task.taskId} depends on ${dependencyId}, which is completed but not accepted.`);
+        if (!dependency)
+          throw new Error(`Task ${task.taskId} depends on unknown task ${dependencyId}.`);
+        if (dependency.status !== "completed")
+          throw new Error(
+            `Task ${task.taskId} depends on ${dependencyId}, which is ${dependency.status}, not completed.`,
+          );
+        if (dependency.acceptance === null)
+          throw new Error(
+            `Task ${task.taskId} depends on ${dependencyId}, which is completed but not accepted.`,
+          );
       }
       const attempt: Attempt = {
         dispatchId: newId("d"),
@@ -503,7 +577,10 @@ export class Tasks {
         heartbeatAt: null,
       };
       const parsed = AttemptSchema.safeParse(attempt);
-      if (!parsed.success) throw new Error(`Cannot dispatch this task: ${parsed.error.issues[0]?.message ?? "invalid attempt"}`);
+      if (!parsed.success)
+        throw new Error(
+          `Cannot dispatch this task: ${parsed.error.issues[0]?.message ?? "invalid attempt"}`,
+        );
       task.attempts.push(parsed.data);
       task.status = "dispatched";
       task.activeDispatchId = parsed.data.dispatchId;
@@ -530,8 +607,12 @@ export class Tasks {
     return this.change((state) => {
       const task = this.findTask(state, input.taskId);
       const attempt = this.findAttempt(task, input.dispatchId);
-      const existingReceipt = state.receipts.find((receipt) => receipt.dispatchId === input.dispatchId);
-      const existingDelivery = state.deliveries.find((delivery) => delivery.kind === "worker_done" && delivery.dispatchId === input.dispatchId);
+      const existingReceipt = state.receipts.find(
+        (receipt) => receipt.dispatchId === input.dispatchId,
+      );
+      const existingDelivery = state.deliveries.find(
+        (delivery) => delivery.kind === "worker_done" && delivery.dispatchId === input.dispatchId,
+      );
 
       // A stale dispatch cannot move the task; report it back as a duplicate
       // without touching state. A repeated report of the active attempt is the
@@ -539,7 +620,12 @@ export class Tasks {
       if (task.activeDispatchId !== input.dispatchId) {
         const receipt = existingReceipt ?? this.conflictReceipt(task, attempt, input, at);
         const delivery = existingDelivery ?? {
-          deliveryId: deliveryIdFor({ kind: "worker_done", taskId: task.taskId, dispatchId: attempt.dispatchId, seq: attempt.index }),
+          deliveryId: deliveryIdFor({
+            kind: "worker_done",
+            taskId: task.taskId,
+            dispatchId: attempt.dispatchId,
+            seq: attempt.index,
+          }),
           kind: "worker_done" as const,
           taskId: task.taskId,
           dispatchId: attempt.dispatchId,
@@ -551,9 +637,22 @@ export class Tasks {
         return { task, receipt, delivery, duplicate: true };
       }
 
-      if (existingReceipt) return { task, receipt: existingReceipt, delivery: existingDelivery ?? this.deliver(state, {
-        kind: "worker_done", taskId: task.taskId, dispatchId: attempt.dispatchId, seq: attempt.index, subject: `Task ${task.taskId}: ${existingReceipt.outcome}`, body: existingReceipt.summary,
-      }), duplicate: true };
+      if (existingReceipt)
+        return {
+          task,
+          receipt: existingReceipt,
+          delivery:
+            existingDelivery ??
+            this.deliver(state, {
+              kind: "worker_done",
+              taskId: task.taskId,
+              dispatchId: attempt.dispatchId,
+              seq: attempt.index,
+              subject: `Task ${task.taskId}: ${existingReceipt.outcome}`,
+              body: existingReceipt.summary,
+            }),
+          duplicate: true,
+        };
 
       const settled = this.settleAttempt(state, task, attempt, {
         outcome: input.outcome,
@@ -628,12 +727,21 @@ export class Tasks {
     task.updatedAt = input.at;
     if (input.outcome === "succeeded") {
       task.status = "completed";
-      task.result = { summary: receipt.summary, evidence: receipt.evidence.map((evidence) => evidence.text), files: receipt.files };
+      task.result = {
+        summary: receipt.summary,
+        evidence: receipt.evidence.map((evidence) => evidence.text),
+        files: receipt.files,
+      };
     } else if (task.attempts.length < task.maxAttempts) {
       task.status = "ready";
     } else {
       task.status = "failed";
-      this.escalation(state, task, attempt, receipt.summary || input.escalationFallback || "Task failed.");
+      this.escalation(
+        state,
+        task,
+        attempt,
+        receipt.summary || input.escalationFallback || "Task failed.",
+      );
     }
     const delivery = this.deliver(state, {
       kind: "worker_done",
@@ -660,7 +768,8 @@ export class Tasks {
     const at = nowIso();
     return this.change((state) => {
       const task = this.findTask(state, taskId);
-      if (task.status !== "completed") throw new Error(`Task ${taskId} is ${task.status}; only completed tasks can be accepted.`);
+      if (task.status !== "completed")
+        throw new Error(`Task ${taskId} is ${task.status}; only completed tasks can be accepted.`);
       if (task.acceptance !== null) return { task, acceptance: task.acceptance };
 
       const latest = [...state.receipts].reverse().find((receipt) => receipt.taskId === taskId);
@@ -671,12 +780,18 @@ export class Tasks {
         seen.add(key);
         return true;
       });
-      if (evidence.length === 0) throw new Error("No evidence to accept: the latest receipt has none and none was supplied.");
+      if (evidence.length === 0)
+        throw new Error(
+          "No evidence to accept: the latest receipt has none and none was supplied.",
+        );
       if (evidence.length > 50) throw new Error("Acceptance evidence exceeds 50 items.");
 
       const acceptance: TaskAcceptance = { at, by: input.by, evidence, note: input.note ?? null };
       const parsed = TaskAcceptanceSchema.safeParse(acceptance);
-      if (!parsed.success) throw new Error(`Cannot accept this task: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`).join("; ")}`);
+      if (!parsed.success)
+        throw new Error(
+          `Cannot accept this task: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`).join("; ")}`,
+        );
       task.acceptance = parsed.data;
       task.updatedAt = at;
       return { task, acceptance: parsed.data };
@@ -707,7 +822,8 @@ export class Tasks {
     const at = nowIso();
     return this.change((state) => {
       const task = this.findTask(state, input.taskId);
-      if (isTerminalTask(task.status)) throw new Error(`Task ${task.taskId} is ${task.status}; it cannot open a gate.`);
+      if (isTerminalTask(task.status))
+        throw new Error(`Task ${task.taskId} is ${task.status}; it cannot open a gate.`);
       const gate: Gate = {
         gateId: newId("g"),
         taskId: task.taskId,
@@ -720,7 +836,10 @@ export class Tasks {
         createdAt: at,
       };
       const parsed = GateSchema.safeParse(gate);
-      if (!parsed.success) throw new Error(`Cannot open this gate: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`);
+      if (!parsed.success)
+        throw new Error(
+          `Cannot open this gate: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`,
+        );
       const seq = task.gates.length;
       task.gates.push(parsed.data);
       this.abandonActiveAttempts(task, at);
@@ -739,26 +858,43 @@ export class Tasks {
     });
   }
 
-  resolveGate(input: ResolveGateInput): Promise<{ task: Task; gate: Gate; delivery: InboxDelivery }> {
+  resolveGate(
+    input: ResolveGateInput,
+  ): Promise<{ task: Task; gate: Gate; delivery: InboxDelivery }> {
     const at = nowIso();
     return this.change((state) => {
-      const task = state.tasks.find((candidate) => candidate.gates.some((gate) => gate.gateId === input.gateId));
+      const task = state.tasks.find((candidate) =>
+        candidate.gates.some((gate) => gate.gateId === input.gateId),
+      );
       if (!task) throw new Error(`Unknown gate: ${input.gateId}`);
       const index = task.gates.findIndex((gate) => gate.gateId === input.gateId);
       const gate = task.gates[index]!;
       if (gate.status === "expired") throw new Error(`Gate ${input.gateId} has expired.`);
       if (gate.status === "resolved") {
         const delivery = this.deliver(state, {
-          kind: "gate_resolved", taskId: task.taskId, dispatchId: null, seq: index + 1,
-          subject: `Gate resolved: ${gate.question.slice(0, 120)}`, body: gate.resolution ? `${gate.question}\n\n=> ${gate.resolution.value}` : gate.question,
+          kind: "gate_resolved",
+          taskId: task.taskId,
+          dispatchId: null,
+          seq: index + 1,
+          subject: `Gate resolved: ${gate.question.slice(0, 120)}`,
+          body: gate.resolution ? `${gate.question}\n\n=> ${gate.resolution.value}` : gate.question,
         });
         return { task, gate, delivery };
       }
       gate.status = "resolved";
-      gate.resolution = { value: input.value, note: input.note ?? null, by: input.by ?? "user", at };
+      gate.resolution = {
+        value: input.value,
+        note: input.note ?? null,
+        by: input.by ?? "user",
+        at,
+      };
       // Only the last pending gate returns the task to the scheduler; with
       // another gate open the task must stay visibly waiting.
-      if (task.status === "waiting-gate" && !task.gates.some((candidate) => candidate.status === "pending")) task.status = "ready";
+      if (
+        task.status === "waiting-gate" &&
+        !task.gates.some((candidate) => candidate.status === "pending")
+      )
+        task.status = "ready";
       task.updatedAt = at;
       const delivery = this.deliver(state, {
         kind: "gate_resolved",
@@ -792,11 +928,13 @@ export class Tasks {
   /** Parks a non-terminal task, abandoning any open attempt. */
   async block(taskId: string, reason: string): Promise<Task> {
     const trimmed = reason.trim();
-    if (trimmed.length < 1 || trimmed.length > 2000) throw new Error("A block reason must be 1-2000 characters after trimming.");
+    if (trimmed.length < 1 || trimmed.length > 2000)
+      throw new Error("A block reason must be 1-2000 characters after trimming.");
     const at = nowIso();
     return this.change((state) => {
       const task = this.findTask(state, taskId);
-      if (isTerminalTask(task.status)) throw new Error(`Task ${taskId} is ${task.status}; it cannot be blocked.`);
+      if (isTerminalTask(task.status))
+        throw new Error(`Task ${taskId} is ${task.status}; it cannot be blocked.`);
       this.abandonActiveAttempts(task, at);
       task.activeDispatchId = null;
       task.status = "blocked";
@@ -811,9 +949,12 @@ export class Tasks {
     const at = nowIso();
     return this.change((state) => {
       const task = this.findTask(state, taskId);
-      if (task.status !== "blocked") throw new Error(`Task ${taskId} is ${task.status}, not blocked.`);
-      if (task.gates.some((gate) => gate.status === "pending")) throw new Error(`Task ${taskId} still has a pending gate.`);
-      if (task.attempts.length >= task.maxAttempts) throw new Error(`Task ${taskId} has used all ${task.maxAttempts} attempts.`);
+      if (task.status !== "blocked")
+        throw new Error(`Task ${taskId} is ${task.status}, not blocked.`);
+      if (task.gates.some((gate) => gate.status === "pending"))
+        throw new Error(`Task ${taskId} still has a pending gate.`);
+      if (task.attempts.length >= task.maxAttempts)
+        throw new Error(`Task ${taskId} has used all ${task.maxAttempts} attempts.`);
       task.status = "ready";
       task.blockedReason = null;
       task.updatedAt = at;
@@ -823,17 +964,21 @@ export class Tasks {
 
   /** Receipts for one task, oldest first. Missing tasks read as an empty array. */
   listReceipts(taskId: string): Promise<Receipt[]> {
-    return this.document.readQueued((state) => state.receipts.filter((receipt) => receipt.taskId === taskId));
+    return this.document.readQueued((state) =>
+      state.receipts.filter((receipt) => receipt.taskId === taskId),
+    );
   }
 
   listInbox(filter: InboxFilter = {}): Promise<InboxDelivery[]> {
-    return this.document.readQueued((state) => state.deliveries
-      .filter((delivery) => {
-        if (filter.unackedOnly && delivery.ackedAt !== null) return false;
-        if (filter.kinds && !filter.kinds.includes(delivery.kind)) return false;
-        return true;
-      })
-      .sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt)));
+    return this.document.readQueued((state) =>
+      state.deliveries
+        .filter((delivery) => {
+          if (filter.unackedOnly && delivery.ackedAt !== null) return false;
+          if (filter.kinds && !filter.kinds.includes(delivery.kind)) return false;
+          return true;
+        })
+        .sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt)),
+    );
   }
 
   ack(deliveryIds: string[]): Promise<number> {
@@ -857,7 +1002,19 @@ export class Tasks {
     };
   }
 
-  private buildReceipt(task: Task, attempt: Attempt, input: { outcome: "succeeded" | "failed"; summary: string; files: string[]; evidence: Evidence[]; remaining: string | null; reported: boolean; at: string }): Receipt {
+  private buildReceipt(
+    task: Task,
+    attempt: Attempt,
+    input: {
+      outcome: "succeeded" | "failed";
+      summary: string;
+      files: string[];
+      evidence: Evidence[];
+      remaining: string | null;
+      reported: boolean;
+      at: string;
+    },
+  ): Receipt {
     const receipt: Receipt = {
       dispatchId: attempt.dispatchId,
       taskId: task.taskId,
@@ -870,7 +1027,10 @@ export class Tasks {
       at: input.at,
     };
     const parsed = ReceiptSchema.safeParse(receipt);
-    if (!parsed.success) throw new Error(`Receipt is invalid: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`).join("; ")}`);
+    if (!parsed.success)
+      throw new Error(
+        `Receipt is invalid: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`).join("; ")}`,
+      );
     return parsed.data;
   }
 

@@ -6,7 +6,7 @@ import { useHover } from "../../native";
 import { translate, useI18n } from "../../i18n";
 import { ui } from "../../typography";
 import { measureAnchor, useMenu, type MenuEntry } from "../../ui/Menu";
-import { tooltip } from "../../ui/Tooltip";
+import { tooltip } from "../../../ui/tooltip";
 import type {
   AgentControlKind,
   AgentControlOption,
@@ -54,7 +54,17 @@ const KIND_TITLES: Record<AgentControlKind, string> = {
  */
 export function AgentControls(props: AgentControlsProps): ReactNode {
   const { locale } = useI18n();
-  const { colors, compact, view, canSwitch, disabledReason, busyKind, availableWidth, onSelect, onOpenModelSettings } = props;
+  const {
+    colors,
+    compact,
+    view,
+    canSwitch,
+    disabledReason,
+    busyKind,
+    availableWidth,
+    onSelect,
+    onOpenModelSettings,
+  } = props;
   const { width } = useWindowDimensions();
   if (view.models.length === 0) return null;
   const wide = !compact && (availableWidth ?? width) >= WIDE_MIN_WIDTH;
@@ -65,7 +75,15 @@ export function AgentControls(props: AgentControlsProps): ReactNode {
     const collapsed = thinkingLabel ? `${modelLabel} · ${thinkingLabel}` : modelLabel;
     const entries = withSeparators([
       buildSection("model", view.model, view.models, busyKind, canSwitch, onSelect, locale),
-      buildSection("thinking", view.thinking, view.thinkingOptions, busyKind, canSwitch, onSelect, locale),
+      buildSection(
+        "thinking",
+        view.thinking,
+        view.thinkingOptions,
+        busyKind,
+        canSwitch,
+        onSelect,
+        locale,
+      ),
       buildSection("mode", view.mode, view.modes, busyKind, canSwitch, onSelect, locale),
     ]);
     const changeProvider = changeProviderItem(onOpenModelSettings, busyKind, locale);
@@ -76,7 +94,9 @@ export function AgentControls(props: AgentControlsProps): ReactNode {
           colors={colors}
           modelPicker
           label={collapsed}
-          accessibilityLabel={translate(locale, "Model, reasoning and approval mode: {{value}}", { value: collapsed })}
+          accessibilityLabel={translate(locale, "Model, reasoning and approval mode: {{value}}", {
+            value: collapsed,
+          })}
           title={translate(locale, "Model and reasoning")}
           entries={entries}
           canSwitch={canSwitch}
@@ -88,12 +108,22 @@ export function AgentControls(props: AgentControlsProps): ReactNode {
     );
   }
 
-  const modelEntries = buildSection("model", view.model, view.models, busyKind, canSwitch, onSelect, locale);
+  const modelEntries = buildSection(
+    "model",
+    view.model,
+    view.models,
+    busyKind,
+    canSwitch,
+    onSelect,
+    locale,
+  );
   const changeProvider = changeProviderItem(onOpenModelSettings, busyKind, locale);
   if (changeProvider) modelEntries.push({ kind: "separator" }, changeProvider);
 
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0 }}>
+    <View
+      style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0 }}
+    >
       <Pill
         colors={colors}
         modelPicker
@@ -110,9 +140,19 @@ export function AgentControls(props: AgentControlsProps): ReactNode {
         <Pill
           colors={colors}
           label={translate(locale, view.thinking.label)}
-          accessibilityLabel={translate(locale, "Reasoning: {{label}}", { label: view.thinking.label })}
+          accessibilityLabel={translate(locale, "Reasoning: {{label}}", {
+            label: view.thinking.label,
+          })}
           title={translate(locale, KIND_TITLES.thinking)}
-          entries={buildSection("thinking", view.thinking, view.thinkingOptions, busyKind, canSwitch, onSelect, locale)}
+          entries={buildSection(
+            "thinking",
+            view.thinking,
+            view.thinkingOptions,
+            busyKind,
+            canSwitch,
+            onSelect,
+            locale,
+          )}
           canSwitch={canSwitch}
           canOpen={canSwitch}
           disabledReason={disabledReason}
@@ -123,9 +163,19 @@ export function AgentControls(props: AgentControlsProps): ReactNode {
         <Pill
           colors={colors}
           label={translate(locale, view.mode.label)}
-          accessibilityLabel={translate(locale, "Approval mode: {{label}}", { label: view.mode.label })}
+          accessibilityLabel={translate(locale, "Approval mode: {{label}}", {
+            label: view.mode.label,
+          })}
           title={translate(locale, KIND_TITLES.mode)}
-          entries={buildSection("mode", view.mode, view.modes, busyKind, canSwitch, onSelect, locale)}
+          entries={buildSection(
+            "mode",
+            view.mode,
+            view.modes,
+            busyKind,
+            canSwitch,
+            onSelect,
+            locale,
+          )}
           canSwitch={canSwitch}
           canOpen={canSwitch}
           disabledReason={disabledReason}
@@ -168,7 +218,13 @@ function Pill({
     if (!canOpen) return;
     const rect = await measureAnchor(anchor);
     if (!rect) return;
-    menu.open({ anchor: rect, align: "start", width: modelPicker ? MODEL_MENU_WIDTH : DEFAULT_MENU_WIDTH, title, entries });
+    menu.open({
+      anchor: rect,
+      align: "start",
+      width: modelPicker ? MODEL_MENU_WIDTH : DEFAULT_MENU_WIDTH,
+      title,
+      entries,
+    });
   };
   return (
     <Pressable
@@ -193,10 +249,19 @@ function Pill({
         opacity: canOpen ? 1 : 0.5,
       }}
     >
-      <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: ui(modelPicker ? 14 : 12), color: colors.foregroundMuted }}>
+      <Text
+        numberOfLines={1}
+        style={{
+          flexShrink: 1,
+          fontSize: ui(modelPicker ? 14 : 12),
+          color: colors.foregroundMuted,
+        }}
+      >
         {label}
       </Text>
-      {modelPicker && canOpen && !busy ? <Icon name="ChevronDown" size={14} color={colors.foregroundMuted} /> : null}
+      {modelPicker && canOpen && !busy ? (
+        <Icon name="ChevronDown" size={14} color={colors.foregroundMuted} />
+      ) : null}
       {busy ? <ActivityIndicator size="small" color={colors.foregroundMuted} /> : null}
     </Pressable>
   );
@@ -215,7 +280,10 @@ function buildSection(
   if (!value || options.length === 0) return [];
   return options.map((option) => {
     const entry: MenuEntry = {
-      label: option.isDisabled && option.disabledReason ? `${option.label} — ${translate(locale, option.disabledReason)}` : option.label,
+      label:
+        option.isDisabled && option.disabledReason
+          ? `${option.label} — ${translate(locale, option.disabledReason)}`
+          : option.label,
       wrapLabel: kind === "model",
       selected: option.id === value.id,
       trailing: option.isDefault ? translate(locale, "Default") : undefined,
@@ -234,7 +302,11 @@ function changeProviderItem(
   locale: string,
 ): MenuEntry | null {
   if (!onOpenModelSettings) return null;
-  return { label: translate(locale, "Change provider…"), disabled: busyKind !== null, onSelect: onOpenModelSettings };
+  return {
+    label: translate(locale, "Change provider…"),
+    disabled: busyKind !== null,
+    onSelect: onOpenModelSettings,
+  };
 }
 
 /** Joins non-empty sections with a separator, used by the narrow collapsed menu. */

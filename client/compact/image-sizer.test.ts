@@ -47,6 +47,12 @@ describe("natural image sizer", () => {
         // eslint-disable-next-line typescript-eslint/no-this-alias
         let curr: MockElement | null = this;
         while (curr) {
+          if (
+            selector.includes("assistant-message") &&
+            curr.getAttribute("data-testid") === "assistant-message"
+          ) {
+            return curr;
+          }
           if (selector.includes('role="img"') && curr.getAttribute("role") === "img") {
             return curr;
           }
@@ -67,9 +73,14 @@ describe("natural image sizer", () => {
       addEventListener() {}
     }
 
-    // Build hierarchy: imageFrame -> imageSurface (role="img") -> rnImageRoot -> img
+    // Build hierarchy: assistant-message -> imageFrame -> imageSurface (role="img") -> rnImageRoot -> img
+    const message = new MockElement();
+    message.setAttribute("data-testid", "assistant-message");
+
     const imageFrame = new MockElement();
     imageFrame.style.setProperty("min-height", "160px");
+    imageFrame.parentElement = message;
+    message.children.push(imageFrame);
 
     const imageSurface = new MockElement();
     imageSurface.setAttribute("role", "img");
@@ -110,7 +121,6 @@ describe("natural image sizer", () => {
     const cleanup = setupNaturalImageSizing();
     await new Promise((r) => setTimeout(r, 20));
 
-    // Check imageSurface has real width, aspect-ratio, max-width and align-self
     expect(imageSurface.styleMap.get("width")).toBe("240px");
     expect(imageSurface.styleMap.get("max-width")).toBe("100%");
     expect(imageSurface.styleMap.get("aspect-ratio")).toBe("240 / 120");
@@ -119,7 +129,6 @@ describe("natural image sizer", () => {
     expect(imageSurface.styleMap.get("margin-top")).toBe("0px");
     expect(imageSurface.styleMap.get("margin-bottom")).toBe("0px");
 
-    // Check imageFrame min-height and margins reset to 0px
     expect(imageFrame.styleMap.get("min-height")).toBe("0px");
     expect(imageFrame.styleMap.get("align-items")).toBe("flex-start");
     expect(imageFrame.styleMap.get("margin-top")).toBe("0px");
@@ -127,6 +136,7 @@ describe("natural image sizer", () => {
 
     cleanup();
     expect(imageFrame.styleMap.get("min-height")).toBe("160px");
+    expect(disconnectSpy).toHaveBeenCalledTimes(1);
     expect(() => cleanup()).not.toThrow();
   });
 
@@ -203,7 +213,6 @@ describe("natural image sizer", () => {
     const cleanup = setupNaturalImageSizing();
     await new Promise((r) => setTimeout(r, 20));
 
-    // The lightbox's fullscreen preview must be left untouched by the thumbnail sizer.
     expect(imageSurface.styleMap.size).toBe(0);
     expect(img.styleMap.size).toBe(0);
 
@@ -238,6 +247,12 @@ describe("natural image sizer", () => {
         // eslint-disable-next-line typescript-eslint/no-this-alias
         let curr: MockElement | null = this;
         while (curr) {
+          if (
+            selector.includes("assistant-message") &&
+            curr.getAttribute("data-testid") === "assistant-message"
+          ) {
+            return curr;
+          }
           if (selector.includes('role="img"') && curr.getAttribute("role") === "img") {
             return curr;
           }
@@ -252,14 +267,17 @@ describe("natural image sizer", () => {
 
     class MockImageElement extends MockElement {
       override tagName = "IMG";
-      // Full-height phone screenshot: narrow width, very tall.
       naturalWidth = 390;
       naturalHeight = 844;
       complete = true;
       addEventListener() {}
     }
 
+    const message = new MockElement();
+    message.setAttribute("data-testid", "assistant-message");
     const imageFrame = new MockElement();
+    imageFrame.parentElement = message;
+    message.children.push(imageFrame);
     const imageSurface = new MockElement();
     imageSurface.setAttribute("role", "img");
     imageSurface.parentElement = imageFrame;
@@ -282,7 +300,6 @@ describe("natural image sizer", () => {
     const cleanup = setupNaturalImageSizing();
     await new Promise((r) => setTimeout(r, 20));
 
-    // Width must shrink well below the 440px cap so height stays within 320px.
     const width = Number(imageSurface.styleMap.get("width")?.replace("px", ""));
     expect(width).toBeGreaterThan(0);
     expect(width).toBeLessThan(390);
@@ -292,17 +309,20 @@ describe("natural image sizer", () => {
     cleanup();
   });
 
-  it("缩略图规则不应压缩导航会话或改变图标对齐", () => {
+  it("缩略图规则仅作用于对话消息容器，不影响导航栏和容器外元素", () => {
     const { window } = new JSDOM(`
       <div data-testid="toolkit-navigation">
         <div role="button"><svg role="img"></svg></div>
-        <div><img /></div>
+        <div><img class="nav-icon" /></div>
       </div>
-      <div role="img"></div>
+      <div class="outside" role="img"></div>
+      <div data-testid="assistant-message">
+        <div class="inside" role="img"></div>
+      </div>
     `);
     const { document } = window;
     vi.stubGlobal("document", document);
-    const icon = document.querySelector("img")!;
+    const icon = document.querySelector(".nav-icon")!;
     Object.defineProperties(icon, { naturalWidth: { value: 14 }, naturalHeight: { value: 14 } });
     const cleanup = setupNaturalImageSizing();
     try {
@@ -310,8 +330,11 @@ describe("natural image sizer", () => {
       expect(window.getComputedStyle(button).alignSelf).not.toBe("flex-start");
       expect(window.getComputedStyle(button).minHeight).not.toBe("0px");
       expect(window.getComputedStyle(button.firstElementChild!).marginRight).not.toBe("auto");
-      expect(icon.style.width).toBe("");
-      expect(window.getComputedStyle(document.body.lastElementChild!).maxWidth).toBe("440px");
+      expect((icon as HTMLElement).style.width).toBe("");
+      expect(window.getComputedStyle(document.querySelector(".outside")!).maxWidth).not.toBe(
+        "440px",
+      );
+      expect(window.getComputedStyle(document.querySelector(".inside")!).maxWidth).toBe("440px");
     } finally {
       cleanup();
       vi.unstubAllGlobals();
@@ -319,7 +342,37 @@ describe("natural image sizer", () => {
     }
   });
 
-  it("injects declarative style tag with compact image sizing rules", () => {
+  it("自动约束动态新增的对话消息图片", async () => {
+    const { window } = new JSDOM(`
+      <div data-testid="assistant-message" id="msg"></div>
+    `);
+    const { document, MutationObserver } = window;
+    vi.stubGlobal("document", document);
+    vi.stubGlobal("MutationObserver", MutationObserver);
+    const cleanup = setupNaturalImageSizing();
+    try {
+      const msg = document.getElementById("msg")!;
+      const surface = document.createElement("div");
+      surface.setAttribute("role", "img");
+      const img = document.createElement("img");
+      Object.defineProperties(img, {
+        naturalWidth: { value: 800 },
+        naturalHeight: { value: 400 },
+        complete: { value: true },
+      });
+      surface.appendChild(img);
+      msg.appendChild(surface);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(surface.style.width).toBe("440px");
+      expect(surface.style.aspectRatio).toBe("800 / 400");
+    } finally {
+      cleanup();
+      vi.unstubAllGlobals();
+      window.close();
+    }
+  });
+
+  it("injects declarative style tag scoped to message containers", () => {
     class MockStyleElement {
       attributes = new Map<string, string>();
       textContent = "";
@@ -353,6 +406,8 @@ describe("natural image sizer", () => {
     const cleanup = setupNaturalImageSizing();
     expect(appendedElements.length).toBe(1);
     expect(appendedElements[0].getAttribute("data-plugin")).toBe("colorful-image-sizer");
+    expect(appendedElements[0].textContent).toContain('[data-testid="assistant-message"]');
+    expect(appendedElements[0].textContent).toContain('[data-testid="user-message"]');
     expect(appendedElements[0].textContent).toContain(':has(> [role="img"])');
     expect(appendedElements[0].textContent).toContain('[role="button"]:has([role="img"])');
     expect(appendedElements[0].textContent).toContain(

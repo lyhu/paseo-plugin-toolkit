@@ -23,24 +23,33 @@ function storePath(): string {
 
 const stores = new Map<string, DocumentStore<{ proposals: Proposal[] }>>();
 
+/** 重置提案存储与投递队列的模块级缓存。 */
+export function resetProposalStores(): void {
+  stores.clear();
+  deliveries.clear();
+}
+
 function proposalStore(): DocumentStore<{ proposals: Proposal[] }> {
   const path = storePath();
   let store = stores.get(path);
   if (!store) {
     store = new DocumentStore(
-      () => readJsonDocument(
-        path,
-        MAX_PROPOSALS_BYTES,
-        () => ({ proposals: [] }),
-        (raw) => {
-          try {
-            const saved = raw as { proposals?: unknown };
-            return { proposals: ProposalSchema.array().parse(saved.proposals) };
-          } catch (error) {
-            throw new Error("Couldn't read saved proposals. The existing file was kept intact.", { cause: error });
-          }
-        },
-      ),
+      () =>
+        readJsonDocument(
+          path,
+          MAX_PROPOSALS_BYTES,
+          () => ({ proposals: [] }),
+          (raw) => {
+            try {
+              const saved = raw as { proposals?: unknown };
+              return { proposals: ProposalSchema.array().parse(saved.proposals) };
+            } catch (error) {
+              throw new Error("Couldn't read saved proposals. The existing file was kept intact.", {
+                cause: error,
+              });
+            }
+          },
+        ),
       (doc) => writeJsonDocument(path, doc),
     );
     stores.set(path, store);
@@ -53,7 +62,11 @@ async function load(): Promise<Proposal[]> {
 }
 
 /** One read-modify-write at a time, backed by the shared DocumentStore seam. */
-function update<T>(change: (proposals: Proposal[]) => { proposals: Proposal[]; result: T } | Promise<{ proposals: Proposal[]; result: T }>): Promise<T> {
+function update<T>(
+  change: (
+    proposals: Proposal[],
+  ) => { proposals: Proposal[]; result: T } | Promise<{ proposals: Proposal[]; result: T }>,
+): Promise<T> {
   return proposalStore().change(async (doc) => {
     const { proposals, result } = await change(doc.proposals);
     doc.proposals = proposals;
@@ -62,12 +75,27 @@ function update<T>(change: (proposals: Proposal[]) => { proposals: Proposal[]; r
 }
 
 export function createProposal(input: NewProposal): Promise<Proposal> {
-  const proposal = { ...input, id: `p-${randomBytes(5).toString("hex")}`, status: "pending", createdAt: new Date().toISOString(), resolvedAt: null } as Proposal;
+  const proposal = {
+    ...input,
+    id: `p-${randomBytes(5).toString("hex")}`,
+    status: "pending",
+    createdAt: new Date().toISOString(),
+    resolvedAt: null,
+  } as Proposal;
   return update((proposals) => {
     const retained = [...proposals];
     while (retained.length >= KEEP) {
-      const index = retained.findIndex((entry) => entry.status !== "pending" && (!entry.notification || entry.notification.status === "sent" || entry.notification.status === "unavailable"));
-      if (index < 0) throw new Error("Finish or dismiss existing proposals before creating another (200 pending cards).");
+      const index = retained.findIndex(
+        (entry) =>
+          entry.status !== "pending" &&
+          (!entry.notification ||
+            entry.notification.status === "sent" ||
+            entry.notification.status === "unavailable"),
+      );
+      if (index < 0)
+        throw new Error(
+          "Finish or dismiss existing proposals before creating another (200 pending cards).",
+        );
       retained.splice(index, 1);
     }
     return { proposals: [...retained, proposal], result: proposal };
@@ -91,80 +119,141 @@ export async function prepareProposal(id: string, receiptIds: readonly string[] 
   let skill;
   if (proposal.kind === "skill" && proposal.status === "pending") {
     librarySkillPath(proposal.data.name);
-    if (Buffer.byteLength(proposal.data.text, "utf8") > 512 * 1024) throw new Error("A skill file must be at most 512 KB.");
-    skill = { id: proposal.data.name, description: parseSkillFrontmatter(proposal.data.text).description ?? "", sha: sha256(proposal.data.text) };
+    if (Buffer.byteLength(proposal.data.text, "utf8") > 512 * 1024)
+      throw new Error("A skill file must be at most 512 KB.");
+    skill = {
+      id: proposal.data.name,
+      description: parseSkillFrontmatter(proposal.data.text).description ?? "",
+      sha: sha256(proposal.data.text),
+    };
   }
-  return { proposal, ...(skill ? { skill } : {}), expiredReceiptIds: receiptIds.filter((receiptId) => !proposals.some((entry) => entry.id === receiptId)) };
+  return {
+    proposal,
+    ...(skill ? { skill } : {}),
+    expiredReceiptIds: receiptIds.filter(
+      (receiptId) => !proposals.some((entry) => entry.id === receiptId),
+    ),
+  };
 }
 
 function decisionText(proposal: Proposal, status: ProposalDecision): string {
   if (status === "dismissed") return `Proposal ${proposal.id} dismissed by the user.`;
-  const detail = proposal.kind === "changes" ? `${proposal.data.changes.length} ${proposal.data.changes.length === 1 ? "change" : "changes"}` : proposal.kind === "skill" ? "skill saved and enabled" : "routine created";
+  const detail =
+    proposal.kind === "changes"
+      ? `${proposal.data.changes.length} ${proposal.data.changes.length === 1 ? "change" : "changes"}`
+      : proposal.kind === "skill"
+        ? "skill saved and enabled"
+        : "routine created";
   return `Proposal ${proposal.id} applied by the user (${detail}).`;
 }
 
 const deliveries = new Map<string, Promise<Proposal>>();
 
 /** The settings receipt is authoritative; a failed settings save cannot announce success. */
-function completeProposal(id: string, status: ProposalDecision, host: BotsHost, stopped?: () => boolean): Promise<Proposal> {
+function completeProposal(
+  id: string,
+  status: ProposalDecision,
+  host: BotsHost,
+  stopped?: () => boolean,
+): Promise<Proposal> {
   const key = `${storePath()}:${id}`;
   const previous = deliveries.get(key) ?? Promise.resolve();
-  const next = previous.catch(() => {}).then(async () => {
-    let proposal = await update(async (proposals) => {
-      const current = proposals.find((candidate) => candidate.id === id);
-      if (!current) throw new Error("This proposal is no longer available.");
-      if (current.status !== "pending") {
-        if (current.status !== status) throw new Error(current.status === "accepted" ? "It's already saved." : "It was dismissed.");
-        return { proposals, result: current };
-      }
-      const values = await host.values();
-      if (!values) throw new Error("Bot settings are unavailable. Retry when they have loaded.");
-      const receipt = values.proposalDecisions?.find((entry) => entry.id === id);
-      if (receipt?.status !== status) throw new Error("The proposal decision has not been saved to settings. Try again from its card.");
-      if (status === "accepted" && current.kind === "skill") await writeSkill({ id: current.data.name, text: current.data.text });
-      const resolved: Proposal = { ...current, status, resolvedAt: new Date().toISOString(), notification: { status: "pending", text: decisionText(current, status), error: null } };
-      return { proposals: proposals.map((entry) => entry.id === id ? resolved : entry), result: resolved };
-    });
-    // Historical decisions have no notification, and successful retries are no-ops.
-    if (!proposal.notification || proposal.notification.status === "sent" || proposal.notification.status === "unavailable") return proposal;
-    if (stopped?.()) return proposal;
-    let error: string | null = null;
-    let waiting = false;
-    let unavailable = false;
-    let outcome;
-    try {
-      outcome = await deliverToIdleBotChat(host.requirePaseo(), {
-        agentId: proposal.agentId,
-        botId: proposal.botId,
-        text: proposal.notification.text,
-        messageId: `bots-proposal-${proposal.id}`,
-        stopped,
+  const next = previous
+    .catch(() => {})
+    .then(async () => {
+      let proposal = await update(async (proposals) => {
+        const current = proposals.find((candidate) => candidate.id === id);
+        if (!current) throw new Error("This proposal is no longer available.");
+        if (current.status !== "pending") {
+          if (current.status !== status)
+            throw new Error(
+              current.status === "accepted" ? "It's already saved." : "It was dismissed.",
+            );
+          return { proposals, result: current };
+        }
+        const values = await host.values();
+        if (!values) throw new Error("Bot settings are unavailable. Retry when they have loaded.");
+        const receipt = values.proposalDecisions?.find((entry) => entry.id === id);
+        if (receipt?.status !== status)
+          throw new Error(
+            "The proposal decision has not been saved to settings. Try again from its card.",
+          );
+        if (status === "accepted" && current.kind === "skill")
+          await writeSkill({ id: current.data.name, text: current.data.text });
+        const resolved: Proposal = {
+          ...current,
+          status,
+          resolvedAt: new Date().toISOString(),
+          notification: { status: "pending", text: decisionText(current, status), error: null },
+        };
+        return {
+          proposals: proposals.map((entry) => (entry.id === id ? resolved : entry)),
+          result: resolved,
+        };
       });
-    } catch (cause) {
-      outcome = { kind: "error" as const, outcomeUnknown: false, message: cause instanceof Error ? cause.message : String(cause) };
-    }
-    if (outcome.kind === "stopped") return proposal;
-    if (outcome.kind === "unavailable") {
-      unavailable = true;
-      error = "The proposing chat is no longer available. The decision was saved.";
-    } else if (outcome.kind === "archived") {
-      error = "The proposing chat is archived. Restore it before retrying the notification.";
-    } else if (outcome.kind === "waiting") {
-      waiting = true;
-    } else if (outcome.kind === "error") {
-      error = outcome.outcomeUnknown
-        ? "Paseo received the decision, but delivery could not be confirmed. Check the chat before taking further action."
-        : outcome.message.slice(0, 2000);
-    }
-    proposal = await update((proposals) => {
-      const current = proposals.find((entry) => entry.id === id)!;
-      const saved: Proposal = { ...current, notification: { ...proposal.notification!, status: unavailable ? "unavailable" : waiting ? "waiting" : error ? "pending" : "sent", error } };
-      return { proposals: proposals.map((entry) => entry.id === id ? saved : entry), result: saved };
+      // Historical decisions have no notification, and successful retries are no-ops.
+      if (
+        !proposal.notification ||
+        proposal.notification.status === "sent" ||
+        proposal.notification.status === "unavailable"
+      )
+        return proposal;
+      if (stopped?.()) return proposal;
+      let error: string | null = null;
+      let waiting = false;
+      let unavailable = false;
+      let outcome;
+      try {
+        outcome = await deliverToIdleBotChat(host.requirePaseo(), {
+          agentId: proposal.agentId,
+          botId: proposal.botId,
+          text: proposal.notification.text,
+          messageId: `bots-proposal-${proposal.id}`,
+          stopped,
+        });
+      } catch (cause) {
+        outcome = {
+          kind: "error" as const,
+          outcomeUnknown: false,
+          message: cause instanceof Error ? cause.message : String(cause),
+        };
+      }
+      if (outcome.kind === "stopped") return proposal;
+      if (outcome.kind === "unavailable") {
+        unavailable = true;
+        error = "The proposing chat is no longer available. The decision was saved.";
+      } else if (outcome.kind === "archived") {
+        error = "The proposing chat is archived. Restore it before retrying the notification.";
+      } else if (outcome.kind === "waiting") {
+        waiting = true;
+      } else if (outcome.kind === "error") {
+        error = outcome.outcomeUnknown
+          ? "Paseo received the decision, but delivery could not be confirmed. Check the chat before taking further action."
+          : outcome.message.slice(0, 2000);
+      }
+      proposal = await update((proposals) => {
+        const current = proposals.find((entry) => entry.id === id)!;
+        const saved: Proposal = {
+          ...current,
+          notification: {
+            ...proposal.notification!,
+            status: unavailable ? "unavailable" : waiting ? "waiting" : error ? "pending" : "sent",
+            error,
+          },
+        };
+        return {
+          proposals: proposals.map((entry) => (entry.id === id ? saved : entry)),
+          result: saved,
+        };
+      });
+      return proposal;
     });
-    return proposal;
-  });
   deliveries.set(key, next);
-  void next.finally(() => { if (deliveries.get(key) === next) deliveries.delete(key); }).catch(() => {});
+  void next
+    .finally(() => {
+      if (deliveries.get(key) === next) deliveries.delete(key);
+    })
+    .catch(() => {});
   return next;
 }
 
@@ -177,7 +266,10 @@ export async function acceptProposal(id: string, host: BotsHost): Promise<{ prop
 }
 
 /** Resume durable work after reconnect/reload; polling only retries busy-chat deferrals. */
-export async function retryProposalNotifications(host: BotsHost, options: { waitingOnly?: boolean; agentId?: string; stopped?: () => boolean } = {}): Promise<void> {
+export async function retryProposalNotifications(
+  host: BotsHost,
+  options: { waitingOnly?: boolean; agentId?: string; stopped?: () => boolean } = {},
+): Promise<void> {
   if (!host.paseo || options.stopped?.()) return;
   const values = await host.values();
   if (!values) return; // Invalid/unavailable settings are not deleted settings.
@@ -185,31 +277,57 @@ export async function retryProposalNotifications(host: BotsHost, options: { wait
     if (options.stopped?.()) return;
     if (options.agentId && proposal.agentId !== options.agentId) continue;
     if (options.waitingOnly && proposal.notification?.status !== "waiting") continue;
-    const status = proposal.status === "pending" ? values.proposalDecisions?.find((entry) => entry.id === proposal.id)?.status : proposal.notification && (proposal.notification.status === "pending" || proposal.notification.status === "waiting") ? proposal.status : null;
-    if (status) await completeProposal(proposal.id, status, host, options.stopped).catch((error: unknown) => console.error("paseo-bots: couldn't finish a proposal decision", error));
+    const status =
+      proposal.status === "pending"
+        ? values.proposalDecisions?.find((entry) => entry.id === proposal.id)?.status
+        : proposal.notification &&
+            (proposal.notification.status === "pending" ||
+              proposal.notification.status === "waiting")
+          ? proposal.status
+          : null;
+    if (status)
+      await completeProposal(proposal.id, status, host, options.stopped).catch((error: unknown) =>
+        console.error("paseo-bots: couldn't finish a proposal decision", error),
+      );
   }
 }
 
-export function registerProposalNotifications(server: PluginServerContext, host: BotsHost): () => Promise<void> {
+export function registerProposalNotifications(
+  server: PluginServerContext,
+  host: BotsHost,
+): () => Promise<void> {
   let stopped = false;
   let polling = false;
   const tasks = new Set<Promise<void>>();
   const retry = (options: { waitingOnly?: boolean; agentId?: string } = {}) => {
     // send() invokes lifecycle hooks; never await delivery from inside such a hook.
     if (stopped) return Promise.resolve();
-    const task = retryProposalNotifications(host, { ...options, stopped: () => stopped })
-      .catch((error: unknown) => console.error("paseo-bots: couldn't retry proposal notifications", error));
+    const task = retryProposalNotifications(host, { ...options, stopped: () => stopped }).catch(
+      (error: unknown) => console.error("paseo-bots: couldn't retry proposal notifications", error),
+    );
     tasks.add(task);
     void task.finally(() => tasks.delete(task));
     return task;
   };
-  const detach = host.onAttach(() => { void retry(); });
-  server.addHook("agent.turn.after", async ({ agent }, context) => { host.attach(context.paseo); void retry({ agentId: agent.id }); });
+  const detach = host.onAttach(() => {
+    void retry();
+  });
+  server.addHook("agent.turn.after", async ({ agent }, context) => {
+    host.attach(context.paseo);
+    void retry({ agentId: agent.id });
+  });
   const timer = setInterval(() => {
     if (polling || stopped) return;
     polling = true;
-    void retry({ waitingOnly: true }).finally(() => { polling = false; });
+    void retry({ waitingOnly: true }).finally(() => {
+      polling = false;
+    });
   }, 5000);
   timer.unref();
-  return async () => { stopped = true; clearInterval(timer); detach(); await Promise.allSettled([...tasks]); };
+  return async () => {
+    stopped = true;
+    clearInterval(timer);
+    detach();
+    await Promise.allSettled(tasks);
+  };
 }

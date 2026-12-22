@@ -478,3 +478,35 @@ it("uses a known failure code instead of displaying provider details", async () 
   expect(node.textContent).toContain("生成标题超时，请重试。");
   expect(node.textContent).not.toContain("secret");
 });
+
+it("surfaces status query errors and avoids getting stuck when jobId matches a finished status", async () => {
+  const { node } = await mount();
+  const baseAt = "2026-11-09T10:00:05.000Z";
+  api.call.mockImplementation(async (name: string) => {
+    if (name === "session-title.start") {
+      return { id: "job-same", phase: "reading", at: baseAt };
+    }
+    if (name === "session-title.list") {
+      return [{ agentId: "old", at: "2026-11-09T10:00:04.000Z", phase: "done", jobId: "job-same" }];
+    }
+    if (name === "session-title.turns") return { count: 1 };
+    return [];
+  });
+  await openActions(node);
+  await act(async () => textButton(node, "生成标题").click());
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(node.textContent).not.toContain("正在生成标题...");
+
+  api.call.mockImplementation(async (name: string) => {
+    if (name === "session-title.list") throw new Error("boom");
+    if (name === "session-title.turns") return { count: 1 };
+    return [];
+  });
+  await act(async () => {
+    await cache.refetchQueries({ queryKey: ["toolkit", "session-naming-status"] });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(node.textContent).toContain("命名状态读取失败，请刷新重试。");
+});

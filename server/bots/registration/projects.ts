@@ -1,6 +1,13 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { isBotLocal } from "../../../shared/bots/bot";
-import { projectsDiscoverRpc, projectsLinkRpc, projectsListRpc, projectsUnlinkRpc, projectsUpdateRpc, projectsVerifyRpc } from "../../../shared/bots/rpc";
+import {
+  projectsDiscoverRpc,
+  projectsLinkRpc,
+  projectsListRpc,
+  projectsUnlinkRpc,
+  projectsUpdateRpc,
+  projectsVerifyRpc,
+} from "../../../shared/bots/rpc";
 import type { BotsHost } from "../host";
 import { candidateRef, groupCandidates } from "../remote/discovery";
 import { listBotProjectsView, updateLinkFromPanelOperation } from "../remote/operations";
@@ -12,7 +19,10 @@ export interface ProjectsRegistrationDeps {
 }
 
 /** The bot panel's Projects section. Links live on the plugin's host, so only local bots have them. */
-export function registerProjects(server: PluginServerContext, { host, attach }: ProjectsRegistrationDeps): void {
+export function registerProjects(
+  server: PluginServerContext,
+  { host, attach }: ProjectsRegistrationDeps,
+): void {
   const localBot = async (botId: string) => {
     const bot = await host.bot(botId);
     if (!bot || !isBotLocal(bot)) throw new Error("Projects belong to bots on this host.");
@@ -23,7 +33,9 @@ export function registerProjects(server: PluginServerContext, { host, attach }: 
     attach(context);
     await localBot(botId);
     const remote = host.requireRemote();
-    return typeof remote.listBotProjects === "function" ? remote.listBotProjects(botId) : listBotProjectsView(remote, botId);
+    return typeof remote.listBotProjects === "function"
+      ? remote.listBotProjects(botId)
+      : listBotProjectsView(remote, botId);
   });
 
   server.handle(projectsDiscoverRpc, async ({ query }, context) => {
@@ -32,7 +44,10 @@ export function registerProjects(server: PluginServerContext, { host, attach }: 
     const groups = groupCandidates(result.candidates)
       .filter((group) => !query?.trim() || group.score > 0)
       .slice(0, 40)
-      .map((group) => ({ ...group, copies: group.copies.map((copy) => ({ ...copy, ref: candidateRef(copy) })) }));
+      .map((group) => ({
+        ...group,
+        copies: group.copies.map((copy) => ({ ...copy, ref: candidateRef(copy) })),
+      }));
     return { hosts: result.hosts, groups };
   });
 

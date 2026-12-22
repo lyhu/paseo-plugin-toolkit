@@ -1,6 +1,12 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
-import { SettingsAction, SettingsCard, SettingsSection, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
+import {
+  SettingsAction,
+  SettingsCard,
+  SettingsSection,
+  SettingsSwitch,
+  useToast,
+} from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
@@ -35,14 +41,26 @@ function updateSource(source: string): string | null {
   return /^https?:\/\//i.test(source) ? source : null;
 }
 
-export function SkillPage({ colors, skill, bots, showTitle, onPatch, onToggleBot, onImported, onDelete }: SkillPageProps) {
+export function SkillPage({
+  colors,
+  skill,
+  bots,
+  showTitle,
+  onPatch,
+  onToggleBot,
+  onImported,
+  onDelete,
+}: SkillPageProps) {
   const read = useRpc(skillReadRpc);
   const importSkills = useRpc(skillImportRpc);
   const queryClient = useQueryClient();
   const toast = useToast();
   const tr = useT();
   const { locale } = useI18n();
-  const file = useQuery({ queryKey: skillQueryKey(skill.id), queryFn: () => read({ id: skill.id }) });
+  const file = useQuery({
+    queryKey: skillQueryKey(skill.id),
+    queryFn: () => read({ id: skill.id }),
+  });
   const [editing, setEditing] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [updating, setUpdating] = useState(false);
@@ -73,11 +91,25 @@ export function SkillPage({ colors, skill, bots, showTitle, onPatch, onToggleBot
           <Alert
             colors={colors}
             variant="warning"
-            title={changedSinceReview ? tr("SKILL.md changed since you reviewed it") : tr("Review before bots use it")}
-            description={changedSinceReview ? tr("Bots stop using it until you read the new version.") : tr("Skills from outside arrive switched off. Read it, then turn it on.")}
+            title={
+              changedSinceReview
+                ? tr("SKILL.md changed since you reviewed it")
+                : tr("Review before bots use it")
+            }
+            description={
+              changedSinceReview
+                ? tr("Bots stop using it until you read the new version.")
+                : tr("Skills from outside arrive switched off. Read it, then turn it on.")
+            }
           />
           <View style={{ alignItems: "flex-start" }}>
-            <Button colors={colors} variant="outline" icon="ScanEye" label={tr("Review")} onPress={() => setReviewing(true)} />
+            <Button
+              colors={colors}
+              variant="outline"
+              icon="ScanEye"
+              label={tr("Review")}
+              onPress={() => setReviewing(true)}
+            />
           </View>
         </View>
       ) : null}
@@ -85,20 +117,47 @@ export function SkillPage({ colors, skill, bots, showTitle, onPatch, onToggleBot
         <SettingsCard>
           <SettingsSwitch
             label={tr("Enabled")}
-            hint={needsReview ? tr("Review it to turn it on") : tr("When off, no bot gets this skill")}
+            hint={
+              needsReview ? tr("Review it to turn it on") : tr("When off, no bot gets this skill")
+            }
             value={skill.enabled && !needsReview}
-            onValueChange={(enabled) => (enabled && needsReview ? setReviewing(true) : onPatch({ enabled }))}
+            onValueChange={(enabled) =>
+              enabled && needsReview ? setReviewing(true) : onPatch({ enabled })
+            }
           />
-          {source ? <SettingsAction label={tr("Source")} hint={skill.source} actionLabel={updating ? tr("Updating...") : tr("Update")} disabled={updating} onPress={() => void update()} /> : null}
+          {source ? (
+            <SettingsAction
+              label={tr("Source")}
+              hint={skill.source}
+              actionLabel={updating ? tr("Updating...") : tr("Update")}
+              disabled={updating}
+              onPress={() => void update()}
+            />
+          ) : null}
         </SettingsCard>
       </SettingsSection>
 
-      <BotsCard colors={colors} bots={bots} noun="skill" uses={(bot) => bot.skillIds.includes(skill.id)} onToggle={onToggleBot} />
+      <BotsCard
+        colors={colors}
+        bots={bots}
+        noun="skill"
+        uses={(bot) => bot.skillIds.includes(skill.id)}
+        onToggle={onToggleBot}
+      />
 
       <SettingsSection
         title="SKILL.md"
         info={tr("What a bot reads before a task this skill covers.")}
-        trailing={file.data && !file.data.missing ? <SectionLink colors={colors} icon="Pencil" label={tr("Edit")} onPress={() => setEditing(true)} /> : undefined}
+        trailing={
+          file.data && !file.data.missing ? (
+            <SectionLink
+              colors={colors}
+              icon="Pencil"
+              label={tr("Edit")}
+              onPress={() => setEditing(true)}
+            />
+          ) : undefined
+        }
       >
         <SettingsCard>
           {file.isLoading ? (
@@ -106,10 +165,26 @@ export function SkillPage({ colors, skill, bots, showTitle, onPatch, onToggleBot
               <ActivityIndicator size="small" color={colors.foregroundMuted} />
             </View>
           ) : file.data?.missing ? (
-            <CardNote colors={colors} text={source ? tr("SKILL.md is missing. Update the skill to fetch it again.") : tr("SKILL.md is missing.")} />
+            <CardNote
+              colors={colors}
+              text={
+                source
+                  ? tr("SKILL.md is missing. Update the skill to fetch it again.")
+                  : tr("SKILL.md is missing.")
+              }
+            />
           ) : (
             <View style={{ padding: 16 }}>
-              <Text selectable {...MONO_PROPS} style={{ fontFamily: MONO_FONT, fontSize: code(), lineHeight: codeLine(), color: colors.foreground }}>
+              <Text
+                selectable
+                {...MONO_PROPS}
+                style={{
+                  fontFamily: MONO_FONT,
+                  fontSize: code(),
+                  lineHeight: codeLine(),
+                  color: colors.foreground,
+                }}
+              >
                 {file.data?.text ?? ""}
               </Text>
             </View>
@@ -122,7 +197,11 @@ export function SkillPage({ colors, skill, bots, showTitle, onPatch, onToggleBot
         hint={tr("Removes it from the library and from every bot")}
         actionLabel={tr("Delete")}
         confirmTitle={tr("Delete skill?")}
-        confirmMessage={translate(locale, 'Delete "{{id}}"? Its files are removed and no bot will get it any more.', { id: skill.id })}
+        confirmMessage={translate(
+          locale,
+          'Delete "{{id}}"? Its files are removed and no bot will get it any more.',
+          { id: skill.id },
+        )}
         onConfirm={onDelete}
       />
 

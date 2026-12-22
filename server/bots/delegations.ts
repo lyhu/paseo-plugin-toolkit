@@ -28,26 +28,50 @@ export type Claim =
 const MAX_BINDINGS = 2_000;
 const MAX_LEDGER_BYTES = 1024 * 1024;
 
-function requestKeyHash(input: { requesterBotId: string; requesterAgentId: string; targetBotId: string; requestKey: string }): string {
-  return createHash("sha256").update([input.requesterBotId, input.requesterAgentId, input.targetBotId, input.requestKey].join("\0")).digest("hex");
+function requestKeyHash(input: {
+  requesterBotId: string;
+  requesterAgentId: string;
+  targetBotId: string;
+  requestKey: string;
+}): string {
+  return createHash("sha256")
+    .update(
+      [input.requesterBotId, input.requesterAgentId, input.targetBotId, input.requestKey].join(
+        "\0",
+      ),
+    )
+    .digest("hex");
 }
 
 /** The ledger key for one requester's request to one bot. */
-export function delegationKey(input: { requesterBotId: string; requesterAgentId: string; targetBotId: string; requestKey: string }): string {
+export function delegationKey(input: {
+  requesterBotId: string;
+  requesterAgentId: string;
+  targetBotId: string;
+  requestKey: string;
+}): string {
   return requestKeyHash(input);
 }
 
 /** Stable message id for a follow-up sent with a request key, so a retried send is not a second message. */
-export function followupMessageId(requesterBotId: string, requesterAgentId: string, targetBotId: string, requestKey: string): string {
+export function followupMessageId(
+  requesterBotId: string,
+  requesterAgentId: string,
+  targetBotId: string,
+  requestKey: string,
+): string {
   return `bots-followup-${requestKeyHash({ requesterBotId, requesterAgentId, targetBotId, requestKey }).slice(0, 40)}`;
 }
 
 function parseLedger(raw: unknown): Record<string, DelegationBinding> {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("The delegation ledger must be an object.");
-  return Object.fromEntries(Object.entries(raw as Record<string, unknown>).flatMap(([key, value]) => {
-    const parsed = BindingSchema.safeParse(value);
-    return parsed.success ? [[key, parsed.data]] : [];
-  }));
+  if (!raw || typeof raw !== "object" || Array.isArray(raw))
+    throw new Error("The delegation ledger must be an object.");
+  return Object.fromEntries(
+    Object.entries(raw as Record<string, unknown>).flatMap(([key, value]) => {
+      const parsed = BindingSchema.safeParse(value);
+      return parsed.success ? [[key, parsed.data]] : [];
+    }),
+  );
 }
 
 export class Delegations {
@@ -64,12 +88,20 @@ export class Delegations {
    * Reserves a request key before dispatching. An existing key with different
    * content is a conflict; the caller decides how to verify an existing one.
    */
-  claim(input: { requesterBotId: string; requesterAgentId: string; targetBotId: string; requestKey: string; digest: string; agentId: string }): Promise<Claim> {
+  claim(input: {
+    requesterBotId: string;
+    requesterAgentId: string;
+    targetBotId: string;
+    requestKey: string;
+    digest: string;
+    agentId: string;
+  }): Promise<Claim> {
     const key = requestKeyHash(input);
     return this.store.change((records) => {
       const existing = records[key];
       if (existing) {
-        if (existing.digest !== input.digest) return { kind: "conflict" as const, binding: existing };
+        if (existing.digest !== input.digest)
+          return { kind: "conflict" as const, binding: existing };
         return { kind: "existing" as const, binding: existing };
       }
       const binding: DelegationBinding = {
@@ -85,7 +117,10 @@ export class Delegations {
       records[key] = binding;
       const all = Object.entries(records);
       if (all.length > MAX_BINDINGS) {
-        for (const [oldKey] of all.sort((left, right) => Date.parse(left[1].at) - Date.parse(right[1].at)).slice(0, all.length - MAX_BINDINGS)) delete records[oldKey];
+        for (const [oldKey] of all
+          .sort((left, right) => Date.parse(left[1].at) - Date.parse(right[1].at))
+          .slice(0, all.length - MAX_BINDINGS))
+          delete records[oldKey];
       }
       return { kind: "new" as const, binding };
     });

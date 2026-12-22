@@ -1,12 +1,22 @@
 import { z } from "zod";
 import type { Routine, RoutineSchedule } from "./bot";
-import { calendarMinute, dayOffsets, localTimeZone, shiftDay, validTimeZone, wallInstants, type CalendarDay } from "./routine-time";
+import {
+  calendarMinute,
+  dayOffsets,
+  localTimeZone,
+  shiftDay,
+  validTimeZone,
+  wallInstants,
+  type CalendarDay,
+} from "./routine-time";
 import type { Translate } from "./translate";
 
 /** 默认输出：英文原文不变，仅在传入值时替换 {{name}} 占位符。 */
 const identity: Translate = (source, values) =>
   values
-    ? source.replace(/\{\{\s*-?\s*([^},\s]+)[^}]*\}\}/g, (match, name: string) => (values[name] === undefined ? match : String(values[name])))
+    ? source.replace(/\{\{\s*-?\s*([^},\s]+)[^}]*\}\}/g, (match, name: string) =>
+        values[name] === undefined ? match : String(values[name]),
+      )
     : source;
 export { localTimeZone, validTimeZone } from "./routine-time";
 
@@ -29,7 +39,9 @@ export function latestDue(schedule: RoutineSchedule, since: Date, now: Date): Da
     case "interval": {
       const period = schedule.minutes * 60_000;
       const elapsed = now.getTime() - since.getTime();
-      return elapsed >= period ? new Date(since.getTime() + Math.floor(elapsed / period) * period) : null;
+      return elapsed >= period
+        ? new Date(since.getTime() + Math.floor(elapsed / period) * period)
+        : null;
     }
     case "cron": {
       const cron = tryParseCron(schedule.expression);
@@ -45,7 +57,9 @@ export function latestDue(schedule: RoutineSchedule, since: Date, now: Date): Da
       for (let back = 0; back <= 7; back++) {
         const day = shiftDay(current, -back);
         if (!schedule.weekdays.includes(day.weekday)) continue;
-        const at = wallInstants(day, hour!, minute!, zone).reverse().find((value) => value <= now);
+        const at = wallInstants(day, hour!, minute!, zone)
+          .reverse()
+          .find((value) => value <= now);
         if (at) return at > since ? at : null;
       }
       return null;
@@ -88,7 +102,12 @@ export function nextRun(schedule: RoutineSchedule, since: Date, now: Date): Date
 }
 
 /** The next `count` times the schedule fires after `now` (an interval that's already due starts with `now`). */
-export function upcomingRuns(schedule: RoutineSchedule, since: Date, now: Date, count: number): Date[] {
+export function upcomingRuns(
+  schedule: RoutineSchedule,
+  since: Date,
+  now: Date,
+  count: number,
+): Date[] {
   const runs: Date[] = [];
   let from = since;
   let after = now;
@@ -116,19 +135,44 @@ export function formatLocalDateTime(date: Date, timeZone?: string): string {
 export function parseLocalDateTime(text: string, timeZone?: string): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})$/.exec(text.trim());
   if (!match) return null;
-  const [year, month, day, hour, minute] = match.slice(1).map(Number) as [number, number, number, number, number];
+  const [year, month, day, hour, minute] = match.slice(1).map(Number) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
   if (timeZone) {
     if (!validTimeZone(timeZone)) return null;
     const date = new Date(Date.UTC(year, month - 1, day));
-    if (year < 100 || date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day || hour > 23 || minute > 59) return null;
-    return wallInstants({ year, month, day, weekday: date.getUTCDay() }, hour, minute, timeZone)[0] ?? null;
+    if (
+      year < 100 ||
+      date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day ||
+      hour > 23 ||
+      minute > 59
+    )
+      return null;
+    return (
+      wallInstants({ year, month, day, weekday: date.getUTCDay() }, hour, minute, timeZone)[0] ??
+      null
+    );
   }
   const date = new Date(year, month - 1, day, hour, minute);
-  const valid = date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day && date.getHours() === hour && date.getMinutes() === minute;
+  const valid =
+    date.getFullYear() === year &&
+    date.getMonth() === month - 1 &&
+    date.getDate() === day &&
+    date.getHours() === hour &&
+    date.getMinutes() === minute;
   return valid ? date : null;
 }
 
-export type RoutineDecision = { action: "run"; due: Date } | { action: "skip-missed"; due: Date } | { action: "wait" };
+export type RoutineDecision =
+  | { action: "run"; due: Date }
+  | { action: "skip-missed"; due: Date }
+  | { action: "wait" };
 
 export function decide(routine: Routine, lastRunAt: string | null, now: Date): RoutineDecision {
   if (!routine.enabled) return { action: "wait" };
@@ -137,25 +181,41 @@ export function decide(routine: Routine, lastRunAt: string | null, now: Date): R
   if (!due) return { action: "wait" };
   // Intervals coalesce missed slots into one run without replaying each missed
   // occurrence on successive ticks. The oldest missed slot sets catch-up age.
-  const missedAt = routine.schedule.kind === "interval" ? since.getTime() + routine.schedule.minutes * 60_000 : due.getTime();
-  return now.getTime() - missedAt <= CATCH_UP_MS ? { action: "run", due } : { action: "skip-missed", due };
+  const missedAt =
+    routine.schedule.kind === "interval"
+      ? since.getTime() + routine.schedule.minutes * 60_000
+      : due.getTime();
+  return now.getTime() - missedAt <= CATCH_UP_MS
+    ? { action: "run", due }
+    : { action: "skip-missed", due };
 }
 
 /** 用 switch 把星期映射成字面量，避免把变量直接交给 localize 导致遗漏。 */
 function weekdayName(day: number, localize: Translate): string {
   switch (day) {
-    case 0: return localize("Sun");
-    case 1: return localize("Mon");
-    case 2: return localize("Tue");
-    case 3: return localize("Wed");
-    case 4: return localize("Thu");
-    case 5: return localize("Fri");
-    case 6: return localize("Sat");
-    default: return "";
+    case 0:
+      return localize("Sun");
+    case 1:
+      return localize("Mon");
+    case 2:
+      return localize("Tue");
+    case 3:
+      return localize("Wed");
+    case 4:
+      return localize("Thu");
+    case 5:
+      return localize("Fri");
+    case 6:
+      return localize("Sat");
+    default:
+      return "";
   }
 }
 
-export function describeSchedule(schedule: RoutineSchedule, localize: Translate = identity): string {
+export function describeSchedule(
+  schedule: RoutineSchedule,
+  localize: Translate = identity,
+): string {
   switch (schedule.kind) {
     case "webhook":
       return localize("When its webhook is called");
@@ -170,7 +230,11 @@ export function describeSchedule(schedule: RoutineSchedule, localize: Translate 
     case "daily": {
       const days = [...schedule.weekdays].sort();
       const which =
-        days.length === 7 ? localize("Every day") : days.join(",") === "1,2,3,4,5" ? localize("Weekdays") : days.map((day) => weekdayName(day, localize)).join(", ");
+        days.length === 7
+          ? localize("Every day")
+          : days.join(",") === "1,2,3,4,5"
+            ? localize("Weekdays")
+            : days.map((day) => weekdayName(day, localize)).join(", ");
       return localize("{{days}} at {{time}}", { days: which, time: schedule.time });
     }
   }
@@ -216,7 +280,11 @@ function parseCronField(source: string, bounds: (typeof CRON_FIELDS)[number]): S
     if (stepParts.length > 2) throw new Error(`Invalid cron ${bounds.name} step`);
     const [base = "", stepSource] = stepParts;
     const step = stepSource === undefined ? 1 : Number.parseInt(stepSource, 10);
-    if (!Number.isInteger(step) || step <= 0 || (stepSource !== undefined && String(step) !== stepSource.trim())) {
+    if (
+      !Number.isInteger(step) ||
+      step <= 0 ||
+      (stepSource !== undefined && String(step) !== stepSource.trim())
+    ) {
       throw new Error(`Invalid cron ${bounds.name} step`);
     }
     let start: number;
@@ -228,11 +296,13 @@ function parseCronField(source: string, bounds: (typeof CRON_FIELDS)[number]): S
     } else if (range) {
       start = Number.parseInt(range[1]!, 10);
       end = Number.parseInt(range[2]!, 10);
-      if (start > end || start < bounds.min || end > bounds.max) throw new Error(`Invalid cron ${bounds.name} range`);
+      if (start > end || start < bounds.min || end > bounds.max)
+        throw new Error(`Invalid cron ${bounds.name} range`);
     } else {
       if (!/^\d+$/.test(base)) throw new Error(`Invalid cron ${bounds.name} value`);
       start = Number.parseInt(base, 10);
-      if (start < bounds.min || start > bounds.max) throw new Error(`Invalid cron ${bounds.name} value`);
+      if (start < bounds.min || start > bounds.max)
+        throw new Error(`Invalid cron ${bounds.name} value`);
       end = start;
     }
     for (let value = start; value <= end; value += step) allowed.add(value);
@@ -244,8 +314,16 @@ function parseCronField(source: string, bounds: (typeof CRON_FIELDS)[number]): S
 function parseCron(expression: string): ParsedCron {
   const parts = expression.trim().split(/\s+/);
   if (parts.length !== 5) throw new Error("Cron expressions must have 5 fields");
-  const [minute, hour, dayOfMonth, month, dayOfWeek] = parts.map((part, index) => parseCronField(part, CRON_FIELDS[index]!));
-  return { minute: minute!, hour: hour!, dayOfMonth: dayOfMonth!, month: month!, dayOfWeek: dayOfWeek! };
+  const [minute, hour, dayOfMonth, month, dayOfWeek] = parts.map((part, index) =>
+    parseCronField(part, CRON_FIELDS[index]!),
+  );
+  return {
+    minute: minute!,
+    hour: hour!,
+    dayOfMonth: dayOfMonth!,
+    month: month!,
+    dayOfWeek: dayOfWeek!,
+  };
 }
 
 function tryParseCron(expression: string): ParsedCron | null {
@@ -264,7 +342,10 @@ export function validateCron(expression: string): string | null {
     parseCron(trimmed);
     return null;
   } catch (error) {
-    return (error instanceof Error ? error.message : "Invalid cron expression").replace(/^Invalid cron /, "Invalid ");
+    return (error instanceof Error ? error.message : "Invalid cron expression").replace(
+      /^Invalid cron /,
+      "Invalid ",
+    );
   }
 }
 
@@ -276,14 +357,28 @@ function sorted(values: ReadonlySet<number>, descending: boolean): number[] {
 }
 
 function dayMatches(cron: ParsedCron, day: CalendarDay): boolean {
-  return cron.month.has(day.month) && cron.dayOfMonth.has(day.day) && cron.dayOfWeek.has(day.weekday);
+  return (
+    cron.month.has(day.month) && cron.dayOfMonth.has(day.day) && cron.dayOfWeek.has(day.weekday)
+  );
 }
 
-function cronTime(cron: ParsedCron, at: Date, backwards: boolean, notBefore?: Date, timeZone = localTimeZone()): Date | null {
+function cronTime(
+  cron: ParsedCron,
+  at: Date,
+  backwards: boolean,
+  notBefore?: Date,
+  timeZone = localTimeZone(),
+): Date | null {
   if (!validTimeZone(timeZone)) return null;
   const current = calendarMinute(at, timeZone);
-  const hours = sorted(cron.hour, backwards), minutes = sorted(cron.minute, backwards);
-  const span = notBefore ? Math.min(CRON_SEARCH_DAYS, Math.max(0, Math.ceil((at.getTime() - notBefore.getTime()) / 86_400_000) + 1)) : CRON_SEARCH_DAYS;
+  const hours = sorted(cron.hour, backwards),
+    minutes = sorted(cron.minute, backwards);
+  const span = notBefore
+    ? Math.min(
+        CRON_SEARCH_DAYS,
+        Math.max(0, Math.ceil((at.getTime() - notBefore.getTime()) / 86_400_000) + 1),
+      )
+    : CRON_SEARCH_DAYS;
   for (let offset = 0; offset <= span; offset++) {
     const day = shiftDay(current, backwards ? -offset : offset);
     if (!dayMatches(cron, day)) continue;
@@ -308,21 +403,34 @@ function cronTime(cron: ParsedCron, at: Date, backwards: boolean, notBefore?: Da
 function nextCronTime(cron: ParsedCron, after: Date, timeZone?: string): Date | null {
   return cronTime(cron, after, false, undefined, timeZone);
 }
-function previousCronTime(cron: ParsedCron, atOrBefore: Date, notBefore: Date, timeZone?: string): Date | null {
+function previousCronTime(
+  cron: ParsedCron,
+  atOrBefore: Date,
+  notBefore: Date,
+  timeZone?: string,
+): Date | null {
   return cronTime(cron, atOrBefore, true, notBefore, timeZone);
 }
 
 /** 星期全称的复数形式；同样用 switch 输出字面量，避免 localize(variable)。 */
 function cronDayPlural(day: number, localize: Translate): string | null {
   switch (day) {
-    case 0: return localize("Sundays");
-    case 1: return localize("Mondays");
-    case 2: return localize("Tuesdays");
-    case 3: return localize("Wednesdays");
-    case 4: return localize("Thursdays");
-    case 5: return localize("Fridays");
-    case 6: return localize("Saturdays");
-    default: return null;
+    case 0:
+      return localize("Sundays");
+    case 1:
+      return localize("Mondays");
+    case 2:
+      return localize("Tuesdays");
+    case 3:
+      return localize("Wednesdays");
+    case 4:
+      return localize("Thursdays");
+    case 5:
+      return localize("Fridays");
+    case 6:
+      return localize("Saturdays");
+    default:
+      return null;
   }
 }
 
@@ -338,21 +446,30 @@ function pad2(value: number): string {
 export function describeCron(expression: string, localize: Translate = identity): string | null {
   const trimmed = expression.trim();
   if (validateCron(trimmed) !== null) return null;
-  const [minute = "", hour = "", dayOfMonth = "", month = "", dayOfWeek = ""] = trimmed.split(/\s+/);
+  const [minute = "", hour = "", dayOfMonth = "", month = "", dayOfWeek = ""] =
+    trimmed.split(/\s+/);
   const dateWildcard = dayOfMonth === "*" && month === "*";
-  if (minute === "*" && hour === "*" && dateWildcard && dayOfWeek === "*") return localize("Every minute");
+  if (minute === "*" && hour === "*" && dateWildcard && dayOfWeek === "*")
+    return localize("Every minute");
   const everyMinutes = /^\*\/(\d+)$/.exec(minute);
-  if (everyMinutes && hour === "*" && dateWildcard && dayOfWeek === "*") return localize("Every {{count}} minutes", { count: everyMinutes[1] });
+  if (everyMinutes && hour === "*" && dateWildcard && dayOfWeek === "*")
+    return localize("Every {{count}} minutes", { count: everyMinutes[1] });
   if (!/^\d+$/.test(minute) || !dateWildcard) return null;
   const minuteNumber = Number.parseInt(minute, 10);
   if (hour === "*") {
     if (dayOfWeek !== "*") return null;
-    return minuteNumber === 0 ? localize("Every hour") : localize("Every hour at :{{minute}}", { minute: pad2(minuteNumber) });
+    return minuteNumber === 0
+      ? localize("Every hour")
+      : localize("Every hour at :{{minute}}", { minute: pad2(minuteNumber) });
   }
   const everyHours = /^\*\/(\d+)$/.exec(hour);
-  if (everyHours && dayOfWeek === "*") return minuteNumber === 0
-    ? localize("Every {{count}} hours", { count: everyHours[1] })
-    : localize("Every {{count}} hours at :{{minute}}", { count: everyHours[1], minute: pad2(minuteNumber) });
+  if (everyHours && dayOfWeek === "*")
+    return minuteNumber === 0
+      ? localize("Every {{count}} hours", { count: everyHours[1] })
+      : localize("Every {{count}} hours at :{{minute}}", {
+          count: everyHours[1],
+          minute: pad2(minuteNumber),
+        });
   if (!/^\d+$/.test(hour)) return null;
   const time = `${pad2(Number.parseInt(hour, 10))}:${pad2(minuteNumber)}`;
   let days: string | null = null;
@@ -395,38 +512,78 @@ export function scheduleToCron(schedule: RoutineSchedule): string | null {
 /** A routine schedule as bots give it in tool calls. */
 export const ScheduleInput = z.object({
   type: z.enum(["once", "daily", "cron", "interval", "webhook"]),
-  at: z.string().max(40).optional().describe('For "once": local date and time, "YYYY-MM-DD HH:MM".'),
+  at: z
+    .string()
+    .max(40)
+    .optional()
+    .describe('For "once": local date and time, "YYYY-MM-DD HH:MM".'),
   time: z.string().max(5).optional().describe('For "daily": local time, "HH:MM".'),
-  weekdays: z.array(z.number().int().min(0).max(6)).max(7).optional().describe('For "daily": the days to run, 0 = Sunday to 6 = Saturday. Every day when left out.'),
-  expression: z.string().max(100).optional().describe('For "cron": five fields (minute hour day-of-month month day-of-week) in local time.'),
-  timeZone: z.string().max(100).optional().describe("IANA time zone for daily/cron/once, for example Europe/Prague. Omit to use the host zone."),
-  every_minutes: z.number().int().min(5).max(1440).optional().describe('For "interval": minutes between runs, 5 to 1440.'),
+  weekdays: z
+    .array(z.number().int().min(0).max(6))
+    .max(7)
+    .optional()
+    .describe('For "daily": the days to run, 0 = Sunday to 6 = Saturday. Every day when left out.'),
+  expression: z
+    .string()
+    .max(100)
+    .optional()
+    .describe(
+      'For "cron": five fields (minute hour day-of-month month day-of-week) in local time.',
+    ),
+  timeZone: z
+    .string()
+    .max(100)
+    .optional()
+    .describe(
+      "IANA time zone for daily/cron/once, for example Europe/Prague. Omit to use the host zone.",
+    ),
+  every_minutes: z
+    .number()
+    .int()
+    .min(5)
+    .max(1440)
+    .optional()
+    .describe('For "interval": minutes between runs, 5 to 1440.'),
 });
 
 /** The routine schedule a tool call describes; throws a message the bot can act on. */
 export function scheduleFrom(input: z.infer<typeof ScheduleInput>, now: Date): RoutineSchedule {
-  if (input.timeZone && !validTimeZone(input.timeZone)) throw new Error("Use a valid IANA time zone, for example Europe/Prague.");
+  if (input.timeZone && !validTimeZone(input.timeZone))
+    throw new Error("Use a valid IANA time zone, for example Europe/Prague.");
   const zone = input.timeZone ? { timeZone: input.timeZone } : {};
   switch (input.type) {
     case "once": {
-      const at = input.at ? (parseLocalDateTime(input.at, input.timeZone) ?? (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(input.at) ? new Date(input.at) : new Date(NaN))) : null;
-      if (!at || Number.isNaN(at.getTime())) throw new Error('A "once" routine needs "at" as "YYYY-MM-DD HH:MM".');
+      const at = input.at
+        ? (parseLocalDateTime(input.at, input.timeZone) ??
+          (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(input.at)
+            ? new Date(input.at)
+            : new Date(NaN)))
+        : null;
+      if (!at || Number.isNaN(at.getTime()))
+        throw new Error('A "once" routine needs "at" as "YYYY-MM-DD HH:MM".');
       if (at <= now) throw new Error(`${input.at} has already passed. Pick a time in the future.`);
       return { kind: "once", at: at.toISOString() };
     }
     case "daily": {
-      if (!input.time || !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time)) throw new Error('A "daily" routine needs "time" as "HH:MM".');
+      if (!input.time || !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time))
+        throw new Error('A "daily" routine needs "time" as "HH:MM".');
       const weekdays = [...new Set(input.weekdays ?? [0, 1, 2, 3, 4, 5, 6])].sort();
       if (weekdays.length === 0) throw new Error("Give at least one weekday.");
       return { kind: "daily", time: input.time, weekdays, ...zone };
     }
     case "cron": {
       const error = validateCron(input.expression ?? "");
-      if (error) throw new Error(`${error}. Use five fields: minute hour day-of-month month day-of-week.`);
+      if (error)
+        throw new Error(`${error}. Use five fields: minute hour day-of-month month day-of-week.`);
       return { kind: "cron", expression: input.expression!.trim(), ...zone };
     }
     case "interval":
-      if (!Number.isInteger(input.every_minutes) || input.every_minutes! < 5 || input.every_minutes! > 1440) throw new Error('An "interval" routine needs "every_minutes" (5 to 1440).');
+      if (
+        !Number.isInteger(input.every_minutes) ||
+        input.every_minutes! < 5 ||
+        input.every_minutes! > 1440
+      )
+        throw new Error('An "interval" routine needs "every_minutes" (5 to 1440).');
       return { kind: "interval", minutes: input.every_minutes! };
     case "webhook":
       return { kind: "webhook" };

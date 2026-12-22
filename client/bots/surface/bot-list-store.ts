@@ -1,4 +1,10 @@
-import { DEFAULT_BOT_LIST_UI, pushHistory, type Bot, type BotListUi, type BotSettingsValues } from "../../../shared/bots/bot";
+import {
+  DEFAULT_BOT_LIST_UI,
+  pushHistory,
+  type Bot,
+  type BotListUi,
+  type BotSettingsValues,
+} from "../../../shared/bots/bot";
 import { mergeBotEdit, type BotEdit } from "../../../shared/bots/bot-edits";
 import type { BotSettingsState } from "../useBotSettings";
 
@@ -97,11 +103,18 @@ export function createBotListStore(deps: BotListStoreDeps): BotListStore {
     patch(botId, patch) {
       const current = drafts;
       const latest = deps.latest();
-      const base = current[botId]?.base ?? (latest.status === "ready" ? latest.values.bots.find((bot) => bot.id === botId) : undefined);
+      const base =
+        current[botId]?.base ??
+        (latest.status === "ready"
+          ? latest.values.bots.find((bot) => bot.id === botId)
+          : undefined);
       if (!base) return;
       drafts = {
         ...current,
-        [botId]: { base, patch: { ...current[botId]?.patch, ...patch, updatedAt: now().toISOString() } },
+        [botId]: {
+          base,
+          patch: { ...current[botId]?.patch, ...patch, updatedAt: now().toISOString() },
+        },
       };
       notify();
       schedule();
@@ -109,7 +122,10 @@ export function createBotListStore(deps: BotListStoreDeps): BotListStore {
     update(botId, patch, recordHistory = false) {
       // 已保存值和未保存草稿一起改，避免 autosave 把这次修改覆盖回去。
       if (drafts[botId]) {
-        drafts = { ...drafts, [botId]: { ...drafts[botId], patch: { ...drafts[botId].patch, ...patch } } };
+        drafts = {
+          ...drafts,
+          [botId]: { ...drafts[botId], patch: { ...drafts[botId].patch, ...patch } },
+        };
         notify();
       }
       return deps.commit((values) => {
@@ -117,7 +133,9 @@ export function createBotListStore(deps: BotListStoreDeps): BotListStore {
         if (!previous) return values;
         return {
           ...values,
-          bots: values.bots.map((entry) => (entry.id === botId ? { ...entry, ...patch, updatedAt: now().toISOString() } : entry)),
+          bots: values.bots.map((entry) =>
+            entry.id === botId ? { ...entry, ...patch, updatedAt: now().toISOString() } : entry,
+          ),
           history: recordHistory ? pushHistory(values.history, previous, now()) : values.history,
         };
       });

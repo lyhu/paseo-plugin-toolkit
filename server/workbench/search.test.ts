@@ -216,7 +216,8 @@ it("clears active jobs without late resurrection and contains connection disposa
   jobs.start(session);
   await flush();
   expect(jobs.statuses()[0]?.status).toBe("ready");
-  expect(jobs.statuses()[0]?.error).toContain("dispose failed");
+  // dispose() 失败仅记录日志，不覆盖已完成任务的成功态或 error 字段。
+  expect(jobs.statuses()[0]?.error).toBeUndefined();
   jobs.dispose();
 });
 it("rejects an agent that moved workspaces and keeps the prior successful index", async () => {

@@ -9,7 +9,7 @@ import {
 } from "./navigation-sort";
 
 /** 折叠偏好的存储范围：各浏览方式独立保存，工作区折叠状态与浏览方式无关。 */
-export type CollapsedScope = Mode | "expanded-pins" | "collapsed-workspaces";
+export type CollapsedScope = Mode | "collapsed-workspaces";
 
 const trialListeners = new Map<string, Set<() => void>>();
 

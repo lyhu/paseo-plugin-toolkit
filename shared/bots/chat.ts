@@ -1,5 +1,12 @@
 import type { WireAttachment } from "./attachments";
-import { BOT_LABEL, buildAgentConfig, defaultModelId, type Bot, type Library, type PluginServers } from "./bot";
+import {
+  BOT_LABEL,
+  buildAgentConfig,
+  defaultModelId,
+  type Bot,
+  type Library,
+  type PluginServers,
+} from "./bot";
 import { providerEntries, type ProviderSnapshotLike } from "./providers";
 
 /** Label on chats started by a routine, carrying the routine id. */
@@ -53,15 +60,24 @@ interface WorkspaceHandle {
   };
 }
 
-type ProviderSnapshot = ProviderSnapshotLike<{ provider: string; models?: { id: string; isDefault?: boolean; isSelectable?: boolean }[] }>;
+type ProviderSnapshot = ProviderSnapshotLike<{
+  provider: string;
+  models?: { id: string; isDefault?: boolean; isSelectable?: boolean }[];
+}>;
 
 export interface ChatApi {
   readonly projects: { list(): Promise<{ projects: ChatWorkspace[] }> };
   readonly workspaces: {
-    list(options: { filter: { includeBackground: boolean } }): Promise<{ entries: ChatWorkspace[] }>;
+    list(options: {
+      filter: { includeBackground: boolean };
+    }): Promise<{ entries: ChatWorkspace[] }>;
     ref(workspace: string | ChatWorkspace): WorkspaceHandle;
     open(path: string): Promise<WorkspaceHandle>;
-    create(options: { title: string; background: true; source: { kind: "directory"; path: string; projectId?: string } }): Promise<WorkspaceHandle>;
+    create(options: {
+      title: string;
+      background: true;
+      source: { kind: "directory"; path: string; projectId?: string };
+    }): Promise<WorkspaceHandle>;
   };
   readonly providers: {
     snapshot(): Promise<ProviderSnapshot>;
@@ -78,7 +94,9 @@ export interface ChatApi {
  */
 async function botsProjectId(api: ChatApi, root: string): Promise<string> {
   const { projects } = await api.projects.list();
-  const existing = projects.find((project) => project.projectId && normalize(project.projectRootPath) === normalize(root));
+  const existing = projects.find(
+    (project) => project.projectId && normalize(project.projectRootPath) === normalize(root),
+  );
   if (existing?.projectId) return existing.projectId;
   const rootWorkspace = await api.workspaces.open(root);
   const snapshot = rootWorkspace.current() ?? (await rootWorkspace.refresh());
@@ -93,7 +111,8 @@ async function ensureBotWorkspace(api: ChatApi, bot: Bot, placement: BotPlacemen
   const mine = entries.find(
     (workspace) =>
       workspace.background === true &&
-      normalize(workspace.workspaceDirectory ?? workspace.projectRootPath) === normalize(placement.path) &&
+      normalize(workspace.workspaceDirectory ?? workspace.projectRootPath) ===
+        normalize(placement.path) &&
       // A custom folder can have other workspaces; only the one named after the bot is the bot's.
       (placement.projectRoot !== null || workspace.title === bot.name),
   );
@@ -102,7 +121,9 @@ async function ensureBotWorkspace(api: ChatApi, bot: Bot, placement: BotPlacemen
     if (mine.title !== bot.name) await handle.setTitle(bot.name);
     return handle;
   }
-  const projectId = placement.projectRoot ? await botsProjectId(api, placement.projectRoot) : undefined;
+  const projectId = placement.projectRoot
+    ? await botsProjectId(api, placement.projectRoot)
+    : undefined;
   return api.workspaces.create({
     title: bot.name,
     background: true,
@@ -111,10 +132,19 @@ async function ensureBotWorkspace(api: ChatApi, bot: Bot, placement: BotPlacemen
 }
 
 /** Renames the bot's workspace after the bot is renamed; does nothing if it doesn't exist yet. */
-export async function syncBotWorkspaceTitle(api: ChatApi, bot: Bot, placement: BotPlacement): Promise<void> {
+export async function syncBotWorkspaceTitle(
+  api: ChatApi,
+  bot: Bot,
+  placement: BotPlacement,
+): Promise<void> {
   if (placement.projectRoot === null) return;
   const { entries } = await api.workspaces.list({ filter: { includeBackground: true } });
-  const mine = entries.find((workspace) => workspace.background === true && normalize(workspace.workspaceDirectory ?? workspace.projectRootPath) === normalize(placement.path));
+  const mine = entries.find(
+    (workspace) =>
+      workspace.background === true &&
+      normalize(workspace.workspaceDirectory ?? workspace.projectRootPath) ===
+        normalize(placement.path),
+  );
   if (mine && mine.title !== bot.name) await api.workspaces.ref(mine).setTitle(bot.name);
 }
 
@@ -159,10 +189,17 @@ export async function startBotChat(api: ChatApi, input: StartChatInput): Promise
 }
 
 async function resolveDefaultModel(api: ChatApi, provider: string): Promise<string> {
-  const pick = (snapshot: ProviderSnapshot) => defaultModelId(providerEntries(snapshot).find((candidate) => candidate.provider === provider)?.models ?? []);
+  const pick = (snapshot: ProviderSnapshot) =>
+    defaultModelId(
+      providerEntries(snapshot).find((candidate) => candidate.provider === provider)?.models ?? [],
+    );
   let model = pick(await api.providers.snapshot());
   // Right after the daemon starts, discovery may not have listed the provider's models yet.
-  if (!model && api.providers.waitForReady) model = pick(await api.providers.waitForReady({ timeoutMs: 15_000 }).catch(() => ({ entries: [] })));
-  if (!model) throw new Error(`${provider} has no models available. Pick a model in the bot's settings.`);
+  if (!model && api.providers.waitForReady)
+    model = pick(
+      await api.providers.waitForReady({ timeoutMs: 15_000 }).catch(() => ({ entries: [] })),
+    );
+  if (!model)
+    throw new Error(`${provider} has no models available. Pick a model in the bot's settings.`);
   return model;
 }

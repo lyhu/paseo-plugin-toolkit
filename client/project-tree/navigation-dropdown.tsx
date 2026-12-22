@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Modal, Pressable, Text, useWindowDimensions, View } from "react-native";
+import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { tr } from "../i18n";
@@ -70,9 +70,7 @@ export function NavigationDropdown({
             top,
             width: popupWidth,
             maxHeight: window.height - top - 8,
-            overflow: "scroll",
             padding: 6,
-            gap: 1,
             borderRadius: 10,
             borderWidth: 1,
             borderColor: colors.border,
@@ -81,69 +79,80 @@ export function NavigationDropdown({
             boxShadow: "0 6px 24px rgba(0,0,0,0.22)",
           }}
         >
-          {sections.map((section, index) => (
-            <View key={section.key} style={{ gap: 1 }}>
-              {index > 0 ? (
-                <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 4 }} />
-              ) : null}
-              {section.title ? (
-                <Text
-                  style={{
-                    color: colors.foregroundMuted,
-                    fontSize: 11,
-                    fontWeight: "600",
-                    paddingHorizontal: 8,
-                    paddingTop: 4,
-                    paddingBottom: 2,
-                  }}
-                >
-                  {section.title}
-                </Text>
-              ) : null}
-              {section.items.map((item) => (
-                <Pressable
-                  key={item.key}
-                  accessibilityRole="menuitem"
-                  accessibilityLabel={item.label}
-                  accessibilityState={{ checked: Boolean(item.selected), disabled: item.disabled }}
-                  disabled={item.disabled}
-                  onPress={item.onPress}
-                  style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 8,
-                    minHeight: 30,
-                    paddingHorizontal: 8,
-                    borderRadius: 6,
-                    opacity: item.disabled ? 0.45 : 1,
-                    backgroundColor: pressed || hovered ? colors.surface2 : "transparent",
-                  })}
-                >
-                  <View style={{ width: 14, alignItems: "center" }}>
-                    {item.selected ? (
-                      <Icon name="Check" size={14} color={colors.foreground} />
-                    ) : null}
-                  </View>
-                  {item.icon ?? null}
-                  <Text
-                    numberOfLines={1}
-                    style={{ flex: 1, color: colors.foreground, fontSize: 13 }}
-                  >
-                    {item.label}
-                  </Text>
-                  {item.meta !== undefined ? (
-                    <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{item.meta}</Text>
+          <ScrollView style={{ maxHeight: Math.max(80, window.height - top - 20) }}>
+            <View style={{ gap: 1 }}>
+              {sections.map((section, index) => (
+                <View key={section.key} style={{ gap: 1 }}>
+                  {index > 0 ? (
+                    <View
+                      style={{ height: 1, backgroundColor: colors.border, marginVertical: 4 }}
+                    />
                   ) : null}
-                </Pressable>
+                  {section.title ? (
+                    <Text
+                      style={{
+                        color: colors.foregroundMuted,
+                        fontSize: 11,
+                        fontWeight: "600",
+                        paddingHorizontal: 8,
+                        paddingTop: 4,
+                        paddingBottom: 2,
+                      }}
+                    >
+                      {section.title}
+                    </Text>
+                  ) : null}
+                  {section.items.map((item) => (
+                    <Pressable
+                      key={item.key}
+                      accessibilityRole="menuitem"
+                      accessibilityLabel={item.label}
+                      accessibilityState={{
+                        checked: Boolean(item.selected),
+                        disabled: item.disabled,
+                      }}
+                      disabled={item.disabled}
+                      onPress={item.onPress}
+                      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 8,
+                        minHeight: 30,
+                        paddingHorizontal: 8,
+                        borderRadius: 6,
+                        opacity: item.disabled ? 0.45 : 1,
+                        backgroundColor: pressed || hovered ? colors.surface2 : "transparent",
+                      })}
+                    >
+                      <View style={{ width: 14, alignItems: "center" }}>
+                        {item.selected ? (
+                          <Icon name="Check" size={14} color={colors.foreground} />
+                        ) : null}
+                      </View>
+                      {item.icon ?? null}
+                      <Text
+                        numberOfLines={1}
+                        style={{ flex: 1, color: colors.foreground, fontSize: 13 }}
+                      >
+                        {item.label}
+                      </Text>
+                      {item.meta !== undefined ? (
+                        <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>
+                          {item.meta}
+                        </Text>
+                      ) : null}
+                    </Pressable>
+                  ))}
+                </View>
               ))}
+              {footer ? (
+                <>
+                  <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 4 }} />
+                  {footer}
+                </>
+              ) : null}
             </View>
-          ))}
-          {footer ? (
-            <>
-              <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 4 }} />
-              {footer}
-            </>
-          ) : null}
+          </ScrollView>
         </View>
       </View>
     </Modal>

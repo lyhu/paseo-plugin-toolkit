@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { chatViewSettings } from "../../shared/chat-view/settings";
+import { chatViewSettings } from "../../shared/settings/plugin";
 import { createFeatureController } from "./features";
 import { cleanupStickyMessages } from "./sticky/StickyBar";
 

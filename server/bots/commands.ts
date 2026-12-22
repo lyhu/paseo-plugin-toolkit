@@ -20,7 +20,11 @@ export interface CommandRule {
 }
 
 type StoredRule = CommandRule & { botId: string };
-const StoredRules = z.object({ rules: z.array(z.object({ id: z.string(), botId: z.string(), command: z.string(), cwd: z.string() })) });
+const StoredRules = z.object({
+  rules: z.array(
+    z.object({ id: z.string(), botId: z.string(), command: z.string(), cwd: z.string() }),
+  ),
+});
 
 function storePath(): string {
   return join(pluginDataPath(), "commands.json");
@@ -28,11 +32,19 @@ function storePath(): string {
 
 /** Throws a message the person can act on when a rule can't be saved. */
 function validateRule(command: string, cwd: string): void {
-  if (!command.trim() || Buffer.byteLength(command, "utf8") > MAX_COMMAND_BYTES || /[\p{Cc}]/u.test(command.replace(/[\t\r\n]/g, ""))) {
+  if (
+    !command.trim() ||
+    Buffer.byteLength(command, "utf8") > MAX_COMMAND_BYTES ||
+    /[\p{Cc}]/u.test(command.replace(/[\t\r\n]/g, ""))
+  ) {
     throw new Error("The command must be text of at most 16 KB.");
   }
-  if (redactSecrets(command) !== command) throw new Error("Commands with credentials in them can't be saved. Use an environment variable instead.");
-  if (!isAbsolute(cwd) || cwd.split(/[\\/]/).includes("..")) throw new Error("The folder must be an absolute path.");
+  if (redactSecrets(command) !== command)
+    throw new Error(
+      "Commands with credentials in them can't be saved. Use an environment variable instead.",
+    );
+  if (!isAbsolute(cwd) || cwd.split(/[\\/]/).includes(".."))
+    throw new Error("The folder must be an absolute path.");
 }
 
 export class CommandAllowlist {
@@ -43,7 +55,9 @@ export class CommandAllowlist {
       return StoredRules.parse(JSON.parse(await readFile(storePath(), "utf8"))).rules;
     } catch (error) {
       if (missingFile(error)) return [];
-      throw new Error("Couldn't read saved command rules. The existing file was kept intact.", { cause: error });
+      throw new Error("Couldn't read saved command rules. The existing file was kept intact.", {
+        cause: error,
+      });
     }
   }
 
@@ -59,7 +73,9 @@ export class CommandAllowlist {
   }
 
   async list(botId: string): Promise<CommandRule[]> {
-    return (await this.load()).filter((rule) => rule.botId === botId).map(({ botId: _botId, ...rule }) => rule);
+    return (await this.load())
+      .filter((rule) => rule.botId === botId)
+      .map(({ botId: _botId, ...rule }) => rule);
   }
 
   async add(botId: string, command: string, cwd: string): Promise<CommandRule> {
@@ -68,7 +84,8 @@ export class CommandAllowlist {
       const mine = rules.filter((rule) => rule.botId === botId);
       const same = mine.find((rule) => rule.command === command && rule.cwd === cwd);
       if (same) return { rules, result: { id: same.id, command, cwd } };
-      if (mine.length >= MAX_RULES_PER_BOT) throw new Error(`A bot can have at most ${MAX_RULES_PER_BOT} allowed commands.`);
+      if (mine.length >= MAX_RULES_PER_BOT)
+        throw new Error(`A bot can have at most ${MAX_RULES_PER_BOT} allowed commands.`);
       const rule: CommandRule = { id: randomUUID(), command, cwd };
       return { rules: [...rules, { ...rule, botId }], result: rule };
     });
@@ -83,6 +100,8 @@ export class CommandAllowlist {
 
   /** Exact command and folder only: a longer command or another folder still asks. */
   async matches(botId: string, command: string, cwd: string): Promise<boolean> {
-    return (await this.load()).some((rule) => rule.botId === botId && rule.command === command && rule.cwd === cwd);
+    return (await this.load()).some(
+      (rule) => rule.botId === botId && rule.command === command && rule.cwd === cwd,
+    );
   }
 }

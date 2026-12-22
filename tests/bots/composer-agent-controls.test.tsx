@@ -20,13 +20,22 @@ vi.mock("../../client/bots/ui/Menu", () => ({
   useMenu: () => ({ open: mocked.open, close: mocked.close }),
   measureAnchor: mocked.measureAnchor,
 }));
-vi.mock("../../client/bots/ui/Tooltip", () => ({ tooltip: (label: string) => ({ "data-tooltip": label }) }));
-vi.mock("../../client/bots/native", () => ({ useHover: () => ({ hovered: false, hoverProps: {} }) }));
+vi.mock("../../client/ui/tooltip", () => ({
+  tooltip: (label: string) => ({ "data-tooltip": label }),
+}));
+vi.mock("../../client/bots/native", () => ({
+  useHover: () => ({ hovered: false, hoverProps: {} }),
+}));
 vi.mock("../../client/bots/typography", () => ({ ui: (size: number) => size }));
 
-import { AgentControls, type AgentControlsProps, type AgentControlsViewProps } from "../../client/bots/chat/composer/AgentControls";
+import {
+  AgentControls,
+  type AgentControlsProps,
+  type AgentControlsViewProps,
+} from "../../client/bots/chat/composer/AgentControls";
 
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
+  true;
 
 const colors = {
   foregroundMuted: "#888",
@@ -75,10 +84,13 @@ function mount(overrides: Partial<AgentControlsProps> = {}) {
 }
 
 const allByLabel = (tree: ReactTestRenderer, label: string) =>
-  tree.root.findAll((node) => node.type === ("Pressable" as never) && node.props.accessibilityLabel === label);
+  tree.root.findAll(
+    (node) => node.type === ("Pressable" as never) && node.props.accessibilityLabel === label,
+  );
 const byLabel = (tree: ReactTestRenderer, label: string) => {
   const matches = allByLabel(tree, label);
-  if (matches.length !== 1) throw new Error(`expected one pill labelled ${label}, found ${matches.length}`);
+  if (matches.length !== 1)
+    throw new Error(`expected one pill labelled ${label}, found ${matches.length}`);
   return matches[0]!;
 };
 
@@ -119,7 +131,9 @@ describe("composer AgentControls", () => {
 
   it("renders a single collapsed pill when the available width is narrow even without compact", () => {
     const { tree } = mount({ availableWidth: 300 });
-    expect(allByLabel(tree, "Model, reasoning and approval mode: Claude · Balanced")).toHaveLength(1);
+    expect(allByLabel(tree, "Model, reasoning and approval mode: Claude · Balanced")).toHaveLength(
+      1,
+    );
     expect(texts(tree)).toEqual(["Claude · Balanced"]);
   });
 
@@ -134,9 +148,18 @@ describe("composer AgentControls", () => {
     const { tree } = mount({ availableWidth: 300, compact: false });
     await press(tree, "Model, reasoning and approval mode: Claude · Balanced");
     const spec = mocked.open.mock.calls[0]![0];
-    expect(spec.entries.filter((entry: { kind?: string }) => entry.kind === "separator")).toHaveLength(2);
+    expect(
+      spec.entries.filter((entry: { kind?: string }) => entry.kind === "separator"),
+    ).toHaveLength(2);
     const items = spec.entries.filter((entry: { kind?: string }) => entry.kind !== "separator");
-    expect(items.map((entry: { label: string }) => entry.label)).toEqual(["Claude", "GPT", "Balanced", "Deep", "Ask", "Auto — Not available"]);
+    expect(items.map((entry: { label: string }) => entry.label)).toEqual([
+      "Claude",
+      "GPT",
+      "Balanced",
+      "Deep",
+      "Ask",
+      "Auto — Not available",
+    ]);
   });
 
   it("renders a single model pill when there is no reasoning or approval mode", () => {
@@ -170,11 +193,22 @@ describe("composer AgentControls", () => {
     await press(tree, "Model: Claude");
     expect(mocked.open).toHaveBeenCalledOnce();
     const spec = mocked.open.mock.calls[0]![0];
-    expect(spec).toMatchObject({ anchor: { x: 10, y: 20, width: 100, height: 28 }, align: "start", width: 440, title: "Model" });
-    expect(spec.entries.filter((entry: { kind?: string }) => entry.kind === "separator")).toHaveLength(0);
+    expect(spec).toMatchObject({
+      anchor: { x: 10, y: 20, width: 100, height: 28 },
+      align: "start",
+      width: 440,
+      title: "Model",
+    });
+    expect(
+      spec.entries.filter((entry: { kind?: string }) => entry.kind === "separator"),
+    ).toHaveLength(0);
     expect(spec.entries.map((entry: { label: string }) => entry.label)).toEqual(["Claude", "GPT"]);
-    expect(spec.entries.find((entry: { label: string }) => entry.label === "Claude").selected).toBe(true);
-    expect(spec.entries.find((entry: { label: string }) => entry.label === "GPT").selected).toBe(false);
+    expect(spec.entries.find((entry: { label: string }) => entry.label === "Claude").selected).toBe(
+      true,
+    );
+    expect(spec.entries.find((entry: { label: string }) => entry.label === "GPT").selected).toBe(
+      false,
+    );
   });
 
   it("opens only the reasoning options from the wide reasoning pill", async () => {
@@ -182,9 +216,16 @@ describe("composer AgentControls", () => {
     await press(tree, "Reasoning: Balanced");
     const spec = mocked.open.mock.calls[0]![0];
     expect(spec.title).toBe("Reasoning");
-    expect(spec.entries.filter((entry: { kind?: string }) => entry.kind === "separator")).toHaveLength(0);
-    expect(spec.entries.map((entry: { label: string }) => entry.label)).toEqual(["Balanced", "Deep"]);
-    expect(spec.entries.find((entry: { label: string }) => entry.label === "Balanced").selected).toBe(true);
+    expect(
+      spec.entries.filter((entry: { kind?: string }) => entry.kind === "separator"),
+    ).toHaveLength(0);
+    expect(spec.entries.map((entry: { label: string }) => entry.label)).toEqual([
+      "Balanced",
+      "Deep",
+    ]);
+    expect(
+      spec.entries.find((entry: { label: string }) => entry.label === "Balanced").selected,
+    ).toBe(true);
   });
 
   it("forwards the chosen model option through onSelect", async () => {
@@ -201,15 +242,26 @@ describe("composer AgentControls", () => {
 
   it("collapses to one pill on compact layouts with the reasoning in the text", async () => {
     const { tree } = mount({ compact: true });
-    expect(allByLabel(tree, "Model, reasoning and approval mode: Claude · Balanced")).toHaveLength(1);
+    expect(allByLabel(tree, "Model, reasoning and approval mode: Claude · Balanced")).toHaveLength(
+      1,
+    );
     expect(allByLabel(tree, "Model: Claude")).toHaveLength(0);
     expect(texts(tree)).toEqual(["Claude · Balanced"]);
     await press(tree, "Model, reasoning and approval mode: Claude · Balanced");
     const spec = mocked.open.mock.calls[0]![0];
     expect(spec.title).toBe("Model and reasoning");
-    expect(spec.entries.filter((entry: { kind?: string }) => entry.kind === "separator")).toHaveLength(2);
+    expect(
+      spec.entries.filter((entry: { kind?: string }) => entry.kind === "separator"),
+    ).toHaveLength(2);
     const items = spec.entries.filter((entry: { kind?: string }) => entry.kind !== "separator");
-    expect(items.map((entry: { label: string }) => entry.label)).toEqual(["Claude", "GPT", "Balanced", "Deep", "Ask", "Auto — Not available"]);
+    expect(items.map((entry: { label: string }) => entry.label)).toEqual([
+      "Claude",
+      "GPT",
+      "Balanced",
+      "Deep",
+      "Ask",
+      "Auto — Not available",
+    ]);
   });
 
   it("appends a Change provider entry to the wide model menu and opens Model settings", async () => {
@@ -231,7 +283,9 @@ describe("composer AgentControls", () => {
     const { tree } = mount({ availableWidth: 300, compact: false, onOpenModelSettings });
     await press(tree, "Model, reasoning and approval mode: Claude · Balanced");
     const spec = mocked.open.mock.calls[0]![0];
-    expect(spec.entries.filter((entry: { kind?: string }) => entry.kind === "separator")).toHaveLength(3);
+    expect(
+      spec.entries.filter((entry: { kind?: string }) => entry.kind === "separator"),
+    ).toHaveLength(3);
     const items = spec.entries.filter((entry: { kind?: string }) => entry.kind !== "separator");
     expect(items[items.length - 1].label).toBe("Change provider…");
   });
@@ -246,7 +300,11 @@ describe("composer AgentControls", () => {
 
   it("still opens the menu when switching is unavailable but a settings handler is given", async () => {
     const onOpenModelSettings = vi.fn();
-    const { tree } = mount({ canSwitch: false, disabledReason: "Stop the agent first", onOpenModelSettings });
+    const { tree } = mount({
+      canSwitch: false,
+      disabledReason: "Stop the agent first",
+      onOpenModelSettings,
+    });
     const pill = byLabel(tree, "Model: Claude");
     expect(pill.props.disabled).toBe(false);
     await press(tree, "Model: Claude");

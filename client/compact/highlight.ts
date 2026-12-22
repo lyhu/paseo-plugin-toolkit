@@ -293,8 +293,22 @@ function colorsKey(colors: ThemeSyntaxColors): string {
   ].join("|");
 }
 
+/** 计算双 32-bit FNV-1a/mix 哈希，避免在缓存键中驻留大段代码原文。 */
+function hashContent(value: string): string {
+  let h1 = 0xdeadbeef ^ value.length;
+  let h2 = 0x41c6ce57 ^ value.length;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${(h2 >>> 0).toString(16)}_${(h1 >>> 0).toString(16)}`;
+}
+
 function cacheKey(code: string, language: string, colors: ThemeSyntaxColors): string {
-  return `${colorsKey(colors)}:${language}:${code}`;
+  return `${colorsKey(colors)}:${language}:${code.length}:${hashContent(code)}`;
 }
 
 function cacheTokens(key: string, tokens: HighlightToken[][], codeLength: number): void {

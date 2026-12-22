@@ -3,32 +3,84 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { McpOAuth } from "../../client/bots/library/McpOAuth";
 import type { McpOAuthStatus } from "../../shared/bots/mcp-oauth";
 
-const rpc = vi.hoisted(() => ({ status: vi.fn(), start: vi.fn(), finish: vi.fn(), cancel: vi.fn(), disconnect: vi.fn(), open: vi.fn(), copy: vi.fn() }));
+const rpc = vi.hoisted(() => ({
+  status: vi.fn(),
+  start: vi.fn(),
+  finish: vi.fn(),
+  cancel: vi.fn(),
+  disconnect: vi.fn(),
+  open: vi.fn(),
+  copy: vi.fn(),
+}));
 vi.mock("@getpaseo/plugin/client", () => ({
   useRpc: (contract: { name: string }) => rpc[contract.name.split(".").at(-1) as "status"],
   openExternalUrl: rpc.open,
-  defineTranslations: (definition: { resources: { en: unknown } }) => ({ resources: definition.resources, message: (key: string) => key }),
+  defineTranslations: (definition: { resources: { en: unknown } }) => ({
+    resources: definition.resources,
+    message: (key: string) => key,
+  }),
   useTranslation: () => ({ locale: "en", t: (key: string) => key }),
 }));
 vi.mock("@getpaseo/plugin/client/ui", () => ({
-  SettingsAction: "SettingsAction", SettingsCard: "SettingsCard", SettingsInput: "SettingsInput", SettingsRow: "SettingsRow", SettingsSection: "SettingsSection", copyText: rpc.copy,
+  SettingsAction: "SettingsAction",
+  SettingsCard: "SettingsCard",
+  SettingsInput: "SettingsInput",
+  SettingsRow: "SettingsRow",
+  SettingsSection: "SettingsSection",
+  copyText: rpc.copy,
 }));
-vi.mock("../../client/bots/native", () => ({ errorText: (error: unknown) => error instanceof Error ? error.message : String(error) }));
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+vi.mock("../../client/bots/native", () => ({
+  errorText: (error: unknown) => (error instanceof Error ? error.message : String(error)),
+}));
+(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
+  true;
 
-const disconnected: McpOAuthStatus = { connected: false, clientId: null, hasClientSecret: false, error: null, redirectUrl: "http://127.0.0.1:1234/callback", login: null };
-const pending: McpOAuthStatus = { ...disconnected, clientId: "registered-client", login: { url: "https://example.com/authorize?state=random", expiresAt: "2027-01-01T12:00:00.000Z" } };
+const disconnected: McpOAuthStatus = {
+  connected: false,
+  clientId: null,
+  hasClientSecret: false,
+  error: null,
+  redirectUrl: "http://127.0.0.1:1234/callback",
+  login: null,
+};
+const pending: McpOAuthStatus = {
+  ...disconnected,
+  clientId: "registered-client",
+  login: {
+    url: "https://example.com/authorize?state=random",
+    expiresAt: "2027-01-01T12:00:00.000Z",
+  },
+};
 const connected: McpOAuthStatus = { ...pending, connected: true, login: null };
 let root: ReactTestRenderer | undefined;
 const field = (label: string) => root!.root.findByProps({ label });
-async function press(label: string) { await act(async () => { field(label).props.onPress(); }); }
-async function enter(label: string, value: string) { await act(async () => { field(label).props.onChangeText(value); }); }
+async function press(label: string) {
+  await act(async () => {
+    field(label).props.onPress();
+  });
+}
+async function enter(label: string, value: string) {
+  await act(async () => {
+    field(label).props.onChangeText(value);
+  });
+}
 async function mount(serverId = "server-1") {
-  const onConnected = vi.fn(), onDisconnected = vi.fn();
-  await act(async () => { root = create(<McpOAuth serverId={serverId} onConnected={onConnected} onDisconnected={onDisconnected} />); });
+  const onConnected = vi.fn(),
+    onDisconnected = vi.fn();
+  await act(async () => {
+    root = create(
+      <McpOAuth serverId={serverId} onConnected={onConnected} onDisconnected={onDisconnected} />,
+    );
+  });
   return { onConnected, onDisconnected };
 }
-function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>((done) => { resolve = done; }); return { promise, resolve }; }
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -39,7 +91,11 @@ beforeEach(() => {
   rpc.disconnect.mockResolvedValue(disconnected);
   rpc.finish.mockResolvedValue(connected);
 });
-afterEach(async () => { if (root) await act(async () => root!.unmount()); root = undefined; vi.useRealTimers(); });
+afterEach(async () => {
+  if (root) await act(async () => root!.unmount());
+  root = undefined;
+  vi.useRealTimers();
+});
 
 describe("MCP OAuth settings", () => {
   it("submits manual credentials once, clears the secret, and opens the browser", async () => {
@@ -50,11 +106,20 @@ describe("MCP OAuth settings", () => {
     await enter("Client ID", " client-1 ");
     await enter("Client secret", "private-secret");
     const connect = field("Connect account").props.onPress;
-    await act(async () => { connect(); connect(); });
+    await act(async () => {
+      connect();
+      connect();
+    });
     expect(rpc.start).toHaveBeenCalledOnce();
-    expect(rpc.start).toHaveBeenCalledWith({ serverId: "server-1", clientId: "client-1", clientSecret: "private-secret" });
+    expect(rpc.start).toHaveBeenCalledWith({
+      serverId: "server-1",
+      clientId: "client-1",
+      clientSecret: "private-secret",
+    });
     expect(field("Client secret").props.initialValue).toBe("");
-    await act(async () => { waiting.resolve(pending); });
+    await act(async () => {
+      waiting.resolve(pending);
+    });
     expect(rpc.open).toHaveBeenCalledWith(pending.login!.url);
     expect(callbacks.onDisconnected).toHaveBeenCalledOnce();
     await press("Cancel sign-in");
@@ -76,25 +141,37 @@ describe("MCP OAuth settings", () => {
 
   it("polls only a pending sign-in and reports completion once", async () => {
     const callbacks = await mount();
-    await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8000);
+    });
     expect(rpc.status).toHaveBeenCalledOnce();
     await press("Connect account");
     rpc.status.mockResolvedValue(connected);
-    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
     expect(callbacks.onConnected).toHaveBeenCalledExactlyOnceWith(true);
     expect(field("Account").props.hint).toBe("Connected");
-    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10000);
+    });
     expect(rpc.status).toHaveBeenCalledTimes(2);
   });
 
   it("continues polling after repeated network errors while sign-in is pending", async () => {
-    rpc.status.mockResolvedValueOnce(pending).mockRejectedValue(new Error("Host temporarily unavailable"));
+    rpc.status
+      .mockResolvedValueOnce(pending)
+      .mockRejectedValue(new Error("Host temporarily unavailable"));
     await mount();
-    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
     expect(rpc.status).toHaveBeenCalledTimes(3);
     expect(field("Sign-in problem").props.error).toBe("Host temporarily unavailable");
     rpc.status.mockResolvedValue(connected);
-    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
     expect(field("Account").props.hint).toBe("Connected");
     expect(root!.root.findAllByProps({ label: "Sign-in problem" })).toHaveLength(0);
   });
@@ -106,7 +183,9 @@ describe("MCP OAuth settings", () => {
     await press("Signing in from another device?");
     await enter("Callback URL", `${disconnected.redirectUrl}?code=test&state=wrong`);
     await press("Finish sign-in");
-    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
     expect(field("Sign-in problem").props.error).toBe("The callback does not match this sign-in.");
     expect(field("Account").props.hint).toBe("Waiting for browser approval");
     await enter("Callback URL", `${disconnected.redirectUrl}?code=test&state=correct`);
@@ -132,9 +211,13 @@ describe("MCP OAuth settings", () => {
     const read = deferred<McpOAuthStatus>();
     rpc.status.mockResolvedValueOnce(pending).mockReturnValueOnce(read.promise);
     await mount();
-    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
     await press("Cancel sign-in");
-    await act(async () => { read.resolve(pending); });
+    await act(async () => {
+      read.resolve(pending);
+    });
     expect(root!.root.findAllByProps({ label: "Cancel sign-in" })).toHaveLength(0);
     expect(field("Account").props.hint).toBe("Not connected");
   });
@@ -144,9 +227,13 @@ describe("MCP OAuth settings", () => {
     rpc.start.mockReturnValueOnce(waiting.promise);
     const callbacks = await mount();
     await press("Connect account");
-    await act(async () => { root!.unmount(); });
+    await act(async () => {
+      root!.unmount();
+    });
     root = undefined;
-    await act(async () => { waiting.resolve(connected); });
+    await act(async () => {
+      waiting.resolve(connected);
+    });
     expect(rpc.open).not.toHaveBeenCalled();
     expect(callbacks.onConnected).not.toHaveBeenCalled();
     expect(callbacks.onDisconnected).not.toHaveBeenCalled();
@@ -156,8 +243,12 @@ describe("MCP OAuth settings", () => {
     const old = deferred<McpOAuthStatus>();
     rpc.status.mockReturnValueOnce(old.promise).mockResolvedValueOnce(disconnected);
     const callbacks = await mount();
-    await act(async () => { root!.update(<McpOAuth serverId="server-2" {...callbacks} />); });
-    await act(async () => { old.resolve(connected); });
+    await act(async () => {
+      root!.update(<McpOAuth serverId="server-2" {...callbacks} />);
+    });
+    await act(async () => {
+      old.resolve(connected);
+    });
     expect(rpc.status.mock.calls).toEqual([[{ serverId: "server-1" }], [{ serverId: "server-2" }]]);
     expect(field("Account").props.hint).toBe("Not connected");
     expect(callbacks.onConnected).not.toHaveBeenCalled();
@@ -171,7 +262,9 @@ describe("MCP OAuth settings", () => {
     expect(field("Continue sign-in").props.disabled).toBe(false);
     await press("Cancel sign-in");
     rpc.status.mockResolvedValue(connected);
-    await act(async () => { root!.unmount(); });
+    await act(async () => {
+      root!.unmount();
+    });
     root = undefined;
     const callbacks = await mount();
     await press("Disconnect account");

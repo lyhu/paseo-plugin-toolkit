@@ -21,7 +21,11 @@ function proposal(patch: Partial<Proposal> = {}): Proposal {
     status: "pending",
     createdAt: "2026-09-27T00:00:00.000Z",
     resolvedAt: null,
-    data: { name: "weekly-report", description: "Weekly report", text: "---\nname: weekly-report\n---\n" },
+    data: {
+      name: "weekly-report",
+      description: "Weekly report",
+      text: "---\nname: weekly-report\n---\n",
+    },
     ...patch,
   });
 }
@@ -100,7 +104,10 @@ describe("task and gate items", () => {
     const items = pendingItems({
       ...emptySources,
       tasks: [
-        task({ taskId: "t-failed000001", requester: { kind: "bot", botId: "bot-1", agentId: "chat-requester" } }),
+        task({
+          taskId: "t-failed000001",
+          requester: { kind: "bot", botId: "bot-1", agentId: "chat-requester" },
+        }),
         task({
           taskId: "t-gated0000001",
           status: "waiting-gate",
@@ -108,8 +115,13 @@ describe("task and gate items", () => {
         }),
       ],
     });
-    expect(items.map((item) => `${item.kind}:${item.requestId}`)).toEqual(["gate:g-aaaaaaaaaaaa", "task:t-failed000001"]);
-    expect(items.find((item) => item.kind === "task" && item.requestId === "t-failed000001")).toMatchObject({
+    expect(items.map((item) => `${item.kind}:${item.requestId}`)).toEqual([
+      "gate:g-aaaaaaaaaaaa",
+      "task:t-failed000001",
+    ]);
+    expect(
+      items.find((item) => item.kind === "task" && item.requestId === "t-failed000001"),
+    ).toMatchObject({
       botId: "bot-1",
       agentId: "chat-requester",
       title: "Fix the build",
@@ -141,7 +153,9 @@ describe("task and gate items", () => {
   it("falls back to the last worker attempt when the requester is not a bot", () => {
     const [item] = pendingItems({
       ...emptySources,
-      tasks: [task({ taskId: "t-failed000001", attempts: [attempt("d-aaaaaaaaaaaa", "chat-worker")] })],
+      tasks: [
+        task({ taskId: "t-failed000001", attempts: [attempt("d-aaaaaaaaaaaa", "chat-worker")] }),
+      ],
     });
     expect(item).toMatchObject({ kind: "task", botId: "bot-1", agentId: "chat-worker" });
   });
@@ -181,13 +195,22 @@ describe("task and gate items", () => {
         ...emptySources,
         proposals: [proposal({ botId: "bot-1" }), proposal({ id: "p-bbbbbbbbbb", botId: "bot-2" })],
         tasks: [
-          task({ taskId: "t-one000000001", requester: { kind: "bot", botId: "bot-1", agentId: "chat-1" } }),
-          task({ taskId: "t-two000000001", requester: { kind: "bot", botId: "bot-2", agentId: "chat-2" } }),
+          task({
+            taskId: "t-one000000001",
+            requester: { kind: "bot", botId: "bot-1", agentId: "chat-1" },
+          }),
+          task({
+            taskId: "t-two000000001",
+            requester: { kind: "bot", botId: "bot-2", agentId: "chat-2" },
+          }),
         ],
       },
       { botId: "bot-2" },
     );
-    expect(items.map((item) => `${item.kind}:${item.requestId}`)).toEqual(["task:t-two000000001", "proposal:p-bbbbbbbbbb"]);
+    expect(items.map((item) => `${item.kind}:${item.requestId}`)).toEqual([
+      "task:t-two000000001",
+      "proposal:p-bbbbbbbbbb",
+    ]);
   });
 });
 
@@ -198,23 +221,61 @@ describe("pending items", () => {
 
   it("normalizes permissions, proposals and interactions with fallback titles", () => {
     const items = pendingItems({
-      permissions: [permission(), permission({ requestId: "perm-2", title: null, name: "Bash", description: "Run a command" })],
-      proposals: [proposal(), proposal({ id: "p-bbbbbbbbbb", kind: "routine", data: { name: "Daily report", prompt: "Report", schedule: { kind: "interval", minutes: 15 }, resultsChatId: null }, createdAt: "2026-09-27T01:00:00.000Z" })],
+      permissions: [
+        permission(),
+        permission({
+          requestId: "perm-2",
+          title: null,
+          name: "Bash",
+          description: "Run a command",
+        }),
+      ],
+      proposals: [
+        proposal(),
+        proposal({
+          id: "p-bbbbbbbbbb",
+          kind: "routine",
+          data: {
+            name: "Daily report",
+            prompt: "Report",
+            schedule: { kind: "interval", minutes: 15 },
+            resultsChatId: null,
+          },
+          createdAt: "2026-09-27T01:00:00.000Z",
+        }),
+      ],
       interactions: [interaction()],
     });
     expect(items).toHaveLength(5);
-    expect(items.find((item) => item.requestId === "perm-1")).toMatchObject({ kind: "permission", title: "Run the tests", createdAt: null });
+    expect(items.find((item) => item.requestId === "perm-1")).toMatchObject({
+      kind: "permission",
+      title: "Run the tests",
+      createdAt: null,
+    });
     expect(items.find((item) => item.requestId === "perm-2")?.title).toBe("Bash");
-    expect(items.find((item) => item.kind === "proposal" && item.requestId === "p-aaaaaaaaaa")?.title).toBe("weekly-report");
-    expect(items.find((item) => item.kind === "proposal" && item.requestId === "p-bbbbbbbbbb")?.title).toBe("Daily report");
-    expect(items.find((item) => item.kind === "interaction")).toMatchObject({ requestId: "i-123456789012345678901234", title: "Reply to Ada" });
+    expect(
+      items.find((item) => item.kind === "proposal" && item.requestId === "p-aaaaaaaaaa")?.title,
+    ).toBe("weekly-report");
+    expect(
+      items.find((item) => item.kind === "proposal" && item.requestId === "p-bbbbbbbbbb")?.title,
+    ).toBe("Daily report");
+    expect(items.find((item) => item.kind === "interaction")).toMatchObject({
+      requestId: "i-123456789012345678901234",
+      title: "Reply to Ada",
+    });
   });
 
   it("filters settled records and missing descriptions without inventing content", () => {
     const items = pendingItems({
       permissions: [permission({ title: null, name: null, description: null })],
-      proposals: [proposal({ status: "accepted" }), proposal({ id: "p-bbbbbbbbbb", status: "dismissed" })],
-      interactions: [interaction({ status: "answered" }), interaction({ id: "i-aaaaaaaaaaaaaaaaaaaaaaaa", status: "dismissed" })],
+      proposals: [
+        proposal({ status: "accepted" }),
+        proposal({ id: "p-bbbbbbbbbb", status: "dismissed" }),
+      ],
+      interactions: [
+        interaction({ status: "answered" }),
+        interaction({ id: "i-aaaaaaaaaaaaaaaaaaaaaaaa", status: "dismissed" }),
+      ],
     });
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ kind: "permission", title: "Permission request" });
@@ -222,11 +283,20 @@ describe("pending items", () => {
 
   it("deduplicates by kind and request id but keeps each pending permission of a chat", () => {
     const items = pendingItems({
-      permissions: [permission(), permission({ title: "Duplicate" }), permission({ requestId: "perm-2", title: "Second permission" })],
+      permissions: [
+        permission(),
+        permission({ title: "Duplicate" }),
+        permission({ requestId: "perm-2", title: "Second permission" }),
+      ],
       proposals: [proposal(), proposal()],
       interactions: [interaction(), interaction()],
     });
-    expect(items.map((item) => item.requestId)).toEqual(["p-aaaaaaaaaa", "i-123456789012345678901234", "perm-1", "perm-2"]);
+    expect(items.map((item) => item.requestId)).toEqual([
+      "p-aaaaaaaaaa",
+      "i-123456789012345678901234",
+      "perm-1",
+      "perm-2",
+    ]);
   });
 
   it("keeps the same request id from different chats as separate rows", () => {

@@ -89,3 +89,11 @@ it("keeps tool ownership across lifecycle updates and clears stale history after
   history.clear();
   expect(history.resolve("agent_tool_tool1", null)).toBeUndefined();
 });
+
+it("ignores non-finite timestamps so oldestTime is not poisoned by NaN", () => {
+  const history = new PromptHistory();
+  const earlier = Date.parse(time) - 5000;
+  history.add({ type: "user_message", text: "valid", messageId: "u1" }, time, 2);
+  history.add({ type: "assistant_message", text: "bad ts", messageId: "a-bad" }, "not-a-date", 3);
+  expect(history.resolve(`assistant_${earlier}_hash_0`, null)).toBeUndefined();
+});

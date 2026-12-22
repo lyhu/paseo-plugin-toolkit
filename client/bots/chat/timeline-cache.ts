@@ -34,7 +34,10 @@ function keyOf(hostKey: string, agentId: string): string {
 }
 
 /** The last good snapshot for this chat, if it is still cached; touching it keeps it warm. */
-export function recallTimeline<E, C extends TimelineCursor>(hostKey: string, agentId: string): CachedTimeline<E, C> | null {
+export function recallTimeline<E, C extends TimelineCursor>(
+  hostKey: string,
+  agentId: string,
+): CachedTimeline<E, C> | null {
   const key = keyOf(hostKey, agentId);
   const hit = chats.get(key);
   if (!hit) return null;
@@ -48,13 +51,21 @@ export function recallTimeline<E, C extends TimelineCursor>(hostKey: string, age
  * and the start cursor moves with them so loading older history cannot skip
  * the trimmed gap.
  */
-export function rememberTimeline<E, C extends TimelineCursor>(hostKey: string, agentId: string, snapshot: Omit<CachedTimeline<E, C>, "savedAt">): void {
+export function rememberTimeline<E, C extends TimelineCursor>(
+  hostKey: string,
+  agentId: string,
+  snapshot: Omit<CachedTimeline<E, C>, "savedAt">,
+): void {
   const key = keyOf(hostKey, agentId);
-  const entries = snapshot.entries.length > MAX_ENTRIES ? snapshot.entries.slice(-MAX_ENTRIES) : snapshot.entries;
+  const entries =
+    snapshot.entries.length > MAX_ENTRIES ? snapshot.entries.slice(-MAX_ENTRIES) : snapshot.entries;
   const first = entries[0] as (E & { seqStart?: number }) | undefined;
-  const startCursor = entries.length === snapshot.entries.length || !snapshot.startCursor || first?.seqStart === undefined
-    ? snapshot.startCursor
-    : { ...snapshot.startCursor, seq: first.seqStart };
+  const startCursor =
+    entries.length === snapshot.entries.length ||
+    !snapshot.startCursor ||
+    first?.seqStart === undefined
+      ? snapshot.startCursor
+      : { ...snapshot.startCursor, seq: first.seqStart };
   chats.delete(key);
   chats.set(key, {
     entries: [...entries],
@@ -79,13 +90,13 @@ export function dropTimeline(hostKey: string, agentId: string): void {
 /** Drops every chat of a host, for a host that went away. */
 export function dropHostTimelines(hostKey: string): void {
   const prefix = `${hostKey}\u0000`;
-  for (const key of [...chats.keys()]) if (key.startsWith(prefix)) chats.delete(key);
+  for (const key of chats.keys()) if (key.startsWith(prefix)) chats.delete(key);
 }
 
 /** Drops a chat on every host; a removal carries no host. */
 export function dropAgentTimelines(agentId: string): void {
   const suffix = `\u0000${agentId}`;
-  for (const key of [...chats.keys()]) if (key.endsWith(suffix)) chats.delete(key);
+  for (const key of chats.keys()) if (key.endsWith(suffix)) chats.delete(key);
 }
 
 /** Test and diagnostics hooks. */

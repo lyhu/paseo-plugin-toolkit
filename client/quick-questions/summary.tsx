@@ -16,7 +16,7 @@ import {
   type Question,
   type Workspace,
 } from "../../shared/quick-questions/contracts";
-import { Button, Card, Field, Label, Row, useColors } from "./ui";
+import { Button, Card, Field, Label, Row, useColors } from "../ui/primitives";
 
 interface SummaryProps extends PluginWorkspacePanelProps {
   onAdd(questions: Question[]): void;

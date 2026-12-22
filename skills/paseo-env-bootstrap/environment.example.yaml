@@ -3,7 +3,7 @@
 apiVersion: fleet/v1
 manifestRevision: example-01
 externalDependencies:
-  - {key: payments-api, catalogRef: example-payments-sandbox-and-prod}
+  - { key: payments-api, catalogRef: example-payments-sandbox-and-prod }
 projects:
   - projectKey: checkout
     owner: payments-oncall
@@ -18,7 +18,7 @@ projects:
             endpointRef: paseo-checkout-dev
             rootPath: /srv/dev/checkout
             workspaces:
-              - {key: source, title: checkout-dev, isolation: local}
+              - { key: source, title: checkout-dev, isolation: local }
             schedules: []
       - environment: test
         purpose: 沙箱集成与候选制品验收
@@ -28,7 +28,7 @@ projects:
             endpointRef: paseo-checkout-test
             rootPath: /srv/test/checkout
             workspaces:
-              - {key: validation, title: checkout-test, isolation: local}
+              - { key: validation, title: checkout-test, isolation: local }
             schedules: []
       - environment: prod
         purpose: 观察发布健康并引用受控发布流水线
@@ -42,11 +42,11 @@ projects:
             endpointRef: paseo-checkout-prod
             rootPath: /srv/ops/checkout
             workspaces:
-              - {key: ops, title: checkout-ops, isolation: local}
+              - { key: ops, title: checkout-ops, isolation: local }
             schedules:
               - key: checkout-prod-daily-review
                 scheduler: paseo
-                cron: '0 9 * * *'
+                cron: "0 9 * * *"
                 timezone: Asia/Shanghai
                 provider: codex
                 cwd: /srv/ops/checkout

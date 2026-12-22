@@ -22,14 +22,23 @@ export interface ChatState extends TimelineWindow {
  * `hostKey` scopes the warm snapshot: returning to the same chat on the same
  * host shows its last window immediately, while another host's chat never can.
  */
-export function useChat(api: PaseoApi | null, agentId: string | null, restoreCards = true, hostKey = "local"): ChatState {
+export function useChat(
+  api: PaseoApi | null,
+  agentId: string | null,
+  restoreCards = true,
+  hostKey = "local",
+): ChatState {
   const restore = useRpc(interactionRestoreRpc);
   const restoreRef = useRef(restore);
   restoreRef.current = restore;
   const [state, setState] = useState<ChatState>(EMPTY_STATE);
   const timeline = useRef<ChatTimeline | null>(null);
-  const loadOlder = useCallback(() => { timeline.current?.loadOlder(); }, []);
-  const retry = useCallback(() => { timeline.current?.retry(); }, []);
+  const loadOlder = useCallback(() => {
+    timeline.current?.loadOlder();
+  }, []);
+  const retry = useCallback(() => {
+    timeline.current?.retry();
+  }, []);
 
   useEffect(() => {
     if (!api || !agentId) {

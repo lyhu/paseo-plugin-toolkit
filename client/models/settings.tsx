@@ -10,7 +10,7 @@ import {
   type ModelState,
   type ModelScope,
 } from "../../shared/models/contracts";
-import { Button, Label, Row } from "../quick-questions/ui";
+import { Button, Label, Row } from "../ui/primitives";
 import { ModelConnectionForm, type ModelDraft } from "./form";
 export function ModelConfiguration({
   hostId,

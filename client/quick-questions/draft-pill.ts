@@ -5,9 +5,8 @@ import {
   readWorkspace,
   type Question,
 } from "../../shared/quick-questions/contracts";
-import type { Document, Element, Window } from "../chat-view/dom";
-import { subscribeLocale } from "../chat-view/locale";
-import { tr } from "../i18n";
+import type { Document, Element, MutationObserverApi, Window } from "../chat-view/dom";
+import { subscribeLocale, tr } from "../i18n";
 import {
   findDraftComposerInput,
   getDraftComposerAccess,
@@ -16,6 +15,7 @@ import {
 
 declare const document: Document;
 declare const window: Window;
+declare const MutationObserver: (new (callback: () => void) => MutationObserverApi) | undefined;
 declare const navigator: {
   clipboard?: { writeText(text: string): Promise<void> };
 };
@@ -23,7 +23,9 @@ declare const navigator: {
 const IMPORT_PILL = '[data-testid="composer-import-agent-pill"]';
 const DECK_PREFIX = "workspace-deck-entry-";
 const DECK_ENTRY = `[data-testid^="${DECK_PREFIX}"]`;
-const POLL_INTERVAL_MS = 250;
+const FALLBACK_POLL_INTERVAL_MS = 1000;
+const SYNC_DEBOUNCE_MS = 100;
+const MAX_OWNERSHIP_CACHE = 64;
 const CLAIM_RETRY_MS = 3000;
 const POPOVER_WIDTH = 340;
 const POPOVER_GAP = 8;
@@ -70,6 +72,9 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
   let enabled = false;
   let stopped = false;
   let timer: ReturnType<typeof setInterval> | undefined;
+  let syncTimer: ReturnType<typeof setTimeout> | undefined;
+  let observer: MutationObserverApi | null = null;
+  let detachSyncListeners: (() => void) | null = null;
   let button: Element | null = null;
   let label: Element | null = null;
   let anchor: Element | null = null;
@@ -151,6 +156,10 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
       .then((result) => {
         if (stopped || !enabled || workspaceId !== target || token !== claimToken) return;
         ownershipByWorkspace.set(target, result.claimed);
+        if (ownershipByWorkspace.size > MAX_OWNERSHIP_CACHE) {
+          const oldest = ownershipByWorkspace.keys().next().value;
+          if (oldest !== undefined) ownershipByWorkspace.delete(oldest);
+        }
         ownership = result.claimed ? "owned" : "foreign";
         if (result.claimed) sync();
         else removeButton();
@@ -756,16 +765,45 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
       : "#ffffff";
   }
 
+  function scheduleSync() {
+    if (stopped || !enabled || !isWeb() || syncTimer !== undefined) return;
+    syncTimer = setTimeout(() => {
+      syncTimer = undefined;
+      sync();
+    }, SYNC_DEBOUNCE_MS);
+  }
+
   function start() {
-    if (timer !== undefined || stopped || !isWeb()) return;
+    if (stopped || !isWeb()) return;
     if (typeof document !== "undefined" && document.hidden) return;
-    timer = setInterval(sync, POLL_INTERVAL_MS);
-    sync();
+    if (!observer && !timer) {
+      if (typeof MutationObserver === "function" && document.body) {
+        observer = new MutationObserver(scheduleSync);
+        observer.observe(document.body, { childList: true, subtree: true });
+        if (window.addEventListener && window.removeEventListener) {
+          window.addEventListener("resize", scheduleSync);
+          window.addEventListener("popstate", scheduleSync);
+          detachSyncListeners = () => {
+            window.removeEventListener("resize", scheduleSync);
+            window.removeEventListener("popstate", scheduleSync);
+          };
+        }
+      } else {
+        timer = setInterval(sync, FALLBACK_POLL_INTERVAL_MS);
+      }
+      sync();
+    }
   }
 
   function stop() {
     if (timer !== undefined) clearInterval(timer);
     timer = undefined;
+    if (syncTimer !== undefined) clearTimeout(syncTimer);
+    syncTimer = undefined;
+    observer?.disconnect();
+    observer = null;
+    detachSyncListeners?.();
+    detachSyncListeners = null;
   }
 
   const onVisibilityChange = () => {
@@ -793,6 +831,7 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
       enabled = false;
       stop();
       detach();
+      ownershipByWorkspace.clear();
       unsubscribeLocale();
       if (isWeb() && typeof document !== "undefined" && document.removeEventListener) {
         document.removeEventListener("visibilitychange", onVisibilityChange);

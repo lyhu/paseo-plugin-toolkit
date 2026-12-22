@@ -1,5 +1,10 @@
 import { BOT_LABEL, isBotLocal, type Bot } from "../../shared/bots/bot";
-import { pendingItems, type PendingCoverage, type PendingItem, type PendingPermissionInput } from "../../shared/bots/pending";
+import {
+  pendingItems,
+  type PendingCoverage,
+  type PendingItem,
+  type PendingPermissionInput,
+} from "../../shared/bots/pending";
 import type { Task } from "../../shared/bots/tasks";
 import type { BotsHost } from "./host";
 import { interactions } from "./interactions";
@@ -38,7 +43,11 @@ async function listPermissions(host: BotsHost, bots: readonly Bot[]): Promise<Pe
       const cursors = new Set<string>();
       for (;;) {
         const page: AgentListPage = await paseo.agents.list({
-          filter: { labels: { [BOT_LABEL]: bot.id }, includeBackground: true, includeArchived: false },
+          filter: {
+            labels: { [BOT_LABEL]: bot.id },
+            includeBackground: true,
+            includeArchived: false,
+          },
           page: { limit: PAGE, ...(cursor ? { cursor } : {}) },
         });
         for (const { agent } of page.entries) {
@@ -56,7 +65,8 @@ async function listPermissions(host: BotsHost, bots: readonly Bot[]): Promise<Pe
         if (!page.pageInfo?.hasMore) break;
         const next = page.pageInfo.nextCursor;
         if (!next) break;
-        if (cursors.has(next)) throw new Error("The chat list did not advance while reading pending permissions.");
+        if (cursors.has(next))
+          throw new Error("The chat list did not advance while reading pending permissions.");
         cursors.add(next);
         cursor = next;
       }

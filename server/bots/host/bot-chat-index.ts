@@ -29,7 +29,12 @@ export class BotChatIndex {
     if (this.chatBots.size > 500) this.chatBots.clear();
     this.chatBots.set(agentId, botId);
     return botId
-      ? { botId, title: chat.title, routineId: chat.labels[ROUTINE_LABEL] ?? null, labels: chat.labels }
+      ? {
+          botId,
+          title: chat.title,
+          routineId: chat.labels[ROUTINE_LABEL] ?? null,
+          labels: chat.labels,
+        }
       : null;
   }
 

@@ -73,18 +73,33 @@ export function SurfaceLayout({
   onCloseLibrary,
 }: SurfaceLayoutProps) {
   if (hideList && routed) {
-    return <View ref={paneRef} style={{flex:1}}>{libraryScreen ?? settingsPanel ?? pane}</View>;
+    return (
+      <View ref={paneRef} style={{ flex: 1 }}>
+        {libraryScreen ?? settingsPanel ?? pane}
+      </View>
+    );
   }
   if (routed) {
     return (
       <View ref={paneRef} collapsable={false} style={{ flex: 1 }}>
-        {screen !== "bots" ? <MobileNavigation colors={colors} screen={screen} params={params} openScreen={openScreen!} /> : null}
-        {libraryScreen ?? settingsPanel ?? (paneActive ? pane : (
-          <>
-            {tabSwitcher}
-            {sidebar}
-          </>
-        ))}
+        {screen !== "bots" ? (
+          <MobileNavigation
+            colors={colors}
+            screen={screen}
+            params={params}
+            openScreen={openScreen!}
+          />
+        ) : null}
+        {libraryScreen ??
+          settingsPanel ??
+          (paneActive ? (
+            pane
+          ) : (
+            <>
+              {tabSwitcher}
+              {sidebar}
+            </>
+          ))}
       </View>
     );
   }
@@ -110,15 +125,44 @@ export function SurfaceLayout({
     <>
       {!hideList && tabRow}
       <View style={{ flex: 1, flexDirection: "row" }}>
-        {!hideList && <View style={{ width: columns.list, borderRightWidth: 1, borderRightColor: colors.border, backgroundColor: nativeTokens(colors).surfaceSidebar }}>
-          {sidebar}
-          <ResizeHandle side="right" width={columns.list} onResize={onResizeList} onCommit={onCommitList} />
-        </View>}
-        <View ref={paneRef} collapsable={false} style={{ flex: 1, minWidth: 0 }}>{pane}</View>
+        {!hideList && (
+          <View
+            style={{
+              width: columns.list,
+              borderRightWidth: 1,
+              borderRightColor: colors.border,
+              backgroundColor: nativeTokens(colors).surfaceSidebar,
+            }}
+          >
+            {sidebar}
+            <ResizeHandle
+              side="right"
+              width={columns.list}
+              onResize={onResizeList}
+              onCommit={onCommitList}
+            />
+          </View>
+        )}
+        <View ref={paneRef} collapsable={false} style={{ flex: 1, minWidth: 0 }}>
+          {pane}
+        </View>
         {columns.panel !== null && settingsPanel ? (
-          <View style={{ width: columns.panel, flexShrink: 0, borderLeftWidth: 1, borderLeftColor: colors.border, backgroundColor: colors.surface0 }}>
+          <View
+            style={{
+              width: columns.panel,
+              flexShrink: 0,
+              borderLeftWidth: 1,
+              borderLeftColor: colors.border,
+              backgroundColor: colors.surface0,
+            }}
+          >
             {settingsPanel}
-            <ResizeHandle side="left" width={columns.panel} onResize={onResizePanel} onCommit={onCommitPanel} />
+            <ResizeHandle
+              side="left"
+              width={columns.panel}
+              onResize={onResizePanel}
+              onCommit={onCommitPanel}
+            />
           </View>
         ) : null}
       </View>
@@ -127,7 +171,12 @@ export function SurfaceLayout({
 }
 
 /** Always available, including when a phone restores a detail page with no Back history. */
-function MobileNavigation({ colors, screen, params, openScreen }: {
+function MobileNavigation({
+  colors,
+  screen,
+  params,
+  openScreen,
+}: {
   colors: Colors;
   screen: BotScreen;
   params: PluginScreenProps["params"];
@@ -141,14 +190,31 @@ function MobileNavigation({ colors, screen, params, openScreen }: {
       accessibilityRole="button"
       accessibilityLabel={tr("Back to {{label}}", { label: translate(locale, label) })}
       onPress={() => openScreen(target)}
-      style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 8, backgroundColor: pressed ? colors.surface1 : "transparent" })}
+      style={({ pressed }) => ({
+        minHeight: 44,
+        paddingHorizontal: 12,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        borderRadius: 8,
+        backgroundColor: pressed ? colors.surface1 : "transparent",
+      })}
     >
       <Icon name="ChevronLeft" size={16} color={colors.foregroundMuted} />
-      <Text style={{ color: colors.foregroundMuted, fontSize: ui(14) }}>{translate(locale, label)}</Text>
+      <Text style={{ color: colors.foregroundMuted, fontSize: ui(14) }}>
+        {translate(locale, label)}
+      </Text>
     </Pressable>
   );
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 4, backgroundColor: colors.surface0 }}>
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        paddingHorizontal: 4,
+        backgroundColor: colors.surface0,
+      }}
+    >
       {link("Bots", { screenId: "bots" })}
       {parent && parent.target.screenId !== "bots" ? link(parent.label, parent.target) : null}
     </View>

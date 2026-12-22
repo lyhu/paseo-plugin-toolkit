@@ -10,6 +10,14 @@
 
 ## [未发布]
 
+### 安全
+
+- 机器人技能导入与 MCP HTTP/SSE 探测增加 SSRF 防护：校验公网/合法目标地址并禁止自动重定向（`redirect: "error"`），技能直链仅允许 HTTPS。
+- 机器人 `composio.json` 凭据与 HMAC 密钥写入统一改为安全原子写（`0o700` 目录、`0o600` 临时文件先设权再重命名、`O_NOFOLLOW`），损坏时保留原文件而不再静默覆写密钥。
+- 修复 `Fleet CLI` 执行 `runAgent` 时缺少 `--` 分隔符导致的选项注入风险并限制子进程输出缓冲上限。
+- 修复知行工作台工具服务的 Bearer 鉴权解析，严格要求 `Bearer ` 前缀；机器人每日日志删除补齐目录符号链接检查，会话标题失败日志脱敏兼容 JSON 键值。
+- 服务端共用 AI 模型请求禁用自动重定向并校验基础 URL，防止凭据意外外泄。
+
 ### 新增
 
 - Toolkit 设置的「系统」页新增按 Host 保存的机器人开关，默认开启，关闭后停用机器人入口和后台服务。
@@ -22,6 +30,10 @@
 
 ### 变更
 
+- 全局插件设置、语言切换与功能启停控制器提升至共享顶层模块（`shared/settings/plugin`、`shared/i18n`、`client/i18n`、`client/runtime/feature-controller`），机器人界面与时间线卡片统一响应「Toolkit 设置 → 语言」切换，Tooltip 提升至全局安装（关闭机器人后项目侧栏 Tooltip 仍可用）。
+- 统一共享存储底座（`createKeyedJsonStore` 与安全原子写）与服务端 Timeline 倒序遍历；`client/web.ts` 按职责拆解为共享 DOM、Composer 桥接、路由监听与旧版侧栏渲染模块，共享基础 UI 原语提升至 `client/ui/primitives.tsx`；会话永久删除逻辑独立为 `server/session-delete/` 并抽离可注入 CLI 适配器。
+- 紧凑活动状态机合并深化为按 Agent 隔离的不可变 `TurnActivityStore`，并拆分共享样式与展示原语；工作台状态按配置 Host 共享单一存储，停止无前端消费的后台搜索状态定时轮询。
+
 - 统一「机器人」和「全部项目」的标题、数量徽标、操作按钮和搜索框样式，切换时保持位置对齐。
 
 - 机器人与 Toolkit 共用 Paseo SDK 0.22.1，最低宿主版本调整为 0.22.1，MCP SDK 升至 1.32.2 以支持 OAuth。
@@ -30,11 +42,21 @@
 
 ### 修复
 
+- 修复机器人转发网关（Relay）响应全量缓冲 OOM、卸载未断开活跃连接、启动失败锁死与超限请求流未销毁问题；修复远端监听器与活动观察器卸载后定时器泄漏及多实例字号漏刷新。
+- 修复跨 Host 会话操作误发配置 Host、切换配置 Host 后修订号锁死与缓存串写、从项目菜单新建分组允许空分组名、工作区微变重置全部实时订阅、以及多项并发双击与卸载清理缺陷。
+- 对齐 ADR-0001：移除项目时同步取消该项目下工作区的置顶，「已隐藏的项目」支持清除失效记录，离线工作区行允许打开菜单。
+- 修复紧凑活动多 Agent 串扰、流式推理重复入组、`markTurnFinished` 原地修改破坏订阅更新、图片容器内存泄漏与大日志 JSON 解析性能问题。
+- 修复客户端机器人启停与语言切换时的异步卸载/重注册竞态；修复历史智能总结全空批次归并崩溃、停用快捷提问后仍残留入口及后台任务未校验开关、提示词增强探针测试目录语义反转。
+- 修复会话标题归档与晚到钩子竞态、`rename()` 排队取消后误报成功、`codexHistory.close()` `SIGKILL` 兜底失效、删除错误前缀吞咽、编辑器高亮版本变更清错死代码与备份非原子写入、以及共享 Agent 目录重复 `release()` 与出错后失活。
+- 修复吸顶提问全页 `MutationObserver` 泄漏、设置页数字输入框校验与乐观更新回滚、`tests/bots/projects.test.ts` 端到端审批竞态超时，并清零全仓 `oxlint` 警告。
+
 - 修正设置页的最低 Paseo 宿主版本显示，使其与插件清单一致。
 
 - 新版侧栏可移除有工作区或无工作区的项目。跨 Host 的项目可整组移除，也可按 Host 移除，并可在侧栏底部恢复显示。
 
 ### 移除
+
+- 清理零生产引用的孤岛模块与死薄转发（包括 `server/bots/fleet/{coordinator,coordinator-store,adapters,simulated}.ts`、`shared/bots/incident.ts`、`client/workbench/path-tooltip.ts`、`client/bots/chat/composer/queue-pause.ts`、`client/bots/chat/session/index.ts` 与 `client/project-tree/session-visibility.ts` 等），以及已废弃的旧版 `expanded-pins` 设备偏好键。
 
 - 移除「搜索工作台」「全域总览」「专注空间」页面，以及新版侧栏底部的「知行空间」快捷入口。旧工作台首页链接转到项目导航。
 - 忽略新版侧栏旧版的项目分支隐藏记录。

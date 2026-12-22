@@ -44,7 +44,10 @@ export function useInputHeight(
     if (web) measure();
   }, [text, fontSize, measure]);
 
-  useEffect(() => (web ? observeWidth(domNode(inputRef.current), measure) : undefined), [inputRef, measure]);
+  useEffect(
+    () => (web ? observeWidth(domNode(inputRef.current), measure) : undefined),
+    [inputRef, measure],
+  );
 
   if (!web) return { style: { minHeight, maxHeight }, scrollEnabled: true };
   return { style: { height, minHeight, maxHeight }, scrollEnabled: height >= maxHeight };

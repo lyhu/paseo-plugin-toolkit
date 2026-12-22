@@ -10,7 +10,11 @@ export interface TargetStatus {
   error: string | null;
 }
 
-export interface ProjectInfo { id: string; path: string; name: string }
+export interface ProjectInfo {
+  id: string;
+  path: string;
+  name: string;
+}
 
 export interface WorkspaceInfo {
   id: string;
@@ -54,7 +58,11 @@ export interface ScheduleInput {
   enabled: boolean;
 }
 
-export interface ScriptInfo { name: string; command: string | null; running: boolean }
+export interface ScriptInfo {
+  name: string;
+  command: string | null;
+  running: boolean;
+}
 
 export interface AgentRunInput {
   workspaceId?: string;
@@ -79,5 +87,8 @@ export interface FleetTarget {
   scriptList(endpoint: string, workspaceId: string): Promise<ScriptInfo[]>;
   startScript(endpoint: string, name: string, workspaceId: string): Promise<void>;
   runAgent(endpoint: string, input: AgentRunInput): Promise<{ agentId: string }>;
-  inspectAgent(endpoint: string, agentId: string): Promise<{ status: string | null; labels: Record<string, string>; archivedAt: string | null }>;
+  inspectAgent(
+    endpoint: string,
+    agentId: string,
+  ): Promise<{ status: string | null; labels: Record<string, string>; archivedAt: string | null }>;
 }

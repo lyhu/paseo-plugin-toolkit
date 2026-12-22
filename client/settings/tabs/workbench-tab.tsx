@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 import {
   SettingsCard,
@@ -45,11 +45,12 @@ export function WorkbenchTab({
   useEffect(() => {
     setDraft(viewName);
   }, [viewName]);
-  const trialEnabled = useSyncExternalStore(
-    (listener) => subscribeSidebarTrial(hostId, listener),
-    () => readSidebarTrial(hostId),
-    () => readSidebarTrial(hostId),
+  const subscribeTrial = useCallback(
+    (listener: () => void) => subscribeSidebarTrial(hostId, listener),
+    [hostId],
   );
+  const getTrialSnapshot = useCallback(() => readSidebarTrial(hostId), [hostId]);
+  const trialEnabled = useSyncExternalStore(subscribeTrial, getTrialSnapshot, getTrialSnapshot);
 
   const commit = () => {
     const next = projectTreeViewName(draft);

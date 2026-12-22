@@ -2,7 +2,7 @@ import { tr } from "../i18n";
 import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/react-native";
-import { useColors } from "./ui";
+import { useColors } from "../ui/primitives";
 
 export function QuestionActions({
   index,

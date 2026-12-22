@@ -1,8 +1,12 @@
 import { darkBackground, PALETTES, rng } from "./pixel";
 
 export const AVATAR_STYLES = ["pixel", "modern", "orbital"] as const;
-export type AvatarStyle = typeof AVATAR_STYLES[number];
-export const AVATAR_STYLE_OPTIONS: readonly { value: AvatarStyle; label: string; description: string }[] = [
+export type AvatarStyle = (typeof AVATAR_STYLES)[number];
+export const AVATAR_STYLE_OPTIONS: readonly {
+  value: AvatarStyle;
+  label: string;
+  description: string;
+}[] = [
   { value: "pixel", label: "Pixel", description: "A little pixel-art character" },
   { value: "modern", label: "Modern", description: "A smooth, expressive companion" },
   { value: "orbital", label: "Orbital", description: "A geometric mark in your colours" },
@@ -25,16 +29,33 @@ export interface AvatarLayer {
 }
 
 /** A 100-unit drawing made of rounded shapes, shared by every client and size. */
-export function smoothAvatar(seed: string, style: Exclude<AvatarStyle, "pixel">, paletteIndex: number | null = null, dark = false): { background: string; layers: AvatarLayer[] } {
+export function smoothAvatar(
+  seed: string,
+  style: Exclude<AvatarStyle, "pixel">,
+  paletteIndex: number | null = null,
+  dark = false,
+): { background: string; layers: AvatarLayer[] } {
   const next = rng(seed);
   const automatic = Math.floor(next() * PALETTES.length);
-  const index = paletteIndex !== null && Number.isSafeInteger(paletteIndex) ? ((paletteIndex % PALETTES.length) + PALETTES.length) % PALETTES.length : automatic;
+  const index =
+    paletteIndex !== null && Number.isSafeInteger(paletteIndex)
+      ? ((paletteIndex % PALETTES.length) + PALETTES.length) % PALETTES.length
+      : automatic;
   const palette = PALETTES[index]!;
   const variant = Math.floor(next() * 3);
   const tilt = Math.floor(next() * 13) - 6;
   const eyeHeight = 7 + Math.floor(next() * 5);
   const layers: AvatarLayer[] = [];
-  const add = (x: number, y: number, width: number, height: number, radius: number, color: string, rotation?: number, opacity?: number) => layers.push({ x, y, width, height, radius, color, rotation, opacity });
+  const add = (
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    radius: number,
+    color: string,
+    rotation?: number,
+    opacity?: number,
+  ) => layers.push({ x, y, width, height, radius, color, rotation, opacity });
   const background = dark ? darkBackground(palette) : palette.background;
 
   if (style === "orbital") {

@@ -27,7 +27,10 @@ export function useRevealedText(text: string, phase: "streaming" | "complete"): 
     if (shownRef.current === text.length) return;
     const timer = setInterval(() => {
       const remaining = text.length - shownRef.current;
-      shownRef.current = Math.min(text.length, shownRef.current + Math.max(1, Math.ceil(remaining / CATCH_UP)));
+      shownRef.current = Math.min(
+        text.length,
+        shownRef.current + Math.max(1, Math.ceil(remaining / CATCH_UP)),
+      );
       setShown(shownRef.current);
       if (shownRef.current >= text.length) clearInterval(timer);
     }, STEP_MS);

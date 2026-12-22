@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Modal,
   Pressable,
@@ -8,129 +8,41 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import {
-  getPaseoClient,
-  type PluginClientContext,
-  type PluginSurfaceProps,
-} from "@getpaseo/plugin/client";
+import type { PluginClientContext, PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
-import {
-  archiveTitle,
-  deleteSession,
-  renameTitle,
-  startTitle,
-} from "../../shared/session-title/contracts";
-import { validManualTitle } from "../../shared/session-title/title";
 import { tr } from "../i18n";
-import { sessionActionError } from "../session-title/sessions";
-import { groupLabel } from "../workbench/groups";
+import { groupLabel, manualGroupsOf, updateGroupMembershipTabs } from "../workbench/groups";
 import type { WorkbenchModel } from "../workbench/types";
-import { workspaceKey, type LiveState } from "./agent-state";
+import {
+  executeConfirmation,
+  executeGenerateTitle,
+  executeRenameOrNewGroup,
+  formatActionError,
+  isRenameDraftValid,
+  renameMaxLength,
+  renameValidationMessage,
+  sessionUsesPluginRpcReason,
+  targetLabel,
+  targetPinAliases,
+  targetPinKey,
+  unavailableReason,
+  type MenuStep,
+  type NavigationMenuAnchor,
+  type NavigationMenuTarget,
+} from "./navigation-action-runner";
 
-export interface NavigationMenuAnchor {
-  x: number;
-  y: number;
-}
-
-interface GroupMenuItem {
-  label: string;
-  icon: string;
-  run(): void | Promise<void>;
-}
-
-export type NavigationMenuTarget = {
-  groupItems?: GroupMenuItem[];
-  projectIds?: string[];
-  fromGroup?: string;
-} & (
-  | {
-      kind: "project";
-      pinKey: string;
-      /** 项目的全部历史分支键，用于匹配和清理置顶、隐藏与名称记录。 */
-      aliases?: string[];
-      name: string;
-      /** Paseo 原生项目名；自定义名称清空或与它相同时移除覆盖记录。 */
-      originalName?: string;
-      removalScope?: string;
-      enabled: boolean;
-      anchor: NavigationMenuAnchor;
-    }
-  | {
-      kind: "group-tools";
-      name: string;
-      enabled: boolean;
-      anchor: NavigationMenuAnchor;
-    }
-  | {
-      kind: "group";
-      groupId: string;
-      name: string;
-      enabled: boolean;
-      anchor: NavigationMenuAnchor;
-    }
-  | {
-      kind: "workspace";
-      confirmArchive?: boolean;
-      hostId: string;
-      workspaceId: string;
-      name: string;
-      cwd?: string;
-      enabled: boolean;
-      anchor: NavigationMenuAnchor;
-      /** 菜单顶部的新建项（新建 Agent 会话、新建终端等），由侧栏按平台与能力生成。 */
-      createItems?: ReadonlyArray<{ label: string; icon: string; run(): void | Promise<void> }>;
-    }
-  | {
-      kind: "session";
-      hostId: string;
-      workspaceId: string;
-      agentId: string;
-      title?: string;
-      state: LiveState;
-      enabled: boolean;
-      busy: boolean;
-      anchor: NavigationMenuAnchor;
-    }
-);
-
-type Step =
-  | "menu"
-  | "rename"
-  | "new-group"
-  | "membership"
-  | "remove-project"
-  | "delete-group"
-  | "archive-workspace"
-  | "archive-session"
-  | "delete-session";
+export type { NavigationMenuAnchor, NavigationMenuTarget };
 
 export interface NavigationActionMenuProps {
   target: NavigationMenuTarget | null;
   theme: PluginSurfaceProps["theme"];
   model: Pick<WorkbenchModel, "editable" | "preferences" | "savePreferences" | "refresh">;
   client: Pick<PluginClientContext, "rpc">;
+  /** 插件配置 Host ID；传入后，仅配置 Host 支持会话重命名、生成标题与永久删除。 */
+  configurationHost?: string;
   setPinned(key: string, pinned: boolean, aliases?: readonly string[]): void;
   onClose(): void;
   onGroupDeleted(groupId: string): void;
-}
-
-function actionError(cause: unknown) {
-  return sessionActionError(cause instanceof Error ? cause.message : String(cause));
-}
-
-function targetLabel(target: NavigationMenuTarget) {
-  if (target.kind === "session") return target.title || tr("未命名会话");
-  return target.name;
-}
-
-function unavailableReason(target: NavigationMenuTarget) {
-  if (!target.enabled) {
-    return target.kind === "group" || target.kind === "project" || target.kind === "group-tools"
-      ? tr("配置 Host 当前不可编辑，请等待恢复连接。")
-      : tr("当前 Host 离线，暂不可操作");
-  }
-  if (target.kind === "session" && target.busy) return tr("请等待会话执行完成后再操作");
-  return "";
 }
 
 export function WorkspacePin({ color }: { color: string }) {
@@ -146,6 +58,7 @@ export function NavigationActionMenu({
   theme,
   model,
   client,
+  configurationHost,
   setPinned,
   onClose,
   onGroupDeleted,
@@ -154,21 +67,31 @@ export function NavigationActionMenu({
   const danger = colors.statusDanger ?? "#d9534f";
   const { width, height } = useWindowDimensions();
   const toast = useToast();
-  const [menuStep, setStep] = useState<Step>("menu");
-  const step =
+  const [menuStep, setStep] = useState<MenuStep>("menu");
+  const step: MenuStep =
     target?.kind === "workspace" && target.confirmArchive ? "archive-workspace" : menuStep;
   const [membership, setMembership] = useState<Record<string, boolean>>({});
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   // 弹窗实际高度在首次布局后测量，用于在靠近屏幕底部时向上避让；测量前使用估算值。
-  const [measured, setMeasured] = useState<{ step: Step; height: number } | null>(null);
+  const [measured, setMeasured] = useState<{ step: MenuStep; height: number } | null>(null);
+  const pendingRef = useRef(false);
+  const aliveRef = useRef(true);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     setStep("menu");
     setDraft("");
     setMembership({});
     setPending(false);
+    pendingRef.current = false;
     setError("");
     setMeasured(null);
   }, [target]);
@@ -198,39 +121,26 @@ export function NavigationActionMenu({
   const left = Math.max(8, Math.min(target.anchor.x, width - popupWidth - 8));
   const top = Math.max(8, Math.min(target.anchor.y, height - popupHeight - 8));
   const label = targetLabel(target);
-  const key =
-    target.kind === "project"
-      ? target.pinKey
-      : target.kind === "workspace"
-        ? workspaceKey(target.hostId, target.workspaceId)
-        : "";
-  const aliases = target.kind === "project" ? (target.aliases ?? [key]) : [key];
+  const key = targetPinKey(target);
+  const aliases = targetPinAliases(target);
   const pinned = aliases.some((alias) => model.preferences.pinnedWorkspaces.includes(alias));
   const groupEditing = step === "membership" || step === "new-group";
   const groupBlocked = pending || !model.editable;
+  const pluginSessionReason = sessionUsesPluginRpcReason(target, configurationHost);
+  const pluginSessionActionBlocked =
+    step === "delete-session" || (step === "rename" && target.kind === "session");
   const reason = groupEditing
     ? model.editable
       ? ""
       : tr("配置 Host 当前不可编辑，请等待恢复连接。")
     : step === "archive-workspace" && pinned && !model.editable
       ? tr("配置 Host 当前不可编辑，请等待恢复连接。")
-      : unavailableReason(target);
+      : pluginSessionActionBlocked && pluginSessionReason
+        ? pluginSessionReason
+        : unavailableReason(target);
   const blocked = pending || Boolean(reason);
-  // 项目名称允许留空，表示恢复 Paseo 原生项目名。
-  const renameValid =
-    target.kind === "project"
-      ? draft.trim().length <= 200
-      : draft.trim().length > 0 &&
-        (target.kind === "session"
-          ? validManualTitle(draft)
-          : draft.trim().length <= (target.kind === "group" || step === "new-group" ? 120 : 200));
+  const renameValid = isRenameDraftValid(target, step, draft);
 
-  const close = () => {
-    if (pending) return;
-    setStep("menu");
-    setError("");
-    onClose();
-  };
   const refreshCatalog = () => {
     try {
       void Promise.resolve(model.refresh()).catch(() => undefined);
@@ -238,169 +148,87 @@ export function NavigationActionMenu({
       /* 目录会在下一次同步时刷新。 */
     }
   };
+  const runnerContext = {
+    model,
+    client,
+    configurationHost,
+    setPinned,
+    onGroupDeleted,
+    refreshCatalog,
+  };
+
+  const runGuarded = async (
+    task: () => Promise<void>,
+    options: { closeOnSuccess?: boolean; onError?: (cause: unknown) => string } = {},
+  ) => {
+    if (pendingRef.current) return;
+    pendingRef.current = true;
+    setPending(true);
+    setError("");
+    try {
+      await task();
+      if (aliveRef.current) {
+        setPending(false);
+        if (options.closeOnSuccess !== false) onClose();
+      }
+    } catch (cause) {
+      if (aliveRef.current) {
+        setPending(false);
+        setError(options.onError ? options.onError(cause) : formatActionError(cause));
+      }
+    } finally {
+      pendingRef.current = false;
+    }
+  };
+
+  const close = () => {
+    if (pendingRef.current || pending) return;
+    setStep("menu");
+    setError("");
+    onClose();
+  };
   const openRename = () => {
     setDraft(target.kind === "session" ? (target.title ?? "") : target.name);
     setError("");
     setStep("rename");
   };
   const submitRename = async () => {
-    if (blocked || !renameValid) return;
-    setPending(true);
-    setError("");
-    try {
-      const name = draft.trim();
-      if (step === "new-group") {
-        const tabs = model.preferences.tabs;
-        if (tabs.length >= 101) throw new Error(tr("已达到分组数量上限。"));
-        await model.savePreferences({
-          tabs: [
-            ...tabs,
-            {
-              id: `tab-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-              name,
-              kind: "manual",
-              projectIds,
-            },
-          ],
-        });
-      } else if (target.kind === "project") {
-        const projectNames = Object.fromEntries(
-          Object.entries(model.preferences.projectNames ?? {}).filter(
-            ([entry]) => !aliases.includes(entry),
-          ),
-        );
-        if (name && name !== target.originalName) projectNames[target.pinKey] = name;
-        await model.savePreferences({ projectNames });
-      } else if (target.kind === "group") {
-        if (!model.preferences.tabs.some((tab) => tab.id === target.groupId))
-          throw new Error(tr("分组已变化，请关闭后重试。"));
-        await model.savePreferences({
-          tabs: model.preferences.tabs.map((tab) =>
-            tab.id === target.groupId ? { ...tab, name } : tab,
-          ),
-        });
-      } else if (target.kind === "workspace") {
-        await getPaseoClient(target.hostId).workspaces.ref(target.workspaceId).setTitle(name);
-        refreshCatalog();
-      } else if (target.kind === "session") {
-        await client.rpc(renameTitle, {
-          agentId: target.agentId,
-          workspaceId: target.workspaceId,
-          previousTitle: target.title ?? null,
-          title: name,
-        });
-        refreshCatalog();
-      }
-      setPending(false);
-      onClose();
-    } catch (cause) {
-      setPending(false);
-      setError(actionError(cause));
+    if (blocked) return;
+    if (!renameValid) {
+      setError(renameValidationMessage(target, step, draft));
+      return;
     }
+    await runGuarded(() => executeRenameOrNewGroup(target, step, draft, runnerContext));
   };
   const submitGenerateTitle = async () => {
-    if (blocked || target.kind !== "session") return;
-    setPending(true);
-    setError("");
-    try {
-      await client.rpc(startTitle, {
-        agentId: target.agentId,
-        workspaceId: target.workspaceId,
-        expectedTitle: target.title ?? null,
-      });
-      refreshCatalog();
-      setPending(false);
-      onClose();
-    } catch (cause) {
-      setPending(false);
-      setError(actionError(cause));
-    }
+    if (blocked || pluginSessionReason || target.kind !== "session") return;
+    await runGuarded(() => executeGenerateTitle(target, runnerContext));
   };
   const copyPath = async () => {
-    if (pending || target.kind !== "workspace" || !target.cwd) return;
-    setPending(true);
-    setError("");
-    try {
-      await copyText(target.cwd);
-      setPending(false);
-      onClose();
-    } catch {
-      setPending(false);
-      setError(tr("复制失败"));
-    }
+    if (pendingRef.current || target.kind !== "workspace" || !target.cwd) return;
+    await runGuarded(() => copyText(target.cwd!), { onError: () => tr("复制失败") });
   };
   /** 复制 agentId 不改变会话状态，执行中的会话也可复制。 */
   const copyAgentId = async () => {
-    if (pending || target.kind !== "session") return;
-    setPending(true);
-    setError("");
-    try {
-      await copyText(target.agentId);
-      setPending(false);
-      toast.show(tr("已复制 agentId"), { variant: "success" });
-      onClose();
-    } catch {
-      setPending(false);
-      setError(tr("复制失败"));
-    }
+    if (pendingRef.current || target.kind !== "session") return;
+    await runGuarded(
+      async () => {
+        await copyText(target.agentId);
+        if (aliveRef.current) toast.show(tr("已复制 agentId"), { variant: "success" });
+      },
+      { onError: () => tr("复制失败") },
+    );
   };
   const runCreate = async (run: () => void | Promise<void>, disabled = blocked) => {
     if (disabled) return;
-    setPending(true);
-    setError("");
-    try {
-      await run();
-      setPending(false);
-      onClose();
-    } catch (cause) {
-      setPending(false);
-      setError(
+    await runGuarded(async () => await run(), {
+      onError: (cause) =>
         tr("操作失败：{0}", { "0": cause instanceof Error ? cause.message : String(cause) }),
-      );
-    }
+    });
   };
   const submitConfirmed = async () => {
     if (blocked) return;
-    setPending(true);
-    setError("");
-    try {
-      if (step === "remove-project" && target.kind === "project") {
-        await model.savePreferences({
-          hiddenProjects: [
-            ...new Set([...(model.preferences.hiddenProjects ?? []), ...projectIds]),
-          ],
-        });
-      } else if (step === "delete-group" && target.kind === "group") {
-        if (!model.preferences.tabs.some((tab) => tab.id === target.groupId))
-          throw new Error(tr("分组已变化，请关闭后重试。"));
-        await model.savePreferences({
-          tabs: model.preferences.tabs.filter((tab) => tab.id !== target.groupId),
-        });
-        onGroupDeleted(target.groupId);
-      } else if (step === "archive-workspace" && target.kind === "workspace") {
-        await getPaseoClient(target.hostId).workspaces.ref(target.workspaceId).archive();
-        if (pinned) setPinned(key, false);
-        refreshCatalog();
-      } else if (step === "archive-session" && target.kind === "session") {
-        const result = await client.rpc(archiveTitle, { agentId: target.agentId });
-        if (!result.archived) throw new Error(tr("会话归档未完成，请检查连接后重试。"));
-        refreshCatalog();
-      } else if (step === "delete-session" && target.kind === "session") {
-        const result = await client.rpc(deleteSession, {
-          agentId: target.agentId,
-          workspaceId: target.workspaceId,
-          previousTitle: target.title ?? null,
-          confirmed: true,
-        });
-        if (!result.deleted) throw new Error(tr("永久删除未完成，请重试。"));
-        refreshCatalog();
-      }
-      setPending(false);
-      onClose();
-    } catch (cause) {
-      setPending(false);
-      setError(actionError(cause));
-    }
+    await runGuarded(() => executeConfirmation(target, step, pinned, runnerContext));
   };
 
   const confirmation = (() => {
@@ -532,25 +360,11 @@ export function NavigationActionMenu({
     </Pressable>
   );
 
-  const manualGroups = model.preferences.tabs.filter(
-    (tab) => tab.id !== "all" && tab.kind === "manual",
-  );
+  const manualGroups = manualGroupsOf(model.preferences.tabs);
   const projectIds = target.projectIds ?? [];
   const updateMembership = async (changes: Record<string, boolean>) => {
     await model.savePreferences({
-      tabs: model.preferences.tabs.map((tab) => {
-        const add = Object.hasOwn(changes, tab.id) ? changes[tab.id] : undefined;
-        if (tab.kind !== "manual" || tab.id === "all" || add === undefined) return tab;
-        return {
-          ...tab,
-          projectIds: add
-            ? [...new Set([...(tab.projectIds ?? []), ...projectIds])]
-            : (tab.projectIds ?? []).filter((id) => !projectIds.includes(id)),
-          projectOrder: add
-            ? tab.projectOrder
-            : tab.projectOrder?.filter((id) => !projectIds.includes(id)),
-        };
-      }),
+      tabs: updateGroupMembershipTabs(model.preferences.tabs, projectIds, changes),
     });
   };
   const groupItems = target.groupItems?.map((item) =>
@@ -565,18 +379,27 @@ export function NavigationActionMenu({
         ? menuItem(
             "移出当前分组",
             "FolderMinus",
-            () =>
-              void runCreate(() => updateMembership({ [target.fromGroup!]: false }), groupBlocked),
+            () => {
+              const fromGroup = target.fromGroup;
+              if (!fromGroup) return;
+              void runCreate(() => updateMembership({ [fromGroup]: false }), groupBlocked);
+            },
             { disabled: groupBlocked },
           )
         : null}
       {groupItems}
     </>
   );
-  const newGroupItem = menuItem("新建分组", "Plus", () => {
-    setDraft("");
-    setStep("new-group");
-  });
+  const newGroupItem = menuItem(
+    "新建分组",
+    "Plus",
+    () => {
+      setDraft("");
+      setError("");
+      setStep("new-group");
+    },
+    { disabled: groupBlocked },
+  );
   let content: ReactNode;
   if (step === "rename" || step === "new-group") {
     content = (
@@ -607,16 +430,13 @@ export function NavigationActionMenu({
                     : "会话标题",
           )}
           value={draft}
-          onChangeText={setDraft}
+          onChangeText={(value) => {
+            setDraft(value);
+            if (error) setError("");
+          }}
           editable={!pending}
           autoFocus
-          maxLength={
-            target.kind === "group" || step === "new-group"
-              ? 120
-              : target.kind === "session"
-                ? 400
-                : 200
-          }
+          maxLength={renameMaxLength(target, step)}
           onSubmitEditing={() => {
             void submitRename();
           }}
@@ -631,7 +451,7 @@ export function NavigationActionMenu({
             fontSize: 13,
           }}
         />
-        {target.kind === "project" ? (
+        {step !== "new-group" && target.kind === "project" ? (
           <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 16 }}>
             {tr("仅影响当前插件视图，不影响 Paseo 原生项目。留空可恢复原名。")}
           </Text>
@@ -661,7 +481,7 @@ export function NavigationActionMenu({
                 accessibilityRole="checkbox"
                 accessibilityLabel={groupLabel(tab)}
                 accessibilityState={{ checked }}
-                disabled={blocked}
+                disabled={groupBlocked}
                 onPress={() => setMembership({ ...membership, [tab.id]: !checked })}
                 style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 8 }}
               >
@@ -679,10 +499,14 @@ export function NavigationActionMenu({
         {error ? <Text style={{ color: danger, fontSize: 12 }}>{error}</Text> : null}
         <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 6 }}>
           {dialogButton("取消", close, { disabled: pending })}
-          {dialogButton("保存", () => void runCreate(() => updateMembership(membership)), {
-            primary: true,
-            disabled: blocked || !Object.keys(membership).length,
-          })}
+          {dialogButton(
+            "保存",
+            () => void runCreate(() => updateMembership(membership), groupBlocked),
+            {
+              primary: true,
+              disabled: groupBlocked || !Object.keys(membership).length,
+            },
+          )}
         </View>
       </View>
     );
@@ -711,6 +535,7 @@ export function NavigationActionMenu({
       </View>
     );
   } else {
+    const pluginActionDisabled = blocked || Boolean(pluginSessionReason);
     content = (
       <View style={{ gap: 1 }}>
         <Text
@@ -792,8 +617,10 @@ export function NavigationActionMenu({
           </>
         ) : (
           <>
-            {menuItem("重命名会话", "Pencil", openRename)}
-            {menuItem("生成标题", "Sparkles", () => void submitGenerateTitle())}
+            {menuItem("重命名会话", "Pencil", openRename, { disabled: pluginActionDisabled })}
+            {menuItem("生成标题", "Sparkles", () => void submitGenerateTitle(), {
+              disabled: pluginActionDisabled,
+            })}
             {menuItem("复制 agentId", "Copy", () => void copyAgentId(), {
               disabled: pending,
             })}
@@ -813,7 +640,7 @@ export function NavigationActionMenu({
                 setError("");
                 setStep("delete-session");
               },
-              { danger: true, separatorBefore: true },
+              { danger: true, separatorBefore: true, disabled: pluginActionDisabled },
             )}
           </>
         )}
@@ -832,7 +659,7 @@ export function NavigationActionMenu({
             {error}
           </Text>
         ) : null}
-        {reason ? (
+        {reason || pluginSessionReason ? (
           <Text
             style={{
               color: colors.foregroundMuted,
@@ -843,7 +670,7 @@ export function NavigationActionMenu({
               paddingBottom: 2,
             }}
           >
-            {reason}
+            {reason || pluginSessionReason}
           </Text>
         ) : null}
       </View>
@@ -884,9 +711,7 @@ export function NavigationActionMenu({
             top,
             width: popupWidth,
             maxHeight: height - 16,
-            overflow: "scroll",
             padding: 6,
-            gap: 2,
             borderRadius: 10,
             borderWidth: 1,
             borderColor: colors.border,
@@ -895,7 +720,7 @@ export function NavigationActionMenu({
             boxShadow: "0 6px 24px rgba(0,0,0,0.22)",
           }}
         >
-          {content}
+          <ScrollView style={{ maxHeight: Math.max(80, height - 28) }}>{content}</ScrollView>
         </View>
       </View>
     </Modal>

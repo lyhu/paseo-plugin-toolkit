@@ -35,7 +35,7 @@ export class PromptHistory {
 
   add(item: AgentTimelineItem, timestamp: string, seq: number) {
     const time = Date.parse(timestamp);
-    this.oldestTime = Math.min(this.oldestTime, time);
+    if (Number.isFinite(time)) this.oldestTime = Math.min(this.oldestTime, time);
     if (item.type === "user_message") {
       const id = item.clientMessageId ?? item.messageId;
       if (id)

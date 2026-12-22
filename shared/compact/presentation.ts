@@ -7,6 +7,7 @@ import { getPaseoToolLeafName } from "@getpaseo/protocol/tool-name-normalization
 import type { PaletteMode } from "./settings";
 import { exaToolIcon, exaToolKind, exaToolLabel, exaToolSummary } from "./exa";
 import { githubToolIcon, githubToolKind, githubToolLabel, githubToolSummary } from "./github";
+import { asRecord, compactText, fieldString, parseEmbeddedJson } from "./json-helpers";
 
 export const TOOL_CATEGORIES = [
   "shell",
@@ -184,12 +185,6 @@ const TOOL_ICON_NAMES: Record<string, string> = {
   wrench: "Wrench",
 };
 
-function compactText(value: string, maxLength = 180): string | undefined {
-  const normalized = value.replace(/\s+/g, " ").trim();
-  if (!normalized) return undefined;
-  return normalized.length > maxLength ? `${normalized.slice(0, maxLength - 1)}…` : normalized;
-}
-
 function fileName(filePath: string): string {
   return filePath.split(/[\\/]/).at(-1)?.toLowerCase() ?? filePath.toLowerCase();
 }
@@ -360,16 +355,6 @@ export const PASEO_TOOL_ICONS: Readonly<Record<string, string>> = {
   browser_close_tab: "X",
 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function stringField(value: unknown, key: string): string | undefined {
-  if (!isRecord(value)) return undefined;
-  const field = value[key];
-  return typeof field === "string" && field.trim() ? field : undefined;
-}
-
 export function paseoToolLeafName(toolName: string): string | null {
   const namespacedLeafName = getPaseoToolLeafName(toolName);
   if (namespacedLeafName && PASEO_TOOL_LABELS[namespacedLeafName]) {
@@ -409,13 +394,14 @@ export function paseoToolCategory(toolName: string): ToolCategory | null {
 export function paseoToolSummary(toolName: string, input: unknown): string | undefined {
   const leafName = paseoToolLeafName(toolName);
   if (!leafName) return undefined;
-  const title = stringField(input, "title");
-  const provider = stringField(input, "provider");
-  const agentId = stringField(input, "agentId");
-  const workspaceId = stringField(input, "workspaceId");
-  const browserId = stringField(input, "browserId");
-  const url = stringField(input, "url");
-  const prompt = stringField(input, "prompt") ?? stringField(input, "initialPrompt");
+  const record = asRecord(input);
+  const title = fieldString(record, "title");
+  const provider = fieldString(record, "provider");
+  const agentId = fieldString(record, "agentId");
+  const workspaceId = fieldString(record, "workspaceId");
+  const browserId = fieldString(record, "browserId");
+  const url = fieldString(record, "url");
+  const prompt = fieldString(record, "prompt", "initialPrompt");
   if (leafName === "create_agent" && title && provider) return `${title} · ${provider}`;
   if (leafName === "create_agent" && title) return title;
   if (leafName === "send_agent_prompt" && agentId) return agentId;
@@ -427,38 +413,23 @@ export function paseoToolSummary(toolName: string, input: unknown): string | und
     return compactText(prompt);
   }
   if (leafName === "list_models" && provider) return provider;
-  if (leafName === "speak" && stringField(input, "text"))
-    return compactText(stringField(input, "text")!);
+  const speakText = fieldString(record, "text");
+  if (leafName === "speak" && speakText) return compactText(speakText);
   return undefined;
 }
 
-function parseEmbeddedJson(value: string): unknown {
-  try {
-    return JSON.parse(value) as unknown;
-  } catch {
-    for (const match of value.matchAll(/\{|\[/g)) {
-      const offset = match.index;
-      if (offset === undefined) continue;
-      try {
-        return JSON.parse(value.slice(offset)) as unknown;
-      } catch {
-        continue;
-      }
-    }
-    return undefined;
-  }
-}
-
 export function unwrapPaseoToolOutput(value: unknown): unknown {
-  const record = isRecord(value) ? value : null;
+  const record = asRecord(value);
   if (!record) return value;
   if (record.structuredContent !== undefined)
     return unwrapPaseoToolOutput(record.structuredContent);
   if (Array.isArray(record.content)) {
-    const content = record.content.find((item) => isRecord(item) && item.type === "text");
-    if (isRecord(content)) {
-      const parsed = typeof content.text === "string" ? parseEmbeddedJson(content.text) : undefined;
-      return parsed === undefined ? content.text : unwrapPaseoToolOutput(parsed);
+    const content = record.content.find((item) => asRecord(item)?.type === "text");
+    const contentRecord = asRecord(content);
+    if (contentRecord) {
+      const parsed =
+        typeof contentRecord.text === "string" ? parseEmbeddedJson(contentRecord.text) : undefined;
+      return parsed === undefined ? contentRecord.text : unwrapPaseoToolOutput(parsed);
     }
   }
   return value;
@@ -466,7 +437,7 @@ export function unwrapPaseoToolOutput(value: unknown): unknown {
 
 export function paseoToolResult(value: unknown): unknown {
   const unwrapped = unwrapPaseoToolOutput(value);
-  const record = isRecord(unwrapped) ? unwrapped : null;
+  const record = asRecord(unwrapped);
   return record?.ok === true && record.result !== undefined ? record.result : unwrapped;
 }
 

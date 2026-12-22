@@ -36,14 +36,14 @@ description: 在多个 Paseo Bot 之间分派任务、等待 worker 回执、核
 
 被派发的 Bot 在结束这一轮之前必须调用 `report_done`，成功和失败都要：
 
-| 字段 | 要求 |
-|---|---|
-| `task_id` / `dispatch_id` | 派发时收到的 ID；不得改写、代报别的任务或用旧 dispatch 结束新 attempt。 |
-| `outcome` | 只有 `succeeded` / `failed`；做不下去但不是要人决策时用 `failed` 并在 `remaining` 写清。 |
-| `summary` | 做了什么、结论是什么，失败时写清卡在哪一步。 |
-| `files` | 新增或修改的文件路径；没有就写空数组。 |
-| `evidence` | 数组，每项 `{ kind: "test" \| "command" \| "url" \| "note", text }`；给命令与结果、测试名、URL 或文件:行号。失败也要给能复现的命令。 |
-| `remaining` | 尚未完成的部分；没有可省略。 |
+| 字段                      | 要求                                                                                                                                 |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `task_id` / `dispatch_id` | 派发时收到的 ID；不得改写、代报别的任务或用旧 dispatch 结束新 attempt。                                                              |
+| `outcome`                 | 只有 `succeeded` / `failed`；做不下去但不是要人决策时用 `failed` 并在 `remaining` 写清。                                             |
+| `summary`                 | 做了什么、结论是什么，失败时写清卡在哪一步。                                                                                         |
+| `files`                   | 新增或修改的文件路径；没有就写空数组。                                                                                               |
+| `evidence`                | 数组，每项 `{ kind: "test" \| "command" \| "url" \| "note", text }`；给命令与结果、测试名、URL 或文件:行号。失败也要给能复现的命令。 |
+| `remaining`               | 尚未完成的部分；没有可省略。                                                                                                         |
 
 长任务按派发序言给出的间隔调用 `heartbeat`（带同一组 `task_id`、`dispatch_id`），让协调器区分“在跑”和“失联”。需要人决定时用 `gate_create` 提问并结束本轮，不要在原聊天里空等；一个任务可以有多道 Gate，全部解决后才会回到 `ready`。用户在卡片上回答或 dismiss 后，服务端会按 interactionId 自动兑现 Gate（value 取 text/selected/action，dismiss 记为 `dismissed`），不需要协调器再调一次 RPC；回答不会发回这个聊天，也不会唤醒本轮 worker，协调器会重新派发，新 attempt 的序言带入所有已 resolved Gate 的决策。`question` 投递只是通知。不要在 `report_done` 里夹带未决问题。
 

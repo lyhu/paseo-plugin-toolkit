@@ -10,6 +10,8 @@ import {
 } from "../../shared/workbench/operations";
 import { writePrivateJsonFile } from "../storage/revisioned-json";
 
+const MAX_PLANS = 500;
+
 export function createOperationStore(filename: string) {
   let plans: CreationPlan[] = [];
   if (existsSync(filename)) {
@@ -26,14 +28,29 @@ export function createOperationStore(filename: string) {
       plans = [];
     }
   }
-  const persist = () => writePrivateJsonFile(filename, plans);
-  for (const plan of plans)
+  const prunePlans = () => {
+    while (plans.length > MAX_PLANS) {
+      const index = plans.findIndex(
+        (item) => item.status !== "pending" && item.status !== "executing",
+      );
+      if (index === -1) break;
+      plans.splice(index, 1);
+    }
+  };
+  const persist = () => {
+    prunePlans();
+    writePrivateJsonFile(filename, plans);
+  };
+  let recovered = false;
+  for (const plan of plans) {
     if (plan.status === "executing") {
       plan.status = "unknown";
       plan.error = "服务重启，执行结果尚未确认；请检查目标资源，不要重复创建";
       plan.revision++;
-      persist();
+      recovered = true;
     }
+  }
+  if (recovered) persist();
   const copy = (plan: CreationPlan) => structuredClone(plan);
   function get(id: string) {
     const plan = plans.find((item) => item.id === id);
@@ -70,6 +87,13 @@ export function createOperationStore(filename: string) {
         updatedAt: now,
       };
       plans.push(plan);
+      if (plans.length > MAX_PLANS) {
+        prunePlans();
+        if (plans.length > MAX_PLANS) {
+          plans.pop();
+          throw new Error("待处理创建计划已达到上限，请先处理或取消已有计划。");
+        }
+      }
       persist();
       return copy(plan);
     },

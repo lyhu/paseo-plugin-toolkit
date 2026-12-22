@@ -4,8 +4,8 @@ import { Icon } from "@getpaseo/plugin/client/react-native";
 import { SettingsCard, SettingsSection, SettingsSelect } from "@getpaseo/plugin/client/ui";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { tr } from "../../i18n";
-import { languageModeSchema, type ChatViewSettings } from "../../../shared/chat-view/settings";
-import type { SupportedLocale } from "../../../shared/chat-view/i18n";
+import { languageModeSchema, type ChatViewSettings } from "../../../shared/settings/plugin";
+import type { SupportedLocale } from "../../../shared/i18n";
 import { ScopeBadge } from "../scope-badge";
 import type { SettingsTabId } from "../types";
 

@@ -13,14 +13,19 @@ export function parseSendBehavior(raw: string | null | undefined): SendBehavior 
   if (!raw) return DEFAULT_SEND_BEHAVIOR;
   try {
     const value = (JSON.parse(raw) as { sendBehavior?: unknown } | null)?.sendBehavior;
-    return value === "interrupt" || value === "steer" || value === "queue" ? value : DEFAULT_SEND_BEHAVIOR;
+    return value === "interrupt" || value === "steer" || value === "queue"
+      ? value
+      : DEFAULT_SEND_BEHAVIOR;
   } catch {
     return DEFAULT_SEND_BEHAVIOR;
   }
 }
 
 /** Queueing behind a permission prompt would strand the message, so Paseo interrupts instead (input/state.ts). */
-export function resolveActiveSendBehavior(behavior: SendBehavior, hasPendingPermission: boolean): SendBehavior {
+export function resolveActiveSendBehavior(
+  behavior: SendBehavior,
+  hasPendingPermission: boolean,
+): SendBehavior {
   return behavior === "queue" && hasPendingPermission ? "interrupt" : behavior;
 }
 
@@ -32,12 +37,20 @@ export function activeTurnBehaviorFor(behavior: SendBehavior): "steer" | "interr
 export type SendAction = "send" | "queue" | "none";
 
 /** Enter / the send button (input/state.ts runDefaultSendAction). */
-export function resolveDefaultAction(input: { behavior: SendBehavior; running: boolean; canQueue: boolean }): SendAction {
+export function resolveDefaultAction(input: {
+  behavior: SendBehavior;
+  running: boolean;
+  canQueue: boolean;
+}): SendAction {
   return input.behavior === "queue" && input.running && input.canQueue ? "queue" : "send";
 }
 
 /** Cmd/Ctrl+Enter (input/state.ts runAlternateSendAction). */
-export function resolveAlternateAction(input: { behavior: SendBehavior; running: boolean; canQueue: boolean }): SendAction {
+export function resolveAlternateAction(input: {
+  behavior: SendBehavior;
+  running: boolean;
+  canQueue: boolean;
+}): SendAction {
   if (input.behavior === "queue") return "send";
   return input.running && input.canQueue ? "queue" : "none";
 }
@@ -45,7 +58,11 @@ export function resolveAlternateAction(input: { behavior: SendBehavior; running:
 export type PrimaryActionKind = "send" | "active" | "none";
 
 /** Which button sits at the right of the toolbar (input.tsx resolvePrimaryActionKind). */
-export function resolvePrimaryAction(input: { hasContent: boolean; running: boolean; loading: boolean }): PrimaryActionKind {
+export function resolvePrimaryAction(input: {
+  hasContent: boolean;
+  running: boolean;
+  loading: boolean;
+}): PrimaryActionKind {
   if (input.hasContent) return "send";
   if (input.running) return "active";
   if (input.loading) return "send";
@@ -53,7 +70,11 @@ export function resolvePrimaryAction(input: { hasContent: boolean; running: bool
 }
 
 /** input/labels.ts resolveSubmitAccessibilityLabel with Paseo's English strings. */
-export function submitAccessibilityLabel(input: { canPressLoading: boolean; behavior: SendBehavior; running: boolean }): string {
+export function submitAccessibilityLabel(input: {
+  canPressLoading: boolean;
+  behavior: SendBehavior;
+  running: boolean;
+}): string {
   if (input.canPressLoading) return "Interrupt agent";
   if (input.behavior === "queue" && input.running) return "Queue message";
   if (input.running) return input.behavior === "steer" ? "Send and steer" : "Send and interrupt";
@@ -80,7 +101,10 @@ export function isImeComposing(event: { isComposing?: boolean; keyCode?: number 
  * input.tsx handleDesktopKeyPressImpl: Enter sends only on desktop web, Shift+Enter is a
  * newline, Cmd/Ctrl+Enter is the alternate action while the agent runs.
  */
-export function resolveEnterKey(event: ComposerKeyEvent, context: { submitOnEnter: boolean; running: boolean; canQueue: boolean }): "default" | "alternate" | null {
+export function resolveEnterKey(
+  event: ComposerKeyEvent,
+  context: { submitOnEnter: boolean; running: boolean; canQueue: boolean },
+): "default" | "alternate" | null {
   if (isImeComposing(event)) return null;
   if (event.key !== "Enter" || !context.submitOnEnter || event.shiftKey) return null;
   if ((event.metaKey || event.ctrlKey) && context.running && context.canQueue) return "alternate";
@@ -117,13 +141,21 @@ export function enqueue(queue: readonly QueuedMessage[], message: QueuedMessage)
 }
 
 /** Takes one message out of the queue (edit, send now, drain). */
-export function takeQueued(queue: readonly QueuedMessage[], id: string): { item: QueuedMessage | null; rest: QueuedMessage[] } {
+export function takeQueued(
+  queue: readonly QueuedMessage[],
+  id: string,
+): { item: QueuedMessage | null; rest: QueuedMessage[] } {
   const item = queue.find((entry) => entry.id === id) ?? null;
   return { item, rest: item ? queue.filter((entry) => entry.id !== id) : [...queue] };
 }
 
 /** Whether the next queued message should go out now: the agent is idle and nothing is in flight. */
-export function shouldDrainQueue(input: { running: boolean; queued: number; inFlight: boolean; hasAgent: boolean }): boolean {
+export function shouldDrainQueue(input: {
+  running: boolean;
+  queued: number;
+  inFlight: boolean;
+  hasAgent: boolean;
+}): boolean {
   return input.hasAgent && !input.running && input.queued > 0 && !input.inFlight;
 }
 
@@ -153,7 +185,9 @@ export function appendDraftText(current: string, addition: string): string {
   return current.trim() ? `${current.replace(/\s+$/, "")}\n\n${addition}` : addition;
 }
 
-export function isDraftEmpty(draft: { text: string; attachments: readonly unknown[] } | null | undefined): boolean {
+export function isDraftEmpty(
+  draft: { text: string; attachments: readonly unknown[] } | null | undefined,
+): boolean {
   return !draft || (draft.text.length === 0 && draft.attachments.length === 0);
 }
 
@@ -163,10 +197,17 @@ const MAX_DRAFT_BYTES = 2 * 1024 * 1024;
 function isAttachment(value: unknown): value is ComposerAttachment {
   if (!value || typeof value !== "object") return false;
   const entry = value as Record<string, unknown>;
-  if (typeof entry.id !== "string" || typeof entry.name !== "string" || typeof entry.size !== "number") return false;
-  if (entry.kind === "image") return typeof entry.data === "string" && typeof entry.mimeType === "string";
+  if (
+    typeof entry.id !== "string" ||
+    typeof entry.name !== "string" ||
+    typeof entry.size !== "number"
+  )
+    return false;
+  if (entry.kind === "image")
+    return typeof entry.data === "string" && typeof entry.mimeType === "string";
   if (entry.kind === "text") return typeof entry.text === "string";
-  if (entry.kind === "file") return typeof entry.path === "string" && typeof entry.mimeType === "string";
+  if (entry.kind === "file")
+    return typeof entry.path === "string" && typeof entry.mimeType === "string";
   return false;
 }
 
@@ -180,8 +221,13 @@ export function parseDrafts(raw: string | null | undefined): Record<string, Comp
       if (!value || typeof value !== "object") continue;
       const entry = value as Record<string, unknown>;
       const text = typeof entry.text === "string" ? entry.text : "";
-      const attachments = Array.isArray(entry.attachments) ? entry.attachments.filter(isAttachment) : [];
-      const updatedAt = typeof entry.updatedAt === "number" && Number.isFinite(entry.updatedAt) ? entry.updatedAt : 0;
+      const attachments = Array.isArray(entry.attachments)
+        ? entry.attachments.filter(isAttachment)
+        : [];
+      const updatedAt =
+        typeof entry.updatedAt === "number" && Number.isFinite(entry.updatedAt)
+          ? entry.updatedAt
+          : 0;
       if (!isDraftEmpty({ text, attachments })) drafts[key] = { text, attachments, updatedAt };
     }
     return drafts;
@@ -195,7 +241,10 @@ export function parseDrafts(raw: string | null | undefined): Record<string, Comp
  * data from the oldest drafts first. If text alone is too large, keep the newest
  * drafts; a single oversized draft retains the prefix that fits the budget.
  */
-export function serializeDrafts(drafts: Record<string, ComposerDraft>, limits: { maxDrafts?: number; maxBytes?: number } = {}): string {
+export function serializeDrafts(
+  drafts: Record<string, ComposerDraft>,
+  limits: { maxDrafts?: number; maxBytes?: number } = {},
+): string {
   const maxDrafts = Math.max(0, Math.floor(limits.maxDrafts ?? MAX_DRAFTS));
   const maxBytes = Math.max(2, Math.floor(limits.maxBytes ?? MAX_DRAFT_BYTES));
   const entries = Object.entries(drafts)
@@ -206,7 +255,13 @@ export function serializeDrafts(drafts: Record<string, ComposerDraft>, limits: {
   for (let index = entries.length - 1; index >= 0 && utf8Length(json) > maxBytes; index--) {
     const [key, draft] = entries[index]!;
     if (!draft.attachments.some((attachment) => attachment.kind === "image")) continue;
-    entries[index] = [key, { ...draft, attachments: draft.attachments.filter((attachment) => attachment.kind !== "image") }];
+    entries[index] = [
+      key,
+      {
+        ...draft,
+        attachments: draft.attachments.filter((attachment) => attachment.kind !== "image"),
+      },
+    ];
     json = JSON.stringify(Object.fromEntries(entries.filter(([, value]) => !isDraftEmpty(value))));
   }
   while (entries.length > 1 && utf8Length(json) > maxBytes) {
@@ -215,8 +270,10 @@ export function serializeDrafts(drafts: Record<string, ComposerDraft>, limits: {
   }
   if (entries.length === 1 && utf8Length(json) > maxBytes) {
     const [key, draft] = entries[0]!;
-    let low = 0, high = draft.text.length;
-    const encode = (length: number) => JSON.stringify({ [key]: { ...draft, text: draft.text.slice(0, length), attachments: [] } });
+    let low = 0,
+      high = draft.text.length;
+    const encode = (length: number) =>
+      JSON.stringify({ [key]: { ...draft, text: draft.text.slice(0, length), attachments: [] } });
     if (utf8Length(encode(0)) > maxBytes) return "{}";
     while (low < high) {
       const mid = Math.ceil((low + high) / 2);
@@ -231,7 +288,10 @@ export function serializeDrafts(drafts: Record<string, ComposerDraft>, limits: {
 /** UTF-8 byte count without depending on Buffer or a native TextEncoder. */
 function utf8Length(text: string): number {
   let bytes = 0;
-  for (const char of text) { const point = char.codePointAt(0)!; bytes += point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4; }
+  for (const char of text) {
+    const point = char.codePointAt(0)!;
+    bytes += point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+  }
   return bytes;
 }
 
@@ -244,9 +304,19 @@ export function restoreFailedSend(
   current: { text: string; attachments: ComposerAttachment[] },
 ): { text: string; attachments: ComposerAttachment[] } {
   const typed = current.text.trim();
-  const text = !typed ? failed.text : !failed.text ? current.text : `${failed.text}\n${current.text}`;
+  const text = !typed
+    ? failed.text
+    : !failed.text
+      ? current.text
+      : `${failed.text}\n${current.text}`;
   const ids = new Set(failed.attachments.map((attachment) => attachment.id));
-  return { text, attachments: [...failed.attachments, ...current.attachments.filter((attachment) => !ids.has(attachment.id))] };
+  return {
+    text,
+    attachments: [
+      ...failed.attachments,
+      ...current.attachments.filter((attachment) => !ids.has(attachment.id)),
+    ],
+  };
 }
 
 // ---------------------------------------------------------------- context window meter
@@ -260,13 +330,33 @@ export interface ContextUsage {
 
 /** components/context-window-meter.tsx: only valid numbers produce a reading. */
 export function contextUsage(
-  usage: { contextWindowMaxTokens?: number | null; contextWindowUsedTokens?: number | null; totalCostUsd?: number | null } | null | undefined,
+  usage:
+    | {
+        contextWindowMaxTokens?: number | null;
+        contextWindowUsedTokens?: number | null;
+        totalCostUsd?: number | null;
+      }
+    | null
+    | undefined,
 ): ContextUsage | null {
   const max = usage?.contextWindowMaxTokens;
   const used = usage?.contextWindowUsedTokens;
-  if (typeof max !== "number" || typeof used !== "number" || !Number.isFinite(max) || max <= 0 || !Number.isFinite(used) || used < 0) return null;
+  if (
+    typeof max !== "number" ||
+    typeof used !== "number" ||
+    !Number.isFinite(max) ||
+    max <= 0 ||
+    !Number.isFinite(used) ||
+    used < 0
+  )
+    return null;
   const cost = usage?.totalCostUsd;
-  return { percent: (used / max) * 100, used, max, costUsd: typeof cost === "number" ? cost : null };
+  return {
+    percent: (used / max) * 100,
+    used,
+    max,
+    costUsd: typeof cost === "number" ? cost : null,
+  };
 }
 
 /** Paseo's meter colours: destructive above 90%, amber from 70%, muted otherwise. */
@@ -315,13 +405,20 @@ export function commandQuery(text: string): string | null {
 }
 
 /** The plugin's own commands first; a provider command with the same name is hidden (Paseo's mergeSlashCommandSources). */
-export function withPluginCommands(plugin: readonly SlashCommand[], provider: readonly SlashCommand[]): SlashCommand[] {
+export function withPluginCommands(
+  plugin: readonly SlashCommand[],
+  provider: readonly SlashCommand[],
+): SlashCommand[] {
   const taken = new Set(plugin.map((command) => command.name));
   return [...plugin, ...provider.filter((command) => !taken.has(command.name))];
 }
 
 /** Prefix matches first, then substring matches, each alphabetical. */
-export function filterCommands(commands: readonly SlashCommand[], query: string, limit = 50): SlashCommand[] {
+export function filterCommands(
+  commands: readonly SlashCommand[],
+  query: string,
+  limit = 50,
+): SlashCommand[] {
   const q = query.toLowerCase();
   const prefix: SlashCommand[] = [];
   const contains: SlashCommand[] = [];

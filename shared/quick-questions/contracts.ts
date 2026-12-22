@@ -1,7 +1,7 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 import { publicModelSchema } from "../models/contracts";
-import { localizedMessageSchema } from "../chat-view/i18n";
+import { localizedMessageSchema } from "../i18n";
 
 export const sourceSchema = z.object({ agentId: z.string(), question: z.string() });
 export const questionSchema = z.object({

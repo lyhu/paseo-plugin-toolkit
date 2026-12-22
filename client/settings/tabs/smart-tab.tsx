@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import {
@@ -10,7 +10,7 @@ import {
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { tr } from "../../i18n";
 import type { TitleSettings } from "../../../shared/session-title/contracts";
-import type { ChatViewSettings } from "../../../shared/chat-view/settings";
+import type { ChatViewSettings } from "../../../shared/settings/plugin";
 import type { SettingsTabId } from "../types";
 
 interface SmartTabProps {
@@ -48,27 +48,32 @@ function NumberField({
   hint?: string;
   onChange: (val: number) => void;
 }) {
-  const draft = useRef(String(value));
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => {
+    setDraft(String(value));
+  }, [value]);
 
   const commit = () => {
-    const parsed = parseInt(draft.current, 10);
-    if (!isNaN(parsed) && parsed >= 1 && parsed <= max) {
-      if (parsed !== value) onChange(parsed);
-    } else {
-      draft.current = String(value);
+    const trimmed = draft.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const parsed = Number(trimmed);
+      if (parsed >= 1 && parsed <= max) {
+        setDraft(String(parsed));
+        if (parsed !== value) onChange(parsed);
+        return;
+      }
     }
+    setDraft(String(value));
   };
 
   return (
     <SettingsRow label={label} hint={hint}>
       <View style={{ width: 100 }}>
         <TextInput
-          defaultValue={String(value)}
+          value={draft}
           editable={!disabled}
           keyboardType="numeric"
-          onChangeText={(txt) => {
-            draft.current = txt;
-          }}
+          onChangeText={setDraft}
           onBlur={commit}
           onSubmitEditing={commit}
           style={{

@@ -1,6 +1,12 @@
 import { foldText } from "../../../shared/bots/activity";
 import { BOT_LABEL } from "../../../shared/bots/bot";
-import { DISPATCHED_BY_LABEL, PURPOSE_LABEL, type Activity, type LinkWorkspace, type ProjectLink } from "../../../shared/bots/projects";
+import {
+  DISPATCHED_BY_LABEL,
+  PURPOSE_LABEL,
+  type Activity,
+  type LinkWorkspace,
+  type ProjectLink,
+} from "../../../shared/bots/projects";
 import type { BotsHost } from "../host";
 import { allEntries, readHostProjects, workspaceName } from "./discovery";
 import { classifyRemoteError, type RemoteHosts } from "./hosts";
@@ -24,7 +30,15 @@ export interface ObserverDeps {
   touched(botIds: string[]): void;
 }
 
-interface RawAgent { id: string; title?: string | null; status?: string; workspaceId?: string; labels?: Record<string, string>; archivedAt?: string | null; lastUserMessageAt?: string | null }
+interface RawAgent {
+  id: string;
+  title?: string | null;
+  status?: string;
+  workspaceId?: string;
+  labels?: Record<string, string>;
+  archivedAt?: string | null;
+  lastUserMessageAt?: string | null;
+}
 
 const VERIFY_EVERY_MS = 10 * 60_000;
 const BUSY = new Set(["running", "initializing"]);
@@ -32,40 +46,57 @@ const BUSY = new Set(["running", "initializing"]);
 export class ActivityObserver {
   private timer: ReturnType<typeof setInterval> | null = null;
   private running: Promise<void> | null = null;
+  private stopped = false;
 
-  constructor(private readonly deps: ObserverDeps, private readonly intervalMs = 60_000) {}
+  constructor(
+    private readonly deps: ObserverDeps,
+    private readonly intervalMs = 60_000,
+  ) {}
 
   start(): void {
+    this.stopped = false;
     this.timer = setInterval(() => void this.tick(), this.intervalMs);
     this.timer.unref?.();
   }
 
-  stop(): void {
+  async stop(): Promise<void> {
+    this.stopped = true;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    await this.running?.catch(() => {});
   }
 
   tick(): Promise<void> {
     if (this.running) return this.running;
-    this.running = this.scan().catch((error: unknown) => {
-      if (classifyRemoteError(error) !== "local_disconnected") console.error("paseo-bots: project activity scan failed", error);
-    }).finally(() => { this.running = null; });
+    this.running = this.scan()
+      .catch((error: unknown) => {
+        if (classifyRemoteError(error) !== "local_disconnected")
+          console.error("paseo-bots: project activity scan failed", error);
+      })
+      .finally(() => {
+        this.running = null;
+      });
     return this.running;
   }
 
   private async scan(): Promise<void> {
-    if (!this.deps.host.paseo) return;
+    if (this.stopped || !this.deps.host.paseo) return;
     const links = await this.deps.links.all();
+    if (this.stopped) return;
     if (links.length === 0) return this.forgetRemoved();
     const entries = await this.deps.hosts.list();
+    if (this.stopped) return;
     const servers = new Map<string, ProjectLink[]>();
-    for (const link of links) servers.set(link.serverId, [...(servers.get(link.serverId) ?? []), link]);
+    for (const link of links)
+      servers.set(link.serverId, [...(servers.get(link.serverId) ?? []), link]);
     const touched = new Set<string>();
     for (const [serverId, group] of servers) {
+      if (this.stopped) return;
       const entry = entries.find((candidate) => candidate.serverId === serverId);
       if (!entry || entry.status !== "online") {
         const reason = entry ? `host is ${entry.status}` : "host isn't registered";
-        for (const link of group) if (await this.setStatus(link, "offline", reason)) touched.add(link.botId);
+        for (const link of group)
+          if (await this.setStatus(link, "offline", reason)) touched.add(link.botId);
         continue;
       }
       let data: HostData;
@@ -74,7 +105,15 @@ export class ActivityObserver {
         [data, agents] = await this.readHost(serverId, entry.self);
       } catch (error) {
         const offline = classifyRemoteError(error) === "host_offline";
-        for (const link of group) if (await this.setStatus(link, offline ? "offline" : link.status, error instanceof Error ? error.message : String(error))) touched.add(link.botId);
+        for (const link of group)
+          if (
+            await this.setStatus(
+              link,
+              offline ? "offline" : link.status,
+              error instanceof Error ? error.message : String(error),
+            )
+          )
+            touched.add(link.botId);
         continue;
       }
       for (const link of group) {
@@ -110,38 +149,70 @@ export class ActivityObserver {
       state.seen[link.id] = {
         workspaces: [...ids],
         agents: Object.fromEntries(mine.map((agent) => [agent.id, agent.status ?? "idle"])),
-        messages: Object.fromEntries(mine.map((agent) => [agent.id, agent.lastUserMessageAt ?? ""])),
+        messages: Object.fromEntries(
+          mine.map((agent) => [agent.id, agent.lastUserMessageAt ?? ""]),
+        ),
       };
     });
   }
 
   private readHost(serverId: string, self: boolean): Promise<readonly [HostData, RawAgent[]]> {
-    return this.deps.hosts.use(serverId, async (api) => {
-      const projects = await readHostProjects(api, self);
-      const entries = await allEntries((page) => api.agents.list({
-        filter: { includeArchived: false, includeBackground: false },
-        sort: [{ key: "updated_at", direction: "desc" }], page,
-      }));
-      return [projects, entries.map(({ agent }) => agent as RawAgent)] as const;
-    }, { checkOnline: false });
+    return this.deps.hosts.use(
+      serverId,
+      async (api) => {
+        const projects = await readHostProjects(api, self);
+        const entries = await allEntries((page) =>
+          api.agents.list({
+            filter: { includeArchived: false, includeBackground: false },
+            sort: [{ key: "updated_at", direction: "desc" }],
+            page,
+          }),
+        );
+        return [projects, entries.map(({ agent }) => agent as RawAgent)] as const;
+      },
+      { checkOnline: false },
+    );
   }
 
-  private async setStatus(link: ProjectLink, status: ProjectLink["status"], reason: string | null): Promise<boolean> {
+  private async setStatus(
+    link: ProjectLink,
+    status: ProjectLink["status"],
+    reason: string | null,
+  ): Promise<boolean> {
     const stale = !link.verifiedAt || Date.now() - Date.parse(link.verifiedAt) > VERIFY_EVERY_MS;
     if (link.status === status && link.statusReason === reason && !stale) return false;
     const changed = link.status !== status;
-    await this.deps.links.update(link.id, () => ({ status, statusReason: reason, verifiedAt: new Date().toISOString() }));
+    await this.deps.links.update(link.id, () => ({
+      status,
+      statusReason: reason,
+      verifiedAt: new Date().toISOString(),
+    }));
     return changed;
   }
 
   /** Returns whether the bot's memory file should be rebuilt. */
-  private async scanLink(link: ProjectLink, hostLabel: string, data: HostData, agents: RawAgent[], serverId: string): Promise<boolean> {
+  private async scanLink(
+    link: ProjectLink,
+    hostLabel: string,
+    data: HostData,
+    agents: RawAgent[],
+    serverId: string,
+  ): Promise<boolean> {
     const project = data.projects.find((candidate) => candidate.projectId === link.projectId);
     if (!project) return this.setStatus(link, "missing", "The project is no longer on this host.");
     let changed = await this.setStatus(link, "ok", null);
     const now = new Date().toISOString();
     const { workspaces, ids, names, mine } = linkView(link, data, agents);
-    const base = { botId: link.botId, linkId: link.id, serverId, hostLabel: hostLabel || link.hostLabel, projectName: link.projectName, env: link.env, source: "direct" as const, at: now };
+    const base = {
+      botId: link.botId,
+      linkId: link.id,
+      serverId,
+      hostLabel: hostLabel || link.hostLabel,
+      projectName: link.projectName,
+      env: link.env,
+      source: "direct" as const,
+      at: now,
+    };
     const found: Omit<Activity, "id">[] = [];
     const replies: { index: number; agentId: string }[] = [];
 
@@ -156,7 +227,10 @@ export class ActivityObserver {
       // If the initial host read failed, recover from the link snapshot and
       // creation time instead of swallowing all work since linking.
       const recovering = !state.seen[link.id];
-      const seen = state.seen[link.id] ??= { workspaces: link.workspaces.filter((w) => !w.archived).map((w) => w.id), agents: {} };
+      const seen = (state.seen[link.id] ??= {
+        workspaces: link.workspaces.filter((w) => !w.archived).map((w) => w.id),
+        agents: {},
+      });
       // Replace the snapshot after each complete scan. Truncating it by count
       // made agents on later pages look newly created on every poll.
       const prior = seen.agents;
@@ -166,34 +240,82 @@ export class ActivityObserver {
       for (const workspace of workspaces) {
         if (seen.workspaces.includes(workspace.id)) continue;
         seen.workspaces.push(workspace.id);
-        found.push({ ...base, kind: "workspace_created", workspaceId: workspace.id, workspaceName: names.get(workspace.id) ?? null, agentId: null, title: `workspace "${names.get(workspace.id)}" opened${workspace.branch ? ` on branch ${workspace.branch}` : ""}`, summary: workspace.workspaceDirectory ?? "" });
+        found.push({
+          ...base,
+          kind: "workspace_created",
+          workspaceId: workspace.id,
+          workspaceName: names.get(workspace.id) ?? null,
+          agentId: null,
+          title: `workspace "${names.get(workspace.id)}" opened${workspace.branch ? ` on branch ${workspace.branch}` : ""}`,
+          summary: workspace.workspaceDirectory ?? "",
+        });
       }
       for (const id of seen.workspaces.filter((id) => !ids.has(id))) {
         const known = link.workspaces.find((workspace) => workspace.id === id);
-        found.push({ ...base, kind: "workspace_archived", workspaceId: id, workspaceName: known?.name ?? null, agentId: null, title: `workspace "${known?.name ?? id}" archived or removed`, summary: "" });
+        found.push({
+          ...base,
+          kind: "workspace_archived",
+          workspaceId: id,
+          workspaceName: known?.name ?? null,
+          agentId: null,
+          title: `workspace "${known?.name ?? id}" archived or removed`,
+          summary: "",
+        });
       }
       seen.workspaces = seen.workspaces.filter((id) => ids.has(id));
       for (const agent of mine) {
         const status = agent.status ?? "idle";
         const previous = prior[agent.id];
         const lastMessage = agent.lastUserMessageAt ?? "";
-        const newTurn = !!lastMessage && priorMessages[agent.id] !== undefined && priorMessages[agent.id] !== lastMessage;
+        const newTurn =
+          !!lastMessage &&
+          priorMessages[agent.id] !== undefined &&
+          priorMessages[agent.id] !== lastMessage;
         seen.agents[agent.id] = status;
         seen.messages[agent.id] = lastMessage;
         if (recovering && !(Date.parse(lastMessage) >= Date.parse(link.createdAt))) continue;
         const title = `agent "${foldText(agent.title || "untitled", 80)}"`;
-        const ws = { workspaceId: agent.workspaceId ?? null, workspaceName: names.get(agent.workspaceId ?? "") ?? null, agentId: agent.id };
+        const ws = {
+          workspaceId: agent.workspaceId ?? null,
+          workspaceName: names.get(agent.workspaceId ?? "") ?? null,
+          agentId: agent.id,
+        };
         if (previous === undefined || (newTurn && !BUSY.has(previous))) {
-          if (BUSY.has(status)) found.push({ ...base, ...ws, kind: "agent_started", title: `${title} started`, summary: "" });
+          if (BUSY.has(status))
+            found.push({
+              ...base,
+              ...ws,
+              kind: "agent_started",
+              title: `${title} started`,
+              summary: "",
+            });
           else if (agent.lastUserMessageAt) {
             replies.push({ index: found.length, agentId: agent.id });
-            found.push({ ...base, ...ws, kind: "agent_finished", title: `${title} worked and finished`, summary: "" });
+            found.push({
+              ...base,
+              ...ws,
+              kind: "agent_finished",
+              title: `${title} worked and finished`,
+              summary: "",
+            });
           }
         } else if (BUSY.has(previous) && status === "idle") {
           replies.push({ index: found.length, agentId: agent.id });
-          found.push({ ...base, ...ws, kind: "agent_finished", title: `${title} finished`, summary: "" });
+          found.push({
+            ...base,
+            ...ws,
+            kind: "agent_finished",
+            title: `${title} finished`,
+            summary: "",
+          });
         } else if (BUSY.has(previous) && status === "error") {
-          found.push({ ...base, ...ws, kind: "agent_finished", title: `${title} stopped with an error`, summary: "" });
+          found.push({
+            ...base,
+            ...ws,
+            kind: "agent_finished",
+            title: `${title} stopped with an error`,
+            summary: "",
+          });
         }
       }
     });
@@ -202,16 +324,27 @@ export class ActivityObserver {
 
     // What finished agents said, for the memory (outside the store's write queue).
     if (replies.length) {
-      await this.deps.hosts.use(serverId, async (api) => {
-        for (const { index, agentId } of replies) {
-          const text = await lastReply(api, agentId).catch(() => null);
-          if (text) found[index] = { ...found[index]!, summary: foldText(text, 500) };
-        }
-      }, { checkOnline: false }).catch(() => undefined);
+      await this.deps.hosts
+        .use(
+          serverId,
+          async (api) => {
+            for (const { index, agentId } of replies) {
+              const text = await lastReply(api, agentId).catch(() => null);
+              if (text) found[index] = { ...found[index]!, summary: foldText(text, 500) };
+            }
+          },
+          { checkOnline: false },
+        )
+        .catch(() => undefined);
     }
 
     // Keep the link's workspace list (with notes) in step with the host.
-    const latest = workspaces.map((workspace) => ({ id: workspace.id, name: names.get(workspace.id) ?? workspace.id, directory: workspace.workspaceDirectory ?? null, branch: workspace.branch ?? null }));
+    const latest = workspaces.map((workspace) => ({
+      id: workspace.id,
+      name: names.get(workspace.id) ?? workspace.id,
+      directory: workspace.workspaceDirectory ?? null,
+      branch: workspace.branch ?? null,
+    }));
     const merged = mergeWorkspaces(link.workspaces, latest, now);
     if (JSON.stringify(stripSeen(merged)) !== JSON.stringify(stripSeen(link.workspaces))) {
       await this.deps.links.update(link.id, (current) => ({
@@ -234,7 +367,14 @@ function linkView(link: ProjectLink, data: HostData, agents: readonly RawAgent[]
   const workspaces = data.workspaces.filter((workspace) => workspace.projectId === link.projectId);
   const ids = new Set(workspaces.map((workspace) => workspace.id));
   const names = new Map(workspaces.map((workspace) => [workspace.id, workspaceName(workspace)]));
-  const mine = agents.filter((agent) => agent.workspaceId && ids.has(agent.workspaceId) && !agent.labels?.[BOT_LABEL] && !agent.labels?.[DISPATCHED_BY_LABEL] && agent.labels?.[PURPOSE_LABEL] !== "bootstrap");
+  const mine = agents.filter(
+    (agent) =>
+      agent.workspaceId &&
+      ids.has(agent.workspaceId) &&
+      !agent.labels?.[BOT_LABEL] &&
+      !agent.labels?.[DISPATCHED_BY_LABEL] &&
+      agent.labels?.[PURPOSE_LABEL] !== "bootstrap",
+  );
   return { workspaces, ids, names, mine };
 }
 
@@ -243,12 +383,26 @@ function stripSeen(list: readonly LinkWorkspace[]) {
 }
 
 /** Adds new workspaces, refreshes names and branches, and marks missing ones archived; notes are kept. */
-export function mergeWorkspaces(known: readonly LinkWorkspace[], current: readonly { id: string; name: string; directory: string | null; branch: string | null }[], now: string): LinkWorkspace[] {
+export function mergeWorkspaces(
+  known: readonly LinkWorkspace[],
+  current: readonly { id: string; name: string; directory: string | null; branch: string | null }[],
+  now: string,
+): LinkWorkspace[] {
   const ids = new Set(current.map((workspace) => workspace.id));
-  const out: LinkWorkspace[] = known.map((workspace) => (ids.has(workspace.id) ? workspace : { ...workspace, archived: true }));
+  const out: LinkWorkspace[] = known.map((workspace) =>
+    ids.has(workspace.id) ? workspace : { ...workspace, archived: true },
+  );
   for (const workspace of current) {
     const index = out.findIndex((entry) => entry.id === workspace.id);
-    if (index >= 0) out[index] = { ...out[index]!, name: workspace.name, directory: workspace.directory, branch: workspace.branch, archived: false, lastSeenAt: now };
+    if (index >= 0)
+      out[index] = {
+        ...out[index]!,
+        name: workspace.name,
+        directory: workspace.directory,
+        branch: workspace.branch,
+        archived: false,
+        lastSeenAt: now,
+      };
     else out.push({ ...workspace, notes: "", firstSeenAt: now, lastSeenAt: now, archived: false });
   }
   return capWorkspaces(out);
@@ -256,6 +410,7 @@ export function mergeWorkspaces(known: readonly LinkWorkspace[], current: readon
 
 /** Keeps at most 100 workspaces, dropping archived ones without notes first. */
 export function capWorkspaces(list: readonly LinkWorkspace[]): LinkWorkspace[] {
-  const priority = (workspace: LinkWorkspace) => (!workspace.archived ? 0 : workspace.notes ? 1 : 2);
+  const priority = (workspace: LinkWorkspace) =>
+    !workspace.archived ? 0 : workspace.notes ? 1 : 2;
   return [...list].sort((a, b) => priority(a) - priority(b)).slice(0, 100);
 }

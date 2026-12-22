@@ -9,7 +9,10 @@ export const PASEO_MCP_NAME = "paseo";
 /** The daemon config fields that decide whether agents get Paseo's tools. */
 export interface PaseoToolsConfig {
   mcp?: { enabled?: boolean; injectIntoAgents?: boolean };
-  providers?: Record<string, { paseoTools?: { enabled?: boolean; disabledTools?: string[] } } | undefined>;
+  providers?: Record<
+    string,
+    { paseoTools?: { enabled?: boolean; disabledTools?: string[] } } | undefined
+  >;
 }
 
 export type PaseoToolsState =
