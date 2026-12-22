@@ -30,7 +30,8 @@ const state = vi.hoisted(() => ({
     savePreferences(update: Record<string, unknown>): Promise<unknown>;
   },
 }));
-vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
+vi.mock("./activity-sidebar", () => ({ ActivitySidebar: () => null }));
+vi.mock("react-native", () => ({ View: "div", Platform: { OS: "web" } }));
 vi.mock("@getpaseo/plugin/client", () => ({ useHosts: () => state.hosts }));
 vi.mock("@getpaseo/plugin/client/ui", () => ({ SidebarRow: () => null }));
 vi.mock("@getpaseo/plugin/client/react-native", () => ({ Icon: () => null }));

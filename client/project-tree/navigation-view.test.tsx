@@ -408,7 +408,7 @@ describe("NavigationView", () => {
     const modal = container.querySelector("[data-modal]")!;
     expect(modal.textContent).toContain("重命名项目");
     expect(modal.textContent).toContain("管理所属分组");
-    expect(modal.textContent).not.toContain("移除项目");
+    expect(modal.textContent).toContain("移除项目");
     expect(modal.textContent).not.toContain("置顶");
     expect(modal.textContent).not.toContain("归档");
     await dispose();
@@ -786,18 +786,53 @@ describe("NavigationView", () => {
     await dispose();
   });
 
-  it("空项目占位行支持右键打开项目快捷菜单，但不提供置顶", async () => {
-    const { button, clickButton, selectMode, rightClick, dispose } = await renderView();
+  it("空项目可以从占位行移除", async () => {
+    const { button, clickButton, selectMode, model, dispose } = await renderView();
     const emptyLabel = "blank · mini · 暂无工作区";
-    await rightClick(emptyLabel);
+    await clickButton("更多操作：blank · mini");
     expect(button("置顶项目")).toBeNull();
     expect(button("重命名项目")).not.toBeNull();
     expect(button("管理所属分组")).not.toBeNull();
-    await clickButton("关闭导航操作菜单");
+    await clickButton("移除项目");
+    expect(model.savePreferences).not.toHaveBeenCalled();
+    await clickButton("移除项目");
+    expect(model.savePreferences).toHaveBeenCalledWith({ hiddenProjects: ['["b","empty"]'] });
     await selectMode("Host");
     expect(button(emptyLabel)).not.toBeNull();
     await dispose();
   });
+  it("从项目标题移除跨 Host 项目及其工作区", async () => {
+    const { container, clickButton, model, dispose } = await renderView();
+    const branch = byTestId(container, "nav-branch-" + projectKey)!;
+    const more = branch.querySelector<HTMLButtonElement>(
+      'button[aria-label="更多操作：tom-product"]',
+    )!;
+    await act(async () => more.click());
+    await clickButton("移除项目");
+    await clickButton("移除项目");
+    expect(model.savePreferences).toHaveBeenCalledWith({
+      hiddenProjects: ['["a","p"]', '["b","p"]'],
+    });
+    await dispose();
+  });
+
+  it("已移除的项目在各视图中隐藏，并能按 Host 恢复", async () => {
+    const { container, button, clickButton, selectMode, model, dispose } = await renderView(
+      ['["b","w1"]'],
+      { hiddenProjects: ['["b","p"]', '["b","empty"]'] },
+    );
+    for (const mode of ["项目", "Host", "名称", "分组"]) {
+      await selectMode(mode);
+      expect(button("blank · mini · 暂无工作区")).toBeNull();
+      expect(container.textContent).not.toContain("验证发布包");
+      expect(container.textContent).toContain("构建前端");
+    }
+    await clickButton("已隐藏的项目（2）");
+    await clickButton("恢复显示：tom-product · mini");
+    expect(model.savePreferences).toHaveBeenCalledWith({ hiddenProjects: ['["b","empty"]'] });
+    await dispose();
+  });
+
   it("搜索栏下方的实时状态条列出需要关注的会话，点按打开并在树中定位", async () => {
     const { container, button, clickButton, search, navigation, dispose } = await renderView();
     const strip = () => byTestId(container, "nav-live-strip");
