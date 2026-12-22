@@ -25,7 +25,9 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const React = await import("react");
+  const Content = ({ children }: any) => React.createElement("div", { role: "dialog" }, children);
   return {
+    Modal: Object.assign(({ children }: any) => children, { Content }),
     Icon: () => null,
     Shortcut: () => null,
     copyText: mocks.copyText,
@@ -326,6 +328,38 @@ describe("NavigationView", () => {
     await dispose();
   });
 
+  it("从排序菜单保存项目顺序，并保留暂不可见的项目记录", async () => {
+    const blank = JSON.stringify(["project", "single", '["b","empty"]']);
+    const missing = JSON.stringify(["project", "single", '["gone","old"]']);
+    const { clickButton, model, dispose } = await renderView([], {
+      projectOrder: [projectKey, blank, missing],
+    });
+    await clickButton("排序与视图");
+    await clickButton("排序项目");
+    await clickButton("上移 · blank");
+    expect(model.savePreferences).not.toHaveBeenCalled();
+    await clickButton("完成");
+    const order = model.savePreferences.mock.lastCall[0].projectOrder;
+    expect(order.slice(0, 2)).toEqual([blank, projectKey]);
+    expect(order.at(-1)).toBe(missing);
+    await dispose();
+  });
+
+  it("从 Host 视图调整 Host 顺序，继续保留离线和暂不可见的 Host", async () => {
+    const { clickButton, selectMode, model, dispose } = await renderView([], {
+      hostOrder: ["a", "b", "c", "d", "e", "gone"],
+    });
+    await selectMode("Host");
+    await clickButton("排序与视图");
+    await clickButton("排序 Host");
+    await clickButton("上移 · mini");
+    await clickButton("完成");
+    expect(model.savePreferences).toHaveBeenCalledWith({
+      hostOrder: ["b", "a", "c", "d", "e", "gone"],
+    });
+    await dispose();
+  });
+
   it("默认展开项目 → 工作区 → 会话三级树，会话行显示 Provider 图标与状态点", async () => {
     const { container, button, dispose } = await renderView();
     const branch = byTestId(container, "nav-branch-" + projectKey)!;
@@ -595,7 +629,9 @@ describe("NavigationView", () => {
 
   it("升级后显示曾隐藏的项目，侧栏无需手动恢复", async () => {
     const single = JSON.stringify(["project", "single", '["a","p"]']);
-    const { container, button, model, dispose } = await renderView([], { hiddenProjects: [single] });
+    const { container, button, model, dispose } = await renderView([], {
+      hiddenProjects: [single],
+    });
     expect(byTestId(container, "nav-branch-" + projectKey)).toBeDefined();
     expect(button("已隐藏的项目（1）")).toBeNull();
     expect(model.savePreferences).not.toHaveBeenCalled();
@@ -691,6 +727,42 @@ describe("NavigationView", () => {
     expect(button("置顶工作区")).not.toBeNull();
     expect(button("重命名 workspace")).not.toBeNull();
     expect(button("归档 workspace")).not.toBeNull();
+    await dispose();
+  });
+
+  it("在分组菜单中选择已有项目并保存", async () => {
+    const { container, clickButton, selectMode, model, dispose } = await renderView();
+    await selectMode("分组");
+    await clickButton("更多操作：产品开发");
+    await clickButton("添加项目");
+    await clickButton("选择项目 blank");
+    const save = [...container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+      (button) => button.textContent === "保存",
+    )!;
+    await act(async () => save.click());
+    const { tabs } = model.savePreferences.mock.lastCall[0];
+    expect(tabs.find((tab: { id: string }) => tab.id === "dev").projectIds).toEqual([
+      '["a","p"]',
+      '["b","p"]',
+      '["b","empty"]',
+    ]);
+    await dispose();
+  });
+
+  it("从仅显示工作区的分组移出对应 Host 的项目", async () => {
+    const { container, clickButton, selectMode, model, dispose } = await renderView();
+    await selectMode("分组");
+    const group = byTestId(container, "nav-branch-" + JSON.stringify(["group", "dev"]))!;
+    const workspace = group.querySelector('button[aria-label="main (api/main) · 170"]')!;
+    await act(async () => {
+      workspace.dispatchEvent(
+        new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }),
+      );
+    });
+    await clickButton("移出当前分组");
+    const { tabs } = model.savePreferences.mock.lastCall[0];
+    expect(tabs.find((tab: { id: string }) => tab.id === "dev").projectIds).toEqual(['["b","p"]']);
+    expect(tabs.find((tab: { id: string }) => tab.id === "fav").projectIds).toEqual(['["a","p"]']);
     await dispose();
   });
 

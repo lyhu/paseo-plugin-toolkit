@@ -24,6 +24,27 @@ describe("navigation projections", () => {
     expect(branch()).toMatchObject({ key, ids: ['["a","p"]', '["d","new"]'] });
   });
 
+  it("手动顺序按项目分支键及历史别名匹配，其余项目继续按默认顺序排列", () => {
+    const { snapshot, projects, prefs } = navigationFixture();
+    const alias = JSON.stringify(["project", "single", '["a","p"]']);
+    const linked = JSON.stringify(["project", "linked", "repo-tom"]);
+    const blank = JSON.stringify(["project", "single", '["b","empty"]']);
+    const original = browse(snapshot, projects, prefs, "project").branches.map(
+      (branch) => branch.key,
+    );
+    const sorted = browse(
+      snapshot,
+      projects,
+      { ...prefs, projectOrder: [blank, alias] },
+      "project",
+    );
+    expect(sorted.branches.map((branch) => branch.key)).toEqual([
+      blank,
+      linked,
+      ...original.filter((key) => key !== blank && key !== linked),
+    ]);
+  });
+
   it("自定义名称记录可通过项目分支别名匹配", () => {
     const { snapshot, projects, prefs } = navigationFixture();
     const single = JSON.stringify(["project", "single", '["a","p"]']);

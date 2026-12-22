@@ -10,7 +10,9 @@ export function registerWorkbench(client: PluginClientContext, useModel: Workben
     useEffect(() => {
       if (openNavigation) client.openScreen({ screenId: "project-tree" });
     }, [openNavigation]);
-    return openNavigation ? null : <KnowledgeSpaceEntry key={props.host.id} {...props} client={client} />;
+    return openNavigation ? null : (
+      <KnowledgeSpaceEntry key={props.host.id} {...props} client={client} />
+    );
   }
   const cleanups = [
     client.addWorkspacePanel({

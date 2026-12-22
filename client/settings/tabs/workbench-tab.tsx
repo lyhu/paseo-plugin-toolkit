@@ -63,7 +63,7 @@ export function WorkbenchTab({
         <SettingsCard>
           <SettingsSwitch
             label={`${tr("启用工作台视图")} [Host]`}
-            hint={tr("提供跨 Host 工作台视图、多主机资源总览、技能与记忆知行空间。")}
+            hint={tr("提供跨 Host 侧栏导航、项目分组以及知行空间的技能与记忆。")}
             value={enabled}
             disabled={saving}
             onValueChange={(val) => onUpdate({ enabled: val })}

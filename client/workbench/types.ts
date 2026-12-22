@@ -55,6 +55,7 @@ export interface FocusTask {
   done: boolean;
 }
 export interface WorkbenchPreferences {
+  projectOrder?: string[];
   hostOrder?: string[];
   scenarioProjects?: Record<string, string[]>;
   tabs: WorkbenchTab[];

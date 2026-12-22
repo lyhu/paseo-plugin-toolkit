@@ -183,6 +183,11 @@ export const browse: Browse = (snapshot, projects, preferences, mode) => {
   const hostRank = buildHostRank(snapshot, preferences);
 
   if (mode === "project") {
+    const order = new Map([...new Set(preferences.projectOrder)].map((key, index) => [key, index]));
+    const rank = (branch: ProjectIdentity) => {
+      const key = matchProjectKey(branch, (candidate) => order.has(candidate));
+      return key === undefined ? order.size : order.get(key)!;
+    };
     const grouped = new Map<string, { label: string; items: WorkbenchProject[] }>();
     for (const project of visibleProjects) {
       const branchKey = identities.get(project.id)!.key;
@@ -212,6 +217,8 @@ export const browse: Browse = (snapshot, projects, preferences, mode) => {
         };
       })
       .sort((a, b) => {
+        const manual = rank(a) - rank(b);
+        if (manual !== 0) return manual;
         const diff = b.latest - a.latest;
         if (diff !== 0) return diff;
         const nameDiff = nameCollator.compare(a.label, b.label);

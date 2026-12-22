@@ -55,6 +55,7 @@ import { LiveStrip, liveStripAgents } from "./live-strip";
 import { ArchivedSection } from "./archived";
 import { ProjectPickerDialog } from "../workbench/project-picker";
 import { WorkbenchTheme } from "../workbench/components";
+import { orderedHosts } from "../workbench/host-order";
 import { GroupSort } from "./group-sort";
 import { useWorkspaceCreate } from "./workspace-create";
 
@@ -462,7 +463,9 @@ export function NavigationView({
   const [agentVersion, setAgentVersion] = useState(0);
   const [readyHosts, setReadyHosts] = useState<Set<string>>(new Set());
   const [pickerGroup, setPickerGroup] = useState<string | null>(null);
-  const [sortGroup, setSortGroup] = useState<string | null>(null);
+  const [sortTarget, setSortTarget] = useState<
+    { kind: "groups" | "project" | "host" } | { kind: "group-projects"; id: string } | null
+  >(null);
   const [actionMenu, setActionMenu] = useState<NavigationMenuTarget | null>(null);
   /** 打开操作菜单的那一行：同一工作区可能同时出现在「已置顶」与树中，只高亮被操作的那一行。 */
   const [menuRow, setMenuRow] = useState<string | null>(null);
@@ -773,45 +776,161 @@ export function NavigationView({
     writeNavigationOptions(configurationHost, next);
     if (next.mode !== mode) {
       setMode(next.mode);
+      setSortTarget(null);
       setLocateNotice(null);
     }
   };
 
-  const groupInScope = (scope: string) =>
-    model.preferences.tabs.find((tab) => scope === JSON.stringify(["group", tab.id]));
+  const groupScopes = useMemo(
+    () =>
+      new Map(
+        model.preferences.tabs.map((tab) => [JSON.stringify(["group", tab.id]), tab] as const),
+      ),
+    [model.preferences.tabs],
+  );
+  const groupBranches = useMemo(
+    () => new Map(directory.branches.map((branch) => [branch.key, branch.ids] as const)),
+    [directory.branches],
+  );
+  const groupInScope = (scope: string) => groupScopes.get(scope);
   const groups = model.preferences.tabs.filter((tab) => tab.id !== "all");
   const pickerTab = groups.find((tab) => tab.id === pickerGroup && tab.kind === "manual");
-  const sortedTab = groups.find((tab) => tab.id === sortGroup);
-  const sortItems = sortedTab
-    ? projectsInGroup(directory.projects, sortedTab).map((project) => ({ id: project.id, name: project.name }))
-    : groups.map((tab) => ({ id: tab.id, name: groupLabel(tab) }));
-  const startSort = (id = "") => {
-    setSortGroup(id);
+  const sortedTab =
+    sortTarget?.kind === "group-projects"
+      ? groupInScope(JSON.stringify(["group", sortTarget.id]))
+      : undefined;
+  const sortTitle =
+    sortTarget?.kind === "project"
+      ? "排序项目"
+      : sortTarget?.kind === "host"
+        ? "排序 Host"
+        : sortTarget?.kind === "group-projects"
+          ? "排序组内项目"
+          : "排序分组";
+  const sortItems = (() => {
+    switch (sortTarget?.kind) {
+      case "project": {
+        const labelCounts = new Map<string, number>();
+        for (const branch of directory.branches) {
+          labelCounts.set(branch.label, (labelCounts.get(branch.label) ?? 0) + 1);
+        }
+        return directory.branches.map((branch) => {
+          const instance = projectLookup.get(branch.ids[0]!)?.instances[0];
+          const name =
+            instance && (labelCounts.get(branch.label) ?? 0) > 1
+              ? [
+                  branch.label,
+                  hostMap.get(instance.serverId)?.label || instance.serverId,
+                  instance.path,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : branch.label;
+          return { id: branch.key, name };
+        });
+      }
+      case "host":
+        return orderedHosts(
+          snapshot.hosts.map((host) => ({ id: host.serverId, name: host.label || host.serverId })),
+          model.preferences.hostOrder,
+        );
+      case "group-projects":
+        return sortedTab
+          ? projectsInGroup(directory.projects, sortedTab).map((project) => ({
+              id: project.id,
+              name: project.name,
+            }))
+          : [];
+      case "groups":
+        return groups.map((tab) => ({ id: tab.id, name: groupLabel(tab) }));
+      default:
+        return [];
+    }
+  })();
+  const startSort = (target: NonNullable<typeof sortTarget>) => {
+    setSortTarget(target);
     listRef.current?.scrollTo({ y: 0, animated: false });
   };
-  const sortGroupsItem = { label: "排序分组", icon: "ArrowUpDown", run: () => startSort() };
-  const shiftGroupItems = (id: string) => {
-    const index = groups.findIndex((group) => group.id === id);
+  const sortGroupsItem = {
+    label: "排序分组",
+    icon: "ArrowUpDown",
+    run: () => startSort({ kind: "groups" }),
+  };
+  async function saveSortOrder(ids: string[]) {
+    switch (sortTarget?.kind) {
+      case "groups":
+        return saveGroupOrder(ids);
+      case "group-projects":
+        if (!sortedTab) throw new Error(tr("分组已变化，请关闭后重试。"));
+        return saveProjectOrder(sortedTab, ids);
+      case "host": {
+        const visible = new Set(ids);
+        return model.savePreferences({
+          hostOrder: [
+            ...ids,
+            ...(model.preferences.hostOrder ?? []).filter((id) => !visible.has(id)),
+          ].slice(0, 5000),
+        });
+      }
+      case "project": {
+        const visible = new Set(ids);
+        for (const branch of directory.branches) {
+          if (visible.has(branch.key)) {
+            for (const alias of branch.aliases ?? []) visible.add(alias);
+          }
+        }
+        return model.savePreferences({
+          projectOrder: [
+            ...ids,
+            ...(model.preferences.projectOrder ?? []).filter((id) => !visible.has(id)),
+          ].slice(0, 5000),
+        });
+      }
+    }
+  }
+  const shiftItems = (ids: string[], id: string, save: (order: string[]) => Promise<void>) => {
+    const index = ids.indexOf(id);
+    if (index === -1) return [];
     return ([-1, 1] as const).flatMap((direction) => {
-      const neighbor = groups[index + direction];
+      const neighbor = ids[index + direction];
       if (!neighbor) return [];
-      return [{
-        label: direction === -1 ? "上移" : "下移",
-        icon: direction === -1 ? "ArrowUp" : "ArrowDown",
-        run: () => {
-          const ids = reorderIds(groups.map((tab) => tab.id), id, neighbor.id, direction === 1);
-          return saveGroupOrder(ids);
+      return [
+        {
+          label: direction === -1 ? "上移" : "下移",
+          icon: direction === -1 ? "ArrowUp" : "ArrowDown",
+          run: () => save(reorderIds(ids, id, neighbor, direction === 1)),
         },
-      }];
+      ];
     });
   };
+  const shiftProjectItems = (scope: string, id: string) => {
+    const tab = groupInScope(scope);
+    return tab
+      ? shiftItems(groupBranches.get(scope) ?? [], id, (ids) => saveProjectOrder(tab, ids))
+      : [];
+  };
+  function saveProjectOrder(tab: WorkbenchModel["preferences"]["tabs"][number], ids: string[]) {
+    return model.savePreferences({
+      tabs: model.preferences.tabs.map((item) =>
+        item.id === tab.id
+          ? {
+              ...item,
+              projectOrder: [
+                ...ids,
+                ...(item.projectOrder ?? []).filter((id) => !ids.includes(id)),
+              ],
+            }
+          : item,
+      ),
+    });
+  }
   function saveGroupOrder(ids: string[]) {
     const byId = new Map(groups.map((tab) => [tab.id, tab]));
     const reordered = ids.flatMap((id) => byId.get(id) ?? []);
     const ordered = [...reordered, ...groups.filter((tab) => !ids.includes(tab.id))];
     let index = 0;
     return model.savePreferences({
-      tabs: model.preferences.tabs.map((tab) => tab.id === "all" ? tab : ordered[index++]!),
+      tabs: model.preferences.tabs.map((tab) => (tab.id === "all" ? tab : ordered[index++]!)),
     });
   }
 
@@ -996,7 +1115,12 @@ export function NavigationView({
 
   const projectLabel = (project: WorkbenchProject, scope: string) => {
     const branch = projectBranches.byId.get(project.id)!;
-    const target = { ...projectTarget(branch), projectIds: [project.id], fromGroup: groupInScope(scope)?.id };
+    const target = {
+      ...projectTarget(branch),
+      projectIds: [project.id],
+      fromGroup: groupInScope(scope)?.id,
+      groupItems: shiftProjectItems(scope, project.id),
+    };
     const row = JSON.stringify(["project", scope, project.id]);
     return (
       <ProjectLine
@@ -1231,6 +1355,7 @@ export function NavigationView({
     const hint = hints.get(wsKey);
     const ref = workspaceById.get(wsKey);
     const enabled = hostOnline && snapshot.coverage[ws.serverId] === "ready" && Boolean(ref);
+    const projectId = JSON.stringify([ws.serverId, ws.projectId]);
     const workspaceTarget: NavigationMenuTarget = {
       kind: "workspace",
       hostId: ws.serverId,
@@ -1240,9 +1365,8 @@ export function NavigationView({
       enabled,
       anchor: { x: 0, y: 0 },
       createItems: workspaceCreateItems(ref),
-      projectIds: projectLookup.has(JSON.stringify([ws.serverId, ws.projectId]))
-        ? [JSON.stringify([ws.serverId, ws.projectId])]
-        : [],
+      projectIds: projectLookup.has(projectId) ? [projectId] : [],
+      groupItems: shiftProjectItems(options.foldKey, projectId),
       fromGroup: groupInScope(options.foldKey)?.id,
     };
     const rowKey = JSON.stringify([options.foldKey, wsKey]);
@@ -1397,7 +1521,12 @@ export function NavigationView({
     const enabled = Boolean(projectRefFor(project));
     const emptyBranch = projectBranches.byId.get(project.id);
     const emptyTarget = emptyBranch
-      ? { ...projectTarget(emptyBranch), projectIds: [project.id], fromGroup: groupInScope(branchKey)?.id }
+      ? {
+          ...projectTarget(emptyBranch),
+          projectIds: [project.id],
+          fromGroup: groupInScope(branchKey)?.id,
+          groupItems: shiftProjectItems(branchKey, project.id),
+        }
       : undefined;
     const emptyRow = JSON.stringify(["empty", branchKey, project.id]);
     return (
@@ -1469,12 +1598,26 @@ export function NavigationView({
             groupId: branchGroup.id,
             name: groupLabel(branchGroup),
             groupItems: [
-              ...(branchGroup.kind === "manual" ? [{
-                label: "添加项目", icon: "FolderPlus", run: () => setPickerGroup(branchGroup.id),
-              }] : []),
-              { label: "排序组内项目", icon: "ListOrdered", run: () => startSort(branchGroup.id) },
+              ...(branchGroup.kind === "manual"
+                ? [
+                    {
+                      label: "添加项目",
+                      icon: "FolderPlus",
+                      run: () => setPickerGroup(branchGroup.id),
+                    },
+                  ]
+                : []),
+              {
+                label: "排序组内项目",
+                icon: "ListOrdered",
+                run: () => startSort({ kind: "group-projects", id: branchGroup.id }),
+              },
               sortGroupsItem,
-              ...shiftGroupItems(branchGroup.id),
+              ...shiftItems(
+                groups.map((tab) => tab.id),
+                branchGroup.id,
+                saveGroupOrder,
+              ),
             ],
             enabled: model.editable,
             anchor: { x: 0, y: 0 },
@@ -1571,7 +1714,9 @@ export function NavigationView({
                   palette={palette}
                   accessibilityRole="button"
                   accessibilityLabel={tr("更多操作：{0}", { "0": label })}
-                  onPress={(event) => openMenu({ ...headerTarget, anchor: pointerAnchor(event) }, headerRow)}
+                  onPress={(event) =>
+                    openMenu({ ...headerTarget, anchor: pointerAnchor(event) }, headerRow)
+                  }
                   style={rowActionStyle}
                 >
                   <Icon name="Ellipsis" size={15} color={colors.foregroundMuted} />
@@ -1587,26 +1732,37 @@ export function NavigationView({
             {projectMode || branch.workspacesOnly ? (
               <>
                 {/* 同一项目跨 Host 的工作区合并排序；无工作区的实例占位行放在最后。 */}
-                {branch.workspacesOnly && !projectMode
-                  ? visibleIds.flatMap((id) => {
+                {branch.workspacesOnly && !projectMode ? (
+                  visibleIds.flatMap((id) => {
+                    const project = projectLookup.get(id);
+                    if (!project) return [];
+                    const workspaces = sortWorkspaces(
+                      workspacesByProject.get(id) ?? [],
+                      navOptions.workspaceSort,
+                    );
+                    return workspaces.length
+                      ? workspaces.map((ws) =>
+                          renderWorkspace(ws, { foldKey: branch.key, showHost: true }),
+                        )
+                      : renderEmptyProject(project, branch.key, false);
+                  })
+                ) : (
+                  <>
+                    {sortWorkspaces(
+                      visibleIds.flatMap((id) =>
+                        projectLookup.has(id) ? (workspacesByProject.get(id) ?? []) : [],
+                      ),
+                      navOptions.workspaceSort,
+                    ).map((ws) =>
+                      renderWorkspace(ws, { foldKey: branch.key, showHost: visibleIds.length > 1 }),
+                    )}
+                    {visibleIds.map((id) => {
                       const project = projectLookup.get(id);
-                      if (!project) return [];
-                      const workspaces = sortWorkspaces(workspacesByProject.get(id) ?? [], navOptions.workspaceSort);
-                      return workspaces.length
-                        ? workspaces.map((ws) => renderWorkspace(ws, { foldKey: branch.key, showHost: true }))
-                        : renderEmptyProject(project, branch.key, false);
-                    })
-                  : <>
-                      {sortWorkspaces(
-                        visibleIds.flatMap((id) => projectLookup.has(id) ? (workspacesByProject.get(id) ?? []) : []),
-                        navOptions.workspaceSort,
-                      ).map((ws) => renderWorkspace(ws, { foldKey: branch.key, showHost: visibleIds.length > 1 }))}
-                      {visibleIds.map((id) => {
-                        const project = projectLookup.get(id);
-                        if (!project || (workspacesByProject.get(id) ?? []).length > 0) return null;
-                        return renderEmptyProject(project, branch.key, projectMode);
-                      })}
-                    </>}
+                      if (!project || (workspacesByProject.get(id) ?? []).length > 0) return null;
+                      return renderEmptyProject(project, branch.key, projectMode);
+                    })}
+                  </>
+                )}
               </>
             ) : null}
             {visibleIds.map((id) => {
@@ -1675,18 +1831,27 @@ export function NavigationView({
           listRef.current?.scrollTo({ y: 0, animated: false });
           setLocateNotice(null);
         }}
+        onSortBranches={
+          model.editable && (mode === "project" || mode === "host")
+            ? () => startSort({ kind: mode })
+            : undefined
+        }
         onManageGroups={(event) => {
+          const anchor = pointerAnchor(event);
           if (mode !== "group") {
             setFilters(clearFilters());
             changeOptions({ ...navOptions, mode: "group" });
           }
-          openMenu({
-            kind: "group-tools",
-            name: tr("管理分组"),
-            enabled: model.editable,
-            anchor: pointerAnchor(event),
-            groupItems: [sortGroupsItem],
-          }, "group-tools");
+          openMenu(
+            {
+              kind: "group-tools",
+              name: tr("管理分组"),
+              enabled: model.editable,
+              anchor: { x: anchor.x - 200, y: anchor.y + 8 },
+              groupItems: [sortGroupsItem],
+            },
+            "group-tools",
+          );
         }}
         onLocateActive={() => handleLocateActive()}
         onChangeFilters={(next) => {
@@ -1783,7 +1948,7 @@ export function NavigationView({
         style={{ flex: 1 }}
         contentContainerStyle={{ gap: navMetrics.space.xs, paddingBottom: navMetrics.space.md }}
       >
-        {filtering && searchResult.hits.length === 0 ? (
+        {sortTarget !== null ? null : filtering && searchResult.hits.length === 0 ? (
           <View style={{ padding: 16, gap: navMetrics.space.sm, alignItems: "center" }}>
             <Icon name="SearchX" size={20} color={colors.foregroundMuted} />
             <Text style={{ color: colors.foregroundMuted, fontSize: navMetrics.font.body }}>
@@ -1883,29 +2048,24 @@ export function NavigationView({
                 ) : null}
               </View>
             ) : null}
-            {sortGroup === null && directory.branches.map(renderBranch)}
+            {directory.branches.map(renderBranch)}
           </>
         )}
-        {sortGroup !== null && (
+        {sortTarget !== null && (
           <GroupSort
-            key={sortGroup}
+            key={
+              sortTarget.kind === "group-projects" ? JSON.stringify(sortTarget) : sortTarget.kind
+            }
             theme={theme}
             items={sortItems}
-            title={sortGroup ? "排序组内项目" : "排序分组"}
-            editable={model.editable && (!sortGroup || !!sortedTab)}
-            onClose={() => setSortGroup(null)}
-            onSave={async (ids) => {
-              if (!sortGroup) return saveGroupOrder(ids);
-              if (!sortedTab) throw new Error(tr("分组已变化，请关闭后重试。"));
-              await model.savePreferences({
-                tabs: model.preferences.tabs.map((tab) => tab.id === sortGroup
-                  ? { ...tab, projectOrder: [...ids, ...(tab.projectOrder ?? []).filter((id) => !ids.includes(id))] }
-                  : tab),
-              });
-            }}
+            title={sortTitle}
+            editable={model.editable && (sortTarget.kind !== "group-projects" || !!sortedTab)}
+            onClose={() => setSortTarget(null)}
+            onSave={saveSortOrder}
           />
         )}
-        {!filtering || (navOptions.includeArchived && filters.text.trim()) ? (
+        {sortTarget === null &&
+        (!filtering || (navOptions.includeArchived && filters.text.trim())) ? (
           <ArchivedSection
             theme={theme}
             client={client}
@@ -1929,12 +2089,21 @@ export function NavigationView({
             editable={model.editable}
             confirmLabel={tr("保存")}
             onClose={() => setPickerGroup(null)}
-            onSave={async (ids) => {
-              const retained = new Set(ids);
+            onSave={async (added, removed) => {
+              if (!added.length && !removed.length) return;
+              const dropped = new Set(removed);
               await model.savePreferences({
-                tabs: model.preferences.tabs.map((tab) => tab.id === pickerTab.id
-                  ? { ...tab, projectIds: ids, projectOrder: tab.projectOrder?.filter((id) => retained.has(id)) }
-                  : tab),
+                tabs: model.preferences.tabs.map((tab) =>
+                  tab.id === pickerTab.id
+                    ? {
+                        ...tab,
+                        projectIds: [...new Set([...(tab.projectIds ?? []), ...added])].filter(
+                          (id) => !dropped.has(id),
+                        ),
+                        projectOrder: tab.projectOrder?.filter((id) => !dropped.has(id)),
+                      }
+                    : tab,
+                ),
               });
             }}
           />

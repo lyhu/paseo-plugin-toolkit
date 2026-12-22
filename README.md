@@ -8,7 +8,7 @@
 
 | Module                   | What it does                                                                                                                                                         | Default                | Where to find it                                    |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | --------------------------------------------------- |
-| Workbench                | Project and Host views, Global Overview, Knowledge & Action (personal AI, memory, skills), confirmed creation, history search                                        | Off                    | Sidebar / Toolkit Settings → Workbench              |
+| Workbench                | Cross-host sidebar navigation, project groups, Knowledge & Action (personal AI, memory, skills), confirmed creation                                                  | Off                    | Sidebar / Toolkit Settings → Workbench              |
 | Project-first navigation | New sidebar: Project / Host / Name / Groups browse modes, pins, context menus, live agent state                                                                      | Off (per device)       | Toolkit Settings → Workbench → new sidebar switch   |
 | Sessions                 | Automatic titles, right-side session list, `/session-title`, Archive & new, permanent delete                                                                         | On                     | Right Explorer "Sessions" panel, composer           |
 | Quick questions          | Workspace question library, composer popover, manual editing, AI suggestions from history                                                                            | On                     | "Quick questions" above the composer                |
@@ -108,7 +108,7 @@ paseo plugin enable toolkit
 2. Connect all devices to that configuration Host; it stores groups, ordering, pins and display preferences.
 3. Optional: change the **Sidebar Tree View Name** on the same tab (default 「我的工作台」; leave empty to restore the default).
 
-Once enabled, open Workbench from the sidebar. Hosts are in Global Overview; skills and memory are managed in Knowledge & Action’s right panel. Project and Host views use the same catalog. Clicking a workspace opens Paseo's native workspace, retaining its **Agent and Terminal tabs**.
+Once enabled, browse projects, hosts, names, or groups from the sidebar. Opening a workspace retains Paseo's native **Agent and Terminal tabs**.
 
 ### Project-first navigation (new sidebar)
 
@@ -122,19 +122,19 @@ Once enabled, open Workbench from the sidebar. Hosts are in Global Overview; ski
 
 - **All projects and Locate**: the header shows **All projects** with a count; click it to return to the full list. **Locate current** scrolls to and highlights the workspace you are in.
 - **Search and filters**: search matches projects, hosts, branches and sessions; Shift+Cmd/Ctrl+S focuses the search box. To its right sit **Collapse all / Expand all**, **Filter** (multi-select status, provider, host, group and connection, with **Clear filters**) and **Sort & view** (workspace sort, session sort, include archived in search). Active conditions are summarized and can be cleared at once.
-- **Four browse modes**: switch between **Project / Host / Name / Groups** with the tabs below the search bar. Project mode sorts by recent activity and merges linked projects across hosts; Host mode groups by host; Name mode sorts alphabetically; Groups mode follows the custom groups from the search workbench and lists **Ungrouped** projects.
+- **Four browse modes**: switch between **Project / Host / Name / Groups** with the tabs below the search bar. Project mode sorts by recent activity and merges linked projects across hosts; Host mode groups by host; Name mode sorts alphabetically; Groups mode follows the custom groups saved on the configuration Host and lists **Ungrouped** projects.
 - **Three-level tree**: project → workspace → session, with thin guide lines between levels. Project rows show the project icon, a host pill ("N hosts" when linked across hosts) and **+** (hands off to Paseo's native project entry to create a workspace). Workspace rows show the name and a branch pill; the leading chevron collapses or expands its sessions (saved per device), and a collapsed workspace shows its session count and top-priority status. Session rows start with the provider's official icon and are ordered by the latest user input.
 - **Live agent state**: each session ends with a plain status dot — a blue spinner while running, a haloed green dot for unread finished turns, yellow for needs input, red for errors and a small grey dot when idle; the status text lives in the accessibility label. A live status strip under the search bar lists sessions that need input, errored, are running, starting or finished unread; tap one to open it and reveal it in the tree.
 - **Pins**: only workspaces can be pinned (never sessions or projects) into a **Pinned** area shared by all four modes; pinned workspaces expand their sessions too and show their project and host inline. Drag to reorder; the original position is kept. Project pins saved by older versions are ignored on read and never deleted. Pin changes show immediately, are saved in order to the configuration Host, and retry once on concurrent edits from another device.
 - **New session and terminal**: the top of each workspace's "…" / right-click (long-press on mobile) menu offers **New Agent session** (web/desktop: opens the workspace and triggers Paseo's native `Cmd/Ctrl+Shift+A` shortcut) and **New terminal**; mobile offers **Open workspace**. A separator divides them from pin, rename, copy path and archive. Workspace rows no longer show a separate **+** button.
 - **Context menus**: right-click, long-press, or use the **More** button shown on hover or keyboard focus (the keyboard menu key or Shift+F10 also work) on project, empty-project, group, workspace and session rows:
-  - Project: **Rename project**, **Remove project**;
+  - Project: **Rename project**, **Manage group membership**;
   - Group: rename, delete (deletes only the group, never projects, workspaces or sessions);
   - Workspace: pin, rename, copy path, archive (confirmed; unpins on success);
   - Session (hover shows only "…"): rename, generate title, **Copy agentId** (with a toast), archive, permanently delete (confirmed). Running or initializing sessions block rename, generate title, archive and delete; Copy agentId is always available.
-- **Rename / remove project**: affects only the plugin navigation, never Paseo's native project or files on disk. Leave the name empty to restore the original. Removal asks for confirmation and also clears legacy project pins; restore from **Hidden projects** at the bottom of the sidebar, where records of offline projects can also be cleared. Saved pins, hidden projects and names keep working when hosts go on- or offline or project links change.
+- **Rename project** changes the display name in plugin navigation. Clear it to restore the original.
 - **Archived**: the **Archived** section at the bottom of the sidebar starts collapsed. Expanded, it lists archived sessions from online hosts by project → workspace (the latest 5 per workspace, with **Show more**); each session's "…" menu offers **Restore session**, **Copy agentId** and **Delete permanently** (confirmed). Turn on **Include archived in search** under **Sort & view** to match archived session titles while searching. Archived workspaces cannot yet be listed or restored through the public SDK; use Paseo's native UI for them.
-- **Header**: The **Manage groups** icon to the left of **Locate current** opens the workbench to maintain groups.
+- **Header**: The **Manage groups** icon to the left of **Locate current** opens the sidebar group menu.
 
 > [!WARNING]
 > Workbench preferences now use a pin-based format (old favorites migrate to a regular group named 「原收藏」, shown according to the UI language). Upgrade the plugin on every device; older plugin versions get an upgrade prompt when saving workbench settings and cannot overwrite the new data.
@@ -143,21 +143,15 @@ Once enabled, open Workbench from the sidebar. Hosts are in Global Overview; ski
 
 Without the new sidebar, web and desktop show **Workbench view / Native view** buttons at the top of the sidebar; there is no dropdown. Workbench view lists every custom group as a root folder, with its associated projects and workspaces beneath it in the saved order; **All projects** is not another root folder. Repeated projects can appear in multiple groups and expand independently. Native view restores Paseo's original project tree. Project rows reveal native-style plus and More controls on hover. Plus opens native workspace creation; More reuses the original settings, new-window, file-manager and removal menu as supported by the host, including native confirmation and Host scope. A group's More menu offers **Show workspaces only** to hide its project level; this setting persists with the group. The selected view is a device preference; group contents and order persist on the configuration Host. On mobile a single sidebar row opens the workbench screen.
 
-### Search workbench and Global Overview
+### Manage groups in the sidebar
 
-The search workbench owns group names, membership, and ordering. Drag custom group tabs to reorder them; **All projects** stays first and cannot be dragged. Use the six-dot handle on a project card title to reorder projects within a group. Editing a group preserves its position. **Add project** appears only in manual groups.
+Use **Manage groups** in the new sidebar header to create or reorder groups. Open the group header menu to rename or delete a group, select projects, or reorder its projects. Project and workspace menus let you select the manual groups for the project or remove it from the current manual group. Host groups continue to match projects automatically by Host.
 
-Each card represents one native project on one Host and lists all its workspaces directly, with a copyable truncated path, project actions at the top right and a More menu on each workspace. Desktop and browser menus reuse native actions, including their Host scope, settings and removal confirmation; the project menu also offers workspace creation and group/scenario controls. Card action menus are not yet available on native iOS/Android; use native navigation there.
-
-Reopening the workbench restores the last group, search text and scope, Host/scenario filters, filter-panel visibility and Host grid/list selection, saved separately for each device and configuration Host. A/B/C layout remains a device preference. Deleted groups fall back to All after the configuration loads.
-
-Global Overview separates project names, copyable paths and branches from indented workspace rows; long names stay on one line with ellipses. Each Host initially shows its five most recently active native projects. More shows the remaining count and reveals five more at a time; grid and list share the expanded count. Project activity is the latest workspace user-message timestamp, falling back per workspace to native activity or creation time. Projects without activity retain their original order at the end.
-
-Choose the four Workbench palettes in Paseo's official **Settings → Appearance** theme picker. Theme changes apply through Paseo, and the screen follows the active theme. The plugin also provides compact layouts; mobile behavior is covered by React Native component tests, not a booted simulator or physical-device acceptance test.
+Drag the handles on desktop or web, or use the up and down arrows. Select **Done** to save or **Cancel** to discard the draft. Deleting a group clears its membership and keeps its projects, workspaces, and sessions.
 
 ### Knowledge & Action, memory, and skills
 
-The sidebar always offers a **Knowledge & Action** entry. Opening it creates or reuses the native workspace under `$PASEO_HOME/workbench`, preserving existing conversations. Native conversations keep Paseo’s model selection, composer, tool calls and permissions. The native header’s Skills and memory button opens the Knowledge context panel in the right Explorer, with skills, memory, reference-project selection and creation plans. Compact clients can access it through the native side panel. On desktop/web, View content opens the real SKILL.md in a native Markdown tab in the main pane while retaining the context panel; repeated opens reuse the native file tab.
+The classic sidebar offers a **Knowledge & Action** entry. Opening it creates or reuses the native workspace under `$PASEO_HOME/workbench`, preserving existing conversations. Native conversations keep Paseo’s model selection, composer, tool calls and permissions. The native header’s Skills and memory button opens the Knowledge context panel in the right Explorer, with skills, memory, reference-project selection and creation plans. Compact clients can access it through the native side panel. On desktop/web, View content opens the real SKILL.md in a native Markdown tab in the main pane while retaining the context panel; repeated opens reuse the native file tab.
 
 The entry cannot be reordered or removed in Workbench, and the system project is omitted from custom group navigation. Plugins cannot veto removal from other native surfaces; a missing workspace keeps its saved identity and reports a recovery error rather than silently creating a replacement.
 
@@ -335,7 +329,7 @@ index.client.tsx       Client entry point and lifecycle registration
 index.server.ts        Server entry point and lifecycle registration
 client/
   project-tree/        Workbench sidebar: classic group view, project-first navigation, pins & menus
-  workbench/           Workbench screen, Global Overview, Knowledge & Action, and themes
+  workbench/           Knowledge & Action, project selection, and themes
   session-title/       Sessions panel, /session-title, and Archive & new
   quick-questions/     Quick questions UI, candidate management, and progress views
   chat-view/           Sticky questions, read-only guard, prompt enhancement, settings fan-out
