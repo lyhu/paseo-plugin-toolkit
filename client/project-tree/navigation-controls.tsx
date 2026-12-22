@@ -39,6 +39,7 @@ export interface NavigationControlsProps {
   allCollapsed: boolean;
   searchInputRef?: React.RefObject<TextInput | null>;
   onResetAll(): void;
+  onManageGroups(): void;
   onLocateActive(): void;
   onChangeFilters(next: Filters): void;
   onClearFiltersKeepMode(): void;
@@ -265,6 +266,7 @@ export function NavigationControls({
   allCollapsed,
   searchInputRef,
   onResetAll,
+  onManageGroups,
   onLocateActive,
   onChangeFilters,
   onClearFiltersKeepMode,
@@ -448,7 +450,7 @@ export function NavigationControls({
 
   return (
     <View style={{ gap: navMetrics.space.sm }}>
-      {/* 顶部栏：全部项目 N + 定位当前 */}
+      {/* 顶部栏：全部项目 N + 管理分组 + 定位当前 */}
       <View style={{ flexDirection: "row", alignItems: "center", gap: navMetrics.space.xs }}>
         <NavButton
           palette={palette}
@@ -498,6 +500,21 @@ export function NavigationControls({
               </Text>
             </View>
           )}
+        </NavButton>
+        <NavButton
+          palette={palette}
+          accessibilityRole="button"
+          accessibilityLabel={tr("管理分组")}
+          onPress={onManageGroups}
+          style={{
+            width: navMetrics.height.control,
+            height: navMetrics.height.control - 2,
+            justifyContent: "center",
+            alignItems: "center",
+            backgroundColor: colors.surface1,
+          }}
+        >
+          <Icon name="Layers" size={16} color={colors.foregroundMuted} />
         </NavButton>
         <NavButton
           palette={palette}

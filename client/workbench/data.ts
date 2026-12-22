@@ -106,7 +106,7 @@ export function useWorkbenchModel(
     void loadDevicePreferences([key])
       .then(() => {
         const saved = readDevicePreference(key);
-        if (!cancelled && (saved === "A" || saved === "B" || saved === "C")) setLayout(saved);
+        if (!cancelled) setLayout(saved === "B" ? "B" : "A");
       })
       .catch((cause) => {
         if (!cancelled) setError(String(cause));

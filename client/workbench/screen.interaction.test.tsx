@@ -110,7 +110,7 @@ const base = {
   ],
   sessions: [{ id: "agent", serverId: "host-a", workspaceId: "ai", title: "AI session" }],
   preferences: {
-    layout: "C",
+    layout: "A",
     tabs: [],
     pinnedWorkspaces: [],
     focusTasks: [],
