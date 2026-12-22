@@ -3,7 +3,13 @@ import type { PaseoAgentSendOptions, PaseoApi } from "../../paseo";
 import type { ComposerAttachment, WireAttachment } from "../../../../shared/bots/attachments";
 import { toWire } from "../../../../shared/bots/attachments";
 import { expandLearn } from "../../../../shared/bots/skills";
-import { activeTurnBehaviorFor, enqueue, takeQueued, type QueuedMessage, type SendBehavior } from "../composer/logic";
+import {
+  activeTurnBehaviorFor,
+  enqueue,
+  takeQueued,
+  type QueuedMessage,
+  type SendBehavior,
+} from "../composer/logic";
 
 // The session's outgoing side: messages the user sent from this app, the
 // per-chat queue behind a busy agent, and the one place a message leaves here.
@@ -21,7 +27,12 @@ interface Sent {
 
 const sent = new Map<string, Sent[]>();
 
-export function rememberSent(sessionKey: string, messageId: string, text: string, attachments: ComposerAttachment[]): void {
+export function rememberSent(
+  sessionKey: string,
+  messageId: string,
+  text: string,
+  attachments: ComposerAttachment[],
+): void {
   if (attachments.length === 0) return;
   const entries = sent.get(sessionKey) ?? [];
   entries.push({ messageId, text, attachments });
@@ -29,10 +40,18 @@ export function rememberSent(sessionKey: string, messageId: string, text: string
 }
 
 /** Matches by message id, then by text for providers that assign their own ids. */
-export function sentAttachments(sessionKey: string, item: { text: string; messageId?: string; clientMessageId?: string }): ComposerAttachment[] {
+export function sentAttachments(
+  sessionKey: string,
+  item: { text: string; messageId?: string; clientMessageId?: string },
+): ComposerAttachment[] {
   const entries = sent.get(sessionKey) ?? [];
   const ids = [item.messageId, item.clientMessageId].filter(Boolean);
-  return (entries.find((entry) => ids.includes(entry.messageId)) ?? entries.find((entry) => entry.text === item.text.trim()))?.attachments ?? [];
+  return (
+    (
+      entries.find((entry) => ids.includes(entry.messageId)) ??
+      entries.find((entry) => entry.text === item.text.trim())
+    )?.attachments ?? []
+  );
 }
 
 /** A new chat starts under its draft key; its first row arrives under the agent id. */
@@ -83,11 +102,17 @@ export function setQueuePaused(key: string, value: boolean): void {
 
 export function subscribeQueuePause(listener: () => void): () => void {
   pauseListeners.add(listener);
-  return () => { pauseListeners.delete(listener); };
+  return () => {
+    pauseListeners.delete(listener);
+  };
 }
 
 export function useQueuePaused(key: string): boolean {
-  return useSyncExternalStore(subscribeQueuePause, () => isQueuePaused(key), () => isQueuePaused(key));
+  return useSyncExternalStore(
+    subscribeQueuePause,
+    () => isQueuePaused(key),
+    () => isQueuePaused(key),
+  );
 }
 
 function subscribeQueue(listener: () => void): () => void {
@@ -171,7 +196,9 @@ export interface DeliverInput {
 export async function deliverOutgoing(input: DeliverInput): Promise<void> {
   const typed = input.message.text.trim();
   // /learn only works where the plugin's tools are mounted (bots on this host).
-  const outgoing = (input.agentId && input.isLocal ? expandLearn(typed) : null) ?? (typed || "See the attached files.");
+  const outgoing =
+    (input.agentId && input.isLocal ? expandLearn(typed) : null) ??
+    (typed || "See the attached files.");
   const messageId = newMessageId();
   const wire = toWire(input.message.attachments);
   rememberSent(input.sessionKey, messageId, outgoing, input.message.attachments);

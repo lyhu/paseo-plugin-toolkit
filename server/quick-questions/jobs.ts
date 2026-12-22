@@ -223,7 +223,7 @@ export function createJobs() {
         levels = next;
       }
       checkCanceled(signal);
-      state.candidates = levels[0];
+      state.candidates = levels[0] ?? [];
       state.phase = "done";
       report(
         localized("quickQuestions.activity.done", {

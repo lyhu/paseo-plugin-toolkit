@@ -1,8 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
+import { createElement } from "react";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { describe, expect, it } from "vitest";
 import ts from "typescript";
-import { translate, zhModules, zhResources } from "../../client/bots/i18n";
+import { setLocalePreference } from "../../client/i18n";
+import { I18nProvider, translate, useT, zhModules, zhResources } from "../../client/bots/i18n";
 import { formatRelativeTime } from "../../client/bots/i18n/format";
 import { relativeTime } from "../../shared/bots/time";
 
@@ -15,7 +18,11 @@ function placeholders(text: string): string[] {
 function collectFiles(dir: string, out: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
-    if (entry.name === "node_modules" || full === path.join(path.resolve(import.meta.dirname, "../.."), "client/bots", "i18n")) continue;
+    if (
+      entry.name === "node_modules" ||
+      full === path.join(path.resolve(import.meta.dirname, "../.."), "client/bots", "i18n")
+    )
+      continue;
     if (entry.isDirectory()) {
       collectFiles(full, out);
     } else if (/\.tsx?$/.test(entry.name) && !entry.name.includes(".test.")) {
@@ -59,7 +66,9 @@ function scanSource(file: string): string[] {
       if (callee === "tr") {
         const arg = node.arguments[0];
         const literal =
-          arg && (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg)) ? arg.text : null;
+          arg && (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg))
+            ? arg.text
+            : null;
         if (literal === null) {
           report(node, "tr() must use a literal source string (use {{name}} placeholders)");
         } else {
@@ -154,5 +163,34 @@ describe("tr() coverage", () => {
     ];
     const errors = files.flatMap(scanSource);
     expect(errors).toEqual([]);
+  });
+});
+
+describe("I18nProvider", () => {
+  it("responds immediately to main plugin locale changes", () => {
+    setLocalePreference("zh-CN");
+    function Label() {
+      const tr = useT();
+      return tr("Save");
+    }
+    let tree!: ReactTestRenderer;
+    act(() => {
+      tree = create(createElement(I18nProvider, null, createElement(Label)));
+    });
+    expect(tree.toJSON()).toBe("保存");
+
+    act(() => {
+      setLocalePreference("en-US");
+    });
+    expect(tree.toJSON()).toBe("Save");
+
+    act(() => {
+      setLocalePreference("zh-CN");
+    });
+    expect(tree.toJSON()).toBe("保存");
+
+    act(() => {
+      tree.unmount();
+    });
   });
 });

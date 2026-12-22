@@ -72,7 +72,9 @@ export interface SurfaceTransition {
 }
 
 /** 路由拥有的字段。返回时保留对话框等局部的、与路由无关的覆盖层。 */
-function routeFields(route: SurfaceRoute): Pick<SurfaceState, "selection" | "panel" | "teamMap" | "pendingView" | "libraryView"> {
+function routeFields(
+  route: SurfaceRoute,
+): Pick<SurfaceState, "selection" | "panel" | "teamMap" | "pendingView" | "libraryView"> {
   const { screen, params, compact, hostId, section } = route;
   return {
     selection: params.botId
@@ -83,12 +85,18 @@ function routeFields(route: SurfaceRoute): Pick<SurfaceState, "selection" | "pan
         }
       : null,
     panel: {
-      open: screen === "bot-settings" || screen === "bot-section" || (!compact && params.panel === "open"),
+      open:
+        screen === "bot-settings" ||
+        screen === "bot-section" ||
+        (!compact && params.panel === "open"),
       section: section ?? null,
     },
     teamMap: screen === "bot-teams",
     pendingView: screen === "bots" && params.view === "pending",
-    libraryView: screen === "bot-library" || screen === "bot-library-item" ? { target: libraryTarget(params) } : null,
+    libraryView:
+      screen === "bot-library" || screen === "bot-library-item"
+        ? { target: libraryTarget(params) }
+        : null,
   };
 }
 
@@ -117,10 +125,18 @@ export function resetSurfaceRoute(state: SurfaceState, route: SurfaceRoute): Sur
  */
 export function applyBack(state: SurfaceState, compact: boolean): SurfaceTransition {
   if (state.libraryView) {
-    return { state: { ...state, libraryView: compact && state.libraryView.target ? { target: null } : null }, handled: true };
+    return {
+      state: {
+        ...state,
+        libraryView: compact && state.libraryView.target ? { target: null } : null,
+      },
+      handled: true,
+    };
   }
   if (state.panel.open) {
-    const panel = state.panel.section ? { open: true, section: null } : { open: false, section: null };
+    const panel = state.panel.section
+      ? { open: true, section: null }
+      : { open: false, section: null };
     return { state: { ...state, panel }, handled: true };
   }
   if (state.pendingView) return { state: { ...state, pendingView: false }, handled: true };
@@ -135,13 +151,19 @@ export function surfaceReducer(state: SurfaceState, action: SurfaceAction): Surf
   switch (action.type) {
     case "SELECT":
       // 打开聊天会覆盖 Team map 和待处理列表。
-      return { state: { ...state, selection: action.selection, teamMap: false, pendingView: false }, handled: true };
+      return {
+        state: { ...state, selection: action.selection, teamMap: false, pendingView: false },
+        handled: true,
+      };
     case "SET_SELECTION":
       return { state: { ...state, selection: action.selection }, handled: true };
     case "SET_PANEL":
       return { state: { ...state, panel: action.panel }, handled: true };
     case "TOGGLE_PANEL":
-      return { state: { ...state, panel: { open: !state.panel.open, section: state.panel.section } }, handled: true };
+      return {
+        state: { ...state, panel: { open: !state.panel.open, section: state.panel.section } },
+        handled: true,
+      };
     case "BUMP_PANEL_VERSION":
       return { state: { ...state, panelVersion: state.panelVersion + 1 }, handled: true };
     case "OPEN_TEAM_MAP":

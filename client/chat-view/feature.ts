@@ -1,4 +1,4 @@
-import type { ChatViewSettings } from "../../shared/chat-view/settings";
+import type { ChatViewSettings } from "../../shared/settings/plugin";
 import type { PaseoAgent } from "@getpaseo/client";
 
 /**

@@ -22,9 +22,12 @@ describe("chat-client", () => {
     );
   });
 
-  it("rejects non-http protocols and embedded credentials in baseUrl", () => {
-    expect(() => validateBaseUrl("file:///etc/passwd")).toThrow();
-    expect(() => validateBaseUrl("https://user:pass@api.example.com/v1")).toThrow();
+  it("rejects non-http protocols, malformed URLs, and embedded credentials in baseUrl", () => {
+    expect(() => validateBaseUrl("not-a-url")).toThrow("models.error.baseUrl");
+    expect(() => validateBaseUrl("file:///etc/passwd")).toThrow("models.error.baseUrl");
+    expect(() => validateBaseUrl("https://user:pass@api.example.com/v1")).toThrow(
+      "models.error.baseUrl",
+    );
     expect(() => validateBaseUrl("https://api.example.com/v1")).not.toThrow();
   });
 
@@ -115,5 +118,49 @@ describe("chat-client", () => {
     await expect(
       client.complete([{ role: "user", content: "hi" }], { timeoutMs: 10 }),
     ).rejects.toMatchObject({ kind: "timeout" });
+  });
+
+  it("sets redirect error and only sends content-type when a request body exists", async () => {
+    const calls: Array<RequestInit | undefined> = [];
+    vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
+      calls.push(init);
+      if (init?.method === "GET") return { ok: true, json: async () => ({ data: [] }) };
+      return {
+        ok: true,
+        json: async () => ({ choices: [{ message: { content: '```json\n{"ok":true}\n```' } }] }),
+      };
+    });
+    const client = createChatClient({
+      baseUrl: "https://api.example.com/v1",
+      model: "m",
+      apiKey: "sk-key",
+    });
+    await client.listModels();
+    const parsed = await client.completeJson<{ ok: boolean }>([{ role: "user", content: "hi" }]);
+    expect(parsed).toEqual({ ok: true });
+    expect(calls[0]?.redirect).toBe("error");
+    expect(calls[0]?.headers).not.toHaveProperty("content-type");
+    expect(calls[0]?.headers).toMatchObject({ authorization: "Bearer sk-key" });
+    expect(calls[1]?.redirect).toBe("error");
+    expect(calls[1]?.headers).toMatchObject({
+      "content-type": "application/json",
+      authorization: "Bearer sk-key",
+    });
+  });
+
+  it("reports contentJson ProviderFailure when completeJson receives invalid JSON", async () => {
+    vi.stubGlobal("fetch", async () => ({
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: "not json" } }] }),
+    }));
+    const client = createChatClient({
+      baseUrl: "https://api.example.com/v1",
+      model: "m",
+      apiKey: "",
+    });
+    await expect(client.completeJson([{ role: "user", content: "hi" }])).rejects.toMatchObject({
+      kind: "invalidResponse",
+      detail: "contentJson",
+    });
   });
 });

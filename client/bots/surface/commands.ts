@@ -5,7 +5,11 @@ import { withoutBot } from "../../../shared/bots/groups";
 // Surface 级 Bot / Team 领域变更的纯规则模块（in-process，可脱离 React 树直接单测）。
 
 /** 删除 Bot 时同步清理 settings 中的 bots、history、bookmarks 与 groups 成员关系。 */
-export function removeBotSettings(values: BotSettingsValues, botId: string, now: string): BotSettingsValues {
+export function removeBotSettings(
+  values: BotSettingsValues,
+  botId: string,
+  now: string,
+): BotSettingsValues {
   return {
     ...values,
     bots: values.bots.filter((entry) => entry.id !== botId),
@@ -49,7 +53,9 @@ export function buildDuplicateBot(original: Bot, imported: Bot, seed = randomSee
 }
 
 /** 从本机 provider 列表中选取默认就绪 provider（优先 claude）。 */
-export function readyDefaultProvider(providers: readonly { provider: string; status: string }[] | undefined): string {
+export function readyDefaultProvider(
+  providers: readonly { provider: string; status: string }[] | undefined,
+): string {
   const ready = (providers ?? []).filter((entry) => entry.status === "ready");
   return (ready.find((entry) => entry.provider === "claude") ?? ready[0])?.provider ?? "";
 }
@@ -60,20 +66,31 @@ export function readyDefaultProvider(providers: readonly { provider: string; sta
 export function buildMoveBotMutation(
   bot: Bot,
   delta: -1 | 1,
-  context: { listed: readonly Bot[]; openTab: { bots: readonly Bot[]; group?: BotGroup | null } | null; now?: () => string },
+  context: {
+    listed: readonly Bot[];
+    openTab: { bots: readonly Bot[]; group?: BotGroup | null } | null;
+    now?: () => string;
+  },
 ): ((values: BotSettingsValues) => BotSettingsValues) | undefined {
   const shown = context.openTab?.bots ?? context.listed;
   const index = shown.findIndex((entry) => entry.id === bot.id);
   const neighbour = shown[index + delta];
   if (index === -1 || !neighbour) return undefined;
-  const swap = (ids: readonly string[]) => ids.map((id) => (id === bot.id ? neighbour.id : id === neighbour.id ? bot.id : id));
+  const swap = (ids: readonly string[]) =>
+    ids.map((id) => (id === bot.id ? neighbour.id : id === neighbour.id ? bot.id : id));
   const group = context.openTab?.group;
   if (group) {
     if (bot.id === group.leadId || neighbour.id === group.leadId) return undefined;
     return (values) => ({
       ...values,
       groups: (values.groups ?? []).map((entry) =>
-        entry.id === group.id ? { ...entry, memberIds: swap(entry.memberIds), updatedAt: (context.now ?? (() => new Date().toISOString()))() } : entry,
+        entry.id === group.id
+          ? {
+              ...entry,
+              memberIds: swap(entry.memberIds),
+              updatedAt: (context.now ?? (() => new Date().toISOString()))(),
+            }
+          : entry,
       ),
     });
   }

@@ -91,9 +91,9 @@ async function requestSummary({
   feedback,
   prompt,
 }: SummaryRequest): Promise<Question[]> {
-  let content: string;
+  let parsed: unknown;
   try {
-    ({ content } = await createChatClient(model).complete(
+    parsed = await createChatClient(model).completeJson(
       [
         {
           role: "system",
@@ -120,8 +120,8 @@ async function requestSummary({
           }),
         },
       ],
-      { timeoutMs: 90_000, maxTokens: 6000, json: true, signal },
-    ));
+      { timeoutMs: 90_000, maxTokens: 6000, signal },
+    );
   } catch (error) {
     if (!(error instanceof ProviderFailure)) throw error;
     switch (error.kind) {
@@ -138,16 +138,6 @@ async function requestSummary({
       default:
         throw error;
     }
-  }
-  const json = content
-    .trim()
-    .replace(/^```(?:json)?\s*/i, "")
-    .replace(/\s*```$/, "");
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(json);
-  } catch {
-    throw new SummaryFormatError("quickQuestions.error.formatInvalidJson");
   }
   return groundCandidates(parsed, evidence);
 }

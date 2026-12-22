@@ -1,3 +1,5 @@
+import { asRecord, compactText, fieldString, toolLeaf, type JsonRecord } from "./json-helpers";
+
 export type ExaToolKind = "search" | "fetch" | "agent" | "research-guide" | "schema-templates";
 
 export interface ExaSearchResult {
@@ -7,8 +9,6 @@ export interface ExaSearchResult {
   author?: string;
   highlights?: string;
 }
-
-type JsonRecord = Record<string, unknown>;
 
 const EXA_TOOL_LABELS: Readonly<Record<ExaToolKind, string>> = {
   search: "Exa Web Search",
@@ -25,34 +25,6 @@ const EXA_TOOL_ICONS: Readonly<Record<ExaToolKind, string>> = {
   "research-guide": "BookOpen",
   "schema-templates": "Braces",
 };
-
-function asRecord(value: unknown): JsonRecord | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as JsonRecord)
-    : null;
-}
-
-function stringValue(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value : undefined;
-}
-
-function fieldString(record: JsonRecord | null, ...keys: string[]): string | undefined {
-  for (const key of keys) {
-    const value = stringValue(record?.[key]);
-    if (value) return value;
-  }
-  return undefined;
-}
-
-function toolLeaf(name: string): string {
-  return (
-    name
-      .trim()
-      .toLowerCase()
-      .split(/__|[.:/]/)
-      .at(-1) ?? ""
-  );
-}
 
 export function exaToolKind(name: string): ExaToolKind | null {
   const normalized = name.trim().toLowerCase();
@@ -96,9 +68,7 @@ export function exaToolSummary(kind: ExaToolKind, input: unknown): string | unde
       : kind === "fetch"
         ? fieldString(record, "url")
         : (fieldString(record, "prompt") ?? fieldString(record, "query"));
-  if (!value) return undefined;
-  const normalized = value.replace(/\s+/g, " ").trim();
-  return normalized.length > 180 ? `${normalized.slice(0, 179)}…` : normalized;
+  return value ? compactText(value, 180) : undefined;
 }
 
 function textParts(value: unknown): string[] {

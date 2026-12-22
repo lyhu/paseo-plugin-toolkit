@@ -32,17 +32,29 @@ describe("Bots list store", () => {
 
     store.patch("bot-1", { name: "Renamed" });
     store.patch("bot-1", { description: "new description" });
-    expect(store.drafts["bot-1"]?.patch).toMatchObject({ name: "Renamed", description: "new description", updatedAt: NOW.toISOString() });
+    expect(store.drafts["bot-1"]?.patch).toMatchObject({
+      name: "Renamed",
+      description: "new description",
+      updatedAt: NOW.toISOString(),
+    });
 
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS - 1);
     expect(commit).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
 
     expect(commit).toHaveBeenCalledTimes(1);
-    expect(values.bots[0]).toMatchObject({ name: "Renamed", description: "new description", soul: "old", updatedAt: NOW.toISOString() });
+    expect(values.bots[0]).toMatchObject({
+      name: "Renamed",
+      description: "new description",
+      soul: "old",
+      updatedAt: NOW.toISOString(),
+    });
     // 保存前先记录可撤销的历史。
     expect(values.history).toHaveLength(1);
-    expect(values.history[0]).toMatchObject({ botId: "bot-1", snapshot: expect.objectContaining({ name: "Inbox" }) });
+    expect(values.history[0]).toMatchObject({
+      botId: "bot-1",
+      snapshot: expect.objectContaining({ name: "Inbox" }),
+    });
     expect(store.drafts).toEqual({});
   });
 

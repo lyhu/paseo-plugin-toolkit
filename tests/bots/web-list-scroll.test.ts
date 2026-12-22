@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const platform = vi.hoisted(() => ({ OS: "web" }));
 vi.mock("react-native", () => ({ Platform: platform }));
-afterEach(() => { platform.OS = "web"; vi.unstubAllGlobals(); vi.resetModules(); });
+afterEach(() => {
+  platform.OS = "web";
+  vi.unstubAllGlobals();
+  vi.resetModules();
+});
 
 describe("web chat list measurements", () => {
   it("uses the browser's measured end instead of React Native Web's scrollTo replacement", async () => {
@@ -12,7 +16,10 @@ describe("web chat list measurements", () => {
     scrollWebListToEnd(list);
     node.scrollHeight = 1800;
     scrollWebListToEnd(list, true);
-    expect(node.scroll.mock.calls).toEqual([[{ top: 950, behavior: "instant" }], [{ top: 1800, behavior: "smooth" }]]);
+    expect(node.scroll.mock.calls).toEqual([
+      [{ top: 950, behavior: "instant" }],
+      [{ top: 1800, behavior: "smooth" }],
+    ]);
     expect(node.scrollTo).not.toHaveBeenCalled();
     expect(() => scrollWebListToEnd(null)).not.toThrow();
     expect(() => scrollWebListToEnd({ getScrollableNode: () => null })).not.toThrow();
@@ -22,9 +29,21 @@ describe("web chat list measurements", () => {
     const observed: unknown[] = [];
     const disconnect = vi.fn();
     let resize!: () => void;
-    vi.stubGlobal("ResizeObserver", class { constructor(callback: () => void) { resize = callback; } observe(node: unknown) { observed.push(node); } disconnect = disconnect; });
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resize = callback;
+        }
+        observe(node: unknown) {
+          observed.push(node);
+        }
+        disconnect = disconnect;
+      },
+    );
     const { watchWebListSize } = await import("../../client/bots/web");
-    const content = {}, node = { firstElementChild: content };
+    const content = {},
+      node = { firstElementChild: content };
     const changed = vi.fn();
     const stop = watchWebListSize({ getScrollableNode: () => node }, changed);
     expect(observed).toEqual([node, content]);
@@ -51,7 +70,11 @@ describe("web chat list measurements", () => {
     const observer = vi.fn();
     vi.stubGlobal("ResizeObserver", observer);
     const { scrollWebListToEnd, watchWebListSize } = await import("../../client/bots/web");
-    const list = { getScrollableNode: vi.fn(() => { throw new Error("native ref has no DOM node"); }) };
+    const list = {
+      getScrollableNode: vi.fn(() => {
+        throw new Error("native ref has no DOM node");
+      }),
+    };
     const changed = vi.fn();
     scrollWebListToEnd(list);
     watchWebListSize(list, changed)();

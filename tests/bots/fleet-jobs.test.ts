@@ -1,6 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { alertForJobFinding, alertForProbe, detectJobFindings, durationMs, parseJobCatalog, type JobDefinition } from "./support/jobs";
-import { downSample, okSample } from "../../server/bots/fleet/simulated";
+import {
+  alertForJobFinding,
+  alertForProbe,
+  detectJobFindings,
+  durationMs,
+  parseJobCatalog,
+  type JobDefinition,
+  type ProbeSample,
+} from "./support/jobs";
+
+const okSample = (at: string): ProbeSample => ({
+  state: "ok",
+  latencyP95Ms: 120,
+  errorRate: 0.001,
+  detail: null,
+  sampledAt: at,
+});
+const downSample = (at: string): ProbeSample => ({
+  state: "down",
+  latencyP95Ms: 2_000,
+  errorRate: 0.4,
+  detail: "模拟：5xx 上升",
+  sampledAt: at,
+});
 
 const NOW = "2026-01-01T12:00:00.000Z";
 const minutesAgo = (minutes: number) => new Date(Date.parse(NOW) - minutes * 60_000).toISOString();
@@ -73,33 +95,55 @@ describe("job catalog", () => {
     expect(detectJobFindings(jobs, { "nightly-report": minutesAgo(90) }, NOW)).toEqual([]);
     const late = detectJobFindings(jobs, { "nightly-report": minutesAgo(120) }, NOW);
     expect(late).toHaveLength(1);
-    expect(late[0]).toMatchObject({ kind: "missed", jobKey: "nightly-report", overdueMs: 30 * 60_000 });
+    expect(late[0]).toMatchObject({
+      kind: "missed",
+      jobKey: "nightly-report",
+      overdueMs: 30 * 60_000,
+    });
     expect(late[0]!.expectedAt).toBe(minutesAgo(60));
   });
 
   it("honours an explicit grace and skips disabled jobs", () => {
     const jobs = [job({ graceMs: 5 * 60_000 })];
-    expect(detectJobFindings(jobs, { "nightly-report": minutesAgo(66) }, NOW)[0]?.kind).toBe("missed");
+    expect(detectJobFindings(jobs, { "nightly-report": minutesAgo(66) }, NOW)[0]?.kind).toBe(
+      "missed",
+    );
     expect(detectJobFindings([job({ enabled: false })], {}, NOW)).toEqual([]);
   });
 
   it("says never-run and unverifiable instead of assuming health", () => {
-    const findings = detectJobFindings([job(), job({ jobKey: "no-interval", every: null, intervalMs: null })], {}, NOW);
+    const findings = detectJobFindings(
+      [job(), job({ jobKey: "no-interval", every: null, intervalMs: null })],
+      {},
+      NOW,
+    );
     expect(findings.map((finding) => finding.kind)).toEqual(["never-run", "unverifiable"]);
-    expect(alertForJobFinding(findings[0]!)).toMatchObject({ symptom: "定时任务从未成功：nightly-report", service: "nightly-report" });
+    expect(alertForJobFinding(findings[0]!)).toMatchObject({
+      symptom: "定时任务从未成功：nightly-report",
+      service: "nightly-report",
+    });
     // An unverifiable job raises nothing: we cannot claim it is late.
     expect(alertForJobFinding(findings[1]!)).toBeNull();
   });
 
   it("keeps the same symptom for repeated misses so they merge", () => {
-    const first = alertForJobFinding(detectJobFindings([job()], { "nightly-report": minutesAgo(200) }, NOW)[0]!)!;
-    const second = alertForJobFinding(detectJobFindings([job()], { "nightly-report": minutesAgo(400) }, NOW)[0]!)!;
+    const first = alertForJobFinding(
+      detectJobFindings([job()], { "nightly-report": minutesAgo(200) }, NOW)[0]!,
+    )!;
+    const second = alertForJobFinding(
+      detectJobFindings([job()], { "nightly-report": minutesAgo(400) }, NOW)[0]!,
+    )!;
     expect(first.symptom).toBe(second.symptom);
   });
 });
 
 describe("probe alerts", () => {
-  const target = { projectKey: "shop", environment: "prod", service: "checkout", region: "cn-east" };
+  const target = {
+    projectKey: "shop",
+    environment: "prod",
+    service: "checkout",
+    region: "cn-east",
+  };
 
   it("does not alert on ok or a maintenance window", () => {
     expect(alertForProbe(target, okSample(NOW))).toBeNull();
@@ -107,7 +151,13 @@ describe("probe alerts", () => {
   });
 
   it("separates a collector fault from a service outage", () => {
-    const noData = alertForProbe(target, { state: "no-data", latencyP95Ms: null, errorRate: null, detail: "collector offline", sampledAt: NOW })!;
+    const noData = alertForProbe(target, {
+      state: "no-data",
+      latencyP95Ms: null,
+      errorRate: null,
+      detail: "collector offline",
+      sampledAt: NOW,
+    })!;
     expect(noData.symptom).toBe("采集无数据：checkout");
     expect(noData.severity).toBe("warning");
 

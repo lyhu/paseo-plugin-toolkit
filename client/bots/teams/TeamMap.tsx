@@ -11,7 +11,7 @@ import { translate, useI18n, useT } from "../i18n";
 import { CONTENT_MAX_WIDTH, nativeTokens, useHover } from "../native";
 import { Button } from "../panel/controls";
 import { ui } from "../typography";
-import { tooltip } from "../ui/Tooltip";
+import { tooltip } from "../../ui/tooltip";
 
 type Colors = PluginTheme["colors"];
 
@@ -52,53 +52,171 @@ export function TeamMap({
   const tr = useT();
   const { locale } = useI18n();
   const live = bots.filter((bot) => !bot.archived);
-  const teamed = new Set(groups.flatMap((group) => [...group.memberIds, ...(group.leadId ? [group.leadId] : [])]));
+  const teamed = new Set(
+    groups.flatMap((group) => [...group.memberIds, ...(group.leadId ? [group.leadId] : [])]),
+  );
   const loose = live.filter((bot) => !teamed.has(bot.id));
-  const card = (bot: Bot, lead = false) => <BotCard key={bot.id} colors={colors} bot={bot} lead={lead} localHost={localHost} onPress={() => onOpenBot(bot)} />;
+  const card = (bot: Bot, lead = false) => (
+    <BotCard
+      key={bot.id}
+      colors={colors}
+      bot={bot}
+      lead={lead}
+      localHost={localHost}
+      onPress={() => onOpenBot(bot)}
+    />
+  );
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface0 }}>
-      <View style={{ height: compact ? 56 : 36, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: compact ? 4 : 12, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+      <View
+        style={{
+          height: compact ? 56 : 36,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+          paddingHorizontal: compact ? 4 : 12,
+          borderBottomWidth: 1,
+          borderBottomColor: colors.border,
+        }}
+      >
         {onBack && !hostHeader ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={tr("Back to bots")} {...tooltip(tr("Back to bots"), "bottom")} onPress={onBack} style={({ pressed }) => ({ padding: 12, borderRadius: 8, backgroundColor: pressed ? tokens.interactionHighlight : "transparent" })}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={tr("Back to bots")}
+            {...tooltip(tr("Back to bots"), "bottom")}
+            onPress={onBack}
+            style={({ pressed }) => ({
+              padding: 12,
+              borderRadius: 8,
+              backgroundColor: pressed ? tokens.interactionHighlight : "transparent",
+            })}
+          >
             <Icon name="ArrowLeft" size={20} color={colors.foregroundMuted} />
           </Pressable>
         ) : null}
-        {hostHeader ? null : <Text numberOfLines={1} style={{ flexShrink: 0, fontSize: ui(14), fontWeight: "300", color: colors.foreground }}>{tr("Team map")}</Text>}
-        {compact ? null : <Text numberOfLines={1} style={{ flexShrink: 1, minWidth: 0, fontSize: ui(14), color: colors.foregroundMuted }}>{tr("Your bots, their teams and who leads them")}</Text>}
+        {hostHeader ? null : (
+          <Text
+            numberOfLines={1}
+            style={{ flexShrink: 0, fontSize: ui(14), fontWeight: "300", color: colors.foreground }}
+          >
+            {tr("Team map")}
+          </Text>
+        )}
+        {compact ? null : (
+          <Text
+            numberOfLines={1}
+            style={{ flexShrink: 1, minWidth: 0, fontSize: ui(14), color: colors.foregroundMuted }}
+          >
+            {tr("Your bots, their teams and who leads them")}
+          </Text>
+        )}
         <View style={{ flex: 1 }} />
-        <Button colors={colors} variant="ghost" label={tr("Team file")} icon="ArrowLeftRight" onPress={onTeamFile} />
-        <Button colors={colors} variant="ghost" label={tr("New team")} icon="Plus" onPress={onNewTeam} />
+        <Button
+          colors={colors}
+          variant="ghost"
+          label={tr("Team file")}
+          icon="ArrowLeftRight"
+          onPress={onTeamFile}
+        />
+        <Button
+          colors={colors}
+          variant="ghost"
+          label={tr("New team")}
+          icon="Plus"
+          onPress={onNewTeam}
+        />
       </View>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: compact ? 16 : 24, paddingBottom: (compact ? 16 : 24) + bottomInset, alignItems: "center" }}>
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{
+          padding: compact ? 16 : 24,
+          paddingBottom: (compact ? 16 : 24) + bottomInset,
+          alignItems: "center",
+        }}
+      >
         <View style={{ width: "100%", maxWidth: CONTENT_MAX_WIDTH, gap: 16 }}>
           {groups.length === 0 ? (
-            <View style={{ padding: 24, borderRadius: 12, backgroundColor: colors.surface1, alignItems: "center", gap: 12 }}>
-              <Text style={{ fontSize: ui(14), color: colors.foreground }}>{tr("No teams yet")}</Text>
-              <Text style={{ fontSize: ui(14), color: colors.foregroundMuted, textAlign: "center", maxWidth: 420 }}>
-                {tr("A team is a few bots with a Chief of Staff, who takes your requests and hands parts to the others.")}
+            <View
+              style={{
+                padding: 24,
+                borderRadius: 12,
+                backgroundColor: colors.surface1,
+                alignItems: "center",
+                gap: 12,
+              }}
+            >
+              <Text style={{ fontSize: ui(14), color: colors.foreground }}>
+                {tr("No teams yet")}
               </Text>
-              <Button colors={colors} variant="default" label={tr("New team")} icon="Plus" onPress={onNewTeam} />
+              <Text
+                style={{
+                  fontSize: ui(14),
+                  color: colors.foregroundMuted,
+                  textAlign: "center",
+                  maxWidth: 420,
+                }}
+              >
+                {tr(
+                  "A team is a few bots with a Chief of Staff, who takes your requests and hands parts to the others.",
+                )}
+              </Text>
+              <Button
+                colors={colors}
+                variant="default"
+                label={tr("New team")}
+                icon="Plus"
+                onPress={onNewTeam}
+              />
             </View>
           ) : null}
           {groups.map((group) => {
             const { lead, members } = groupBots(group, live);
             return (
-              <Tile key={group.id} colors={colors} logo={<TeamLogo group={group} size={24} />} title={group.name || tr("Untitled team")} meta={`${members.length + (lead ? 1 : 0)} ${translate(locale, members.length + (lead ? 1 : 0) === 1 ? "bot" : "bots")}`} onEdit={() => onEditTeam(group)}>
-                <View style={compact ? { gap: 8 } : { flexDirection: "row", alignItems: "center", gap: 12 }}>
+              <Tile
+                key={group.id}
+                colors={colors}
+                logo={<TeamLogo group={group} size={24} />}
+                title={group.name || tr("Untitled team")}
+                meta={`${members.length + (lead ? 1 : 0)} ${translate(locale, members.length + (lead ? 1 : 0) === 1 ? "bot" : "bots")}`}
+                onEdit={() => onEditTeam(group)}
+              >
+                <View
+                  style={
+                    compact ? { gap: 8 } : { flexDirection: "row", alignItems: "center", gap: 12 }
+                  }
+                >
                   <View style={compact ? undefined : { width: 240 }}>
-                    {lead ? card(lead, true) : <Placeholder colors={colors} text={tr("No Chief of Staff yet")} />}
+                    {lead ? (
+                      card(lead, true)
+                    ) : (
+                      <Placeholder colors={colors} text={tr("No Chief of Staff yet")} />
+                    )}
                   </View>
                   <View style={{ alignItems: "center" }}>
-                    <Icon name={compact ? "ArrowDown" : "ArrowRight"} size={16} color={colors.foregroundMuted} />
+                    <Icon
+                      name={compact ? "ArrowDown" : "ArrowRight"}
+                      size={16}
+                      color={colors.foregroundMuted}
+                    />
                   </View>
-                  <View style={{ flex: compact ? undefined : 1, gap: 8 }}>{members.length ? members.map((bot) => card(bot)) : <Placeholder colors={colors} text={tr("No other members")} />}</View>
+                  <View style={{ flex: compact ? undefined : 1, gap: 8 }}>
+                    {members.length ? (
+                      members.map((bot) => card(bot))
+                    ) : (
+                      <Placeholder colors={colors} text={tr("No other members")} />
+                    )}
+                  </View>
                 </View>
               </Tile>
             );
           })}
           {groups.length > 0 && loose.length > 0 ? (
-            <Tile colors={colors} title={tr("Bots without a team")} meta={`${loose.length} ${translate(locale, loose.length === 1 ? "bot" : "bots")}`}>
+            <Tile
+              colors={colors}
+              title={tr("Bots without a team")}
+              meta={`${loose.length} ${translate(locale, loose.length === 1 ? "bot" : "bots")}`}
+            >
               <View style={{ gap: 8 }}>{loose.map((bot) => card(bot))}</View>
             </Tile>
           ) : null}
@@ -108,18 +226,52 @@ export function TeamMap({
   );
 }
 
-function Tile({ colors, logo, title, meta, onEdit, children }: { colors: Colors; logo?: ReactNode; title: string; meta: string; onEdit?: () => void; children: ReactNode }) {
+function Tile({
+  colors,
+  logo,
+  title,
+  meta,
+  onEdit,
+  children,
+}: {
+  colors: Colors;
+  logo?: ReactNode;
+  title: string;
+  meta: string;
+  onEdit?: () => void;
+  children: ReactNode;
+}) {
   const tr = useT();
   return (
-    <View style={{ padding: 16, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface1, gap: 12 }}>
+    <View
+      style={{
+        padding: 16,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: colors.border,
+        backgroundColor: colors.surface1,
+        gap: 12,
+      }}
+    >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         {logo}
-        <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: ui(14), color: colors.foreground }}>
+        <Text
+          numberOfLines={1}
+          style={{ flexShrink: 1, fontSize: ui(14), color: colors.foreground }}
+        >
           {title}
         </Text>
         <Text style={{ fontSize: ui(12), color: colors.foregroundMuted }}>{meta}</Text>
         <View style={{ flex: 1 }} />
-        {onEdit ? <Button colors={colors} variant="ghost" label={tr("Edit")} icon="Pencil" onPress={onEdit} /> : null}
+        {onEdit ? (
+          <Button
+            colors={colors}
+            variant="ghost"
+            label={tr("Edit")}
+            icon="Pencil"
+            onPress={onEdit}
+          />
+        ) : null}
       </View>
       {children}
     </View>
@@ -128,19 +280,44 @@ function Tile({ colors, logo, title, meta, onEdit, children }: { colors: Colors;
 
 function Placeholder({ colors, text }: { colors: Colors; text: string }) {
   return (
-    <View style={{ minHeight: 56, borderRadius: 8, borderWidth: 1, borderStyle: "dashed", borderColor: colors.border, alignItems: "center", justifyContent: "center", padding: 12 }}>
+    <View
+      style={{
+        minHeight: 56,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderStyle: "dashed",
+        borderColor: colors.border,
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 12,
+      }}
+    >
       <Text style={{ fontSize: ui(12), color: colors.foregroundMuted }}>{text}</Text>
     </View>
   );
 }
 
-const STATUS: Partial<Record<ReturnType<typeof chatBucket>, { label: string; color: (colors: Colors) => string }>> = {
+const STATUS: Partial<
+  Record<ReturnType<typeof chatBucket>, { label: string; color: (colors: Colors) => string }>
+> = {
   running: { label: "Working", color: (colors) => colors.statusSuccess },
   needs_input: { label: "Waiting for you", color: (colors) => colors.statusWarning },
   failed: { label: "Failed", color: (colors) => colors.statusDanger },
 };
 
-function BotCard({ colors, bot, lead, localHost, onPress }: { colors: Colors; bot: Bot; lead: boolean; localHost: LocalHost; onPress(): void }) {
+function BotCard({
+  colors,
+  bot,
+  lead,
+  localHost,
+  onPress,
+}: {
+  colors: Colors;
+  bot: Bot;
+  lead: boolean;
+  localHost: LocalHost;
+  onPress(): void;
+}) {
   const host = useBotHost(bot.hostId, localHost);
   const chats = useBotChats(host, bot.id);
   const tr = useT();
@@ -168,7 +345,10 @@ function BotCard({ colors, bot, lead, localHost, onPress }: { colors: Colors; bo
       <Avatar avatar={bot.avatar} size={32} />
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: ui(14), color: colors.foreground }}>
+          <Text
+            numberOfLines={1}
+            style={{ flexShrink: 1, fontSize: ui(14), color: colors.foreground }}
+          >
             {bot.name}
           </Text>
           {lead ? <Icon name="Crown" size={12} color={colors.foregroundMuted} /> : null}
@@ -186,8 +366,12 @@ function BotCard({ colors, bot, lead, localHost, onPress }: { colors: Colors; bo
       </View>
       {status ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: status.color(colors) }} />
-          <Text style={{ fontSize: ui(12), color: colors.foregroundMuted }}>{translate(locale, status.label)}</Text>
+          <View
+            style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: status.color(colors) }}
+          />
+          <Text style={{ fontSize: ui(12), color: colors.foregroundMuted }}>
+            {translate(locale, status.label)}
+          </Text>
         </View>
       ) : null}
     </Pressable>

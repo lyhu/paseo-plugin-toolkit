@@ -34,10 +34,14 @@ export function chatHasAccess(chat: Pick<BotChatSnapshot, "labels">, access: Cha
   const labels = chat.labels;
   switch (access.kind) {
     case "owner":
-      return labels[BOT_LABEL] === access.botId
-        || (access.allowAskedBy === true && labels[ASKED_BY_LABEL] === access.botId);
+      return (
+        labels[BOT_LABEL] === access.botId ||
+        (access.allowAskedBy === true && labels[ASKED_BY_LABEL] === access.botId)
+      );
     case "delegation":
-      return labels[BOT_LABEL] === access.targetBotId && labels[ASKED_BY_LABEL] === access.requesterBotId;
+      return (
+        labels[BOT_LABEL] === access.targetBotId && labels[ASKED_BY_LABEL] === access.requesterBotId
+      );
     case "asked-by":
       return Boolean(labels[BOT_LABEL]) && labels[ASKED_BY_LABEL] === access.requesterBotId;
     case "routine":
@@ -61,14 +65,23 @@ export async function inspectBotChat(
   const labels = agent.labels ?? {};
   const status = agent.status ?? "idle";
   const pendingPermission = (agent.pendingPermissions?.length ?? 0) > 0;
-  const busy = status === "running" || status === "initializing" || Boolean((agent as { activeTurn?: unknown }).activeTurn);
+  const busy =
+    status === "running" ||
+    status === "initializing" ||
+    Boolean((agent as { activeTurn?: unknown }).activeTurn);
   const chat: BotChatSnapshot = {
     agentId,
     title: agent.title ?? null,
     labels,
     archived: Boolean(agent.archivedAt),
     busy,
-    state: pendingPermission ? "permission" : busy ? "running" : status === "error" ? "error" : "idle",
+    state: pendingPermission
+      ? "permission"
+      : busy
+        ? "running"
+        : status === "error"
+          ? "error"
+          : "idle",
     pendingPermission,
     pendingPermissionId: agent.pendingPermissions?.[0]?.id ?? null,
     error: agent.lastError ?? null,
@@ -89,14 +102,21 @@ export async function readChatReply(
   agentId: string,
   options: { limit?: number; turnId?: string | null; wholeTurns?: boolean } = {},
 ): Promise<{ text: string; lastSeqEnd: number | null }> {
-  const page = await paseo.agents.ref(agentId).timeline.refetch({
-    direction: "tail",
-    projection: "projected",
-    limit: options.limit ?? 80,
-    ...(options.wholeTurns ? { wholeTurns: true } : {}),
-  }).catch(() => null);
+  const page = await paseo.agents
+    .ref(agentId)
+    .timeline.refetch({
+      direction: "tail",
+      projection: "projected",
+      limit: options.limit ?? 80,
+      ...(options.wholeTurns ? { wholeTurns: true } : {}),
+    })
+    .catch(() => null);
   if (!page) return { text: "", lastSeqEnd: null };
-  const entries = options.turnId ? page.entries.filter((entry) => entry.turnId === options.turnId) : page.entries;
-  const text = lastTurn(entries.map((entry) => entry.item as { type: string; text?: unknown; name?: unknown })).reply;
+  const entries = options.turnId
+    ? page.entries.filter((entry) => entry.turnId === options.turnId)
+    : page.entries;
+  const text = lastTurn(
+    entries.map((entry) => entry.item as { type: string; text?: unknown; name?: unknown }),
+  ).reply;
   return { text, lastSeqEnd: page.entries.at(-1)?.seqEnd ?? null };
 }

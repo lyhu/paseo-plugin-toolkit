@@ -26,10 +26,27 @@ import { ui } from "../typography";
 import type { ChatState } from "../useChat";
 import { PermissionCard } from "./Permission";
 import { FindBar } from "./FindBar";
-import { buildRows, chatKeyboardDismissMode, findRows, groupToolRows, layoutStream, retainLayout, type StreamEntry, type StreamLayout, type StreamLayoutItem, type StreamRow } from "./stream/model";
-import { CompletedTurnFooter, RowContent, RowFrame, WorkingIndicator, type RowContext } from "./stream/rows";
+import {
+  buildRows,
+  chatKeyboardDismissMode,
+  findRows,
+  groupToolRows,
+  layoutStream,
+  retainLayout,
+  type StreamEntry,
+  type StreamLayout,
+  type StreamLayoutItem,
+  type StreamRow,
+} from "./stream/model";
+import {
+  CompletedTurnFooter,
+  RowContent,
+  RowFrame,
+  WorkingIndicator,
+  type RowContext,
+} from "./stream/rows";
 import { SecondaryButton } from "./stream/ui";
-import { tooltip } from "../ui/Tooltip";
+import { tooltip } from "../../ui/tooltip";
 import { scrollWebListToEnd, watchWebListSize } from "../web";
 
 type Colors = PluginTheme["colors"];
@@ -77,22 +94,60 @@ function isTurnRunning(chat: ChatState): boolean {
   return chat.agent?.status === "running" || chat.agent?.status === "initializing";
 }
 
-export function ChatStream({ colors, chat, api, agentId, sessionKey, compact, platform, typeVersion, onOpenChat, onOpenBotChat, botId, voice, findOpen = false, onCloseFind, onUseDraft, onQuote, onBookmark, bookmarkedRows, revealBookmark, onRevealComplete }: ChatStreamProps) {
+export function ChatStream({
+  colors,
+  chat,
+  api,
+  agentId,
+  sessionKey,
+  compact,
+  platform,
+  typeVersion,
+  onOpenChat,
+  onOpenBotChat,
+  botId,
+  voice,
+  findOpen = false,
+  onCloseFind,
+  onUseDraft,
+  onQuote,
+  onBookmark,
+  bookmarkedRows,
+  revealBookmark,
+  onRevealComplete,
+}: ChatStreamProps) {
   const tr = useT();
   const { locale } = useI18n();
   const toast = useToast();
   const running = isTurnRunning(chat);
   const inverted = platform !== "web";
   const list = useRef<NativeFlatList<StreamLayoutItem>>(null);
-  const scrollRetry = useRef<{ timer: ReturnType<typeof setTimeout> | null; attempts: number }>({ timer: null, attempts: 0 });
-  useEffect(() => () => { if (scrollRetry.current.timer) clearTimeout(scrollRetry.current.timer); }, []);
+  const scrollRetry = useRef<{ timer: ReturnType<typeof setTimeout> | null; attempts: number }>({
+    timer: null,
+    attempts: 0,
+  });
+  useEffect(
+    () => () => {
+      if (scrollRetry.current.timer) clearTimeout(scrollRetry.current.timer);
+    },
+    [],
+  );
   const previousLayout = useRef<StreamLayout | null>(null);
   const layout = useMemo(() => {
-    const next = retainLayout(previousLayout.current, layoutStream(groupToolRows(buildRows(chat.entries as unknown as StreamEntry[], running)), running));
+    const next = retainLayout(
+      previousLayout.current,
+      layoutStream(
+        groupToolRows(buildRows(chat.entries as unknown as StreamEntry[], running)),
+        running,
+      ),
+    );
     previousLayout.current = next;
     return next;
   }, [chat.entries, running]);
-  const data = useMemo(() => (inverted ? [...layout.items].reverse() : layout.items), [layout.items, inverted]);
+  const data = useMemo(
+    () => (inverted ? [...layout.items].reverse() : layout.items),
+    [layout.items, inverted],
+  );
   const permissions = chat.agent?.pendingPermissions ?? [];
   const cwd = chat.agent?.cwd;
 
@@ -127,15 +182,22 @@ export function ChatStream({ colors, chat, api, agentId, sessionKey, compact, pl
   const maybeLoadOlder = () => {
     const { offset, content, viewport } = metrics.current;
     const fromStart = inverted ? content - viewport - offset : offset;
-    if (fromStart > HISTORY_START_THRESHOLD || !chat.hasOlder || chat.loadingOlder || content <= 0) return;
+    if (fromStart > HISTORY_START_THRESHOLD || !chat.hasOlder || chat.loadingOlder || content <= 0)
+      return;
     if (!inverted) olderAnchor.current = true;
     chat.loadOlder();
   };
 
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-    metrics.current = { offset: contentOffset.y, content: contentSize.height, viewport: layoutMeasurement.height };
-    const distance = inverted ? contentOffset.y : contentSize.height - (contentOffset.y + layoutMeasurement.height);
+    metrics.current = {
+      offset: contentOffset.y,
+      content: contentSize.height,
+      viewport: layoutMeasurement.height,
+    };
+    const distance = inverted
+      ? contentOffset.y
+      : contentSize.height - (contentOffset.y + layoutMeasurement.height);
     if (!initialFollow.current || distance <= WEB_NEAR_BOTTOM) {
       updateNearBottom(distance <= (inverted ? NATIVE_NEAR_BOTTOM : WEB_NEAR_BOTTOM));
     }
@@ -185,7 +247,8 @@ export function ChatStream({ colors, chat, api, agentId, sessionKey, compact, pl
   useEffect(() => {
     const last = layout.items[layout.items.length - 1]?.row;
     const key = last?.key ?? null;
-    if (key && key !== lastKey.current && last?.kind === "user" && lastKey.current !== null) scrollToBottom(false);
+    if (key && key !== lastKey.current && last?.kind === "user" && lastKey.current !== null)
+      scrollToBottom(false);
     lastKey.current = key;
   }, [layout.items, scrollToBottom]);
 
@@ -210,7 +273,11 @@ export function ChatStream({ colors, chat, api, agentId, sessionKey, compact, pl
     scrollRetry.current = { timer: null, attempts: 0 };
     setFound(item.row.key);
     // A first jump near the row; on the web the row then centres itself once it renders.
-    list.current?.scrollToIndex({ index: inverted ? layout.items.length - 1 - itemIndex : itemIndex, animated: inverted, viewPosition: 0.3 });
+    list.current?.scrollToIndex({
+      index: inverted ? layout.items.length - 1 - itemIndex : itemIndex,
+      animated: inverted,
+      viewPosition: 0.3,
+    });
   };
 
   // A new search starts at the newest match.
@@ -258,22 +325,39 @@ export function ChatStream({ colors, chat, api, agentId, sessionKey, compact, pl
   const [bookmarkPages, setBookmarkPages] = useState(0);
   const [bookmarkBudget, setBookmarkBudget] = useState(25);
   const bookmarkPage = useRef<string | null>(null);
-  useEffect(() => { setBookmarkPages(0); setBookmarkBudget(25); bookmarkPage.current = null; }, [revealBookmark]);
   useEffect(() => {
-    if (!revealBookmark || chat.loading || chat.loadingOlder || (!chat.agent && !chat.error)) return;
+    setBookmarkPages(0);
+    setBookmarkBudget(25);
+    bookmarkPage.current = null;
+  }, [revealBookmark]);
+  useEffect(() => {
+    if (!revealBookmark || chat.loading || chat.loadingOlder || (!chat.agent && !chat.error))
+      return;
     const index = layout.items.findIndex((item) => item.row.key === revealBookmark.rowKey);
     if (index >= 0) {
       if (bookmarkMatchesRow(revealBookmark, layout.items[index]!.row)) {
         setBookmarkHighlight(revealBookmark.rowKey);
         reveal(index);
-      } else toast.error(tr("This chat's history has changed and the original saved message is no longer available."));
+      } else
+        toast.error(
+          tr(
+            "This chat's history has changed and the original saved message is no longer available.",
+          ),
+        );
       onRevealComplete?.();
       return;
     }
-    if (chat.error) { bookmarkPage.current = null; return; }
+    if (chat.error) {
+      bookmarkPage.current = null;
+      return;
+    }
     if (bookmarkPages >= bookmarkBudget) return;
     if (!chat.hasOlder) {
-      toast.error(tr("This saved message is no longer in the chat history. You can remove its bookmark from Saved messages."));
+      toast.error(
+        tr(
+          "This saved message is no longer in the chat history. You can remove its bookmark from Saved messages.",
+        ),
+      );
       onRevealComplete?.();
       return;
     }
@@ -283,7 +367,17 @@ export function ChatStream({ colors, chat, api, agentId, sessionKey, compact, pl
     bookmarkPage.current = marker;
     setBookmarkPages((pages) => pages + 1);
     chat.loadOlder();
-  }, [revealBookmark, chat.loading, chat.loadingOlder, chat.entries, chat.hasOlder, chat.error, layout.items, bookmarkPages, bookmarkBudget]);
+  }, [
+    revealBookmark,
+    chat.loading,
+    chat.loadingOlder,
+    chat.entries,
+    chat.hasOlder,
+    chat.error,
+    layout.items,
+    bookmarkPages,
+    bookmarkBudget,
+  ]);
 
   // ---------------------------------------------------------------- rows
 
@@ -307,29 +401,75 @@ export function ChatStream({ colors, chat, api, agentId, sessionKey, compact, pl
       bookmarkMessage: onBookmark,
       bookmarkedRows,
     }),
-    [colors, compact, cwd, onOpenChat, onOpenBotChat, agentId, botId, voice, findOpen, found, onUseDraft, onQuote, onBookmark, bookmarkedRows, bookmarkHighlight],
+    [
+      colors,
+      compact,
+      cwd,
+      onOpenChat,
+      onOpenBotChat,
+      agentId,
+      botId,
+      voice,
+      findOpen,
+      found,
+      onUseDraft,
+      onQuote,
+      onBookmark,
+      bookmarkedRows,
+      bookmarkHighlight,
+    ],
   );
 
   // A bot that reads its replies aloud reads each one as it finishes, while its chat is open.
   const latestCopy = layout.auxiliaryFooter?.copy ?? "";
   const wasRunning = useRef(running);
   useEffect(() => {
-    if (wasRunning.current && !running && voice?.readReplies && latestCopy) speak(latestCopy, latestCopy, voice.name);
+    if (wasRunning.current && !running && voice?.readReplies && latestCopy)
+      speak(latestCopy, latestCopy, voice.name);
     wasRunning.current = running;
   }, [running, voice, latestCopy]);
   useEffect(() => () => stopSpeaking(), []);
 
-  const renderItem = useCallback(({ item }: ListRenderItemInfo<StreamLayoutItem>) => <StreamItem item={item} context={context} typeVersion={typeVersion} />, [context, typeVersion]);
+  const renderItem = useCallback(
+    ({ item }: ListRenderItemInfo<StreamLayoutItem>) => (
+      <StreamItem item={item} context={context} typeVersion={typeVersion} />
+    ),
+    [context, typeVersion],
+  );
 
   const auxiliary = (
     <View>
-      {running ? <WorkingIndicator colors={colors} startedAt={chat.agent?.activeTurn?.startedAt} /> : layout.auxiliaryFooter ? <CompletedTurnFooter colors={colors} footer={layout.auxiliaryFooter} voice={context.voice} /> : null}
+      {running ? (
+        <WorkingIndicator colors={colors} startedAt={chat.agent?.activeTurn?.startedAt} />
+      ) : layout.auxiliaryFooter ? (
+        <CompletedTurnFooter
+          colors={colors}
+          footer={layout.auxiliaryFooter}
+          voice={context.voice}
+        />
+      ) : null}
       {permissions.length > 0 ? (
-        <View style={{ width: "100%", maxWidth: CONTENT_MAX_WIDTH, alignSelf: "center", paddingHorizontal: 8 }}>
+        <View
+          style={{
+            width: "100%",
+            maxWidth: CONTENT_MAX_WIDTH,
+            alignSelf: "center",
+            paddingHorizontal: 8,
+          }}
+        >
           <View style={{ gap: 12 }}>
             <View style={{ gap: 8 }}>
               {permissions.map((permission) => (
-                <PermissionCard key={permission.id} colors={colors} permission={permission} api={api} agentId={agentId} compact={compact} botId={botId} cwd={cwd} />
+                <PermissionCard
+                  key={permission.id}
+                  colors={colors}
+                  permission={permission}
+                  api={api}
+                  agentId={agentId}
+                  compact={compact}
+                  botId={botId}
+                  cwd={cwd}
+                />
               ))}
             </View>
           </View>
@@ -347,20 +487,65 @@ export function ChatStream({ colors, chat, api, agentId, sessionKey, compact, pl
   return (
     <View
       style={{ flex: 1, backgroundColor: colors.surface0 }}
-      {...(platform === "web" ? {
-        onWheel: () => { initialFollow.current = false; },
-        onTouchStart: () => { initialFollow.current = false; },
-        onPointerDown: () => { initialFollow.current = false; },
-        onKeyDown: (event: { key?: string; nativeEvent?: { key?: string } }) => {
-          if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key ?? event.nativeEvent?.key ?? "")) initialFollow.current = false;
-        },
-      } : {})}
+      {...(platform === "web"
+        ? {
+            onWheel: () => {
+              initialFollow.current = false;
+            },
+            onTouchStart: () => {
+              initialFollow.current = false;
+            },
+            onPointerDown: () => {
+              initialFollow.current = false;
+            },
+            onKeyDown: (event: { key?: string; nativeEvent?: { key?: string } }) => {
+              if (
+                ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(
+                  event.key ?? event.nativeEvent?.key ?? "",
+                )
+              )
+                initialFollow.current = false;
+            },
+          }
+        : {})}
     >
-      {revealBookmark ? <View style={{ padding: 10, gap: 8, flexDirection: "row", flexWrap: "wrap", alignItems: "center", borderBottomWidth: 1, borderBottomColor: colors.border }}>
-        <Text style={{ flex: 1, minWidth: 160, color: colors.foregroundMuted, fontSize: ui(13) }}>{chat.error ? tr("Could not load the saved message. Retry the chat sync below.") : bookmarkPages >= bookmarkBudget ? translate(locale, "Searched {{count}} older pages. The saved message may be further back.", { count: bookmarkPages }) : tr("Finding saved message…")}</Text>
-        {bookmarkPages >= bookmarkBudget ? <SecondaryButton colors={colors} label={tr("Keep looking")} onPress={() => setBookmarkBudget((value) => value + 25)} /> : null}
-        <SecondaryButton colors={colors} label={tr("Cancel")} onPress={() => onRevealComplete?.()} />
-      </View> : null}
+      {revealBookmark ? (
+        <View
+          style={{
+            padding: 10,
+            gap: 8,
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            borderBottomWidth: 1,
+            borderBottomColor: colors.border,
+          }}
+        >
+          <Text style={{ flex: 1, minWidth: 160, color: colors.foregroundMuted, fontSize: ui(13) }}>
+            {chat.error
+              ? tr("Could not load the saved message. Retry the chat sync below.")
+              : bookmarkPages >= bookmarkBudget
+                ? translate(
+                    locale,
+                    "Searched {{count}} older pages. The saved message may be further back.",
+                    { count: bookmarkPages },
+                  )
+                : tr("Finding saved message…")}
+          </Text>
+          {bookmarkPages >= bookmarkBudget ? (
+            <SecondaryButton
+              colors={colors}
+              label={tr("Keep looking")}
+              onPress={() => setBookmarkBudget((value) => value + 25)}
+            />
+          ) : null}
+          <SecondaryButton
+            colors={colors}
+            label={tr("Cancel")}
+            onPress={() => onRevealComplete?.()}
+          />
+        </View>
+      ) : null}
       {findOpen ? (
         <FindBar
           colors={colors}
@@ -384,12 +569,18 @@ export function ChatStream({ colors, chat, api, agentId, sessionKey, compact, pl
         ListHeaderComponent={inverted ? auxiliary : olderSpinner}
         ListFooterComponent={inverted ? olderSpinner : auxiliary}
         style={{ flex: 1 }}
-        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: compact ? 12 : 16, ...(inverted ? { paddingVertical: 0 } : { paddingTop: 16, paddingBottom: 16 }) }}
+        contentContainerStyle={{
+          flexGrow: 1,
+          paddingHorizontal: compact ? 12 : 16,
+          ...(inverted ? { paddingVertical: 0 } : { paddingTop: 16, paddingBottom: 16 }),
+        }}
         onScroll={onScroll}
         scrollEventThrottle={16}
         onContentSizeChange={onContentSizeChange}
         onLayout={onLayout}
-        maintainVisibleContentPosition={platform === "ios" ? { minIndexForVisible: 0, autoscrollToTopThreshold: 0 } : undefined}
+        maintainVisibleContentPosition={
+          platform === "ios" ? { minIndexForVisible: 0, autoscrollToTopThreshold: 0 } : undefined
+        }
         initialNumToRender={12}
         windowSize={10}
         removeClippedSubviews={false}
@@ -399,17 +590,38 @@ export function ChatStream({ colors, chat, api, agentId, sessionKey, compact, pl
           if (scrollRetry.current.timer) clearTimeout(scrollRetry.current.timer);
           if (scrollRetry.current.attempts >= 3) return;
           scrollRetry.current.attempts += 1;
-          scrollRetry.current.timer = setTimeout(() => list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.3 }), 100);
+          scrollRetry.current.timer = setTimeout(
+            () => list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.3 }),
+            100,
+          );
         }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={chatKeyboardDismissMode(platform)}
         showsVerticalScrollIndicator
       />
-      <ScrollToBottomButton colors={colors} visible={!nearBottom && data.length > 0} onPress={() => scrollToBottom(true)} />
-      {chat.error && !chat.loading ? <SyncErrorCallout colors={colors} retrying={chat.retrying} onRetry={chat.retry} /> : null}
+      <ScrollToBottomButton
+        colors={colors}
+        visible={!nearBottom && data.length > 0}
+        onPress={() => scrollToBottom(true)}
+      />
+      {chat.error && !chat.loading ? (
+        <SyncErrorCallout colors={colors} retrying={chat.retrying} onRetry={chat.retry} />
+      ) : null}
       {chat.agent?.archivedAt ? <ArchivedCallout colors={colors} compact={compact} /> : null}
       {chat.loading ? (
-        <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.surface0, alignItems: "center", justifyContent: "center", zIndex: 40 }}>
+        <View
+          style={{
+            position: "absolute",
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            backgroundColor: colors.surface0,
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 40,
+          }}
+        >
           <ActivityIndicator size="large" color={colors.foregroundMuted} />
         </View>
       ) : null}
@@ -418,20 +630,42 @@ export function ChatStream({ colors, chat, api, agentId, sessionKey, compact, pl
 }
 
 /** A row renders again only when its layout item (or the type scale) changes. */
-const StreamItem = memo(function StreamItem({ item, context, typeVersion }: { item: StreamLayoutItem; context: RowContext; typeVersion: number }) {
+const StreamItem = memo(function StreamItem({
+  item,
+  context,
+  typeVersion,
+}: {
+  item: StreamLayoutItem;
+  context: RowContext;
+  typeVersion: number;
+}) {
   return (
     <>
       {/* Rows read Paseo's font sizes while rendering; a size change remounts them. */}
-      <RowFrame key={typeVersion} gapBelow={item.gapBelow} highlight={context.highlightKey === item.row.key ? context.colors.surface2 : undefined}>
+      <RowFrame
+        key={typeVersion}
+        gapBelow={item.gapBelow}
+        highlight={context.highlightKey === item.row.key ? context.colors.surface2 : undefined}
+      >
         <RowContent row={item.row} context={context} compactBottom={item.compactBottom} />
       </RowFrame>
-      {item.footer ? <CompletedTurnFooter colors={context.colors} footer={item.footer} voice={context.voice} /> : null}
+      {item.footer ? (
+        <CompletedTurnFooter colors={context.colors} footer={item.footer} voice={context.voice} />
+      ) : null}
     </>
   );
 });
 
 /** view.tsx scroll-to-bottom: 48 round surface2 button with ChevronDown 24, fading in and out. */
-function ScrollToBottomButton({ colors, visible, onPress }: { colors: Colors; visible: boolean; onPress(): void }) {
+function ScrollToBottomButton({
+  colors,
+  visible,
+  onPress,
+}: {
+  colors: Colors;
+  visible: boolean;
+  onPress(): void;
+}) {
   const tr = useT();
   const opacity = useRef(new Animated.Value(visible ? 1 : 0)).current;
   const [mounted, setMounted] = useState(visible);
@@ -442,14 +676,21 @@ function ScrollToBottomButton({ colors, visible, onPress }: { colors: Colors; vi
       if (!visible) setMounted(false);
       return;
     }
-    const animation = Animated.timing(opacity, { toValue: visible ? 1 : 0, duration: 200, useNativeDriver: Platform.OS !== "web" });
+    const animation = Animated.timing(opacity, {
+      toValue: visible ? 1 : 0,
+      duration: 200,
+      useNativeDriver: Platform.OS !== "web",
+    });
     animation.start(({ finished }) => finished && !visible && setMounted(false));
     return () => animation.stop();
   }, [visible, opacity]);
   if (!mounted) return null;
   const tokens = nativeTokens(colors);
   return (
-    <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: 16, alignItems: "center" }}>
+    <View
+      pointerEvents="box-none"
+      style={{ position: "absolute", left: 0, right: 0, bottom: 16, alignItems: "center" }}
+    >
       <Animated.View style={{ opacity }}>
         <Pressable
           accessibilityRole="button"
@@ -478,7 +719,15 @@ function ScrollToBottomButton({ colors, visible, onPress }: { colors: Colors; vi
 }
 
 /** agent-panel.tsx TimelineSyncErrorCallout. */
-function SyncErrorCallout({ colors, retrying, onRetry }: { colors: Colors; retrying: boolean; onRetry(): void }) {
+function SyncErrorCallout({
+  colors,
+  retrying,
+  onRetry,
+}: {
+  colors: Colors;
+  retrying: boolean;
+  onRetry(): void;
+}) {
   const tr = useT();
   return (
     <View style={{ width: "100%", alignItems: "center", paddingHorizontal: 16, paddingTop: 8 }}>
@@ -497,8 +746,15 @@ function SyncErrorCallout({ colors, retrying, onRetry }: { colors: Colors; retry
             paddingHorizontal: 16,
           }}
         >
-          <Text style={{ color: colors.foregroundMuted, fontSize: ui(14) }}>{tr("Couldn't refresh agent history.")}</Text>
-          <SecondaryButton colors={colors} label={retrying ? tr("Retrying…") : tr("Retry")} disabled={retrying} onPress={onRetry} />
+          <Text style={{ color: colors.foregroundMuted, fontSize: ui(14) }}>
+            {tr("Couldn't refresh agent history.")}
+          </Text>
+          <SecondaryButton
+            colors={colors}
+            label={retrying ? tr("Retrying…") : tr("Retry")}
+            disabled={retrying}
+            onPress={onRetry}
+          />
         </View>
       </View>
     </View>
@@ -528,7 +784,9 @@ function ArchivedCallout({ colors, compact }: { colors: Colors; compact: boolean
             paddingHorizontal: compact ? 16 : 24,
           }}
         >
-          <Text style={{ color: colors.foregroundMuted, fontSize: ui(14) }}>{tr("This agent is archived")}</Text>
+          <Text style={{ color: colors.foregroundMuted, fontSize: ui(14) }}>
+            {tr("This agent is archived")}
+          </Text>
         </View>
       </View>
     </View>

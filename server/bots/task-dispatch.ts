@@ -67,7 +67,12 @@ Reporting:
 }
 
 /** The one dispatch implementation: validate, open an attempt, start the worker chat, mark it running. */
-async function dispatchCore(host: BotsHost, relay: Relay, taskId: string, options: DispatchCoreOptions): Promise<DispatchCoreResult> {
+async function dispatchCore(
+  host: BotsHost,
+  relay: Relay,
+  taskId: string,
+  options: DispatchCoreOptions,
+): Promise<DispatchCoreResult> {
   requireTasks();
   const store = taskStore();
   const task = await store.get(taskId);
@@ -77,21 +82,34 @@ async function dispatchCore(host: BotsHost, relay: Relay, taskId: string, option
   }
   const target = await host.bot(task.targetBotId);
   if (!target) throw new Error(`The bot this task targets (${task.targetBotId}) no longer exists.`);
-  if (target.archived) throw new Error(`${target.name} is archived, so this task cannot be dispatched.`);
-  if (target.hostId) throw new Error(`${target.name} runs on another host, so its chats can't be started from here.`);
+  if (target.archived)
+    throw new Error(`${target.name} is archived, so this task cannot be dispatched.`);
+  if (target.hostId)
+    throw new Error(
+      `${target.name} runs on another host, so its chats can't be started from here.`,
+    );
 
   const agentId = newUuid();
   const dispatched = await store.dispatch({ taskId, agentId, retryOf: options.retryOf ?? null });
   const attempt = dispatched.attempt;
   if (dispatched.task.status !== "dispatched") {
-    return { ok: false, kind: "not-dispatched", task: dispatched.task, attempt, message: `Task ${taskId} did not dispatch (it is ${dispatched.task.status}).` };
+    return {
+      ok: false,
+      kind: "not-dispatched",
+      task: dispatched.task,
+      attempt,
+      message: `Task ${taskId} did not dispatch (it is ${dispatched.task.status}).`,
+    };
   }
 
   const requester = task.requester;
   const fallback = options.fallbackRequester;
   const askedBy = requester.kind === "bot" ? requester.botId : fallback?.botId;
   const askedIn = requester.kind === "bot" ? requester.agentId : fallback?.agentId;
-  const labels: Record<string, string> = { [BOT_LABEL]: target.id, [TASK_WORKER_LABEL]: task.taskId };
+  const labels: Record<string, string> = {
+    [BOT_LABEL]: target.id,
+    [TASK_WORKER_LABEL]: task.taskId,
+  };
   if (askedBy && askedIn) {
     labels[ASKED_BY_LABEL] = askedBy;
     labels[ASKED_IN_LABEL] = askedIn;
@@ -108,7 +126,11 @@ async function dispatchCore(host: BotsHost, relay: Relay, taskId: string, option
     });
   } catch (error) {
     // A failed create may still have been accepted. Check once before saying anything.
-    const snapshot = await host.requirePaseo().agents.ref(agentId).refresh().catch(() => "unreachable" as const);
+    const snapshot = await host
+      .requirePaseo()
+      .agents.ref(agentId)
+      .refresh()
+      .catch(() => "unreachable" as const);
     if (snapshot && snapshot !== "unreachable") {
       await store.markRunning(attempt.dispatchId).catch(() => {});
       return {
@@ -122,7 +144,13 @@ async function dispatchCore(host: BotsHost, relay: Relay, taskId: string, option
     }
     if (snapshot === null) {
       // Confirmed absent: close this attempt so the task does not stay stuck.
-      await store.settleFromAgent({ dispatchId: attempt.dispatchId, state: "abandoned", summary: `The chat for ${target.name} was not created.` }).catch(() => {});
+      await store
+        .settleFromAgent({
+          dispatchId: attempt.dispatchId,
+          state: "abandoned",
+          summary: `The chat for ${target.name} was not created.`,
+        })
+        .catch(() => {});
       return {
         ok: false,
         kind: "absent",
@@ -150,13 +178,26 @@ async function dispatchCore(host: BotsHost, relay: Relay, taskId: string, option
  * used by a coordinator). Returns the task and the new attempt; the worker chat
  * uses the task's requester for its labels.
  */
-export async function dispatchTaskToBot(host: BotsHost, relay: Relay, taskId: string, retryOf: string | null = null): Promise<{ task: Task; attempt: Attempt }> {
+export async function dispatchTaskToBot(
+  host: BotsHost,
+  relay: Relay,
+  taskId: string,
+  retryOf: string | null = null,
+): Promise<{ task: Task; attempt: Attempt }> {
   const result = await dispatchCore(host, relay, taskId, { retryOf });
   if (result.ok) return { task: result.task, attempt: result.attempt };
-  throw result.kind === "absent" && result.error instanceof Error ? result.error : new Error(result.message);
+  throw result.kind === "absent" && result.error instanceof Error
+    ? result.error
+    : new Error(result.message);
 }
 
-function dispatchResult(input: { taskId: string; dispatchId: string; agentId: string; status: string; message: string }): string {
+function dispatchResult(input: {
+  taskId: string;
+  dispatchId: string;
+  agentId: string;
+  status: string;
+  message: string;
+}): string {
   return JSON.stringify(input);
 }
 
@@ -165,16 +206,34 @@ function dispatchResult(input: { taskId: string; dispatchId: string; agentId: st
  * ask_bot when it is given a task_id, so both paths write the same labels and
  * preamble.
  */
-export async function dispatchTask(caller: ToolCaller, taskId: string, options: DispatchTaskOptions = {}): Promise<string> {
-  const result = await dispatchCore(caller.host, caller.relay, taskId, { ...options, fallbackRequester: { botId: caller.bot.id, agentId: caller.agentId } });
+export async function dispatchTask(
+  caller: ToolCaller,
+  taskId: string,
+  options: DispatchTaskOptions = {},
+): Promise<string> {
+  const result = await dispatchCore(caller.host, caller.relay, taskId, {
+    ...options,
+    fallbackRequester: { botId: caller.bot.id, agentId: caller.agentId },
+  });
   if (result.ok) {
-    return dispatchResult({ taskId, dispatchId: result.attempt.dispatchId, agentId: result.chatId, status: "dispatched", message: `Dispatched task ${taskId} to the target bot in chat ${result.chatId}.` });
+    return dispatchResult({
+      taskId,
+      dispatchId: result.attempt.dispatchId,
+      agentId: result.chatId,
+      status: "dispatched",
+      message: `Dispatched task ${taskId} to the target bot in chat ${result.chatId}.`,
+    });
   }
   return dispatchResult({
     taskId,
     dispatchId: result.attempt.dispatchId,
     agentId: result.kind === "absent" || result.kind === "not-dispatched" ? "" : result.chatId,
-    status: result.kind === "not-dispatched" ? result.task.status : result.kind === "absent" ? "ready" : "unknown",
+    status:
+      result.kind === "not-dispatched"
+        ? result.task.status
+        : result.kind === "absent"
+          ? "ready"
+          : "unknown",
     message: result.message,
   });
 }

@@ -23,26 +23,30 @@ export function createPersonalAI(
     return { ...stored, root, skills: skills.list() };
   }
   let initializing: Promise<PersonalAIState> | undefined;
-  const context = async (paseo: PaseoApi) => ({
-    personalAI: { ...read(), skills: read().skills.filter((skill) => skill.enabled) },
-    hosts: await paseo.hosts.list(),
-    memory: readContext ? await readContext(read().referenceProject?.id) : undefined,
-  });
+  const context = async (paseo: PaseoApi) => {
+    const current = read();
+    return {
+      personalAI: { ...current, skills: current.skills.filter((skill) => skill.enabled) },
+      hosts: await paseo.hosts.list(),
+      memory: readContext ? await readContext(current.referenceProject?.id) : undefined,
+    };
+  };
   async function sessionConfig(
     paseo: PaseoApi,
     agentId: string,
     config: Partial<AgentSessionConfig>,
   ) {
+    const current = read();
     let remaining = 64_000;
-    const enabledSkills = read()
-      .skills.filter((skill) => skill.enabled)
+    const enabledSkills = current.skills
+      .filter((skill) => skill.enabled)
       .flatMap((skill) => {
         if (remaining <= 0) return [];
         const content = skill.content.slice(0, remaining);
         remaining -= content.length;
         return [{ slug: skill.slug, name: skill.name, content }];
       });
-    const memory = readContext ? await readContext(read().referenceProject?.id) : undefined;
+    const memory = readContext ? await readContext(current.referenceProject?.id) : undefined;
     const capability = await tools.issue(agentId, () => context(paseo));
     return {
       capability,
@@ -55,7 +59,7 @@ export function createPersonalAI(
           JSON.stringify({
             skills: enabledSkills,
             memory,
-            referenceProject: read().referenceProject,
+            referenceProject: current.referenceProject,
           }),
         ]
           .filter(Boolean)
@@ -85,8 +89,9 @@ export function createPersonalAI(
       };
     },
     setReference(project: PersonalAIState["referenceProject"]) {
-      if (!read().initialized) throw new Error("请先打开知行空间");
-      const next = { ...read(), referenceProject: project };
+      const current = read();
+      if (!current.initialized) throw new Error("请先打开知行空间");
+      const next = { ...current, referenceProject: project };
       writePrivateJsonFile(filename, next);
       return next;
     },

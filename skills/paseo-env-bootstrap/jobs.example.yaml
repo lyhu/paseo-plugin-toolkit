@@ -6,7 +6,7 @@ jobs:
     environment: prod
     trigger: daemon-schedule
     triggerRef: checkout-prod-daily-review
-    cron: '0 9 * * *'
+    cron: "0 9 * * *"
     every: 24h
     timezone: Asia/Shanghai
     owner: payments-oncall

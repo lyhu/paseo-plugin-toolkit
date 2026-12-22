@@ -15,9 +15,6 @@ export interface History {
   epoch: string;
   through: number;
 }
-export function checkCanceled(signal: AbortSignal) {
-  if (signal.aborted) throw new TitleFailureError("canceled", TITLE_MESSAGES.canceled);
-}
 
 /** Freeze the first tail's boundary; later pages cannot accidentally include a new turn. */
 export async function readConversation(

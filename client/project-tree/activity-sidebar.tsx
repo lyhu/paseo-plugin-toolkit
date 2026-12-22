@@ -2,10 +2,10 @@ import { useSettings, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
-import { chatViewSettings } from "../../shared/chat-view/settings";
+import { chatViewSettings } from "../../shared/settings/plugin";
 import { BotsSurface } from "../bots/BotsSurface";
 import { attachBotSidebar } from "../bots/sidebar-state";
-import { tooltip } from "../bots/ui/Tooltip";
+import { tooltip } from "../ui/tooltip";
 import { tr } from "../i18n";
 import { loadDevicePreferences, readDevicePreference, writeDevicePreference } from "./device";
 

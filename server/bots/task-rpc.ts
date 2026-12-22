@@ -29,6 +29,7 @@ export interface WatchTasksFilter {
   taskIds?: string[];
   kinds?: InboxDeliveryKind[];
   timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 function byCreatedAt(left: InboxDelivery, right: InboxDelivery): number {
@@ -41,7 +42,10 @@ function byCreatedAt(left: InboxDelivery, right: InboxDelivery): number {
  * its own seen-set and subscription, so several coordinators can wait side by
  * side. Nothing is acknowledged here or on return.
  */
-export function watchTasksForStore(store: Tasks, filter: WatchTasksFilter = {}): Promise<InboxDelivery[]> {
+export function watchTasksForStore(
+  store: Tasks,
+  filter: WatchTasksFilter = {},
+): Promise<InboxDelivery[]> {
   const timeoutMs = filter.timeoutMs ?? 900_000;
   const taskIds = filter.taskIds && filter.taskIds.length > 0 ? new Set(filter.taskIds) : null;
   const wanted = (delivery: InboxDelivery): boolean => {
@@ -61,6 +65,7 @@ export function watchTasksForStore(store: Tasks, filter: WatchTasksFilter = {}):
       if (done) return;
       done = true;
       if (timer !== null) clearTimeout(timer);
+      filter.signal?.removeEventListener("abort", finish);
       unsubscribe();
       resolve([...seen.values()].sort(byCreatedAt));
     };
@@ -86,7 +91,13 @@ export function watchTasksForStore(store: Tasks, filter: WatchTasksFilter = {}):
     unsubscribe = store.subscribe(() => {
       void refresh();
     });
+    if (filter.signal?.aborted) {
+      finish();
+      return;
+    }
+    filter.signal?.addEventListener("abort", finish, { once: true });
     timer = setTimeout(finish, timeoutMs);
+    timer.unref?.();
     void refresh();
   });
 }
@@ -190,7 +201,13 @@ export function registerTaskRpc(
   server.handle(taskWatchRpc, async (input, context) => {
     attach(context);
     requireStore();
-    return { deliveries: await watchTasks({ taskIds: input.taskIds, kinds: input.kinds, timeoutMs: input.timeoutMs }) };
+    return {
+      deliveries: await watchTasks({
+        taskIds: input.taskIds,
+        kinds: input.kinds,
+        timeoutMs: input.timeoutMs,
+      }),
+    };
   });
 
   server.handle(gateResolveRpc, async ({ gateId, value, note, by }, context) => {

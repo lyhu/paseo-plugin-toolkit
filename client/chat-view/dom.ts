@@ -1,7 +1,7 @@
 /**
  * The plugin's shared TS config has no DOM library, so the minimal DOM surface the plugin actually
- * touches is declared here once. Each web-only adapter (`sticky/dom`, `activity/dom`,
- * `enhance/dom`) imports these shapes and declares the globals it uses, so the host conversation
+ * touches is declared here once. Each web-only adapter (`sticky/dom`, `readonly/dom`,
+ * `quick-questions/draft-pill`) imports these shapes and declares the globals it uses, so the host conversation
  * selectors, styles and observers stay private to the feature that owns them.
  */
 

@@ -7,7 +7,12 @@ export const deviceStorage = defineSettings({
   scope: "device",
   version: 1,
   schema: z.object({
-    items: z.record(z.string().max(500), z.object({ value: z.string().max(2_100_000), updatedAt: z.number().finite() })).default({}),
+    items: z
+      .record(
+        z.string().max(500),
+        z.object({ value: z.string().max(2_100_000), updatedAt: z.number().finite() }),
+      )
+      .default({}),
   }),
 });
 export type DeviceStorageValues = z.infer<typeof deviceStorage.schema>;

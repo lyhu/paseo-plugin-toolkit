@@ -40,7 +40,11 @@ function gateId(index: number): string {
   return `g-${String(index).padStart(12, "0")}`;
 }
 
-function attemptRecord(taskIndex: number, attemptIndex: number, patch: Partial<Attempt> = {}): Attempt {
+function attemptRecord(
+  taskIndex: number,
+  attemptIndex: number,
+  patch: Partial<Attempt> = {},
+): Attempt {
   return {
     dispatchId: dispatchId(attemptIndex),
     taskId: taskId(taskIndex),
@@ -133,24 +137,46 @@ describe("taskForAgent", () => {
 
 describe("activeAttemptForAgent", () => {
   it("returns the live attempt and its task", async () => {
-    await seed([taskRecord(1, { attempts: [attemptRecord(1, 101, { agentId: "live", state: "running" })] })]);
+    await seed([
+      taskRecord(1, { attempts: [attemptRecord(1, 101, { agentId: "live", state: "running" })] }),
+    ]);
     const found = await store().activeAttemptForAgent("live");
     expect(found).not.toBeNull();
     expect(found!.task.taskId).toBe(taskId(1));
-    expect(found!.attempt).toMatchObject({ dispatchId: dispatchId(101), taskId: taskId(1), state: "running" });
+    expect(found!.attempt).toMatchObject({
+      dispatchId: dispatchId(101),
+      taskId: taskId(1),
+      state: "running",
+    });
   });
 
   it("treats a dispatched attempt as live too", async () => {
-    await seed([taskRecord(1, { attempts: [attemptRecord(1, 101, { agentId: "live", state: "dispatched" })] })]);
+    await seed([
+      taskRecord(1, {
+        attempts: [attemptRecord(1, 101, { agentId: "live", state: "dispatched" })],
+      }),
+    ]);
     expect((await store().activeAttemptForAgent("live"))?.attempt.state).toBe("dispatched");
   });
 
   it("ignores abandoned, completed, failed and timed-out attempts", async () => {
     await seed([
-      taskRecord(1, { status: "cancelled", attempts: [attemptRecord(1, 101, { agentId: "back", state: "abandoned" })] }),
-      taskRecord(2, { status: "completed", attempts: [attemptRecord(2, 102, { agentId: "done", state: "succeeded" })] }),
-      taskRecord(3, { status: "ready", attempts: [attemptRecord(3, 103, { agentId: "failed", state: "failed" })] }),
-      taskRecord(4, { status: "ready", attempts: [attemptRecord(4, 104, { agentId: "slow", state: "timed-out" })] }),
+      taskRecord(1, {
+        status: "cancelled",
+        attempts: [attemptRecord(1, 101, { agentId: "back", state: "abandoned" })],
+      }),
+      taskRecord(2, {
+        status: "completed",
+        attempts: [attemptRecord(2, 102, { agentId: "done", state: "succeeded" })],
+      }),
+      taskRecord(3, {
+        status: "ready",
+        attempts: [attemptRecord(3, 103, { agentId: "failed", state: "failed" })],
+      }),
+      taskRecord(4, {
+        status: "ready",
+        attempts: [attemptRecord(4, 104, { agentId: "slow", state: "timed-out" })],
+      }),
     ]);
     const tasks = store();
     for (const agentId of ["back", "done", "failed", "slow"]) {
@@ -168,23 +194,34 @@ describe("taskForInteraction", () => {
   it("finds the task and gate that hold the interaction id", async () => {
     await seed([
       taskRecord(1, { gates: [gateRecord(1, 1, { interactionId: "int-other" })] }),
-      taskRecord(2, { attempts: [attemptRecord(2, 102)], gates: [gateRecord(2, 2, { interactionId: "int-target" })] }),
+      taskRecord(2, {
+        attempts: [attemptRecord(2, 102)],
+        gates: [gateRecord(2, 2, { interactionId: "int-target" })],
+      }),
     ]);
     const found = await store().taskForInteraction("int-target");
     expect(found).not.toBeNull();
     expect(found!.task.taskId).toBe(taskId(2));
-    expect(found!.gate).toMatchObject({ gateId: gateId(2), taskId: taskId(2), interactionId: "int-target" });
+    expect(found!.gate).toMatchObject({
+      gateId: gateId(2),
+      taskId: taskId(2),
+      interactionId: "int-target",
+    });
   });
 
   it("still returns a gate that is already resolved", async () => {
-    await seed([taskRecord(1, {
-      status: "ready",
-      gates: [gateRecord(1, 1, {
-        interactionId: "int-resolved",
-        status: "resolved",
-        resolution: { value: "yes", note: null, by: "user", at: AT },
-      })],
-    })]);
+    await seed([
+      taskRecord(1, {
+        status: "ready",
+        gates: [
+          gateRecord(1, 1, {
+            interactionId: "int-resolved",
+            status: "resolved",
+            resolution: { value: "yes", note: null, by: "user", at: AT },
+          }),
+        ],
+      }),
+    ]);
     const found = await store().taskForInteraction("int-resolved");
     expect(found?.task.taskId).toBe(taskId(1));
     expect(found?.gate.status).toBe("resolved");

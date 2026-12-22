@@ -2,14 +2,14 @@ import { useState, useMemo } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { chatViewSettings, type ChatViewSettings } from "../../shared/chat-view/settings";
+import { chatViewSettings, type ChatViewSettings } from "../../shared/settings/plugin";
 import { projectTreeSettings } from "../../shared/project-tree/contracts";
 import { sessionTitleSettings, type TitleSettings } from "../../shared/session-title/contracts";
 import { editorHighlightSettings } from "../../shared/editor-highlight/contracts";
-import { resolveLocale } from "../../shared/chat-view/i18n";
+import { resolveLocale } from "../../shared/i18n";
 import { PASEO_REQUIREMENT, TOOLKIT_VERSION } from "../../shared/version";
 import { tr, useLocale } from "../i18n";
-import { ThemeProvider } from "../quick-questions/ui";
+import { ThemeProvider } from "../ui/primitives";
 import { ScopeBadge } from "./scope-badge";
 import { SETTINGS_TABS, SettingsNav } from "./nav";
 import type { SettingsTabId } from "./types";
@@ -93,14 +93,9 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
   const handleUpdateChat = (next: Partial<ChatViewSettings>) => {
     if (!isChatReady) return;
     const merged = { ...chat.values, ...next };
-    if (next.botsEnabled !== undefined) {
-      void chat.save(merged, chat.revision).then((saved) => {
-        if (saved) props.onSettingsChange?.(merged);
-      });
-      return;
-    }
-    void chat.save(merged, chat.revision);
-    props.onSettingsChange?.(merged);
+    void chat.save(merged, chat.revision).then((saved) => {
+      if (saved) props.onSettingsChange?.(merged);
+    });
   };
 
   // 更新 ProjectTreeSettings
@@ -224,7 +219,10 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
                     Paseo Toolkit
                   </Text>
                   <Text style={{ fontSize: 12, color: props.theme.colors.foregroundMuted }}>
-                    {tr("版本 v{0} · 需 Paseo {1}", { "0": TOOLKIT_VERSION, "1": PASEO_REQUIREMENT })}
+                    {tr("版本 v{0} · 需 Paseo {1}", {
+                      "0": TOOLKIT_VERSION,
+                      "1": PASEO_REQUIREMENT,
+                    })}
                   </Text>
                 </View>
               </View>

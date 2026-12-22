@@ -1,5 +1,5 @@
 import { getPaseoClient, usePaseo, useHosts } from "@getpaseo/plugin/client";
-import type { PaseoAgent, PaseoApi } from "./paseo";
+import type { PaseoApi } from "./paseo";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { BOT_LABEL } from "../../shared/bots/bot";
@@ -26,13 +26,19 @@ export interface BotHost {
 
 type HostSummaries = ReturnType<typeof useHosts>;
 
-function resolveHost(hostId: string | null, local: LocalHost, localApi: PaseoApi, hosts: HostSummaries): BotHost {
+function resolveHost(
+  hostId: string | null,
+  local: LocalHost,
+  localApi: PaseoApi,
+  hosts: HostSummaries,
+): BotHost {
   if (!hostId || hostId === local.id) {
     return { api: localApi, key: local.id, label: local.label, isLocal: true, online: true };
   }
   const summary = hosts.find((host) => host.serverId === hostId);
   const label = summary?.label ?? "Unknown host";
-  if (summary?.status !== "online") return { api: null, key: hostId, label, isLocal: false, online: false };
+  if (summary?.status !== "online")
+    return { api: null, key: hostId, label, isLocal: false, online: false };
   try {
     return { api: getPaseoClient(hostId), key: hostId, label, isLocal: false, online: true };
   } catch {
@@ -90,7 +96,11 @@ export function useHostWorkspaces(host: BotHost) {
       const result = await host.api!.workspaces.list();
       return result.entries.map((workspace) => ({
         id: workspace.id,
-        label: workspace.title || (workspace.projectDisplayName ? `${workspace.projectDisplayName} · ${workspace.name}` : workspace.name),
+        label:
+          workspace.title ||
+          (workspace.projectDisplayName
+            ? `${workspace.projectDisplayName} · ${workspace.name}`
+            : workspace.name),
         directory: workspace.workspaceDirectory ?? workspace.projectRootPath ?? "",
       }));
     },
@@ -116,23 +126,43 @@ export function useChatInvalidation(local: LocalHost) {
   const paseo = usePaseo();
   const queryClient = useQueryClient();
   const localId = local.id;
-  useEffect(() => startChatSubscription({
-    localHost: localId,
-    register: () => paseo.agents.list({ filter: { includeBackground: true }, page: { limit: 1 }, subscribe: {} }),
-    subscribe: (handler) => paseo.agents.subscribe((update) => {
-      if (update.kind === "upsert") {
-        observeChatActivity(paseo.agents.ref(update.agent).address.serverId, update.agent);
-        handler({ kind: "upsert", agentId: update.agent.id, hostKey: localId, botId: botIdOfAgent(update.agent, BOT_LABEL) });
-        return;
-      }
-      // A removed agent's chat is gone; its warm snapshot would only show a
-      // transcript that can no longer be loaded.
-      dropAgentTimelines(update.agentId);
-      handler({ kind: "remove", agentId: update.agentId });
-    }),
-    refreshAll: () => void queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats"] }),
-    refresh: (hostKey, botId) => void queryClient.invalidateQueries({ queryKey: botId ? ["paseo-bots", "chats", hostKey, botId] : ["paseo-bots", "chats", hostKey] }),
-  }), [paseo, queryClient, localId]);
+  useEffect(
+    () =>
+      startChatSubscription({
+        localHost: localId,
+        register: () =>
+          paseo.agents.list({
+            filter: { includeBackground: true },
+            page: { limit: 1 },
+            subscribe: {},
+          }),
+        subscribe: (handler) =>
+          paseo.agents.subscribe((update) => {
+            if (update.kind === "upsert") {
+              observeChatActivity(paseo.agents.ref(update.agent).address.serverId, update.agent);
+              handler({
+                kind: "upsert",
+                agentId: update.agent.id,
+                hostKey: localId,
+                botId: botIdOfAgent(update.agent, BOT_LABEL),
+              });
+              return;
+            }
+            // A removed agent's chat is gone; its warm snapshot would only show a
+            // transcript that can no longer be loaded.
+            dropAgentTimelines(update.agentId);
+            handler({ kind: "remove", agentId: update.agentId });
+          }),
+        refreshAll: () => void queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats"] }),
+        refresh: (hostKey, botId) =>
+          void queryClient.invalidateQueries({
+            queryKey: botId
+              ? ["paseo-bots", "chats", hostKey, botId]
+              : ["paseo-bots", "chats", hostKey],
+          }),
+      }),
+    [paseo, queryClient, localId],
+  );
 }
 
 /** The host's Paseo-tools settings for a provider, and a way to turn them on. */
@@ -148,7 +178,11 @@ export function usePaseoTools(host: BotHost, provider: string) {
   const state = config.data ? paseoToolsState(config.data, provider) : null;
   const turnOn = async () => {
     if (!host.api || !state || state.on) return;
-    await host.api.config.patch(state.reason === "provider" ? { providers: { [provider]: { paseoTools: { enabled: true } } } } : { mcp: { injectIntoAgents: true } });
+    await host.api.config.patch(
+      state.reason === "provider"
+        ? { providers: { [provider]: { paseoTools: { enabled: true } } } }
+        : { mcp: { injectIntoAgents: true } },
+    );
     await queryClient.invalidateQueries({ queryKey: key });
   };
   return { state, loading: config.isLoading, turnOn };

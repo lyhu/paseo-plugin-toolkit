@@ -14,7 +14,8 @@ export interface ChatBucketInput {
 
 /** deriveAgentStateBucket: permission beats error beats running; initializing is not running. */
 export function chatBucket(agent: ChatBucketInput): ChatBucket {
-  if ((agent.pendingPermissions?.length ?? 0) > 0 || agent.attentionReason === "permission") return "needs_input";
+  if ((agent.pendingPermissions?.length ?? 0) > 0 || agent.attentionReason === "permission")
+    return "needs_input";
   if (agent.status === "error" || agent.attentionReason === "error") return "failed";
   if (agent.status === "running") return "running";
   if (agent.requiresAttention) return "attention";
@@ -25,7 +26,13 @@ export function chatBucket(agent: ChatBucketInput): ChatBucket {
  * Collapsed-group priority (STATUS_BUCKET_PRIORITY): unlike the listing order,
  * running outranks attention so a working bot keeps its ring.
  */
-const AGGREGATE_PRIORITY: readonly ChatBucket[] = ["needs_input", "failed", "running", "attention", "done"];
+const AGGREGATE_PRIORITY: readonly ChatBucket[] = [
+  "needs_input",
+  "failed",
+  "running",
+  "attention",
+  "done",
+];
 
 export function aggregateBuckets(buckets: Iterable<ChatBucket>): ChatBucket {
   let best = AGGREGATE_PRIORITY.length - 1;
@@ -53,7 +60,11 @@ export const SIDEBAR_GROUP_LIMIT = 20;
  * items therefore appear where the base order puts them and never reshuffle
  * the ones the user arranged.
  */
-export function applyStoredOrdering<T>(items: readonly T[], storedOrder: readonly string[], getKey: (item: T) => string): T[] {
+export function applyStoredOrdering<T>(
+  items: readonly T[],
+  storedOrder: readonly string[],
+  getKey: (item: T) => string,
+): T[] {
   if (items.length <= 1 || storedOrder.length === 0) return [...items];
   const byKey = new Map<string, T>();
   for (const item of items) byKey.set(getKey(item), item);
@@ -96,10 +107,20 @@ export interface OrderableChat {
  * applies the stored order, so rows don't jump when a chat gets a reply;
  * "activity" is most recent conversation activity first, not metadata edits.
  */
-export function orderChats<T extends OrderableChat>(chats: readonly T[], sort: ChatSort, storedOrder: readonly string[] = []): T[] {
+export function orderChats<T extends OrderableChat>(
+  chats: readonly T[],
+  sort: ChatSort,
+  storedOrder: readonly string[] = [],
+): T[] {
   if (sort === "activity") {
-    const at = (chat: T) => Date.parse(chat.activityAt ?? chat.lastUserMessageAt ?? chat.createdAt) || 0;
-    return [...chats].sort((a, b) => at(b) - at(a) || Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.id.localeCompare(b.id));
+    const at = (chat: T) =>
+      Date.parse(chat.activityAt ?? chat.lastUserMessageAt ?? chat.createdAt) || 0;
+    return [...chats].sort(
+      (a, b) =>
+        at(b) - at(a) ||
+        Date.parse(b.createdAt) - Date.parse(a.createdAt) ||
+        a.id.localeCompare(b.id),
+    );
   }
   const base = [...chats].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   return applyStoredOrdering(base, storedOrder, (chat) => chat.id);

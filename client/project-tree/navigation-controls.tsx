@@ -73,15 +73,7 @@ export const stateLabels: Record<LiveState, string> = {
   starting: "启动中",
   finished: "已完成",
 };
-const symbols: Record<LiveState, string> = {
-  permission: "◇",
-  running: "▶",
-  error: "!",
-  idle: "○",
-  starting: "◌",
-  finished: "✓",
-};
-/** 状态图标与 symbols 一一对应，界面上统一用图标表达状态，文字符号只保留给无障碍标签。 */
+/** 状态图标：界面上统一用图标表达状态。 */
 const stateIcons: Record<LiveState, string> = {
   permission: "Diamond",
   running: "Play",
@@ -170,10 +162,6 @@ export function NavButton({
       ]}
     />
   );
-}
-
-export function stateText(state: LiveState) {
-  return symbols[state] + " " + tr(stateLabels[state]);
 }
 
 /** 状态标记：图标 + 文本（文本可省略），用于分区摘要、工作区与会话状态。 */

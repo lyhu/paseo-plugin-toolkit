@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
-import { defineTranslations, useTranslation } from "@getpaseo/plugin/client";
+import { defineTranslations } from "@getpaseo/plugin/client";
+import { useLocale } from "../../i18n";
 import type { Translate, TranslateValues } from "../../../shared/bots/translate";
 import { common } from "./zh/common";
 import { shell } from "./zh/shell";
@@ -14,7 +15,16 @@ export { formatRelativeTime } from "./format";
 
 export const zhModules = { common, shell, menus, botPanel, chat, library, teams };
 
-export const zhResources: Record<string, string> = Object.assign({}, common, shell, menus, botPanel, chat, library, teams);
+export const zhResources: Record<string, string> = Object.assign(
+  {},
+  common,
+  shell,
+  menus,
+  botPanel,
+  chat,
+  library,
+  teams,
+);
 
 const enMessages = {
   screens: {
@@ -55,7 +65,7 @@ export function interpolate(source: string, values?: TranslateValues): string {
 }
 
 export function translate(locale: string, source: string, values?: TranslateValues): string {
-  const resolved = locale.toLowerCase().startsWith("zh") ? zhResources[source] ?? source : source;
+  const resolved = locale.toLowerCase().startsWith("zh") ? (zhResources[source] ?? source) : source;
   return interpolate(resolved, values);
 }
 
@@ -74,9 +84,9 @@ export function I18nValueProvider({ locale, children }: { locale: string; childr
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 
-// 只有这里调用宿主的 useTranslation，测试不渲染它。
+// 统一订阅主插件语言状态，确保在「Toolkit 设置 → 语言」切换时 Bots 页面与时间线卡片实时响应。
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const { locale } = useTranslation(MESSAGES);
+  const locale = useLocale();
   return <I18nValueProvider locale={locale}>{children}</I18nValueProvider>;
 }
 

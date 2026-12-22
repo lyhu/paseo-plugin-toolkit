@@ -19,6 +19,8 @@ export function parseInlineMarkdown(text: string): InlineMarkdownPart[] {
   const parts: InlineMarkdownPart[] = [];
   let cursor = 0;
   let match: RegExpExecArray | null;
+  // 共享 /g 正则必须每次重置 lastIndex，避免跨调用遗留游标导致漏匹配。
+  INLINE_TOKEN_PATTERN.lastIndex = 0;
 
   while ((match = INLINE_TOKEN_PATTERN.exec(text)) !== null) {
     const start = match.index;

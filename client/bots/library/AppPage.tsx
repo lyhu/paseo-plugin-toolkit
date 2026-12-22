@@ -1,6 +1,12 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
-import { SettingsAction, SettingsCard, SettingsRow, SettingsSection, useToast } from "@getpaseo/plugin/client/ui";
+import {
+  SettingsAction,
+  SettingsCard,
+  SettingsRow,
+  SettingsSection,
+  useToast,
+} from "@getpaseo/plugin/client/ui";
 import { useState } from "react";
 import { View } from "react-native";
 import { accountLabel, type AppAccount, type AppCard } from "../../../shared/bots/apps";
@@ -34,7 +40,16 @@ interface AppPageProps {
 }
 
 /** One connected app: its accounts (named to tell them apart) and which bots may use it. */
-export function AppPage({ colors, app, accounts, bots, showTitle, onToggleBot, onDisconnected, onConnect }: AppPageProps) {
+export function AppPage({
+  colors,
+  app,
+  accounts,
+  bots,
+  showTitle,
+  onToggleBot,
+  onDisconnected,
+  onConnect,
+}: AppPageProps) {
   const disconnect = useRpc(appsDisconnectRpc);
   const rename = useRpc(appsRenameRpc);
   const invalidate = useAppsInvalidate();
@@ -63,24 +78,65 @@ export function AppPage({ colors, app, accounts, bots, showTitle, onToggleBot, o
   return (
     <>
       {showTitle ? <PageTitle colors={colors} title={app.name} /> : null}
-      <SettingsSection title={tr("Accounts")} info={tr("The sign-ins Composio keeps for this app on this host. Name them to tell them apart; bots pick an account by its name.")}>
+      <SettingsSection
+        title={tr("Accounts")}
+        info={tr(
+          "The sign-ins Composio keeps for this app on this host. Name them to tell them apart; bots pick an account by its name.",
+        )}
+      >
         <SettingsCard>
           {accounts.map((account) => (
-            <SettingsRow key={account.id} label={accountLabel(account, app.name)} hint={[account.alias ? account.name : null, translate(locale, STATUS_TEXT[account.status])].filter(Boolean).join(" · ")}>
+            <SettingsRow
+              key={account.id}
+              label={accountLabel(account, app.name)}
+              hint={[
+                account.alias ? account.name : null,
+                translate(locale, STATUS_TEXT[account.status]),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            >
               <View style={{ flexDirection: "row", gap: 4 }}>
-                <Button colors={colors} variant="ghost" size="xs" label={tr("Rename")} onPress={() => setNaming(account)} />
-                <Button colors={colors} variant="ghost" size="xs" label={tr("Disconnect")} onPress={() => void remove(account)} />
+                <Button
+                  colors={colors}
+                  variant="ghost"
+                  size="xs"
+                  label={tr("Rename")}
+                  onPress={() => setNaming(account)}
+                />
+                <Button
+                  colors={colors}
+                  variant="ghost"
+                  size="xs"
+                  label={tr("Disconnect")}
+                  onPress={() => void remove(account)}
+                />
               </View>
             </SettingsRow>
           ))}
-          <SettingsAction label={tr("Add another account")} hint={tr("Sign in with a second account, like a work and a personal one")} actionLabel={tr("Connect")} onPress={() => setNaming("new")} />
+          <SettingsAction
+            label={tr("Add another account")}
+            hint={tr("Sign in with a second account, like a work and a personal one")}
+            actionLabel={tr("Connect")}
+            onPress={() => setNaming("new")}
+          />
         </SettingsCard>
       </SettingsSection>
-      <BotsCard colors={colors} bots={bots} noun="app" uses={(bot) => bot.apps.includes(app.slug)} onToggle={onToggleBot} />
+      <BotsCard
+        colors={colors}
+        bots={bots}
+        noun="app"
+        uses={(bot) => bot.apps.includes(app.slug)}
+        onToggle={onToggleBot}
+      />
       {naming ? (
         <RenameDialog
           colors={colors}
-          title={naming === "new" ? translate(locale, "Add another {{name}} account", { name: app.name }) : tr("Name this account")}
+          title={
+            naming === "new"
+              ? translate(locale, "Add another {{name}} account", { name: app.name })
+              : tr("Name this account")
+          }
           initialValue={naming === "new" ? "" : (naming.alias ?? "")}
           placeholder={tr("work")}
           submitLabel={naming === "new" ? tr("Continue") : tr("Save")}

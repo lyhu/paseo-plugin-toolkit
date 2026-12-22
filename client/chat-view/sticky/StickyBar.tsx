@@ -111,7 +111,22 @@ export function useStickyMessage(
       agents.set(agentId, session);
     }
     session.refs += 1;
-    const uninstall = installStickyMessages(
+    let released = false;
+    let uninstall: () => void = () => {};
+    function cleanup() {
+      if (released) return;
+      released = true;
+      uninstall();
+      session!.refs -= 1;
+      if (session!.refs === 0) {
+        session!.dispose();
+        agents!.delete(agentId);
+      }
+      if (viewports.get(viewport)?.cleanup === cleanup) {
+        viewports.delete(viewport);
+      }
+    }
+    uninstall = installStickyMessages(
       anchor.current,
       session.resolve,
       {
@@ -123,22 +138,11 @@ export function useStickyMessage(
       session.subscribe,
       () => {
         cleanup();
-        viewports.delete(viewport);
       },
       session.latest,
     );
-    let released = false;
-    const cleanup = () => {
-      if (released) return;
-      released = true;
-      uninstall();
-      session.refs -= 1;
-      if (session.refs === 0) {
-        session.dispose();
-        agents.delete(agentId);
-      }
-    };
     viewports.set(viewport, { agentId, theme, cleanup });
+    return cleanup;
     // The viewport, not a virtualized answer row, owns the decoration and history.
   }, [anchor, agentId, paseo, theme, enabled]);
 }

@@ -2,7 +2,15 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { checkAppCall, type AppLimit } from "../../shared/bots/apps";
 import { isBotActive, isBotLocal, type Bot, type McpServerConfig } from "../../shared/bots/bot";
-import { accounts, appTools, connectedSlugs, deadline, readState, session, writeState } from "./composio";
+import {
+  accounts,
+  appTools,
+  connectedSlugs,
+  createDeadline,
+  readState,
+  session,
+  writeState,
+} from "./composio";
 import type { BotsHost } from "./host";
 import { answerMcp, type BotTool } from "./tools/mcp";
 
@@ -38,19 +46,48 @@ function tokenMatches(expected: string, header: string | undefined): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export function readBody(request: IncomingMessage, limit = MAX_BODY, destroyOnOverflow = true): Promise<string> {
+export function readBody(
+  request: IncomingMessage,
+  limit = MAX_BODY,
+  destroyOnOverflow = true,
+): Promise<string> {
   return new Promise((resolve, reject) => {
     let size = 0;
+    let settled = false;
     const chunks: Buffer[] = [];
-    request.on("data", (chunk: Buffer) => {
+    const cleanup = () => {
+      request.off("data", onData);
+      request.off("end", onEnd);
+      request.off("error", onError);
+    };
+    const onData = (chunk: Buffer) => {
+      if (settled) return;
       size += chunk.length;
       if (size > limit) {
-        reject(new Error("Request too large"));
+        settled = true;
+        cleanup();
         if (destroyOnOverflow) request.destroy();
-      } else chunks.push(chunk);
-    });
-    request.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    request.on("error", reject);
+        else request.pause();
+        reject(new Error("Request too large"));
+      } else {
+        chunks.push(chunk);
+      }
+    };
+    const onEnd = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(Buffer.concat(chunks).toString("utf8"));
+    };
+    const onError = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    };
+    request.on("data", onData);
+    request.on("end", onEnd);
+    request.on("error", onError);
   });
 }
 
@@ -59,7 +96,11 @@ function json(response: ServerResponse, status: number, body: unknown) {
 }
 
 /** Extra routes other features add (webhooks). Return true when handled. */
-export type RelayRoute = (request: IncomingMessage, response: ServerResponse, path: string) => Promise<boolean>;
+export type RelayRoute = (
+  request: IncomingMessage,
+  response: ServerResponse,
+  path: string,
+) => Promise<boolean>;
 
 /** A bot's limits on its apps, with the read-only tools and the pinned accounts' aliases looked up. */
 async function appLimits(bot: Bot): Promise<Map<string, AppLimit>> {
@@ -67,9 +108,21 @@ async function appLimits(bot: Bot): Promise<Map<string, AppLimit>> {
   for (const slug of bot.apps) {
     const rule = bot.appRules[slug];
     if (!rule || (rule.tools === "all" && !rule.account)) continue;
-    const tools = rule.tools === "all" ? null : rule.tools === "read" ? (await appTools({ slug })).tools.filter((tool) => tool.readOnly).map((tool) => tool.slug) : rule.tools;
-    const alias = rule.account ? ((await accounts()).accounts.find((account) => account.id === rule.account)?.alias ?? null) : null;
-    limits.set(slug, { tools: tools && new Set(tools.map((tool) => tool.toUpperCase())), account: rule.account ? { id: rule.account, alias } : null });
+    const tools =
+      rule.tools === "all"
+        ? null
+        : rule.tools === "read"
+          ? (await appTools({ slug })).tools
+              .filter((tool) => tool.readOnly)
+              .map((tool) => tool.slug)
+          : rule.tools;
+    const alias = rule.account
+      ? ((await accounts()).accounts.find((account) => account.id === rule.account)?.alias ?? null)
+      : null;
+    limits.set(slug, {
+      tools: tools && new Set(tools.map((tool) => tool.toUpperCase())),
+      account: rule.account ? { id: rule.account, alias } : null,
+    });
   }
   return limits;
 }
@@ -78,6 +131,7 @@ export class Relay {
   private server: Server | null = null;
   private listening: Promise<number> | null = null;
   private readonly routes: RelayRoute[] = [];
+  private readonly inFlight = new Set<AbortController>();
 
   constructor(
     private readonly host: BotsHost,
@@ -90,34 +144,52 @@ export class Relay {
 
   /** Starts listening, on the previous port when it's free so running chats keep their URLs. */
   start(): Promise<number> {
-    this.listening ??= (async () => {
-      const state = await readState();
-      const server = createServer((request, response) => void this.handle(request, response));
-      const listen = (port: number) =>
-        new Promise<number>((resolve, reject) => {
-          server.once("error", reject);
-          server.listen(port, "127.0.0.1", () => {
-            server.off("error", reject);
-            resolve((server.address() as { port: number }).port);
+    if (!this.listening) {
+      const attempt = (async () => {
+        const state = await readState();
+        const server = createServer((request, response) => void this.handle(request, response));
+        const listen = (port: number) =>
+          new Promise<number>((resolve, reject) => {
+            server.once("error", reject);
+            server.listen(port, "127.0.0.1", () => {
+              server.off("error", reject);
+              resolve((server.address() as { port: number }).port);
+            });
           });
-        });
-      let port: number;
-      try {
-        port = await listen(state.port ?? 0);
-      } catch {
-        port = await listen(0);
-      }
-      this.server = server;
-      if (port !== state.port) await writeState({ port });
-      return port;
-    })();
+        let port: number;
+        try {
+          port = await listen(state.port ?? 0);
+        } catch {
+          port = await listen(0);
+        }
+        this.server = server;
+        if (port !== state.port) await writeState({ port });
+        return port;
+      })();
+      this.listening = attempt.catch((error: unknown) => {
+        if (this.listening === attempt) this.listening = null;
+        throw error;
+      });
+    }
     return this.listening;
   }
 
-  stop() {
-    this.server?.close();
+  async stop(): Promise<void> {
+    for (const controller of this.inFlight) controller.abort();
+    this.inFlight.clear();
+    const server = this.server;
     this.server = null;
     this.listening = null;
+    if (!server) return;
+    server.closeIdleConnections?.();
+    await new Promise<void>((resolve) => {
+      const force = setTimeout(() => server.closeAllConnections?.(), 5_000);
+      force.unref?.();
+      server.close(() => {
+        clearTimeout(force);
+        resolve();
+      });
+    });
   }
 
   /** The connected-apps server for a bot's chats, or null when connected apps aren't set up. */
@@ -125,17 +197,27 @@ export class Relay {
     const state = await readState();
     if (!state.apiKey) return null;
     const port = await this.start();
-    return { type: "http", url: `http://127.0.0.1:${port}/mcp/${botId}`, headers: { Authorization: `Bearer ${botToken(state.secret, botId)}` } };
+    return {
+      type: "http",
+      url: `http://127.0.0.1:${port}/mcp/${botId}`,
+      headers: { Authorization: `Bearer ${botToken(state.secret, botId)}` },
+    };
   }
 
   /** The plugin's tools for one chat. */
   async mountTools(botId: string, agentId: string): Promise<McpServerConfig> {
     const state = await readState();
     const port = await this.start();
-    return { type: "http", url: `http://127.0.0.1:${port}/bots/${botId}/${agentId}`, headers: { Authorization: `Bearer ${toolsToken(state.secret, botId, agentId)}` } };
+    return {
+      type: "http",
+      url: `http://127.0.0.1:${port}/bots/${botId}/${agentId}`,
+      headers: { Authorization: `Bearer ${toolsToken(state.secret, botId, agentId)}` },
+    };
   }
 
   private async handle(request: IncomingMessage, response: ServerResponse) {
+    // 本地回环请求响应后主动关闭连接，防止 Relay 重启复用端口时客户端命中旧 keep-alive socket 触发 ECONNRESET。
+    response.setHeader("connection", "close");
     try {
       const path = (request.url ?? "").split("?")[0] ?? "";
       const apps = /^\/mcp\/([^/]+)$/.exec(path);
@@ -145,7 +227,12 @@ export class Relay {
       for (const route of this.routes) if (await route(request, response, path)) return;
       json(response, 404, { error: "not found" });
     } catch (error) {
-      if (!response.headersSent) json(response, 502, { jsonrpc: "2.0", id: null, error: { code: -32002, message: error instanceof Error ? error.message : String(error) } });
+      if (!response.headersSent)
+        json(response, 502, {
+          jsonrpc: "2.0",
+          id: null,
+          error: { code: -32002, message: error instanceof Error ? error.message : String(error) },
+        });
     }
   }
 
@@ -157,19 +244,35 @@ export class Relay {
     return true;
   }
 
-  private async parse(request: IncomingMessage, response: ServerResponse): Promise<{ body: string; message: Record<string, unknown> } | null> {
+  private async parse(
+    request: IncomingMessage,
+    response: ServerResponse,
+  ): Promise<{ body: string; message: Record<string, unknown> } | null> {
     const body = await readBody(request);
     try {
       return { body, message: JSON.parse(body) as Record<string, unknown> };
     } catch {
-      json(response, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
+      json(response, 400, {
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32700, message: "Parse error" },
+      });
       return null;
     }
   }
 
-  private async handleTools(request: IncomingMessage, response: ServerResponse, botId: string, agentId: string) {
+  private async handleTools(
+    request: IncomingMessage,
+    response: ServerResponse,
+    botId: string,
+    agentId: string,
+  ) {
     const state = await readState();
-    if (!ID.test(botId) || !ID.test(agentId) || !tokenMatches(toolsToken(state.secret, botId, agentId), request.headers.authorization)) {
+    if (
+      !ID.test(botId) ||
+      !ID.test(agentId) ||
+      !tokenMatches(toolsToken(state.secret, botId, agentId), request.headers.authorization)
+    ) {
       return json(response, 401, { error: "unauthorized" });
     }
     if (this.refuseNonPost(request, response)) return;
@@ -177,15 +280,28 @@ export class Relay {
     if (!parsed) return;
     const bot = await this.host.bot(botId);
     const id = (parsed.message.id as string | number | undefined) ?? null;
-    if (!isBotActive(bot)) return json(response, 403, { jsonrpc: "2.0", id, error: { code: -32001, message: "This bot no longer exists." } });
-    const answer = await answerMcp(parsed.message, this.tools, { bot, agentId, host: this.host, relay: this });
+    if (!isBotActive(bot))
+      return json(response, 403, {
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32001, message: "This bot no longer exists." },
+      });
+    const answer = await answerMcp(parsed.message, this.tools, {
+      bot,
+      agentId,
+      host: this.host,
+      relay: this,
+    });
     if (!answer) return response.writeHead(202).end();
     json(response, 200, answer);
   }
 
   private async handleApps(request: IncomingMessage, response: ServerResponse, botId: string) {
     const state = await readState();
-    if (!ID.test(botId) || !tokenMatches(botToken(state.secret, botId), request.headers.authorization)) {
+    if (
+      !ID.test(botId) ||
+      !tokenMatches(botToken(state.secret, botId), request.headers.authorization)
+    ) {
       return json(response, 401, { error: "unauthorized" });
     }
     if (this.refuseNonPost(request, response)) return;
@@ -194,43 +310,100 @@ export class Relay {
     const bot = await this.host.bot(botId);
     const id = (parsed.message.id as string | number | undefined) ?? null;
     if (!isBotLocal(bot) || bot.apps.length === 0) {
-      return json(response, 403, { jsonrpc: "2.0", id, error: { code: -32001, message: "Connected apps are off for this bot. Turn them on under its Access settings in Paseo." } });
+      return json(response, 403, {
+        jsonrpc: "2.0",
+        id,
+        error: {
+          code: -32001,
+          message:
+            "Connected apps are off for this bot. Turn them on under its Access settings in Paseo.",
+        },
+      });
     }
     // Limits need Composio's tool lists, so they're looked up for tool calls only.
-    const limits = parsed.message.method === "tools/call" ? await appLimits(bot) : new Map<string, AppLimit>();
-    const verdict = checkAppCall(parsed.message, { allowed: bot.apps, connected: await connectedSlugs(), limits });
-    if ("refusal" in verdict) return json(response, 200, { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: verdict.refusal }], isError: true } });
-    await this.forward(request, response, verdict.message === parsed.message ? parsed.body : JSON.stringify(verdict.message));
+    const limits =
+      parsed.message.method === "tools/call" ? await appLimits(bot) : new Map<string, AppLimit>();
+    const verdict = checkAppCall(parsed.message, {
+      allowed: bot.apps,
+      connected: await connectedSlugs(),
+      limits,
+    });
+    if ("refusal" in verdict)
+      return json(response, 200, {
+        jsonrpc: "2.0",
+        id,
+        result: { content: [{ type: "text", text: verdict.refusal }], isError: true },
+      });
+    await this.forward(
+      request,
+      response,
+      verdict.message === parsed.message ? parsed.body : JSON.stringify(verdict.message),
+    );
   }
 
   private async forward(request: IncomingMessage, response: ServerResponse, body: string) {
     const transport = request.headers["mcp-session-id"];
-    const send = async (recreate: boolean) => {
-      const upstream = await session({ recreate });
-      return fetch(upstream.mcpUrl, {
-        method: "POST",
-        headers: {
-          ...upstream.headers,
-          "content-type": "application/json",
-          accept: "application/json, text/event-stream",
-          ...(typeof transport === "string" ? { "mcp-session-id": transport } : {}),
-          ...(typeof request.headers["mcp-protocol-version"] === "string" ? { "mcp-protocol-version": request.headers["mcp-protocol-version"] } : {}),
-        },
-        body,
-        redirect: "error",
-        signal: deadline(10 * 60_000),
+    const controller = new AbortController();
+    const timer = createDeadline(10 * 60_000);
+    const abortFromTimer = () => controller.abort();
+    timer.signal.addEventListener("abort", abortFromTimer, { once: true });
+    this.inFlight.add(controller);
+    try {
+      const send = async (recreate: boolean) => {
+        const upstream = await session({ recreate });
+        return fetch(upstream.mcpUrl, {
+          method: "POST",
+          headers: {
+            ...upstream.headers,
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            ...(typeof transport === "string" ? { "mcp-session-id": transport } : {}),
+            ...(typeof request.headers["mcp-protocol-version"] === "string"
+              ? { "mcp-protocol-version": request.headers["mcp-protocol-version"] }
+              : {}),
+          },
+          body,
+          redirect: "error",
+          signal: controller.signal,
+        });
+      };
+      let upstream = await send(false);
+      // A Tool Router session Composio no longer knows: open a new one and let the client start over.
+      if (upstream.status === 404 && !transport) {
+        await upstream.body?.cancel().catch(() => {});
+        upstream = await send(true);
+      }
+      const chunks: Buffer[] = [];
+      let total = 0;
+      if (upstream.body) {
+        const reader = upstream.body.getReader();
+        let finished = false;
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) {
+              finished = true;
+              break;
+            }
+            total += value.byteLength;
+            if (total > MAX_RESPONSE) throw new Error("The connected app's answer is over 20 MB.");
+            chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+          }
+        } finally {
+          if (!finished) await reader.cancel().catch(() => {});
+        }
+      }
+      const bytes = Buffer.concat(chunks);
+      const next = upstream.headers.get("mcp-session-id");
+      response.writeHead(upstream.status, {
+        "content-type": upstream.headers.get("content-type") ?? "application/json",
+        ...(next ? { "mcp-session-id": next } : {}),
       });
-    };
-    let upstream = await send(false);
-    // A Tool Router session Composio no longer knows: open a new one and let the client start over.
-    if (upstream.status === 404 && !transport) upstream = await send(true);
-    const bytes = Buffer.from(await upstream.arrayBuffer());
-    if (bytes.length > MAX_RESPONSE) throw new Error("The connected app's answer is over 20 MB.");
-    const next = upstream.headers.get("mcp-session-id");
-    response.writeHead(upstream.status, {
-      "content-type": upstream.headers.get("content-type") ?? "application/json",
-      ...(next ? { "mcp-session-id": next } : {}),
-    });
-    response.end(bytes);
+      response.end(bytes);
+    } finally {
+      timer.signal.removeEventListener("abort", abortFromTimer);
+      timer.clear();
+      this.inFlight.delete(controller);
+    }
   }
 }

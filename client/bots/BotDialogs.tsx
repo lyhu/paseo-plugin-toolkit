@@ -1,6 +1,16 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
-import { copyText, Icon, Modal, SettingsAction, SettingsCard, SettingsSection, SettingsSwitch, TextInput, useToast } from "@getpaseo/plugin/client/ui";
+import {
+  copyText,
+  Icon,
+  Modal,
+  SettingsAction,
+  SettingsCard,
+  SettingsSection,
+  SettingsSwitch,
+  TextInput,
+  useToast,
+} from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { Bot, BotAvatar, BotDefaults, Preset } from "../../shared/bots/bot";
@@ -37,7 +47,10 @@ export function NewBotDialog({
   onDefaultsChange(patch: Partial<BotDefaults>): void;
   onDeletePreset(preset: Preset): Promise<void>;
   onClose(): void;
-  onCreate(start: { template?: BotTemplate; preset?: Preset } | undefined, defaults: BotDefaults): void;
+  onCreate(
+    start: { template?: BotTemplate; preset?: Preset } | undefined,
+    defaults: BotDefaults,
+  ): void;
   onImport(json: string): Promise<void>;
 }) {
   const [json, setJson] = useState("");
@@ -55,31 +68,104 @@ export function NewBotDialog({
       <Modal.Content>
         <SettingsSection title={tr("Start from")}>
           <SettingsCard>
-            <StartRow colors={colors} label={tr("Blank bot")} hint={tr("Set everything up yourself in the settings panel.")} onPress={() => onCreate(undefined, defaultsRef.current)} />
+            <StartRow
+              colors={colors}
+              label={tr("Blank bot")}
+              hint={tr("Set everything up yourself in the settings panel.")}
+              onPress={() => onCreate(undefined, defaultsRef.current)}
+            />
             {BOT_TEMPLATES.map((template) => (
-              <StartRow key={template.id} colors={colors} label={translate(locale, template.title)} hint={translate(locale, template.description)} avatar={{ seed: template.avatarSeed }} onPress={() => onCreate({ template }, defaultsRef.current)} />
+              <StartRow
+                key={template.id}
+                colors={colors}
+                label={translate(locale, template.title)}
+                hint={translate(locale, template.description)}
+                avatar={{ seed: template.avatarSeed }}
+                onPress={() => onCreate({ template }, defaultsRef.current)}
+              />
             ))}
           </SettingsCard>
         </SettingsSection>
         {presets.length ? (
-          <SettingsSection title={tr("Your presets")} info={tr("Bots you saved as presets from their menu. Deleting a preset leaves bots made from it unchanged.")} trailing={<SectionLink colors={colors} label={managingPresets ? tr("Done") : tr("Manage")} icon={managingPresets ? "Check" : "Pencil"} onPress={() => setManagingPresets(!managingPresets)} />}>
+          <SettingsSection
+            title={tr("Your presets")}
+            info={tr(
+              "Bots you saved as presets from their menu. Deleting a preset leaves bots made from it unchanged.",
+            )}
+            trailing={
+              <SectionLink
+                colors={colors}
+                label={managingPresets ? tr("Done") : tr("Manage")}
+                icon={managingPresets ? "Check" : "Pencil"}
+                onPress={() => setManagingPresets(!managingPresets)}
+              />
+            }
+          >
             <SettingsCard>
-              {presets.map((preset) => (
-                managingPresets ? <SettingsAction key={preset.id} label={preset.name} hint={preset.title || preset.description} actionLabel={pendingPreset === preset.id ? tr("Deleting…") : tr("Delete")} disabled={pendingPreset !== null} onPress={() => {
-                  if (pendingPreset) return;
-                  setPendingPreset(preset.id);
-                  void onDeletePreset(preset).catch((error: unknown) => toast.error(errorText(error))).finally(() => setPendingPreset(null));
-                }} /> : <StartRow key={preset.id} colors={colors} label={preset.name} hint={preset.title || preset.description} avatar={preset.avatar} onPress={() => onCreate({ preset }, defaultsRef.current)} />
-              ))}
+              {presets.map((preset) =>
+                managingPresets ? (
+                  <SettingsAction
+                    key={preset.id}
+                    label={preset.name}
+                    hint={preset.title || preset.description}
+                    actionLabel={pendingPreset === preset.id ? tr("Deleting…") : tr("Delete")}
+                    disabled={pendingPreset !== null}
+                    onPress={() => {
+                      if (pendingPreset) return;
+                      setPendingPreset(preset.id);
+                      void onDeletePreset(preset)
+                        .catch((error: unknown) => toast.error(errorText(error)))
+                        .finally(() => setPendingPreset(null));
+                    }}
+                  />
+                ) : (
+                  <StartRow
+                    key={preset.id}
+                    colors={colors}
+                    label={preset.name}
+                    hint={preset.title || preset.description}
+                    avatar={preset.avatar}
+                    onPress={() => onCreate({ preset }, defaultsRef.current)}
+                  />
+                ),
+              )}
             </SettingsCard>
           </SettingsSection>
         ) : null}
-        {editingDefaults ? <NewBotDefaults localHost={localHost} defaults={draftDefaults} trailing={<SectionLink colors={colors} label={tr("Done")} icon="Check" onPress={() => setEditingDefaults(false)} />} onChange={(patch) => {
-          defaultsRef.current = { ...defaultsRef.current, ...patch };
-          setDraftDefaults(defaultsRef.current);
-          onDefaultsChange(patch);
-        }} /> : <SettingsCard><SettingsAction label={tr("Defaults for new bots")} hint={tr("Provider, model and permissions for new bots")} actionLabel={tr("Configure")} onPress={() => setEditingDefaults(true)} /></SettingsCard>}
-        <SettingsSection title={tr("Import")} info={tr("Paste a bot or team file from paseo-bots. Routines arrive paused, skills need a review and secrets must be filled in again.")}>
+        {editingDefaults ? (
+          <NewBotDefaults
+            localHost={localHost}
+            defaults={draftDefaults}
+            trailing={
+              <SectionLink
+                colors={colors}
+                label={tr("Done")}
+                icon="Check"
+                onPress={() => setEditingDefaults(false)}
+              />
+            }
+            onChange={(patch) => {
+              defaultsRef.current = { ...defaultsRef.current, ...patch };
+              setDraftDefaults(defaultsRef.current);
+              onDefaultsChange(patch);
+            }}
+          />
+        ) : (
+          <SettingsCard>
+            <SettingsAction
+              label={tr("Defaults for new bots")}
+              hint={tr("Provider, model and permissions for new bots")}
+              actionLabel={tr("Configure")}
+              onPress={() => setEditingDefaults(true)}
+            />
+          </SettingsCard>
+        )}
+        <SettingsSection
+          title={tr("Import")}
+          info={tr(
+            "Paste a bot or team file from paseo-bots. Routines arrive paused, skills need a review and secrets must be filled in again.",
+          )}
+        >
           <FormTextArea
             colors={colors}
             monospace
@@ -113,7 +199,19 @@ export function NewBotDialog({
 }
 
 /** A whole-row pressable settings row (settings card geometry: 16 padding, 14/12 text). */
-function StartRow({ colors, label, hint, avatar, onPress }: { colors: Colors; label: string; hint: string; avatar?: Partial<BotAvatar> & { seed: string }; onPress(): void }) {
+function StartRow({
+  colors,
+  label,
+  hint,
+  avatar,
+  onPress,
+}: {
+  colors: Colors;
+  label: string;
+  hint: string;
+  avatar?: Partial<BotAvatar> & { seed: string };
+  onPress(): void;
+}) {
   const { hovered, hoverProps } = useHover();
   const { locale } = useI18n();
   return (
@@ -135,7 +233,16 @@ function StartRow({ colors, label, hint, avatar, onPress }: { colors: Colors; la
       {avatar ? (
         <Avatar avatar={avatar} size={28} dark={nativeTokens(colors).dark} />
       ) : (
-        <View style={{ width: 28, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: colors.surface2 }}>
+        <View
+          style={{
+            width: 28,
+            height: 28,
+            borderRadius: 14,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: colors.surface2,
+          }}
+        >
           <Icon name="Plus" size={14} color={colors.foregroundMuted} />
         </View>
       )}
@@ -144,12 +251,19 @@ function StartRow({ colors, label, hint, avatar, onPress }: { colors: Colors; la
           {label}
         </Text>
         {hint ? (
-          <Text numberOfLines={2} style={{ marginTop: 4, fontSize: ui(12), color: colors.foregroundMuted }}>
+          <Text
+            numberOfLines={2}
+            style={{ marginTop: 4, fontSize: ui(12), color: colors.foregroundMuted }}
+          >
             {hint}
           </Text>
         ) : null}
       </View>
-      <Icon name="ChevronRight" size={14} color={hovered ? colors.foreground : colors.foregroundMuted} />
+      <Icon
+        name="ChevronRight"
+        size={14}
+        color={hovered ? colors.foreground : colors.foregroundMuted}
+      />
     </Pressable>
   );
 }
@@ -170,7 +284,15 @@ interface RenameDialogProps {
  * Paseo's AdaptiveRenameModal (components/rename-modal.tsx): the current name selected
  * in one input, the error inline, Cancel and Rename side by side. It stays open on errors.
  */
-export function RenameDialog({ colors, title, initialValue, placeholder, submitLabel = "Rename", onClose, onSubmit }: RenameDialogProps) {
+export function RenameDialog({
+  colors,
+  title,
+  initialValue,
+  placeholder,
+  submitLabel = "Rename",
+  onClose,
+  onSubmit,
+}: RenameDialogProps) {
   const tr = useT();
   const { locale } = useI18n();
   const [draft, setDraft] = useState(initialValue);
@@ -230,10 +352,28 @@ export function RenameDialog({ colors, title, initialValue, placeholder, submitL
               fontSize: ui(14),
             }}
           />
-          {error ? <Text accessibilityRole="alert" style={{ color: colors.statusDanger, fontSize: ui(14) }}>{error}</Text> : null}
+          {error ? (
+            <Text
+              accessibilityRole="alert"
+              style={{ color: colors.statusDanger, fontSize: ui(14) }}
+            >
+              {error}
+            </Text>
+          ) : null}
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <DialogButton colors={colors} label={tr("Cancel")} disabled={pending} onPress={cancel} />
-            <DialogButton colors={colors} label={pending ? tr("Saving...") : translate(locale, submitLabel)} primary disabled={submitDisabled} onPress={() => void submit()} />
+            <DialogButton
+              colors={colors}
+              label={tr("Cancel")}
+              disabled={pending}
+              onPress={cancel}
+            />
+            <DialogButton
+              colors={colors}
+              label={pending ? tr("Saving...") : translate(locale, submitLabel)}
+              primary
+              disabled={submitDisabled}
+              onPress={() => void submit()}
+            />
           </View>
         </View>
       </Modal.Content>
@@ -242,7 +382,19 @@ export function RenameDialog({ colors, title, initialValue, placeholder, submitL
 }
 
 /** Paseo's Button size="sm": secondary (surface3) or default (accent). */
-function DialogButton({ colors, label, primary, disabled, onPress }: { colors: Colors; label: string; primary?: boolean; disabled?: boolean; onPress(): void }) {
+function DialogButton({
+  colors,
+  label,
+  primary,
+  disabled,
+  onPress,
+}: {
+  colors: Colors;
+  label: string;
+  primary?: boolean;
+  disabled?: boolean;
+  onPress(): void;
+}) {
   const fill = primary ? colors.accent : nativeTokens(colors).surface3;
   return (
     <Pressable
@@ -265,7 +417,11 @@ function DialogButton({ colors, label, primary, disabled, onPress }: { colors: C
         opacity: disabled ? 0.5 : pressed ? 0.85 : 1,
       })}
     >
-      <Text style={{ fontSize: ui(14), color: primary ? colors.accentForeground : colors.foreground }}>{label}</Text>
+      <Text
+        style={{ fontSize: ui(14), color: primary ? colors.accentForeground : colors.foreground }}
+      >
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -292,22 +448,54 @@ export interface BotMenuActions {
 /** The bot menu, after Paseo's project menu (sidebar-workspace-list.tsx ProjectMenuItems). */
 export function botMenuEntries(actions: BotMenuActions): MenuEntry[] {
   const { bot } = actions;
-  const entries: MenuEntry[] = [{ label: "Open bot settings", icon: "Settings", onSelect: actions.onOpenSettings }];
-  if (actions.onOpenInPaseo) entries.push({ label: "Open in Paseo", icon: "ExternalLink", onSelect: actions.onOpenInPaseo });
-  entries.push({ label: bot.pinned ? "Unpin" : "Pin to top", icon: bot.pinned ? "PinOff" : "Pin", onSelect: actions.onTogglePin });
+  const entries: MenuEntry[] = [
+    { label: "Open bot settings", icon: "Settings", onSelect: actions.onOpenSettings },
+  ];
+  if (actions.onOpenInPaseo)
+    entries.push({ label: "Open in Paseo", icon: "ExternalLink", onSelect: actions.onOpenInPaseo });
+  entries.push({
+    label: bot.pinned ? "Unpin" : "Pin to top",
+    icon: bot.pinned ? "PinOff" : "Pin",
+    onSelect: actions.onTogglePin,
+  });
   if (actions.onMoveUp || actions.onMoveDown) {
-    entries.push({ label: "Move up", icon: "ArrowUp", disabled: !actions.onMoveUp, onSelect: () => actions.onMoveUp?.() });
-    entries.push({ label: "Move down", icon: "ArrowDown", disabled: !actions.onMoveDown, onSelect: () => actions.onMoveDown?.() });
+    entries.push({
+      label: "Move up",
+      icon: "ArrowUp",
+      disabled: !actions.onMoveUp,
+      onSelect: () => actions.onMoveUp?.(),
+    });
+    entries.push({
+      label: "Move down",
+      icon: "ArrowDown",
+      disabled: !actions.onMoveDown,
+      onSelect: () => actions.onMoveDown?.(),
+    });
   }
   entries.push(
     { label: "Rename bot", icon: "Pencil", onSelect: actions.onRename },
-    { label: "Duplicate", icon: "CopyPlus", pendingLabel: "Duplicating...", onSelect: actions.onDuplicate },
+    {
+      label: "Duplicate",
+      icon: "CopyPlus",
+      pendingLabel: "Duplicating...",
+      onSelect: actions.onDuplicate,
+    },
     { label: "Save as preset", icon: "BookmarkPlus", onSelect: actions.onSaveAsPreset },
     { label: "Export", icon: "Share", onSelect: actions.onExport },
     { label: "Copy bot ID", icon: "Copy", onSelect: actions.onCopyId },
     { kind: "separator" },
-    { label: bot.archived ? "Unarchive bot" : "Archive bot", icon: bot.archived ? "ArchiveRestore" : "Archive", onSelect: actions.onToggleArchive },
-    { label: "Delete bot", icon: "Trash2", destructive: true, pendingLabel: "Deleting...", onSelect: actions.onDelete },
+    {
+      label: bot.archived ? "Unarchive bot" : "Archive bot",
+      icon: bot.archived ? "ArchiveRestore" : "Archive",
+      onSelect: actions.onToggleArchive,
+    },
+    {
+      label: "Delete bot",
+      icon: "Trash2",
+      destructive: true,
+      pendingLabel: "Deleting...",
+      onSelect: actions.onDelete,
+    },
   );
   return entries;
 }
@@ -329,21 +517,54 @@ export function chatMenuEntries(actions: ChatMenuActions): MenuEntry[] {
   const entries: MenuEntry[] = [
     { label: "Copy path", icon: "Copy", onSelect: actions.onCopyPath },
     { label: "Copy chat ID", icon: "Copy", onSelect: actions.onCopyId },
-    { label: "Copy transcript", icon: "FileText", pendingLabel: "Copying...", onSelect: actions.onCopyTranscript },
-    { label: actions.pinned ? "Unpin" : "Pin to top", icon: actions.pinned ? "PinOff" : "Pin", onSelect: actions.onTogglePin },
+    {
+      label: "Copy transcript",
+      icon: "FileText",
+      pendingLabel: "Copying...",
+      onSelect: actions.onCopyTranscript,
+    },
+    {
+      label: actions.pinned ? "Unpin" : "Pin to top",
+      icon: actions.pinned ? "PinOff" : "Pin",
+      onSelect: actions.onTogglePin,
+    },
   ];
   if (actions.move) {
-    entries.push({ label: "Move up", icon: "ArrowUp", disabled: !actions.move.up, onSelect: () => actions.move?.up?.() });
-    entries.push({ label: "Move down", icon: "ArrowDown", disabled: !actions.move.down, onSelect: () => actions.move?.down?.() });
+    entries.push({
+      label: "Move up",
+      icon: "ArrowUp",
+      disabled: !actions.move.up,
+      onSelect: () => actions.move?.up?.(),
+    });
+    entries.push({
+      label: "Move down",
+      icon: "ArrowDown",
+      disabled: !actions.move.down,
+      onSelect: () => actions.move?.down?.(),
+    });
   }
-  if (actions.onOpenInPaseo) entries.push({ label: "Open in Paseo", icon: "ExternalLink", onSelect: actions.onOpenInPaseo });
-  entries.push({ label: "Archive", icon: "Archive", pendingLabel: "Archiving...", onSelect: actions.onArchive });
+  if (actions.onOpenInPaseo)
+    entries.push({ label: "Open in Paseo", icon: "ExternalLink", onSelect: actions.onOpenInPaseo });
+  entries.push({
+    label: "Archive",
+    icon: "Archive",
+    pendingLabel: "Archiving...",
+    onSelect: actions.onArchive,
+  });
   return entries;
 }
 
 // ------------------------------------------------------------------ export
 
-export function ExportDialog({ colors, bot, onClose }: { colors: Colors; bot: Bot; onClose(): void }) {
+export function ExportDialog({
+  colors,
+  bot,
+  onClose,
+}: {
+  colors: Colors;
+  bot: Bot;
+  onClose(): void;
+}) {
   const tr = useT();
   const { locale } = useI18n();
   const exportBot = useRpc(exportBotRpc);
@@ -362,7 +583,11 @@ export function ExportDialog({ colors, bot, onClose }: { colors: Colors; bot: Bo
     // The bot is a snapshot for this dialog; rebuild only when the memory choice changes.
   }, [includeMemory]);
   return (
-    <Modal title={translate(locale, "Export {{name}}", { name: bot.name })} open onOpenChange={(open) => !open && onClose()}>
+    <Modal
+      title={translate(locale, "Export {{name}}", { name: bot.name })}
+      open
+      onOpenChange={(open) => !open && onClose()}
+    >
       <Modal.Content>
         <SettingsCard>
           <SettingsSwitch
@@ -373,13 +598,35 @@ export function ExportDialog({ colors, bot, onClose }: { colors: Colors; bot: Bo
           />
           <SettingsAction
             label={tr("Copy the bot file")}
-            hint={json ? translate(locale, "{{size}} KB · host, folder, tool grants, secrets and chats aren't included.", { size: (json.length / 1000).toFixed(1) }) : tr("Building...")}
+            hint={
+              json
+                ? translate(
+                    locale,
+                    "{{size}} KB · host, folder, tool grants, secrets and chats aren't included.",
+                    { size: (json.length / 1000).toFixed(1) },
+                  )
+                : tr("Building...")
+            }
             actionLabel={tr("Copy")}
             disabled={!json}
-            onPress={() => void copyText(json!).then(() => toast.show(tr("Bot file copied"), { variant: "success" }))}
+            onPress={() =>
+              void copyText(json!).then(() =>
+                toast.show(tr("Bot file copied"), { variant: "success" }),
+              )
+            }
           />
         </SettingsCard>
-        <Text {...MONO_PROPS} selectable numberOfLines={16} style={{ fontFamily: MONO_FONT, fontSize: code(), lineHeight: codeLine(), color: colors.foregroundMuted }}>
+        <Text
+          {...MONO_PROPS}
+          selectable
+          numberOfLines={16}
+          style={{
+            fontFamily: MONO_FONT,
+            fontSize: code(),
+            lineHeight: codeLine(),
+            color: colors.foregroundMuted,
+          }}
+        >
           {json ?? ""}
         </Text>
       </Modal.Content>

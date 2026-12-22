@@ -87,4 +87,72 @@ describe("walkTimelineBackwards", () => {
       expect((error as TimelineWalkError).code).toBe("noProgress");
     }
   });
+
+  it("rejects page.reset, stalled first-page cursor, and honors maxPages", async () => {
+    await expect(
+      walkTimelineBackwards(
+        {
+          refetch: vi.fn().mockResolvedValue({
+            epoch: "e1",
+            reset: true,
+            hasOlder: false,
+            entries: [],
+          }),
+        } as never,
+        { signal: new AbortController().signal },
+        () => {},
+      ),
+    ).rejects.toMatchObject({ code: "incomplete" });
+
+    await expect(
+      walkTimelineBackwards(
+        {
+          refetch: vi.fn().mockResolvedValue({
+            epoch: "e1",
+            hasOlder: true,
+            startCursor: { seq: 10 },
+            entries: [{ seqStart: 5 }],
+          }),
+        } as never,
+        { signal: new AbortController().signal },
+        () => {},
+      ),
+    ).rejects.toMatchObject({ code: "noProgress" });
+
+    await expect(
+      walkTimelineBackwards(
+        {
+          refetch: vi.fn().mockResolvedValue({
+            epoch: "e1",
+            hasOlder: true,
+            startCursor: null,
+            entries: [{ seqStart: 5 }],
+          }),
+        } as never,
+        { signal: new AbortController().signal },
+        () => {},
+      ),
+    ).rejects.toMatchObject({ code: "noProgress" });
+
+    const refetch = vi
+      .fn()
+      .mockResolvedValueOnce({
+        epoch: "e1",
+        hasOlder: true,
+        startCursor: { seq: 2 },
+        entries: [{ seqStart: 3 }, { seqStart: 2 }],
+      })
+      .mockResolvedValueOnce({
+        epoch: "e1",
+        hasOlder: true,
+        startCursor: { seq: 1 },
+        entries: [{ seqStart: 1 }],
+      });
+    await walkTimelineBackwards(
+      { refetch } as never,
+      { signal: new AbortController().signal, maxPages: 1 },
+      () => {},
+    );
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
 });

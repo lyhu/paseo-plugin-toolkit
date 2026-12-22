@@ -2,29 +2,60 @@ import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 import { BotId, MemoryFileName } from "./core";
 
-const MemoryFileSchema = z.object({ name: MemoryFileName, bytes: z.number(), lines: z.number(), topic: z.boolean() });
+const MemoryFileSchema = z.object({
+  name: MemoryFileName,
+  bytes: z.number(),
+  lines: z.number(),
+  topic: z.boolean(),
+});
 
 export const memoryListRpc = defineRpc({
   name: "bots.memory.list",
   input: z.object({ botId: BotId }),
-  output: z.object({ folder: z.string(), files: z.array(MemoryFileSchema), injectedLines: z.number(), injectedBytes: z.number() }),
+  output: z.object({
+    folder: z.string(),
+    files: z.array(MemoryFileSchema),
+    injectedLines: z.number(),
+    injectedBytes: z.number(),
+  }),
 });
 
 export const memoryReadRpc = defineRpc({
   name: "bots.memory.read",
   input: z.object({ botId: BotId, name: MemoryFileName }),
-  output: z.object({ text: z.string(), revision: z.string().nullable(), readOnly: z.boolean().optional() }),
+  output: z.object({
+    text: z.string(),
+    revision: z.string().nullable(),
+    readOnly: z.boolean().optional(),
+  }),
 });
 
 export const memoryWriteRpc = defineRpc({
   name: "bots.memory.write",
-  input: z.object({ botId: BotId, name: MemoryFileName, text: z.string().max(200_000), expectedRevision: z.string().regex(/^[a-f0-9]{64}$/).nullable().optional() }),
+  input: z.object({
+    botId: BotId,
+    name: MemoryFileName,
+    text: z.string().max(200_000),
+    expectedRevision: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .nullable()
+      .optional(),
+  }),
   output: z.object({ ok: z.boolean() }),
 });
 
 export const memoryDeleteRpc = defineRpc({
   name: "bots.memory.delete",
-  input: z.object({ botId: BotId, name: MemoryFileName, expectedRevision: z.string().regex(/^[a-f0-9]{64}$/).nullable().optional() }),
+  input: z.object({
+    botId: BotId,
+    name: MemoryFileName,
+    expectedRevision: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .nullable()
+      .optional(),
+  }),
   output: z.object({ ok: z.boolean() }),
 });
 
@@ -34,7 +65,10 @@ const LogDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const memoryLogRpc = defineRpc({
   name: "bots.memory.log",
   input: z.object({ botId: BotId, day: LogDay.optional() }),
-  output: z.object({ days: z.array(z.object({ day: z.string(), lines: z.number() })), text: z.string().nullable() }),
+  output: z.object({
+    days: z.array(z.object({ day: z.string(), lines: z.number() })),
+    text: z.string().nullable(),
+  }),
 });
 
 export const memoryLogDeleteRpc = defineRpc({

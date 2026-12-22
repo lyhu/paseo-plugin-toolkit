@@ -1,10 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { startChatSubscription, botIdOfAgent, type ChatSubscriptionChange } from "../../client/bots/chat-subscription";
+import {
+  startChatSubscription,
+  botIdOfAgent,
+  type ChatSubscriptionChange,
+} from "../../client/bots/chat-subscription";
 
 // The daemon only pushes agent updates to registered sessions, so these tests
 // cover the failure the user sees: a list that silently stops updating.
 
-function harness(options: { failures?: number; retryMinMs?: number; retryMaxMs?: number; fallbackMs?: number } = {}) {
+function harness(
+  options: {
+    failures?: number;
+    retryMinMs?: number;
+    retryMaxMs?: number;
+    fallbackMs?: number;
+  } = {},
+) {
   const refreshes: string[] = [];
   const listeners: ((change: ChatSubscriptionChange) => void)[] = [];
   let releases = 0;
@@ -22,11 +33,19 @@ function harness(options: { failures?: number; retryMinMs?: number; retryMaxMs?:
         failures -= 1;
         throw new Error("daemon offline");
       }
-      return { subscription: { release: async () => { releases += 1; } } };
+      return {
+        subscription: {
+          release: async () => {
+            releases += 1;
+          },
+        },
+      };
     },
     subscribe: (handler) => {
       listeners.push(handler);
-      return () => { listeners.length = 0; };
+      return () => {
+        listeners.length = 0;
+      };
     },
     refreshAll: () => refreshes.push("*"),
     refresh: (hostKey, botId) => refreshes.push(`${hostKey}/${botId ?? "*"}`),
@@ -40,10 +59,18 @@ function harness(options: { failures?: number; retryMinMs?: number; retryMaxMs?:
     stop,
     refreshes,
     registerTimes,
-    get registerCalls() { return registerCalls; },
-    get releases() { return releases; },
-    emit: (change: ChatSubscriptionChange) => { for (const listener of [...listeners]) listener(change); },
-    get listening() { return listeners.length; },
+    get registerCalls() {
+      return registerCalls;
+    },
+    get releases() {
+      return releases;
+    },
+    emit: (change: ChatSubscriptionChange) => {
+      for (const listener of listeners) listener(change);
+    },
+    get listening() {
+      return listeners.length;
+    },
   };
 }
 

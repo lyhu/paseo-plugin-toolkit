@@ -35,54 +35,78 @@ export class ComposerDraftStore {
 
   constructor(private readonly storage: DraftStorage) {
     this.drafts = parseDrafts(storage.readItemSync(DRAFTS_KEY));
-    storage.subscribe(() => { if (!this.loaded) void this.load().catch(() => {}); });
+    storage.subscribe(() => {
+      if (!this.loaded) void this.load().catch(() => {});
+    });
   }
 
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   load(): Promise<void> {
     if (this.loaded) return Promise.resolve();
-    this.loading ??= this.storage.readItem(DRAFTS_KEY).then((raw) => {
-      const stored = parseDrafts(raw);
-      for (const key of this.touched) {
-        const draft = this.drafts[key];
-        if (draft) stored[key] = draft;
-        else delete stored[key];
-      }
-      this.drafts = stored;
-      this.loaded = true;
-      for (const listener of this.listeners) listener();
-      if (this.touched.size) this.schedulePersist();
-    }).finally(() => { this.loading = null; });
+    this.loading ??= this.storage
+      .readItem(DRAFTS_KEY)
+      .then((raw) => {
+        const stored = parseDrafts(raw);
+        for (const key of this.touched) {
+          const draft = this.drafts[key];
+          if (draft) stored[key] = draft;
+          else delete stored[key];
+        }
+        this.drafts = stored;
+        this.loaded = true;
+        for (const listener of this.listeners) listener();
+        if (this.touched.size) this.schedulePersist();
+      })
+      .finally(() => {
+        this.loading = null;
+      });
     return this.loading;
   }
 
-  get(key: string): ComposerDraft | null { return this.drafts[key] ?? null; }
+  get(key: string): ComposerDraft | null {
+    return this.drafts[key] ?? null;
+  }
 
   set(key: string, draft: { text: string; attachments: ComposerAttachment[] } | null): void {
     // Deleting a not-yet-loaded draft must leave a tombstone for hydration.
     this.touched.add(key);
     if (isDraftEmpty(draft)) delete this.drafts[key];
-    else this.drafts[key] = { text: draft!.text, attachments: draft!.attachments, updatedAt: Date.now() };
+    else
+      this.drafts[key] = {
+        text: draft!.text,
+        attachments: draft!.attachments,
+        updatedAt: Date.now(),
+      };
     this.schedulePersist();
   }
 
   private schedulePersist(): void {
     if (this.timer) return;
-    this.timer = setTimeout(() => { this.timer = null; void this.flush().catch(() => {}); }, 200);
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      void this.flush().catch(() => {});
+    }, 200);
   }
 
   async flush(): Promise<void> {
-    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
     try {
       await this.load();
       const json = serializeDrafts(this.drafts);
       const bounded = parseDrafts(json);
       if (Object.entries(bounded).some(([key, draft]) => draft.text !== this.drafts[key]?.text)) {
-        throw new Error("This draft is too large to save. Its full text is still here; shorten it or send it before leaving.");
+        throw new Error(
+          "This draft is too large to save. Its full text is still here; shorten it or send it before leaving.",
+        );
       }
       await this.storage.writeItem(DRAFTS_KEY, json);
     } catch (error) {
@@ -117,13 +141,16 @@ export class ComposerDraftStore {
   subscribeActivity(key: string, listener: () => void): () => void {
     const state = this.activity(key);
     state.listeners.add(listener);
-    return () => { state.listeners.delete(listener); };
+    return () => {
+      state.listeners.delete(listener);
+    };
   }
 
   /** Acquire before the first await; release in finally, even if creation fails. */
   beginCreation(key: string): () => void {
     const state = this.activity(key);
-    if (state.creating) throw new Error("This chat is still being created. Your next message is saved in the draft.");
+    if (state.creating)
+      throw new Error("This chat is still being created. Your next message is saved in the draft.");
     if (state.attachments) throw new Error("Wait for the attachments to finish before sending.");
     state.creating = true;
     state.revision++;
@@ -164,7 +191,10 @@ export class ComposerDraftStore {
 
   listenForMutation(key: string, target: DraftTarget): () => void {
     let listeners = this.targets.get(key);
-    if (!listeners) { listeners = new Set(); this.targets.set(key, listeners); }
+    if (!listeners) {
+      listeners = new Set();
+      this.targets.set(key, listeners);
+    }
     listeners.add(target);
     return () => {
       listeners.delete(target);
@@ -175,11 +205,15 @@ export class ComposerDraftStore {
   private activeTarget(key: string): DraftTarget | undefined {
     // Prefer the most recently mounted visible composer if a route transition
     // briefly leaves both copies laid out.
-    return [...this.targets.get(key) ?? []].reverse().find((target) => target.isActive());
+    return [...(this.targets.get(key) ?? [])].reverse().find((target) => target.isActive());
   }
 
   /** Merge late async work into current typing without returning focus to an old tab. */
-  async mutate(key: string, mutate: (current: DraftContent) => DraftContent, options: { focus?: boolean } = {}): Promise<void> {
+  async mutate(
+    key: string,
+    mutate: (current: DraftContent) => DraftContent,
+    options: { focus?: boolean } = {},
+  ): Promise<void> {
     let owner = this.activeTarget(key);
     if (!owner) {
       await this.load();
@@ -188,6 +222,7 @@ export class ComposerDraftStore {
     const current = owner?.read() ?? this.get(key) ?? { text: "", attachments: [] };
     const next = mutate({ text: current.text, attachments: current.attachments });
     this.set(key, next);
-    for (const target of this.targets.get(key) ?? []) target.apply(next, target === owner && options.focus === true);
+    for (const target of this.targets.get(key) ?? [])
+      target.apply(next, target === owner && options.focus === true);
   }
 }

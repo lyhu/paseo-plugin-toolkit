@@ -7,33 +7,62 @@ import { makeBot } from "./helpers";
 vi.mock("@getpaseo/plugin/client/ui", () => ({
   Icon: "Icon",
   ScrollView: "ScrollView",
-  Modal: Object.assign(({ children }: { children: import("react").ReactNode }) => children, { Content: "ModalContent" }),
+  Modal: Object.assign(({ children }: { children: import("react").ReactNode }) => children, {
+    Content: "ModalContent",
+  }),
 }));
 vi.mock("react-native", () => ({ Pressable: "Pressable", Text: "Text", View: "View" }));
 vi.mock("../../client/bots/data", () => ({ useBotHost: () => ({ isLocal: true }) }));
 vi.mock("../../client/bots/native", () => ({
   useHover: () => ({ hovered: false, hoverProps: {} }),
-  nativeTokens: () => ({ foregroundExtraMuted: "#999", interactionHighlight: "#eee", surfaceSidebar: "#fafafa" }),
+  nativeTokens: () => ({
+    foregroundExtraMuted: "#999",
+    interactionHighlight: "#eee",
+    surfaceSidebar: "#fafafa",
+  }),
 }));
 vi.mock("../../client/bots/typography", () => ({ ui: (size: number) => size }));
-vi.mock("../../client/bots/ui/Tooltip", () => ({ tooltip: () => ({}) }));
+vi.mock("../../client/ui/tooltip", () => ({ tooltip: () => ({}) }));
 vi.mock("../../client/bots/ui/Columns", () => ({ ResizeHandle: "ResizeHandle" }));
-vi.mock("../../client/bots/panel/controls", () => ({ SearchField: "SearchField", Alert: "Alert", useCompact: (compact?: boolean) => compact ?? false }));
+vi.mock("../../client/bots/panel/controls", () => ({
+  SearchField: "SearchField",
+  Alert: "Alert",
+  useCompact: (compact?: boolean) => compact ?? false,
+}));
 vi.mock("../../client/bots/ui/settings-page", () => ({ PAGE_STYLE: {}, PageTitle: "PageTitle" }));
 vi.mock("../../client/bots/panel/IdentitySection", () => ({ IdentitySection: "IdentitySection" }));
-vi.mock("../../client/bots/panel/KnowledgeSections", () => ({ SoulSection: "SoulSection", SkillsSection: "SkillsSection", PlaybooksSection: "PlaybooksSection", MemorySection: "MemorySection" }));
-vi.mock("../../client/bots/panel/OverviewSections", () => ({ OverviewSection: "OverviewSection", HistorySection: "HistorySection", UsageSection: "UsageSection" }));
+vi.mock("../../client/bots/panel/KnowledgeSections", () => ({
+  SoulSection: "SoulSection",
+  SkillsSection: "SkillsSection",
+  PlaybooksSection: "PlaybooksSection",
+  MemorySection: "MemorySection",
+}));
+vi.mock("../../client/bots/panel/OverviewSections", () => ({
+  OverviewSection: "OverviewSection",
+  HistorySection: "HistorySection",
+  UsageSection: "UsageSection",
+}));
 vi.mock("../../client/bots/panel/RoutinesSection", () => ({ RoutinesSection: "RoutinesSection" }));
-vi.mock("../../client/bots/panel/AgentSections", () => ({ AccessSection: "AccessSection", ModelSection: "ModelSection", PermissionsSection: "PermissionsSection" }));
+vi.mock("../../client/bots/panel/AgentSections", () => ({
+  AccessSection: "AccessSection",
+  ModelSection: "ModelSection",
+  PermissionsSection: "PermissionsSection",
+}));
 
 const { BotPanel } = await import("../../client/bots/panel/BotPanel");
 type PanelProps = Parameters<typeof BotPanel>[0];
 
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
+  true;
 
 let root: ReactTestRenderer | undefined;
-beforeEach(() => { vi.resetAllMocks(); });
-afterEach(async () => { if (root) await act(async () => root!.unmount()); root = undefined; });
+beforeEach(() => {
+  vi.resetAllMocks();
+});
+afterEach(async () => {
+  if (root) await act(async () => root!.unmount());
+  root = undefined;
+});
 
 function panelProps(patch: Partial<PanelProps> = {}): PanelProps {
   return {
@@ -64,23 +93,33 @@ function panelProps(patch: Partial<PanelProps> = {}): PanelProps {
 
 async function render(patch: Partial<PanelProps> = {}) {
   const props = panelProps(patch);
-  await act(async () => { root = create(<BotPanel {...props} />); });
+  await act(async () => {
+    root = create(<BotPanel {...props} />);
+  });
   return props;
 }
 
 function node(label: string) {
-  const found = root!.root.findAll((candidate) => candidate.props.accessibilityLabel === label && typeof candidate.props.onPress === "function");
+  const found = root!.root.findAll(
+    (candidate) =>
+      candidate.props.accessibilityLabel === label && typeof candidate.props.onPress === "function",
+  );
   if (!found[0]) throw new Error(`no pressable labeled ${label}`);
   return found[0];
 }
 
 async function press(label: string) {
-  await act(async () => { node(label).props.onPress(); });
+  await act(async () => {
+    node(label).props.onPress();
+  });
 }
 
 const ofType = (name: string) => root!.root.findAllByType(name as never);
 const pageTitle = () => root!.root.findByType("PageTitle" as never).props.title as string;
-const hasText = (needle: string) => root!.root.findAllByType("Text" as never).some((candidate) => textOf(candidate.props.children).includes(needle));
+const hasText = (needle: string) =>
+  root!.root
+    .findAllByType("Text" as never)
+    .some((candidate) => textOf(candidate.props.children).includes(needle));
 function textOf(value: unknown): string {
   if (typeof value === "string") return value;
   if (typeof value === "number") return String(value);
@@ -111,10 +150,16 @@ describe("BotPanel desktop settings page", () => {
 
   it("filters the sidebar by search and reports no hits", async () => {
     await render();
-    await act(async () => { root!.root.findByType("SearchField" as never).props.onChangeText("avatar"); });
+    await act(async () => {
+      root!.root.findByType("SearchField" as never).props.onChangeText("avatar");
+    });
     expect(node("Identity")).toBeTruthy();
-    expect(root!.root.findAll((candidate) => candidate.props.accessibilityLabel === "Soul")).toHaveLength(0);
-    await act(async () => { root!.root.findByType("SearchField" as never).props.onChangeText("zzz"); });
+    expect(
+      root!.root.findAll((candidate) => candidate.props.accessibilityLabel === "Soul"),
+    ).toHaveLength(0);
+    await act(async () => {
+      root!.root.findByType("SearchField" as never).props.onChangeText("zzz");
+    });
     expect(hasText("No settings match")).toBe(true);
   });
 
@@ -137,28 +182,50 @@ describe("BotPanel desktop settings page", () => {
     expect(ofType("OverviewSection")).toHaveLength(1);
     expect(pageTitle()).toBe("Overview");
     expect(node("Identity")).toBeTruthy();
-    expect(root!.root.findAll((candidate) => candidate.type === ("View" as never) && candidate.props.style?.width === 150)).toHaveLength(1);
+    expect(
+      root!.root.findAll(
+        (candidate) => candidate.type === ("View" as never) && candidate.props.style?.width === 150,
+      ),
+    ).toHaveLength(1);
   });
 
   it("drags the nav divider and keeps the nav at its minimum width", async () => {
     const props = await render({ navWidth: 220 });
-    const nav = root!.root.findAll((candidate) => candidate.type === ("View" as never) && candidate.props.style?.width === 220);
+    const nav = root!.root.findAll(
+      (candidate) => candidate.type === ("View" as never) && candidate.props.style?.width === 220,
+    );
     expect(nav).toHaveLength(1);
     const handle = root!.root.findByType("ResizeHandle" as never);
     expect(handle.props.side).toBe("right");
     expect(handle.props.width).toBe(220);
-    await act(async () => { handle.props.onResize(260); });
+    await act(async () => {
+      handle.props.onResize(260);
+    });
     expect(props.onResizeNav).toHaveBeenCalledWith(260);
-    await act(async () => { handle.props.onCommit(260); });
+    await act(async () => {
+      handle.props.onCommit(260);
+    });
     expect(props.onCommitNav).toHaveBeenCalledWith(260);
 
     // 过小/过大的持久化值在渲染时被夹到最小/最大宽度。
-    await act(async () => { root!.unmount(); });
+    await act(async () => {
+      root!.unmount();
+    });
     await render({ navWidth: 80 });
-    expect(root!.root.findAll((candidate) => candidate.type === ("View" as never) && candidate.props.style?.width === 120)).toHaveLength(1);
-    await act(async () => { root!.unmount(); });
+    expect(
+      root!.root.findAll(
+        (candidate) => candidate.type === ("View" as never) && candidate.props.style?.width === 120,
+      ),
+    ).toHaveLength(1);
+    await act(async () => {
+      root!.unmount();
+    });
     await render({ navWidth: 900 });
-    expect(root!.root.findAll((candidate) => candidate.type === ("View" as never) && candidate.props.style?.width === 320)).toHaveLength(1);
+    expect(
+      root!.root.findAll(
+        (candidate) => candidate.type === ("View" as never) && candidate.props.style?.width === 320,
+      ),
+    ).toHaveLength(1);
   });
 });
 

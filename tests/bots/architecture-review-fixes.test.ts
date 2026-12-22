@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { buildDuplicateBot, buildMoveBotMutation, deleteTeamSettings, readyDefaultProvider, removeBotListUi, removeBotSettings } from "../../client/bots/surface/commands";
+import {
+  buildDuplicateBot,
+  buildMoveBotMutation,
+  deleteTeamSettings,
+  readyDefaultProvider,
+  removeBotListUi,
+  removeBotSettings,
+} from "../../client/bots/surface/commands";
 import { resolveProvider } from "../../server/bots/remote/dispatch";
 import { reportText } from "../../server/bots/remote/states";
 import { DEFAULT_BOT_LIST_UI } from "../../shared/bots/bot";
@@ -31,7 +38,13 @@ describe("architecture review & spec fixes", () => {
       updatedAt: NOW,
     });
     const text = reportText(row);
-    expect(text).not.toMatch(/[\u202a-\u202e\u2066-\u2069\x00\x07\x1b]/);
+    expect(text).not.toMatch(/[\u202a-\u202e\u2066-\u2069]/);
+    expect(
+      [...text].some((char) => {
+        const code = char.charCodeAt(0);
+        return code === 0 || code === 7 || code === 27;
+      }),
+    ).toBe(false);
     expect(text).toContain("line1 \nline2 ok");
   });
 
@@ -44,7 +57,12 @@ describe("architecture review & spec fixes", () => {
               provider: "antigravity",
               enabled: true,
               models: [
-                { id: "gemini-neon", isSelectable: true, isDefault: true, thinkingOptions: [{ id: "low" }] },
+                {
+                  id: "gemini-neon",
+                  isSelectable: true,
+                  isDefault: true,
+                  thinkingOptions: [{ id: "low" }],
+                },
                 { id: "gemini-helium", isSelectable: false, thinkingOptions: [{ id: "low" }] },
               ],
             },
@@ -54,7 +72,12 @@ describe("architecture review & spec fixes", () => {
       },
     };
     const bot = makeBot({ provider: "antigravity", model: "gemini-helium-low" });
-    const resolved = await resolveProvider(api as never, {}, { defaults: { provider: null, model: null, modeId: null } }, bot);
+    const resolved = await resolveProvider(
+      api as never,
+      {},
+      { defaults: { provider: null, model: null, modeId: null } },
+      bot,
+    );
     expect(resolved.provider).toBe("antigravity");
     expect(resolved.model).toBe("gemini-neon");
     expect(resolved.note).toContain("gemini-helium-low");
@@ -67,8 +90,21 @@ describe("architecture review & spec fixes", () => {
     const values = {
       bots: [a, b, c],
       history: [{ id: "h1", botId: "b1", at: NOW, snapshot: a }],
-      bookmarks: [{ id: "bm1", botId: "b1", agentId: "c1", itemId: "i1", preview: "hi", createdAt: NOW }],
-      groups: [{ id: "g1", name: "Team", description: "", logo: { seed: "s", palette: null, imageUrl: null }, leadId: "b1", memberIds: ["b2"], createdAt: NOW, updatedAt: NOW }],
+      bookmarks: [
+        { id: "bm1", botId: "b1", agentId: "c1", itemId: "i1", preview: "hi", createdAt: NOW },
+      ],
+      groups: [
+        {
+          id: "g1",
+          name: "Team",
+          description: "",
+          logo: { seed: "s", palette: null, imageUrl: null },
+          leadId: "b1",
+          memberIds: ["b2"],
+          createdAt: NOW,
+          updatedAt: NOW,
+        },
+      ],
     } as never;
 
     const afterRemove = removeBotSettings(values, "b1", NOW);
@@ -76,7 +112,15 @@ describe("architecture review & spec fixes", () => {
     expect(afterRemove.history).toHaveLength(0);
     expect(afterRemove.bookmarks).toHaveLength(0);
 
-    const ui = removeBotListUi({ ...DEFAULT_BOT_LIST_UI, collapsed: ["b1", "b2"], pinnedChats: [{ botId: "b1", chatId: "c1" }], chatOrder: { b1: ["c1"], b2: ["c2"] } }, "b1");
+    const ui = removeBotListUi(
+      {
+        ...DEFAULT_BOT_LIST_UI,
+        collapsed: ["b1", "b2"],
+        pinnedChats: [{ botId: "b1", chatId: "c1" }],
+        chatOrder: { b1: ["c1"], b2: ["c2"] },
+      },
+      "b1",
+    );
     expect(ui.collapsed).toEqual(["b2"]);
     expect(ui.pinnedChats).toEqual([]);
     expect(ui.chatOrder).toEqual({ b2: ["c2"] });
@@ -88,7 +132,12 @@ describe("architecture review & spec fixes", () => {
     expect(buildMoveBotMutation(b, 1, { listed: [a, b, c], openTab: null })).toBeUndefined();
 
     expect(deleteTeamSettings(values, "g1").groups).toEqual([]);
-    expect(readyDefaultProvider([{ provider: "codex", status: "ready" }, { provider: "claude", status: "ready" }])).toBe("claude");
+    expect(
+      readyDefaultProvider([
+        { provider: "codex", status: "ready" },
+        { provider: "claude", status: "ready" },
+      ]),
+    ).toBe("claude");
 
     const imported = makeBot({ id: "b-copy", name: "A" });
     const dup = buildDuplicateBot(a, imported, "seed-fixed");

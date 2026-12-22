@@ -28,11 +28,14 @@ describe("providerEntries", () => {
 
   it("expands Paseo desktop wire snapshots when entries is empty", () => {
     const wire = { entries: [], compactSnapshot: compactProviderSnapshot(sample) };
-    const expanded = providerEntries<typeof sample[number]>(wire);
+    const expanded = providerEntries<(typeof sample)[number]>(wire);
     expect(expanded).toHaveLength(1);
     expect(expanded[0]?.provider).toBe("codex");
     expect(expanded[0]?.models?.[0]?.id).toBe("gpt-6.2-sol");
-    expect(expanded[0]?.models?.[0]?.thinkingOptions?.map((option) => option.id)).toEqual(["low", "high"]);
+    expect(expanded[0]?.models?.[0]?.thinkingOptions?.map((option) => option.id)).toEqual([
+      "low",
+      "high",
+    ]);
     expect(expanded[0]?.models?.[0]?.defaultThinkingOptionId).toBe("high");
   });
 

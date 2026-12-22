@@ -1,9 +1,15 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { join } from "node:path";
 import type { EnvironmentProfile, ProjectKind } from "../../../shared/chat-view/enhance";
-import { readManifestFacts, readPackageManifest, type ManifestFacts } from "./manifest";
+import {
+  readManifestFacts,
+  readPackageManifest,
+  type ManifestFacts,
+  type PackageManifest,
+} from "./manifest";
 
 const execFileAsync = promisify(execFile);
 
@@ -15,6 +21,7 @@ const execFileAsync = promisify(execFile);
 const GIT_TIMEOUT_MS = 1500;
 const REFERENCES = ["README.md", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md"];
 const REFERENCE_EXCERPT = 4096;
+const REFERENCE_MAX_BYTES = REFERENCE_EXCERPT * 4;
 const MONOREPO_MARKERS = ["pnpm-workspace.yaml", "lerna.json", "nx.json", "turbo.json"];
 const SOURCE_DIRECTORIES = ["src", "app", "packages", "lib"];
 const TEST_DIRECTORIES = new Set(["__tests__", "test", "tests", "spec"]);
@@ -33,27 +40,31 @@ export async function collectEnvironmentProfile(root: string): Promise<Environme
     references: [],
   };
   try {
-    const facts = readManifestFacts(root);
+    const manifest = readPackageManifest(root);
+    const facts = readManifestFacts(root, manifest);
     profile.languages = facts.languages;
     profile.packageManagers = facts.packageManagers;
     profile.frameworks = facts.frameworks;
     profile.commands = facts.commands;
     profile.conventions = facts.conventions;
     profile.constraints = facts.constraints;
-    profile.projectKind = detectKind(root, facts);
+    profile.projectKind = detectKind(root, facts, manifest);
     profile.hotspots = await collectHotspots(root);
-    profile.references = readReferences(root);
+    profile.references = await readReferences(root);
     if (safeEntries(root).some((entry) => entry.isDirectory() && TEST_DIRECTORIES.has(entry.name)))
-      profile.conventions.push("\u6d4b\u8bd5\u4e0e\u6e90\u7801\u540c\u76ee\u5f55\u5e76\u7f6e");
+      profile.conventions.push("使用独立测试目录");
   } catch {
     // Keep whatever was read; a partial profile still beats no profile.
   }
   return profile;
 }
 
-function detectKind(root: string, facts: ManifestFacts): ProjectKind {
+function detectKind(
+  root: string,
+  facts: ManifestFacts,
+  manifest: PackageManifest | undefined,
+): ProjectKind {
   if (MONOREPO_MARKERS.some((marker) => existsSync(join(root, marker)))) return "monorepo";
-  const manifest = readPackageManifest(root);
   if (!manifest)
     return safeEntries(root).filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
       .length >= 3
@@ -98,16 +109,26 @@ async function readChangedFiles(root: string): Promise<string[]> {
   }
 }
 
-function readReferences(root: string): EnvironmentProfile["references"] {
+async function readReferences(root: string): Promise<EnvironmentProfile["references"]> {
   const references: EnvironmentProfile["references"] = [];
   for (const name of REFERENCES) {
     const path = join(root, name);
     if (!existsSync(path)) continue;
+    let handle;
     try {
-      const excerpt = readFileSync(path, "utf8").trim().slice(0, REFERENCE_EXCERPT);
+      handle = await open(path, "r");
+      const buffer = Buffer.allocUnsafe(REFERENCE_MAX_BYTES);
+      const { bytesRead } = await handle.read(buffer, 0, REFERENCE_MAX_BYTES, 0);
+      const excerpt = buffer
+        .subarray(0, bytesRead)
+        .toString("utf8")
+        .trim()
+        .slice(0, REFERENCE_EXCERPT);
       if (excerpt) references.push({ path: name, excerpt });
     } catch {
       // Skip an unreadable document rather than failing the whole probe.
+    } finally {
+      await handle?.close().catch(() => {});
     }
   }
   return references;

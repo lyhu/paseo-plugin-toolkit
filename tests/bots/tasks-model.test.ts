@@ -76,9 +76,31 @@ function makeTask(patch: Partial<Task> = {}): Task {
 
 describe("task constants and schemas", () => {
   it("publishes the exact status, attempt, delivery and gate vocabularies", () => {
-    expect(TASK_STATUSES).toEqual(["pending", "ready", "dispatched", "waiting-gate", "completed", "failed", "blocked", "cancelled"]);
-    expect(ATTEMPT_STATES).toEqual(["dispatched", "running", "succeeded", "failed", "timed-out", "abandoned"]);
-    expect(DELIVERY_KINDS).toEqual(["worker_done", "escalation", "question", "heartbeat", "gate_resolved"]);
+    expect(TASK_STATUSES).toEqual([
+      "pending",
+      "ready",
+      "dispatched",
+      "waiting-gate",
+      "completed",
+      "failed",
+      "blocked",
+      "cancelled",
+    ]);
+    expect(ATTEMPT_STATES).toEqual([
+      "dispatched",
+      "running",
+      "succeeded",
+      "failed",
+      "timed-out",
+      "abandoned",
+    ]);
+    expect(DELIVERY_KINDS).toEqual([
+      "worker_done",
+      "escalation",
+      "question",
+      "heartbeat",
+      "gate_resolved",
+    ]);
     expect(GATE_STATUSES).toEqual(["pending", "resolved", "expired"]);
   });
 
@@ -117,12 +139,23 @@ describe("task constants and schemas", () => {
   });
 
   it("validates requester variants and placement variants", () => {
-    expect(TaskSchema.safeParse(makeTask({ requester: { kind: "bot", botId: "b", agentId: "a" } })).success).toBe(true);
-    expect(TaskSchema.safeParse(makeTask({ requester: { kind: "routine", routineId: "r-1" } })).success).toBe(true);
-    expect(TaskSchema.safeParse(makeTask({ requester: { kind: "bot", botId: "b" } as never })).success).toBe(false);
-    const worktree = makeAttempt({ placement: { kind: "worktree", branch: "feature/x", base: "main" } });
+    expect(
+      TaskSchema.safeParse(makeTask({ requester: { kind: "bot", botId: "b", agentId: "a" } }))
+        .success,
+    ).toBe(true);
+    expect(
+      TaskSchema.safeParse(makeTask({ requester: { kind: "routine", routineId: "r-1" } })).success,
+    ).toBe(true);
+    expect(
+      TaskSchema.safeParse(makeTask({ requester: { kind: "bot", botId: "b" } as never })).success,
+    ).toBe(false);
+    const worktree = makeAttempt({
+      placement: { kind: "worktree", branch: "feature/x", base: "main" },
+    });
     expect(AttemptSchema.safeParse(worktree).success).toBe(true);
-    expect(AttemptSchema.safeParse({ ...worktree, placement: { kind: "worktree", branch: "" } }).success).toBe(false);
+    expect(
+      AttemptSchema.safeParse({ ...worktree, placement: { kind: "worktree", branch: "" } }).success,
+    ).toBe(false);
   });
 
   it("bounds receipts and validates delivery and gate shapes", () => {
@@ -139,18 +172,68 @@ describe("task constants and schemas", () => {
     };
     expect(ReceiptSchema.safeParse(receipt).success).toBe(true);
     expect(ReceiptSchema.safeParse({ ...receipt, summary: "x".repeat(4001) }).success).toBe(false);
-    expect(ReceiptSchema.safeParse({ ...receipt, files: Array.from({ length: 201 }, (_, index) => `${index}.txt`) }).success).toBe(false);
-    expect(ReceiptSchema.safeParse({ ...receipt, evidence: Array.from({ length: 51 }, () => ({ kind: "note" as const, text: "n" })) }).success).toBe(false);
-    expect(InboxDeliverySchema.safeParse({ deliveryId: "dlv-1", kind: "worker_done", taskId: null, dispatchId: null, subject: "s", body: "b", createdAt: AT, ackedAt: null }).success).toBe(true);
-    expect(InboxDeliverySchema.safeParse({ deliveryId: "dlv-1", kind: "unknown", taskId: null, dispatchId: null, subject: "s", body: "b", createdAt: AT, ackedAt: null }).success).toBe(false);
-    expect(GateSchema.safeParse(makeGate({ resolution: { value: "yes", note: null, by: "user", at: AT } })).success).toBe(true);
+    expect(
+      ReceiptSchema.safeParse({
+        ...receipt,
+        files: Array.from({ length: 201 }, (_, index) => `${index}.txt`),
+      }).success,
+    ).toBe(false);
+    expect(
+      ReceiptSchema.safeParse({
+        ...receipt,
+        evidence: Array.from({ length: 51 }, () => ({ kind: "note" as const, text: "n" })),
+      }).success,
+    ).toBe(false);
+    expect(
+      InboxDeliverySchema.safeParse({
+        deliveryId: "dlv-1",
+        kind: "worker_done",
+        taskId: null,
+        dispatchId: null,
+        subject: "s",
+        body: "b",
+        createdAt: AT,
+        ackedAt: null,
+      }).success,
+    ).toBe(true);
+    expect(
+      InboxDeliverySchema.safeParse({
+        deliveryId: "dlv-1",
+        kind: "unknown",
+        taskId: null,
+        dispatchId: null,
+        subject: "s",
+        body: "b",
+        createdAt: AT,
+        ackedAt: null,
+      }).success,
+    ).toBe(false);
+    expect(
+      GateSchema.safeParse(
+        makeGate({ resolution: { value: "yes", note: null, by: "user", at: AT } }),
+      ).success,
+    ).toBe(true);
     expect(GateSchema.safeParse(makeGate({ status: "unknown" as never })).success).toBe(false);
 
-    const acceptance = { at: AT, by: "coordinator", evidence: [{ kind: "test" as const, text: "suite passed" }], note: null };
+    const acceptance = {
+      at: AT,
+      by: "coordinator",
+      evidence: [{ kind: "test" as const, text: "suite passed" }],
+      note: null,
+    };
     expect(TaskAcceptanceSchema.safeParse(acceptance).success).toBe(true);
-    expect(TaskAcceptanceSchema.safeParse({ ...acceptance, by: "x".repeat(201) }).success).toBe(false);
-    expect(TaskAcceptanceSchema.safeParse({ ...acceptance, evidence: Array.from({ length: 51 }, () => ({ kind: "note" as const, text: "n" })) }).success).toBe(false);
-    expect(TaskAcceptanceSchema.safeParse({ ...acceptance, note: "x".repeat(2001) }).success).toBe(false);
+    expect(TaskAcceptanceSchema.safeParse({ ...acceptance, by: "x".repeat(201) }).success).toBe(
+      false,
+    );
+    expect(
+      TaskAcceptanceSchema.safeParse({
+        ...acceptance,
+        evidence: Array.from({ length: 51 }, () => ({ kind: "note" as const, text: "n" })),
+      }).success,
+    ).toBe(false);
+    expect(TaskAcceptanceSchema.safeParse({ ...acceptance, note: "x".repeat(2001) }).success).toBe(
+      false,
+    );
   });
 });
 
@@ -169,11 +252,33 @@ describe("task state helpers", () => {
   });
 
   it("refuses dispatch while an attempt is open, attempts are used up, or a gate is pending", () => {
-    expect(canDispatch(makeTask({ activeDispatchId: "d-0123456789ab" }))).toEqual({ ok: false, reason: "A dispatch is already active." });
+    expect(canDispatch(makeTask({ activeDispatchId: "d-0123456789ab" }))).toEqual({
+      ok: false,
+      reason: "A dispatch is already active.",
+    });
     expect(canDispatch(makeTask({ attempts: [makeAttempt()] })).ok).toBe(false);
-    expect(canDispatch(makeTask({ attempts: [makeAttempt({ state: "abandoned" }), makeAttempt({ dispatchId: "d-aaaaaaaaaaaa", index: 2 }), makeAttempt({ dispatchId: "d-bbbbbbbbbbbb", index: 3, state: "failed" })] })).ok).toBe(false);
+    expect(
+      canDispatch(
+        makeTask({
+          attempts: [
+            makeAttempt({ state: "abandoned" }),
+            makeAttempt({ dispatchId: "d-aaaaaaaaaaaa", index: 2 }),
+            makeAttempt({ dispatchId: "d-bbbbbbbbbbbb", index: 3, state: "failed" }),
+          ],
+        }),
+      ).ok,
+    ).toBe(false);
     expect(canDispatch(makeTask({ gates: [makeGate()] })).ok).toBe(false);
-    expect(canDispatch(makeTask({ gates: [makeGate({ status: "resolved" }), makeGate({ gateId: "g-aaaaaaaaaaaa", status: "expired" })] })).ok).toBe(true);
+    expect(
+      canDispatch(
+        makeTask({
+          gates: [
+            makeGate({ status: "resolved" }),
+            makeGate({ gateId: "g-aaaaaaaaaaaa", status: "expired" }),
+          ],
+        }),
+      ).ok,
+    ).toBe(true);
   });
 
   it("counts only completed, failed and cancelled as terminal", () => {
@@ -181,11 +286,20 @@ describe("task state helpers", () => {
   });
 
   it("builds a stable delivery key from kind, task, dispatch and sequence", () => {
-    const key = { kind: "worker_done" as const, taskId: "t-0123456789ab", dispatchId: "d-0123456789ab", seq: 1 };
+    const key = {
+      kind: "worker_done" as const,
+      taskId: "t-0123456789ab",
+      dispatchId: "d-0123456789ab",
+      seq: 1,
+    };
     expect(deliveryKey(key)).toBe(deliveryKey({ ...key }));
     expect(deliveryKey(key)).not.toBe(deliveryKey({ ...key, seq: 2 }));
     expect(deliveryKey(key)).not.toBe(deliveryKey({ ...key, kind: "escalation" }));
-    expect(deliveryKey(key)).toBe("worker_done\0" + "t-0123456789ab" + "\0" + "d-0123456789ab" + "\0" + "1");
-    expect(deliveryKey({ kind: "gate_resolved", taskId: null, dispatchId: null, seq: 1 })).toBe("gate_resolved\0\0\0" + "1");
+    expect(deliveryKey(key)).toBe(
+      "worker_done\0" + "t-0123456789ab" + "\0" + "d-0123456789ab" + "\0" + "1",
+    );
+    expect(deliveryKey({ kind: "gate_resolved", taskId: null, dispatchId: null, seq: 1 })).toBe(
+      "gate_resolved\0\0\0" + "1",
+    );
   });
 });

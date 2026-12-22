@@ -4,8 +4,26 @@ import { ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { View, type LayoutRectangle } from "react-native";
-import { EMPTY_LIBRARY, type Bot, type BotMcpServer, type BotSettingsValues, type Library, type LibraryMcpServer, type LibrarySkill } from "../../../shared/bots/bot";
-import { addMcpServers, forgetItem, newMcpServerId, renameGrants, setBotUses, updateMcpServer, updateSkill, upsertSkills, type LibraryKind } from "../../../shared/bots/library";
+import {
+  EMPTY_LIBRARY,
+  type Bot,
+  type BotMcpServer,
+  type BotSettingsValues,
+  type Library,
+  type LibraryMcpServer,
+  type LibrarySkill,
+} from "../../../shared/bots/bot";
+import {
+  addMcpServers,
+  forgetItem,
+  newMcpServerId,
+  renameGrants,
+  setBotUses,
+  updateMcpServer,
+  updateSkill,
+  upsertSkills,
+  type LibraryKind,
+} from "../../../shared/bots/library";
 import { appsConnectRpc, skillDeleteRpc } from "../../../shared/bots/rpc";
 import type { LibraryTarget } from "../navigation";
 import { translate, useI18n, useT } from "../i18n";
@@ -22,11 +40,14 @@ import { BackBar, PAGE_STYLE } from "./parts";
 import { ImportSkillsSheet, NewSkillSheet, type SavedSkill } from "./SkillSheets";
 import { skillQueryKey, SkillPage } from "./SkillPage";
 
-
 /** Settings sidebar width (constants/layout.ts SETTINGS_DESKTOP_SIDEBAR_WIDTH). */
 const LIST_WIDTH = 320;
 
-type Sheet = { kind: "import-skills" } | { kind: "new-skill" } | { kind: "new-server"; initial: McpDraft } | { kind: "paste-servers" };
+type Sheet =
+  | { kind: "import-skills" }
+  | { kind: "new-skill" }
+  | { kind: "new-server"; initial: McpDraft }
+  | { kind: "paste-servers" };
 
 interface LibraryViewProps {
   colors: PluginSurfaceProps["theme"]["colors"];
@@ -51,7 +72,17 @@ interface LibraryViewProps {
  * back row and a 720-wide page on desktop; on compact the list is a screen
  * that pushes the page.
  */
-export function LibraryView({ colors, layout, values, commit, target, onTarget: setTarget, onBack, bottomInset, hostNavigation = false }: LibraryViewProps) {
+export function LibraryView({
+  colors,
+  layout,
+  values,
+  commit,
+  target,
+  onTarget: setTarget,
+  onBack,
+  bottomInset,
+  hostNavigation = false,
+}: LibraryViewProps) {
   const compact = layout.compact;
   const tr = useT();
   const { locale } = useI18n();
@@ -64,7 +95,9 @@ export function LibraryView({ colors, layout, values, commit, target, onTarget: 
   const connectApp = useRpc(appsConnectRpc);
   const invalidateApps = useAppsInvalidate();
   /** The app whose sign-in is open in the browser, since when, and the accounts it had before. */
-  const [pending, setPending] = useState<{ slug: string; since: number; known: string[] } | null>(null);
+  const [pending, setPending] = useState<{ slug: string; since: number; known: string[] } | null>(
+    null,
+  );
   const appsStatus = useAppsStatus();
   const appsConfigured = appsStatus.data?.configured ?? false;
   const appAccounts = useAppsAccounts(appsConfigured, pending !== null);
@@ -74,9 +107,15 @@ export function LibraryView({ colors, layout, values, commit, target, onTarget: 
   useEffect(() => {
     if (!pending) return;
     // A new account: signing in to another account of a connected app mustn't finish at once.
-    const account = appAccounts.data?.accounts.find((entry) => entry.slug === pending.slug && entry.status === "connected" && !pending.known.includes(entry.id));
+    const account = appAccounts.data?.accounts.find(
+      (entry) =>
+        entry.slug === pending.slug &&
+        entry.status === "connected" &&
+        !pending.known.includes(entry.id),
+    );
     if (account) {
-      const name = appCatalog.data?.apps.find((app) => app.slug === pending.slug)?.name ?? pending.slug;
+      const name =
+        appCatalog.data?.apps.find((app) => app.slug === pending.slug)?.name ?? pending.slug;
       toast.show(translate(locale, "Connected {{name}}", { name }), { variant: "success" });
       setPending(null);
       setTarget({ kind: "app", id: pending.slug });
@@ -102,11 +141,13 @@ export function LibraryView({ colors, layout, values, commit, target, onTarget: 
   const addSkills = async (skills: SavedSkill[]) => {
     if (skills.length === 0) return;
     if (!(await save((current) => ({ library: upsertSkills(current, skills) })))) return;
-    for (const skill of skills) void queryClient.invalidateQueries({ queryKey: skillQueryKey(skill.id) });
+    for (const skill of skills)
+      void queryClient.invalidateQueries({ queryKey: skillQueryKey(skill.id) });
     const unreviewed = skills.filter((skill) => !skill.reviewedSha).length;
-    const added = skills.length === 1
-      ? translate(locale, "Added {{id}}", { id: skills[0]!.id })
-      : translate(locale, "Added {{count}} skills", { count: skills.length });
+    const added =
+      skills.length === 1
+        ? translate(locale, "Added {{id}}", { id: skills[0]!.id })
+        : translate(locale, "Added {{count}} skills", { count: skills.length });
     const review = unreviewed
       ? unreviewed === 1
         ? translate(locale, ". Review it before bots use it.")
@@ -129,53 +170,107 @@ export function LibraryView({ colors, layout, values, commit, target, onTarget: 
   const createServer = async (draft: McpDraft) => {
     const now = new Date().toISOString();
     // Off until a test connects to it.
-    const server: LibraryMcpServer = { ...draft, id: newMcpServerId(), enabled: false, tools: null, checkedAt: null, checkError: null, createdAt: now, updatedAt: now };
-    if (await save((current) => ({ library: { ...current, mcpServers: [...current.mcpServers, server] } }))) setTarget({ kind: "mcp", id: server.id });
+    const server: LibraryMcpServer = {
+      ...draft,
+      id: newMcpServerId(),
+      enabled: false,
+      tools: null,
+      checkedAt: null,
+      checkError: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    if (
+      await save((current) => ({
+        library: { ...current, mcpServers: [...current.mcpServers, server] },
+      }))
+    )
+      setTarget({ kind: "mcp", id: server.id });
   };
 
-  const patchSkill = (id: string, patch: Partial<LibrarySkill>) => void save((current) => ({ library: updateSkill(current, id, patch) }));
+  const patchSkill = (id: string, patch: Partial<LibrarySkill>) =>
+    void save((current) => ({ library: updateSkill(current, id, patch) }));
 
   const patchServer = (id: string, patch: Partial<LibraryMcpServer>) =>
     void save((current, currentBots) => {
       const before = current.mcpServers.find((server) => server.id === id);
       const renamed = patch.name !== undefined && before && patch.name !== before.name;
-      return { library: updateMcpServer(current, id, patch), bots: renamed ? renameGrants(currentBots, before.name, patch.name!) : currentBots };
+      return {
+        library: updateMcpServer(current, id, patch),
+        bots: renamed ? renameGrants(currentBots, before.name, patch.name!) : currentBots,
+      };
     });
 
   /** Opens Composio's sign-in page in the browser; the accounts query polls until it's done. */
   const startConnect = async (slug: string, alias?: string) => {
     try {
       const { url } = await connectApp({ slug, ...(alias?.trim() ? { alias: alias.trim() } : {}) });
-      setPending({ slug, since: Date.now(), known: (appAccounts.data?.accounts ?? []).filter((entry) => entry.slug === slug).map((entry) => entry.id) });
+      setPending({
+        slug,
+        since: Date.now(),
+        known: (appAccounts.data?.accounts ?? [])
+          .filter((entry) => entry.slug === slug)
+          .map((entry) => entry.id),
+      });
       await openExternalUrl(url);
     } catch (error) {
       setPending(null);
-      toast.error(translate(locale, "Couldn't start the sign-in: {{error}}", { error: errorText(error) }));
+      toast.error(
+        translate(locale, "Couldn't start the sign-in: {{error}}", { error: errorText(error) }),
+      );
     }
   };
 
   const toggleApp = (slug: string, bot: Bot, on: boolean) =>
     void save((_current, currentBots) => ({
-      bots: currentBots.map((entry) => (entry.id !== bot.id ? entry : { ...entry, apps: on ? [...new Set([...entry.apps, slug])] : entry.apps.filter((app) => app !== slug) })),
+      bots: currentBots.map((entry) =>
+        entry.id !== bot.id
+          ? entry
+          : {
+              ...entry,
+              apps: on
+                ? [...new Set([...entry.apps, slug])]
+                : entry.apps.filter((app) => app !== slug),
+            },
+      ),
     }));
 
   const toggleBot = (kind: LibraryKind, id: string, bot: Bot, on: boolean) =>
-    void save((_current, currentBots) => ({ bots: currentBots.map((entry) => (entry.id === bot.id ? setBotUses(entry, kind, id, on) : entry)) }));
+    void save((_current, currentBots) => ({
+      bots: currentBots.map((entry) =>
+        entry.id === bot.id ? setBotUses(entry, kind, id, on) : entry,
+      ),
+    }));
 
   const removeSkill = async (id: string) => {
     try {
       await deleteSkillFiles({ id });
     } catch (error) {
-      toast.error(translate(locale, "Couldn't delete the files: {{error}}", { error: errorText(error) }));
+      toast.error(
+        translate(locale, "Couldn't delete the files: {{error}}", { error: errorText(error) }),
+      );
       return;
     }
-    if (await save((current, currentBots) => ({ library: { ...current, skills: current.skills.filter((skill) => skill.id !== id) }, bots: forgetItem(currentBots, "skill", id) }))) {
+    if (
+      await save((current, currentBots) => ({
+        library: { ...current, skills: current.skills.filter((skill) => skill.id !== id) },
+        bots: forgetItem(currentBots, "skill", id),
+      }))
+    ) {
       setTarget(null);
     }
   };
 
   const removeServer = async (id: string) => {
-    if (await save((current, currentBots) => ({ library: { ...current, mcpServers: current.mcpServers.filter((server) => server.id !== id) }, bots: forgetItem(currentBots, "mcp", id) }))) {
+    if (
+      await save((current, currentBots) => ({
+        library: {
+          ...current,
+          mcpServers: current.mcpServers.filter((server) => server.id !== id),
+        },
+        bots: forgetItem(currentBots, "mcp", id),
+      }))
+    ) {
       setTarget(null);
     }
   };
@@ -187,8 +282,16 @@ export function LibraryView({ colors, layout, values, commit, target, onTarget: 
       width: 220,
       title: tr("Add skill"),
       entries: [
-        { label: tr("Import skills"), icon: "Download", onSelect: () => setSheet({ kind: "import-skills" }) },
-        { label: tr("New skill"), icon: "FilePlus", onSelect: () => setSheet({ kind: "new-skill" }) },
+        {
+          label: tr("Import skills"),
+          icon: "Download",
+          onSelect: () => setSheet({ kind: "import-skills" }),
+        },
+        {
+          label: tr("New skill"),
+          icon: "FilePlus",
+          onSelect: () => setSheet({ kind: "new-skill" }),
+        },
       ],
     });
 
@@ -199,8 +302,16 @@ export function LibraryView({ colors, layout, values, commit, target, onTarget: 
       width: 220,
       title: tr("Add MCP server"),
       entries: [
-        { label: tr("New server"), icon: "Plus", onSelect: () => setSheet({ kind: "new-server", initial: BLANK_SERVER }) },
-        { label: tr("Import config"), icon: "Import", onSelect: () => setSheet({ kind: "paste-servers" }) },
+        {
+          label: tr("New server"),
+          icon: "Plus",
+          onSelect: () => setSheet({ kind: "new-server", initial: BLANK_SERVER }),
+        },
+        {
+          label: tr("Import config"),
+          icon: "Import",
+          onSelect: () => setSheet({ kind: "paste-servers" }),
+        },
       ],
     });
 
@@ -209,16 +320,40 @@ export function LibraryView({ colors, layout, values, commit, target, onTarget: 
   // Desktop always shows a page, like Paseo's settings: the first item until one is picked.
   const firstSkill = library.skills.map((entry) => entry.id).sort((a, b) => a.localeCompare(b))[0];
   const firstServer = library.mcpServers.slice().sort((a, b) => a.name.localeCompare(b.name))[0];
-  const first: LibraryTarget = firstSkill ? { kind: "skill", id: firstSkill } : firstServer ? { kind: "mcp", id: firstServer.id } : { kind: "apps" };
+  const first: LibraryTarget = firstSkill
+    ? { kind: "skill", id: firstSkill }
+    : firstServer
+      ? { kind: "mcp", id: firstServer.id }
+      : { kind: "apps" };
   const shown = target ?? (compact ? null : first);
-  const skill = shown?.kind === "skill" ? library.skills.find((entry) => entry.id === shown.id) : undefined;
-  const server = shown?.kind === "mcp" ? library.mcpServers.find((entry) => entry.id === shown.id) : undefined;
-  const appAccountsFor = shown?.kind === "app" ? (appAccounts.data?.accounts ?? []).filter((account) => account.slug === shown.id) : [];
+  const skill =
+    shown?.kind === "skill" ? library.skills.find((entry) => entry.id === shown.id) : undefined;
+  const server =
+    shown?.kind === "mcp" ? library.mcpServers.find((entry) => entry.id === shown.id) : undefined;
+  const appAccountsFor =
+    shown?.kind === "app"
+      ? (appAccounts.data?.accounts ?? []).filter((account) => account.slug === shown.id)
+      : [];
   const app =
     shown?.kind === "app" && appAccountsFor.length
-      ? (appCatalog.data?.apps.find((entry) => entry.slug === shown.id) ?? { slug: shown.id, name: shown.id, description: "", logo: null, domain: null, noAuth: false })
+      ? (appCatalog.data?.apps.find((entry) => entry.slug === shown.id) ?? {
+          slug: shown.id,
+          name: shown.id,
+          description: "",
+          logo: null,
+          domain: null,
+          noAuth: false,
+        })
       : undefined;
-  const pageTitle = skill ? skill.id : server ? server.name : app ? app.name : shown?.kind === "apps" ? tr("Connected apps") : "";
+  const pageTitle = skill
+    ? skill.id
+    : server
+      ? server.name
+      : app
+        ? app.name
+        : shown?.kind === "apps"
+          ? tr("Connected apps")
+          : "";
   const showTitle = !compact;
 
   const page = skill ? (
@@ -239,7 +374,9 @@ export function LibraryView({ colors, layout, values, commit, target, onTarget: 
       colors={colors}
       server={server}
       bots={bots}
-      otherNames={library.mcpServers.filter((entry) => entry.id !== server.id).map((entry) => entry.name)}
+      otherNames={library.mcpServers
+        .filter((entry) => entry.id !== server.id)
+        .map((entry) => entry.name)}
       showTitle={showTitle}
       onPatch={(patch) => patchServer(server.id, patch)}
       onToggleBot={(bot, on) => toggleBot("mcp", server.id, bot, on)}
@@ -258,7 +395,12 @@ export function LibraryView({ colors, layout, values, commit, target, onTarget: 
       onConnect={(alias) => startConnect(app.slug, alias)}
     />
   ) : (
-    <AppsPage colors={colors} showTitle={showTitle} pending={pending?.slug ?? null} onConnect={(slug) => void startConnect(slug)} />
+    <AppsPage
+      colors={colors}
+      showTitle={showTitle}
+      pending={pending?.slug ?? null}
+      onConnect={(slug) => void startConnect(slug)}
+    />
   );
 
   const list = (
@@ -278,7 +420,13 @@ export function LibraryView({ colors, layout, values, commit, target, onTarget: 
   );
 
   const scrollPage = (
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[PAGE_STYLE, { paddingBottom: PAGE_STYLE.paddingBottom + bottomInset }]}>
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={[
+        PAGE_STYLE,
+        { paddingBottom: PAGE_STYLE.paddingBottom + bottomInset },
+      ]}
+    >
       {page}
     </ScrollView>
   );
@@ -291,7 +439,12 @@ export function LibraryView({ colors, layout, values, commit, target, onTarget: 
         // Phones stack a page over the list, so a swipe or Back returns to it.
         <View style={{ flex: 1 }}>
           <View style={{ flex: 1, backgroundColor: nativeTokens(colors).surfaceSidebar }}>
-            <BackBar colors={colors} title={tr("Skills & Tools")} backLabel={tr("Back to bots")} onBack={onBack} />
+            <BackBar
+              colors={colors}
+              title={tr("Skills & Tools")}
+              backLabel={tr("Back to bots")}
+              onBack={onBack}
+            />
             {list}
           </View>
           {shown ? (
@@ -305,7 +458,16 @@ export function LibraryView({ colors, layout, values, commit, target, onTarget: 
         </View>
       ) : (
         <>
-          <View style={{ width: LIST_WIDTH, borderRightWidth: 1, borderRightColor: colors.border, backgroundColor: nativeTokens(colors).surfaceSidebar }}>{list}</View>
+          <View
+            style={{
+              width: LIST_WIDTH,
+              borderRightWidth: 1,
+              borderRightColor: colors.border,
+              backgroundColor: nativeTokens(colors).surfaceSidebar,
+            }}
+          >
+            {list}
+          </View>
           <View style={{ flex: 1, minWidth: 0 }}>{scrollPage}</View>
         </>
       )}

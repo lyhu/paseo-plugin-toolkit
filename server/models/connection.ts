@@ -39,26 +39,25 @@ export async function fetchModels(config: ModelConnection) {
 
 export async function probeModel(config: ModelConnection) {
   const started = Date.now();
-  let content: string;
+  let parsed: unknown;
   try {
-    ({ content } = await createChatClient(config).complete(
+    parsed = await createChatClient(config).completeJson(
       [
         { role: "system", content: 'Connection test. Reply only with JSON: {"ok":true}' },
         { role: "user", content: 'Return {"ok":true}.' },
       ],
-      { maxTokens: 256, json: true },
-    ));
+      { maxTokens: 256 },
+    );
   } catch (error) {
+    if (
+      error instanceof ProviderFailure &&
+      error.kind === "invalidResponse" &&
+      error.detail === "contentJson"
+    )
+      throw new LocalizedError("models.error.probeJson");
     throw modelError(error);
   }
-  try {
-    const text = content
-      .trim()
-      .replace(/^```(?:json)?\s*/i, "")
-      .replace(/\s*```$/, "");
-    z.object({ ok: z.literal(true) }).parse(JSON.parse(text));
-  } catch {
-    throw new LocalizedError("models.error.probeJson");
-  }
+  const checked = z.object({ ok: z.literal(true) }).safeParse(parsed);
+  if (!checked.success) throw new LocalizedError("models.error.probeJson");
   return { latencyMs: Date.now() - started };
 }

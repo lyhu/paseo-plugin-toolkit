@@ -38,10 +38,17 @@ async function settleFromUpdate(update: AgentUpdateLike): Promise<void> {
     if (!dispatchId) continue;
     const attempt = task.attempts.find((candidate) => candidate.dispatchId === dispatchId);
     if (!attempt || attempt.agentId !== agentId) continue;
-    const summary = state === "succeeded"
-      ? "The worker chat finished without a report; the attempt was settled from the agent state."
-      : update.agent.lastError?.slice(0, 4000) ?? `The worker chat ended as ${update.agent.status ?? "archived"} without a report.`;
-    await taskStore().settleFromAgent({ dispatchId, state, summary, error: update.agent.lastError ?? undefined });
+    const summary =
+      state === "succeeded"
+        ? "The worker chat finished without a report; the attempt was settled from the agent state."
+        : (update.agent.lastError?.slice(0, 4000) ??
+          `The worker chat ended as ${update.agent.status ?? "archived"} without a report.`);
+    await taskStore().settleFromAgent({
+      dispatchId,
+      state,
+      summary,
+      error: update.agent.lastError ?? undefined,
+    });
   }
 }
 

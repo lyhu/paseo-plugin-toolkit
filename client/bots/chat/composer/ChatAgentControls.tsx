@@ -78,7 +78,10 @@ function LiveAgentControls({
   entries,
   availableWidth,
   onOpenModelSettings,
-}: ChatAgentControlsProps & { agentId: string; entries: readonly ProviderEntryLike[] | null }): ReactNode {
+}: ChatAgentControlsProps & {
+  agentId: string;
+  entries: readonly ProviderEntryLike[] | null;
+}): ReactNode {
   const agent = useAgent(agentId);
   const composer = useComposers({ agentId })[0] ?? null;
   const provider = agent?.provider ?? bot.provider;

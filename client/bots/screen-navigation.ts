@@ -1,11 +1,27 @@
-import type { PluginOpenScreenInput, PluginScreenLocation, PluginScreenParams } from "@getpaseo/plugin/client";
+import type {
+  PluginOpenScreenInput,
+  PluginScreenLocation,
+  PluginScreenParams,
+} from "@getpaseo/plugin/client";
 import type { LibraryTarget } from "./navigation";
 import { newUuid } from "../../shared/bots/uuid";
 
-export type BotScreen = "bots" | "bot-chat" | "bot-settings" | "bot-section" | "bot-library" | "bot-library-item" | "bot-teams";
+export type BotScreen =
+  | "bots"
+  | "bot-chat"
+  | "bot-settings"
+  | "bot-section"
+  | "bot-library"
+  | "bot-library-item"
+  | "bot-teams";
 
 /** Keys in the host's `screens.*` message catalog; the catalog owns the visible titles. */
-export type ScreenTitleKey = "screens.bots" | "screens.chat" | "screens.botSettings" | "screens.skills" | "screens.teamMap";
+export type ScreenTitleKey =
+  | "screens.bots"
+  | "screens.chat"
+  | "screens.botSettings"
+  | "screens.skills"
+  | "screens.teamMap";
 
 export const BOT_SCREENS: { id: BotScreen; titleKey: ScreenTitleKey }[] = [
   { id: "bots", titleKey: "screens.bots" },
@@ -18,12 +34,25 @@ export const BOT_SCREENS: { id: BotScreen; titleKey: ScreenTitleKey }[] = [
 ];
 
 /** Layout changes rebuild selection objects but must not invalidate the same in-flight draft. */
-export function chatSelectionKey(hostId: string, selection: { botId: string; chatId: string | null } | null, draftId?: string): string {
-  return JSON.stringify([hostId, selection?.botId ?? null, selection?.chatId ?? null, draftId ?? null]);
+export function chatSelectionKey(
+  hostId: string,
+  selection: { botId: string; chatId: string | null } | null,
+  draftId?: string,
+): string {
+  return JSON.stringify([
+    hostId,
+    selection?.botId ?? null,
+    selection?.chatId ?? null,
+    draftId ?? null,
+  ]);
 }
 
 /** Persist chat selection at every width; a desktop settings panel can travel with it. */
-export function chatScreen(selection: { botId: string; chatId: string | null; prompt?: string; title?: string }, title: string, panel?: { open: boolean; section: string | null }): PluginOpenScreenInput {
+export function chatScreen(
+  selection: { botId: string; chatId: string | null; prompt?: string; title?: string },
+  title: string,
+  panel?: { open: boolean; section: string | null },
+): PluginOpenScreenInput {
   return {
     screenId: "bot-chat",
     params: {
@@ -31,16 +60,37 @@ export function chatScreen(selection: { botId: string; chatId: string | null; pr
       title,
       ...(selection.chatId ? { chatId: selection.chatId } : { draftId: newUuid() }),
       ...(selection.prompt ? { prompt: selection.prompt, chatTitle: selection.title ?? "" } : {}),
-      ...(panel?.open ? { panel: "open", ...(panel.section ? { section: panel.section } : {}) } : {}),
+      ...(panel?.open
+        ? { panel: "open", ...(panel.section ? { section: panel.section } : {}) }
+        : {}),
     },
   };
 }
 
 /** A bot shortcut resumes work; only the explicit New chat action starts over. */
-export function pinnedBotScreen(bot: { id: string; name: string }, current: PluginScreenLocation | null, chats: readonly { id: string; updatedAt: string; archivedAt?: string | null }[]): PluginOpenScreenInput | null {
+export function pinnedBotScreen(
+  bot: { id: string; name: string },
+  current: PluginScreenLocation | null,
+  chats: readonly { id: string; updatedAt: string; archivedAt?: string | null }[],
+): PluginOpenScreenInput | null {
   if (current?.screenId === "bot-chat" && current.params.botId === bot.id) return null;
-  const latest = chats.filter((chat) => !chat.archivedAt).reduce<(typeof chats)[number] | null>((latest, chat) => !latest || (Date.parse(chat.updatedAt) || 0) > (Date.parse(latest.updatedAt) || 0) ? chat : latest, null);
-  return { screenId: "bot-chat", params: { botId: bot.id, title: bot.name, ...(latest ? { chatId: latest.id } : { draftId: newUuid() }) } };
+  const latest = chats
+    .filter((chat) => !chat.archivedAt)
+    .reduce<(typeof chats)[number] | null>(
+      (latest, chat) =>
+        !latest || (Date.parse(chat.updatedAt) || 0) > (Date.parse(latest.updatedAt) || 0)
+          ? chat
+          : latest,
+      null,
+    );
+  return {
+    screenId: "bot-chat",
+    params: {
+      botId: bot.id,
+      title: bot.name,
+      ...(latest ? { chatId: latest.id } : { draftId: newUuid() }),
+    },
+  };
 }
 
 // Team map is a temporary view, not a landing page. A restored route from an
@@ -54,12 +104,19 @@ export function resolveBotScreen(screen: BotScreen, params: PluginScreenParams):
   return screen === "bot-teams" && params.navigationSession !== navigationSession ? "bots" : screen;
 }
 
-export function parentScreen(screen: BotScreen, params: PluginScreenParams): { label: string; target: PluginOpenScreenInput } | null {
+export function parentScreen(
+  screen: BotScreen,
+  params: PluginScreenParams,
+): { label: string; target: PluginOpenScreenInput } | null {
   if (screen === "bots") return null;
   if (screen === "bot-section" && params.botId) {
-    return { label: "Bot settings", target: { screenId: "bot-settings", params: { botId: params.botId, title: "Bot settings" } } };
+    return {
+      label: "Bot settings",
+      target: { screenId: "bot-settings", params: { botId: params.botId, title: "Bot settings" } },
+    };
   }
-  if (screen === "bot-library-item") return { label: "Skills & Tools", target: { screenId: "bot-library" } };
+  if (screen === "bot-library-item")
+    return { label: "Skills & Tools", target: { screenId: "bot-library" } };
   return { label: "Bots", target: { screenId: "bots" } };
 }
 
@@ -67,13 +124,20 @@ export function libraryScreen(target: LibraryTarget | null, title?: string): Plu
   if (!target) return { screenId: "bot-library" };
   return {
     screenId: "bot-library-item",
-    params: { kind: target.kind, ...("id" in target ? { itemId: target.id } : {}), title: title || (target.kind === "apps" ? "Connected apps" : "id" in target ? target.id : "Skills & Tools") },
+    params: {
+      kind: target.kind,
+      ...("id" in target ? { itemId: target.id } : {}),
+      title:
+        title ||
+        (target.kind === "apps" ? "Connected apps" : "id" in target ? target.id : "Skills & Tools"),
+    },
   };
 }
 
 export function libraryTarget(params: PluginScreenParams): LibraryTarget | null {
   if (params.kind === "apps") return { kind: "apps" };
-  if (["skill", "mcp", "app"].includes(params.kind) && params.itemId) return { kind: params.kind as "skill" | "mcp" | "app", id: params.itemId };
+  if (["skill", "mcp", "app"].includes(params.kind) && params.itemId)
+    return { kind: params.kind as "skill" | "mcp" | "app", id: params.itemId };
   return null;
 }
 
@@ -92,9 +156,13 @@ export function retryAutomaticChat(selectionKey: string): void {
   automaticChats.delete(selectionKey);
 }
 export function startedChat(hostId: string, draftId: string | undefined): string | null {
-  return draftId ? startedChats.get(`${hostId}:${draftId}`) ?? null : null;
+  return draftId ? (startedChats.get(`${hostId}:${draftId}`) ?? null) : null;
 }
-export function rememberStartedChat(hostId: string, draftId: string | undefined, chatId: string): void {
+export function rememberStartedChat(
+  hostId: string,
+  draftId: string | undefined,
+  chatId: string,
+): void {
   if (!draftId) return;
   startedChats.set(`${hostId}:${draftId}`, chatId);
   if (startedChats.size > 100) startedChats.delete(startedChats.keys().next().value!);

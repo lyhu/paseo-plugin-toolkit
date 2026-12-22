@@ -69,6 +69,7 @@ class Node {
 
 let frames: Map<number, () => void>;
 let observers: Array<() => void>;
+let observerDisconnects: number;
 let frameId: number;
 let cleanup: (() => void) | undefined;
 function flushFrame() {
@@ -115,6 +116,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   frames = new Map();
   observers = [];
+  observerDisconnects = 0;
   frameId = 0;
   vi.stubGlobal("document", {
     body: new Node(),
@@ -141,7 +143,9 @@ beforeEach(() => {
         observers.push(callback);
       }
       observe() {}
-      disconnect() {}
+      disconnect() {
+        observerDisconnects += 1;
+      }
     },
   );
   vi.stubGlobal(
@@ -326,4 +330,25 @@ it("triggers onDetached when a high-level ancestor is removed from document.body
   await Promise.resolve();
   flushFrame();
   expect(onDetached).toHaveBeenCalledTimes(1);
+  // 最后一个安装自动 detach 后应同步断开 bodyDetachObserver（observer + detachObserver + bodyDetachObserver = 3）
+  expect(observerDisconnects).toBe(3);
+});
+
+it("updates callbacks when installing on an already decorated scroller", () => {
+  const { scroller, answer, change, bar } = setup();
+  const replacementResolve = vi.fn(() => ({ id: "prompt-2", text: "updated question" }));
+  const releaseSecond = installStickyMessages(scroller, replacementResolve, {
+    background: "black",
+    foreground: "white",
+    muted: "gray",
+    border: "gray",
+  });
+  answer.rect = { top: -40, bottom: 100, left: 0, width: 500, height: 140 };
+  scroller.rows = [answer];
+  change();
+  vi.advanceTimersByTime(100);
+  flushFrame();
+  expect(replacementResolve).toHaveBeenCalled();
+  expect(bar.children[1]!.children[0]!.textContent).toBe("updated question");
+  releaseSecond();
 });

@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  createTurnActivityStore,
   formatGroupSummary,
   registerGroupItem,
   getTurnGroup,
@@ -169,5 +170,178 @@ describe("group-store turn aggregation and formatting", () => {
     }
     expect(getTurnGroup("evict-0:1")).toBeUndefined();
     expect(getTurnGroup("evict-219:1")).toBeDefined();
+  });
+
+  it("markTurnFinished replaces TurnGroup immutably and notifies subscribers", async () => {
+    const store = createTurnActivityStore();
+    const res = store.registerGroupItem("agent-a", 1, {
+      id: "tc-1",
+      type: "tool_call",
+      timestamp: 1000,
+      toolCallData: {
+        name: "shell",
+        status: "running",
+        detail: { type: "shell", command: "echo hi" },
+        presentation: { category: "shell", icon: "SquareTerminal", label: "Shell Command" },
+      },
+    });
+    const before = store.getTurnGroup(res.groupKey);
+    const listener = vi.fn();
+    store.subscribeGroup(res.groupKey, listener);
+
+    store.markTurnFinished(res.groupKey, 1500);
+    await Promise.resolve();
+    const after = store.getTurnGroup(res.groupKey);
+    expect(after).not.toBe(before);
+    expect(after?.isFinished).toBe(true);
+    expect(after?.isRunning).toBe(false);
+    expect(after?.completedAt).toBe(1500);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("detects detail, errorText, and presentation changes during deduplication", () => {
+    const store = createTurnActivityStore();
+    const base = {
+      id: "tc-1",
+      type: "tool_call" as const,
+      timestamp: 1000,
+      toolCallData: {
+        name: "shell",
+        status: "completed" as const,
+        detail: { type: "shell", command: "ls", output: "a" },
+        presentation: {
+          category: "shell" as const,
+          icon: "SquareTerminal",
+          label: "Shell Command",
+          summary: "ls",
+        },
+      },
+    };
+    const res = store.registerGroupItem("agent-dedup", 0, base);
+    const snap1 = store.getTurnGroup(res.groupKey);
+
+    // 完全相同 -> 跳过写入，引用不变
+    store.registerGroupItem("agent-dedup", 0, base);
+    expect(store.getTurnGroup(res.groupKey)).toBe(snap1);
+
+    // detail 变更 -> 写入新引用
+    store.registerGroupItem("agent-dedup", 0, {
+      ...base,
+      toolCallData: {
+        ...base.toolCallData,
+        detail: { type: "shell", command: "ls", output: "a\nb" },
+      },
+    });
+    const snap2 = store.getTurnGroup(res.groupKey);
+    expect(snap2).not.toBe(snap1);
+
+    // errorText 变更 -> 写入新引用并标记 hasError
+    store.registerGroupItem("agent-dedup", 0, {
+      ...base,
+      toolCallData: {
+        ...base.toolCallData,
+        detail: { type: "shell", command: "ls", output: "a\nb" },
+        errorText: "boom",
+      },
+    });
+    const snap3 = store.getTurnGroup(res.groupKey);
+    expect(snap3).not.toBe(snap2);
+    expect(snap3?.hasError).toBe(true);
+
+    // presentation.summary 变更 -> 写入新引用
+    store.registerGroupItem("agent-dedup", 0, {
+      ...base,
+      toolCallData: {
+        ...base.toolCallData,
+        detail: { type: "shell", command: "ls", output: "a\nb" },
+        errorText: "boom",
+        presentation: { ...base.toolCallData.presentation, summary: "ls -la" },
+      },
+    });
+    const snap4 = store.getTurnGroup(res.groupKey);
+    expect(snap4).not.toBe(snap3);
+    expect(snap4?.items[0]?.toolCallData?.presentation.summary).toBe("ls -la");
+  });
+
+  it("guards against invalid timestamps producing NaN", () => {
+    const store = createTurnActivityStore();
+    const res = store.registerGroupItem("agent-ts", 0, {
+      id: "r1",
+      type: "reasoning",
+      timestamp: Number.NaN,
+      reasoningData: { text: "ok", phase: "complete" },
+    });
+    const group = store.getTurnGroup(res.groupKey)!;
+    expect(Number.isFinite(group.startedAt)).toBe(true);
+    expect(Number.isFinite(group.completedAt!)).toBe(true);
+
+    store.markTurnFinished(res.groupKey, Number.NaN);
+    expect(Number.isFinite(store.getTurnGroup(res.groupKey)!.completedAt!)).toBe(true);
+  });
+
+  it("cleans up turn leader and item index when evicting old groups", () => {
+    const store = createTurnActivityStore({ maxGroups: 2 });
+    store.transformToolCall({
+      agentId: "agent-1",
+      phase: "complete",
+      item: {
+        type: "tool_call",
+        callId: "call-old",
+        name: "shell",
+        detail: { type: "shell", command: "echo 1" },
+        status: "completed",
+        error: null,
+      },
+    } as never);
+    const oldTurnKey = store.getCurrentTurnKey("agent-1");
+    expect(store.getTurnGroup(oldTurnKey)).toBeDefined();
+
+    store.recordTurnBoundary({ id: "t1" }, "agent-1");
+    store.transformToolCall({
+      agentId: "agent-1",
+      phase: "complete",
+      item: {
+        type: "tool_call",
+        callId: "call-mid",
+        name: "shell",
+        detail: { type: "shell", command: "echo 2" },
+        status: "completed",
+        error: null,
+      },
+    } as never);
+
+    store.recordTurnBoundary({ id: "t2" }, "agent-1");
+    store.transformToolCall({
+      agentId: "agent-1",
+      phase: "complete",
+      item: {
+        type: "tool_call",
+        callId: "call-new",
+        name: "shell",
+        detail: { type: "shell", command: "echo 3" },
+        status: "completed",
+        error: null,
+      },
+    } as never);
+
+    expect(store.getTurnGroup(oldTurnKey)).toBeUndefined();
+    // 淘汰旧组后重新处理同一 callId 应落入当前 turn 并可重新作为 leader 渲染，而非指向已淘汰 turn。
+    const replayed = store.transformToolCall({
+      agentId: "agent-1",
+      phase: "complete",
+      item: {
+        type: "tool_call",
+        callId: "call-old",
+        name: "shell",
+        detail: { type: "shell", command: "echo 1" },
+        status: "completed",
+        error: null,
+      },
+    } as never);
+    expect(replayed?.items).toEqual([]);
+    expect(store.getTurnGroup(oldTurnKey)).toBeUndefined();
+    expect(
+      store.getTurnGroup(store.getCurrentTurnKey("agent-1"))?.items.map((i) => i.id),
+    ).toContain("call-old");
   });
 });

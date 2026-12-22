@@ -13,7 +13,11 @@ export const commandListRpc = defineRpc({
 
 export const commandAllowRpc = defineRpc({
   name: "bots.commands.allow",
-  input: z.object({ botId: BotId, command: z.string().min(1).max(16_384), cwd: z.string().min(1).max(4_096) }),
+  input: z.object({
+    botId: BotId,
+    command: z.string().min(1).max(16_384),
+    cwd: z.string().min(1).max(4_096),
+  }),
   output: z.object({ rule: CommandRuleSchema }),
 });
 

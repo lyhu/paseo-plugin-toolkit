@@ -15,25 +15,44 @@ const ProposalBase = z.object({
   createdAt: z.string(),
   resolvedAt: z.string().nullable(),
   /** Absent on historical decisions, which must not wake old chats on upgrade. */
-  notification: z.object({
-    status: z.enum(["pending", "waiting", "sent", "unavailable"]),
-    text: z.string().max(500),
-    error: z.string().max(2000).nullable(),
-  }).optional(),
+  notification: z
+    .object({
+      status: z.enum(["pending", "waiting", "sent", "unavailable"]),
+      text: z.string().max(500),
+      error: z.string().max(2000).nullable(),
+    })
+    .optional(),
 });
 
-export const ProposalSkillSchema = z.object({ id: z.string(), description: z.string(), sha: z.string() });
+export const ProposalSkillSchema = z.object({
+  id: z.string(),
+  description: z.string(),
+  sha: z.string(),
+});
 export type ProposalSkill = z.infer<typeof ProposalSkillSchema>;
 export type ProposalDecision = "accepted" | "dismissed";
 
 /** A new or updated library skill: its folder name and full SKILL.md. */
-const SkillProposalSchema = z.object({ name: z.string(), description: z.string(), text: z.string() });
+const SkillProposalSchema = z.object({
+  name: z.string(),
+  description: z.string(),
+  text: z.string(),
+});
 
 /** A new routine for the bot; its runs report back to the chat it was proposed in. */
-const RoutineProposalSchema = z.object({ name: z.string(), prompt: z.string(), schedule: RoutineScheduleSchema, resultsChatId: z.string().nullable() });
+const RoutineProposalSchema = z.object({
+  name: z.string(),
+  prompt: z.string(),
+  schedule: RoutineScheduleSchema,
+  resultsChatId: z.string().nullable(),
+});
 
 /** Changes to the setup, applied together (shared/changes.ts); `provider` is the host's pick for new bots the defaults leave open. */
-const ChangesProposalSchema = z.object({ summary: z.string(), changes: z.array(ChangeSchema), provider: z.string().default("") });
+const ChangesProposalSchema = z.object({
+  summary: z.string(),
+  changes: z.array(ChangeSchema),
+  provider: z.string().default(""),
+});
 
 export const ProposalSchema = z.discriminatedUnion("kind", [
   ProposalBase.extend({ kind: z.literal("skill"), data: SkillProposalSchema }),
@@ -58,9 +77,15 @@ function proposalIdIn(output: unknown): string | null {
 const PROPOSING_TOOLS: readonly string[] = ["propose_skill", "propose_routine", "propose_changes"];
 
 /** The proposal behind a finished propose_* tool call, if the call is one. */
-export function proposalIdOf(call: { name: string; status: string; detail: unknown }): string | null {
+export function proposalIdOf(call: {
+  name: string;
+  status: string;
+  detail: unknown;
+}): string | null {
   const tool = botToolName(call.name);
   if (call.status !== "completed" || !tool || !PROPOSING_TOOLS.includes(tool)) return null;
   const detail = call.detail as { output?: unknown } | null;
-  return proposalIdIn(detail && typeof detail === "object" && "output" in detail ? detail.output : null);
+  return proposalIdIn(
+    detail && typeof detail === "object" && "output" in detail ? detail.output : null,
+  );
 }

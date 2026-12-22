@@ -1,6 +1,27 @@
 import { z } from "zod";
 import { parseManifestYaml } from "../../../shared/bots/fleet-yaml";
-import type { AlertInput, ProbeSample } from "../../../shared/bots/incident";
+
+export interface ProbeSample {
+  state: "ok" | "degraded" | "down" | "no-data" | "maintenance";
+  latencyP95Ms: number | null;
+  errorRate: number | null;
+  detail: string | null;
+  sampledAt: string;
+}
+
+export interface AlertInput {
+  source: string;
+  projectKey: string;
+  environment: string;
+  symptom: string;
+  service?: string;
+  severity: "notice" | "warning" | "critical";
+  region?: string;
+  productionRevision?: string;
+  deliveryId?: string;
+  at?: string;
+  payload?: Record<string, unknown>;
+}
 
 // 仅供测试的 job catalog 规格：检测逻辑尚未接入 fleet 生产链路。
 // 不要从 client/、server/ 或 shared/ 的生产代码 import 本文件。
@@ -47,20 +68,40 @@ export const JobCatalogSchema = z.object({
 });
 export type JobCatalog = z.infer<typeof JobCatalogSchema>;
 
-export interface JobCatalogIssue { severity: "error" | "warning"; message: string; jobKey: string }
+export interface JobCatalogIssue {
+  severity: "error" | "warning";
+  message: string;
+  jobKey: string;
+}
 
-export function parseJobCatalog(text: string): { catalog: JobCatalog | null; issues: JobCatalogIssue[] } {
+export function parseJobCatalog(text: string): {
+  catalog: JobCatalog | null;
+  issues: JobCatalogIssue[];
+} {
   let raw: unknown;
   try {
     raw = parseManifestYaml(text);
   } catch (error) {
-    return { catalog: null, issues: [{ severity: "error", message: error instanceof Error ? error.message : String(error), jobKey: "" }] };
+    return {
+      catalog: null,
+      issues: [
+        {
+          severity: "error",
+          message: error instanceof Error ? error.message : String(error),
+          jobKey: "",
+        },
+      ],
+    };
   }
   const parsed = JobCatalogSchema.safeParse(raw);
   if (!parsed.success) {
     return {
       catalog: null,
-      issues: parsed.error.issues.map((issue) => ({ severity: "error" as const, message: `${issue.path.join(".") || "(root)"}: ${issue.message}`, jobKey: "" })),
+      issues: parsed.error.issues.map((issue) => ({
+        severity: "error" as const,
+        message: `${issue.path.join(".") || "(root)"}: ${issue.message}`,
+        jobKey: "",
+      })),
     };
   }
   return { catalog: parsed.data, issues: validateJobCatalog(parsed.data) };
@@ -70,16 +111,33 @@ export function validateJobCatalog(catalog: JobCatalog): JobCatalogIssue[] {
   const issues: JobCatalogIssue[] = [];
   const seen = new Set<string>();
   for (const job of catalog.jobs) {
-    if (seen.has(job.jobKey)) issues.push({ severity: "error", message: `重复的 jobKey：${job.jobKey}`, jobKey: job.jobKey });
+    if (seen.has(job.jobKey))
+      issues.push({
+        severity: "error",
+        message: `重复的 jobKey：${job.jobKey}`,
+        jobKey: job.jobKey,
+      });
     seen.add(job.jobKey);
     if (job.trigger === "external" && !job.triggerRef) {
-      issues.push({ severity: "warning", message: "外部触发的任务没有 triggerRef，无法核对归属", jobKey: job.jobKey });
+      issues.push({
+        severity: "warning",
+        message: "外部触发的任务没有 triggerRef，无法核对归属",
+        jobKey: job.jobKey,
+      });
     }
     if (job.every && durationMs(job.every) === null) {
-      issues.push({ severity: "warning", message: `every "${job.every}" 无法解析，漏跑检测将不可用`, jobKey: job.jobKey });
+      issues.push({
+        severity: "warning",
+        message: `every "${job.every}" 无法解析，漏跑检测将不可用`,
+        jobKey: job.jobKey,
+      });
     }
     if (!job.intervalMs && !(job.every && durationMs(job.every))) {
-      issues.push({ severity: "warning", message: "没有 every 或 intervalMs，漏跑检测将标记为无法核实", jobKey: job.jobKey });
+      issues.push({
+        severity: "warning",
+        message: "没有 every 或 intervalMs，漏跑检测将标记为无法核实",
+        jobKey: job.jobKey,
+      });
     }
   }
   return issues;
@@ -109,7 +167,12 @@ export function jobIntervalMs(job: JobDefinition): number | null {
  * counts as missed only after the interval plus its grace has passed; a job
  * with no interval is reported as unverifiable instead of assumed healthy.
  */
-export function detectJobFindings(jobs: JobDefinition[], lastSuccess: Record<string, string>, nowIso: string, options: { defaultGraceRatio?: number } = {}): JobFinding[] {
+export function detectJobFindings(
+  jobs: JobDefinition[],
+  lastSuccess: Record<string, string>,
+  nowIso: string,
+  options: { defaultGraceRatio?: number } = {},
+): JobFinding[] {
   const now = Date.parse(nowIso);
   if (Number.isNaN(now)) throw new Error(`Not a timestamp: ${nowIso}`);
   const ratio = options.defaultGraceRatio ?? 0.5;
@@ -119,11 +182,31 @@ export function detectJobFindings(jobs: JobDefinition[], lastSuccess: Record<str
     const interval = jobIntervalMs(job);
     const last = lastSuccess[job.jobKey] ?? null;
     if (!interval) {
-      findings.push({ kind: "unverifiable", jobKey: job.jobKey, projectKey: job.projectKey, environment: job.environment, owner: job.owner, expectedAt: null, lastSuccess: last, overdueMs: null, detail: "清单没有给出可核实的运行间隔" });
+      findings.push({
+        kind: "unverifiable",
+        jobKey: job.jobKey,
+        projectKey: job.projectKey,
+        environment: job.environment,
+        owner: job.owner,
+        expectedAt: null,
+        lastSuccess: last,
+        overdueMs: null,
+        detail: "清单没有给出可核实的运行间隔",
+      });
       continue;
     }
     if (!last) {
-      findings.push({ kind: "never-run", jobKey: job.jobKey, projectKey: job.projectKey, environment: job.environment, owner: job.owner, expectedAt: null, lastSuccess: null, overdueMs: null, detail: `尚未记录到成功运行（期望间隔 ${Math.round(interval / 60_000)} 分钟）` });
+      findings.push({
+        kind: "never-run",
+        jobKey: job.jobKey,
+        projectKey: job.projectKey,
+        environment: job.environment,
+        owner: job.owner,
+        expectedAt: null,
+        lastSuccess: null,
+        overdueMs: null,
+        detail: `尚未记录到成功运行（期望间隔 ${Math.round(interval / 60_000)} 分钟）`,
+      });
       continue;
     }
     const lastAt = Date.parse(last);
@@ -158,7 +241,10 @@ export function alertForJobFinding(finding: JobFinding): AlertInput | null {
     source: "watchdog",
     projectKey: finding.projectKey,
     environment: finding.environment,
-    symptom: finding.kind === "missed" ? `定时任务漏跑：${finding.jobKey}` : `定时任务从未成功：${finding.jobKey}`,
+    symptom:
+      finding.kind === "missed"
+        ? `定时任务漏跑：${finding.jobKey}`
+        : `定时任务从未成功：${finding.jobKey}`,
     service: finding.jobKey,
     severity: "warning",
     at: undefined,
@@ -177,7 +263,16 @@ export function alertForJobFinding(finding: JobFinding): AlertInput | null {
  * that the service is down; both are alerts, with different symptoms so they
  * do not merge into one incident.
  */
-export function alertForProbe(input: { projectKey: string; environment: string; service: string | null; region?: string | null; productionRevision?: string | null }, sample: ProbeSample): AlertInput | null {
+export function alertForProbe(
+  input: {
+    projectKey: string;
+    environment: string;
+    service: string | null;
+    region?: string | null;
+    productionRevision?: string | null;
+  },
+  sample: ProbeSample,
+): AlertInput | null {
   if (sample.state === "ok" || sample.state === "maintenance") return null;
   const service = input.service ?? "-";
   if (sample.state === "no-data") {
@@ -204,6 +299,11 @@ export function alertForProbe(input: { projectKey: string; environment: string; 
     region: input.region ?? undefined,
     productionRevision: input.productionRevision ?? undefined,
     at: sample.sampledAt,
-    payload: { probeState: sample.state, latencyP95Ms: sample.latencyP95Ms, errorRate: sample.errorRate, detail: sample.detail },
+    payload: {
+      probeState: sample.state,
+      latencyP95Ms: sample.latencyP95Ms,
+      errorRate: sample.errorRate,
+      detail: sample.detail,
+    },
   };
 }

@@ -77,7 +77,11 @@ describe("watchTasksForStore", () => {
       delivery(4, { taskId: taskIdOne, ackedAt: AT }),
     ]);
     const s = store();
-    const result = await watchTasksForStore(s, { taskIds: [taskIdOne], kinds: ["escalation"], timeoutMs: 5_000 });
+    const result = await watchTasksForStore(s, {
+      taskIds: [taskIdOne],
+      kinds: ["escalation"],
+      timeoutMs: 5_000,
+    });
     expect(result.map((item) => item.deliveryId)).toEqual(["dlv-seed-3"]);
   });
 
@@ -91,28 +95,50 @@ describe("watchTasksForStore", () => {
 
   it("wakes on a store change and collects the new delivery", async () => {
     const s = store();
-    const task = await s.create({ objective: "Ship it", targetBotId: "worker", requester: { kind: "user" } });
+    const task = await s.create({
+      objective: "Ship it",
+      targetBotId: "worker",
+      requester: { kind: "user" },
+    });
     const { attempt } = await s.dispatch({ taskId: task.taskId, agentId: "agent-worker" });
 
     const watching = watchTasksForStore(s, { taskIds: [task.taskId], timeoutMs: 5_000 });
     // The subscription exists before the report writes and notifies.
     await new Promise((resolve) => setImmediate(resolve));
-    await s.report({ taskId: task.taskId, dispatchId: attempt.dispatchId, outcome: "succeeded", summary: "Done" });
+    await s.report({
+      taskId: task.taskId,
+      dispatchId: attempt.dispatchId,
+      outcome: "succeeded",
+      summary: "Done",
+    });
 
     const result = await watching;
     expect(result).toHaveLength(1);
-    expect(result[0]).toMatchObject({ kind: "worker_done", taskId: task.taskId, dispatchId: attempt.dispatchId });
+    expect(result[0]).toMatchObject({
+      kind: "worker_done",
+      taskId: task.taskId,
+      dispatchId: attempt.dispatchId,
+    });
   });
 
   it("keeps watchers independent and never acknowledges on return", async () => {
     const s = store();
-    const task = await s.create({ objective: "Ship it", targetBotId: "worker", requester: { kind: "user" } });
+    const task = await s.create({
+      objective: "Ship it",
+      targetBotId: "worker",
+      requester: { kind: "user" },
+    });
     const { attempt } = await s.dispatch({ taskId: task.taskId, agentId: "agent-worker" });
 
     const first = watchTasksForStore(s, { kinds: ["worker_done"], timeoutMs: 5_000 });
     const second = watchTasksForStore(s, { kinds: ["escalation"], timeoutMs: 30 });
     await new Promise((resolve) => setImmediate(resolve));
-    await s.report({ taskId: task.taskId, dispatchId: attempt.dispatchId, outcome: "succeeded", summary: "Done" });
+    await s.report({
+      taskId: task.taskId,
+      dispatchId: attempt.dispatchId,
+      outcome: "succeeded",
+      summary: "Done",
+    });
 
     const [done, escalation] = await Promise.all([first, second]);
     expect(done).toHaveLength(1);
@@ -125,9 +151,18 @@ describe("watchTasksForStore", () => {
 describe("task acceptance", () => {
   it("refuses to accept a completed task without evidence, then accepts one with evidence", async () => {
     const s = store();
-    const task = await s.create({ objective: "Ship it", targetBotId: "worker", requester: { kind: "user" } });
+    const task = await s.create({
+      objective: "Ship it",
+      targetBotId: "worker",
+      requester: { kind: "user" },
+    });
     const { attempt } = await s.dispatch({ taskId: task.taskId, agentId: "agent-worker" });
-    await s.report({ taskId: task.taskId, dispatchId: attempt.dispatchId, outcome: "succeeded", summary: "Done" });
+    await s.report({
+      taskId: task.taskId,
+      dispatchId: attempt.dispatchId,
+      outcome: "succeeded",
+      summary: "Done",
+    });
 
     await expect(s.accept(task.taskId, { by: "user" })).rejects.toThrow(/evidence/i);
 
@@ -167,11 +202,25 @@ describe("disabled task orchestration", () => {
     const { server, handlers } = fakeServer();
     registerTaskRpc(server, {} as never, {} as never, () => {});
 
-    await expect(handlers.get("bots.tasks.list")!({}, {})).resolves.toEqual({ tasks: [], gates: [] });
-    await expect(handlers.get("bots.tasks.get")!({ taskId: taskIdOne }, {})).rejects.toThrow(TASKS_DISABLED);
-    await expect(handlers.get("bots.tasks.block")!({ taskId: taskIdOne, reason: "waiting on a dependency" }, {})).rejects.toThrow(TASKS_DISABLED);
-    await expect(handlers.get("bots.tasks.unblock")!({ taskId: taskIdOne }, {})).rejects.toThrow(TASKS_DISABLED);
-    await expect(handlers.get("bots.tasks.accept")!({ taskId: taskIdOne }, {})).rejects.toThrow(TASKS_DISABLED);
+    await expect(handlers.get("bots.tasks.list")!({}, {})).resolves.toEqual({
+      tasks: [],
+      gates: [],
+    });
+    await expect(handlers.get("bots.tasks.get")!({ taskId: taskIdOne }, {})).rejects.toThrow(
+      TASKS_DISABLED,
+    );
+    await expect(
+      handlers.get("bots.tasks.block")!(
+        { taskId: taskIdOne, reason: "waiting on a dependency" },
+        {},
+      ),
+    ).rejects.toThrow(TASKS_DISABLED);
+    await expect(handlers.get("bots.tasks.unblock")!({ taskId: taskIdOne }, {})).rejects.toThrow(
+      TASKS_DISABLED,
+    );
+    await expect(handlers.get("bots.tasks.accept")!({ taskId: taskIdOne }, {})).rejects.toThrow(
+      TASKS_DISABLED,
+    );
     await expect(handlers.get("bots.inbox.list")!({}, {})).rejects.toThrow(TASKS_DISABLED);
   });
 });
@@ -179,20 +228,33 @@ describe("disabled task orchestration", () => {
 describe("task RPC schemas", () => {
   it("accepts the list contract and rejects a malformed status", () => {
     expect(tasksListRpc.input.parse({})).toEqual({});
-    expect(tasksListRpc.input.safeParse({ statuses: ["ready"], botId: "worker" }).success).toBe(true);
+    expect(tasksListRpc.input.safeParse({ statuses: ["ready"], botId: "worker" }).success).toBe(
+      true,
+    );
     expect(tasksListRpc.input.safeParse({ statuses: ["nope"] }).success).toBe(false);
   });
 
   it("rejects malformed task and dispatch ids", () => {
     expect(taskGetRpc.input.safeParse({ taskId: "t-short" }).success).toBe(false);
     expect(taskGetRpc.input.safeParse({ taskId: taskIdOne }).success).toBe(true);
-    expect(taskReportRpc.input.safeParse({ taskId: taskIdOne, dispatchId: "d-short", outcome: "succeeded", summary: "ok" }).success).toBe(false);
+    expect(
+      taskReportRpc.input.safeParse({
+        taskId: taskIdOne,
+        dispatchId: "d-short",
+        outcome: "succeeded",
+        summary: "ok",
+      }).success,
+    ).toBe(false);
   });
 
   it("bounds a block reason and validates the block ids", () => {
-    expect(taskBlockRpc.input.safeParse({ taskId: taskIdOne, reason: "Waiting on the API key" }).success).toBe(true);
+    expect(
+      taskBlockRpc.input.safeParse({ taskId: taskIdOne, reason: "Waiting on the API key" }).success,
+    ).toBe(true);
     expect(taskBlockRpc.input.safeParse({ taskId: taskIdOne, reason: "" }).success).toBe(false);
-    expect(taskBlockRpc.input.safeParse({ taskId: taskIdOne, reason: "x".repeat(2001) }).success).toBe(false);
+    expect(
+      taskBlockRpc.input.safeParse({ taskId: taskIdOne, reason: "x".repeat(2001) }).success,
+    ).toBe(false);
     expect(taskBlockRpc.input.safeParse({ taskId: "t-short", reason: "why" }).success).toBe(false);
     expect(taskUnblockRpc.input.safeParse({ taskId: taskIdOne }).success).toBe(true);
     expect(taskUnblockRpc.input.safeParse({ taskId: "t-short" }).success).toBe(false);
@@ -200,20 +262,43 @@ describe("task RPC schemas", () => {
 
   it("validates an acceptance's evidence, note and actor", () => {
     expect(taskAcceptRpc.input.safeParse({ taskId: taskIdOne }).success).toBe(true);
-    expect(taskAcceptRpc.input.safeParse({ taskId: taskIdOne, evidence: [{ kind: "test", text: "vitest passed" }], note: "checked", by: "user" }).success).toBe(true);
+    expect(
+      taskAcceptRpc.input.safeParse({
+        taskId: taskIdOne,
+        evidence: [{ kind: "test", text: "vitest passed" }],
+        note: "checked",
+        by: "user",
+      }).success,
+    ).toBe(true);
     expect(taskAcceptRpc.input.safeParse({ taskId: "t-short" }).success).toBe(false);
-    expect(taskAcceptRpc.input.safeParse({ taskId: taskIdOne, evidence: [{ kind: "guess", text: "x" }] }).success).toBe(false);
-    expect(taskAcceptRpc.input.safeParse({ taskId: taskIdOne, note: "x".repeat(2000) }).success).toBe(true);
-    expect(taskAcceptRpc.input.safeParse({ taskId: taskIdOne, note: "x".repeat(2001) }).success).toBe(false);
+    expect(
+      taskAcceptRpc.input.safeParse({ taskId: taskIdOne, evidence: [{ kind: "guess", text: "x" }] })
+        .success,
+    ).toBe(false);
+    expect(
+      taskAcceptRpc.input.safeParse({ taskId: taskIdOne, note: "x".repeat(2000) }).success,
+    ).toBe(true);
+    expect(
+      taskAcceptRpc.input.safeParse({ taskId: taskIdOne, note: "x".repeat(2001) }).success,
+    ).toBe(false);
     expect(taskAcceptRpc.input.safeParse({ taskId: taskIdOne, by: "bot" }).success).toBe(false);
-    expect(taskAcceptRpc.input.safeParse({ taskId: taskIdOne, evidence: Array.from({ length: 51 }, () => ({ kind: "note", text: "x" })) }).success).toBe(false);
+    expect(
+      taskAcceptRpc.input.safeParse({
+        taskId: taskIdOne,
+        evidence: Array.from({ length: 51 }, () => ({ kind: "note", text: "x" })),
+      }).success,
+    ).toBe(false);
   });
 
   it("rejects an unknown report outcome and a missing summary", () => {
     const base = { taskId: taskIdOne, dispatchId: "d-aaaaaaaaaaaa" };
-    expect(taskReportRpc.input.safeParse({ ...base, outcome: "maybe", summary: "ok" }).success).toBe(false);
+    expect(
+      taskReportRpc.input.safeParse({ ...base, outcome: "maybe", summary: "ok" }).success,
+    ).toBe(false);
     expect(taskReportRpc.input.safeParse({ ...base, outcome: "succeeded" }).success).toBe(false);
-    expect(taskReportRpc.input.safeParse({ ...base, outcome: "failed", summary: "no" }).success).toBe(true);
+    expect(
+      taskReportRpc.input.safeParse({ ...base, outcome: "failed", summary: "no" }).success,
+    ).toBe(true);
   });
 
   it("bounds the watch timeout and defaults it to fifteen minutes", () => {
@@ -226,7 +311,11 @@ describe("task RPC schemas", () => {
 
   it("bounds an inbox ack batch", () => {
     expect(inboxAckRpc.input.safeParse({ deliveryIds: [] }).success).toBe(false);
-    expect(inboxAckRpc.input.safeParse({ deliveryIds: Array.from({ length: 201 }, (_, index) => `dlv-${index}`) }).success).toBe(false);
+    expect(
+      inboxAckRpc.input.safeParse({
+        deliveryIds: Array.from({ length: 201 }, (_, index) => `dlv-${index}`),
+      }).success,
+    ).toBe(false);
     expect(inboxAckRpc.input.safeParse({ deliveryIds: ["dlv-1"] }).success).toBe(true);
   });
 });

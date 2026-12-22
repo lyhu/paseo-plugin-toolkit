@@ -2,12 +2,19 @@ import { describe, expect, it, vi } from "vitest";
 
 // 菜单模块会间接引入 BotDialogs/原生 UI；这里只关心 entry 构造，替身足够。
 vi.mock("react-native", () => ({
-  Platform: { OS: "web", select: (options: Record<string, unknown>) => options.web ?? options.default },
+  Platform: {
+    OS: "web",
+    select: (options: Record<string, unknown>) => options.web ?? options.default,
+  },
   Alert: { alert: vi.fn() },
   AppState: { addEventListener: () => ({ remove: () => undefined }), currentState: "active" },
   NativeModules: {},
   TurboModuleRegistry: { get: () => null, getEnforcing: () => null },
-  StyleSheet: { create: (styles: unknown) => styles, flatten: (style: unknown) => style, hairlineWidth: 1 },
+  StyleSheet: {
+    create: (styles: unknown) => styles,
+    flatten: (style: unknown) => style,
+    hairlineWidth: 1,
+  },
   Image: "Image",
   View: "View",
   Text: "Text",
@@ -37,7 +44,12 @@ vi.mock("@getpaseo/plugin/client", () => ({
   useTranslation: () => ({ locale: "en", t: (key: string) => key }),
 }));
 
-import { DEFAULT_BOT_LIST_UI, type Bot, type BotGroup, type BotListUi } from "../../shared/bots/bot";
+import {
+  DEFAULT_BOT_LIST_UI,
+  type Bot,
+  type BotGroup,
+  type BotListUi,
+} from "../../shared/bots/bot";
 import type { PaseoAgent } from "../../client/bots/paseo";
 import type { MenuEntry, MenuSpec } from "../../client/bots/ui/Menu";
 import { createSurfaceMenus, type SurfaceMenuDeps } from "../../client/bots/surface/menus";
@@ -45,12 +57,17 @@ import { makeBot } from "./helpers";
 
 type ItemEntry = Exclude<MenuEntry, { kind: "separator" }>;
 
-const labels = (entries: MenuEntry[]) => entries.map((entry) => (entry.kind === "separator" ? "---" : entry.label));
-const item = (entries: MenuEntry[], label: string) => entries.find((entry): entry is ItemEntry => entry.kind !== "separator" && entry.label === label);
+const labels = (entries: MenuEntry[]) =>
+  entries.map((entry) => (entry.kind === "separator" ? "---" : entry.label));
+const item = (entries: MenuEntry[], label: string) =>
+  entries.find((entry): entry is ItemEntry => entry.kind !== "separator" && entry.label === label);
 
 /** tanstack 的 getQueryData 是泛型方法，测试里按用到的返回类型收窄即可。 */
 const queryClient = (chats: PaseoAgent[] = []) =>
-  ({ getQueryData: () => chats, invalidateQueries: async () => undefined }) as unknown as SurfaceMenuDeps["queryClient"];
+  ({
+    getQueryData: () => chats,
+    invalidateQueries: async () => undefined,
+  }) as unknown as SurfaceMenuDeps["queryClient"];
 
 function setup(overrides: Partial<SurfaceMenuDeps> = {}) {
   const opened: MenuSpec[] = [];
@@ -149,7 +166,12 @@ describe("Bots surface menus", () => {
   });
 
   it("keeps the team menu structure and dispatches its actions", () => {
-    const group = { id: "team-1", name: "Research", memberIds: [], leadId: null } as unknown as BotGroup;
+    const group = {
+      id: "team-1",
+      name: "Research",
+      memberIds: [],
+      leadId: null,
+    } as unknown as BotGroup;
     const { menus, opened, dispatch, deps } = setup();
 
     menus.openTeamMenu(group, { x: 1, y: 2, width: 0, height: 0 });
@@ -168,12 +190,18 @@ describe("Bots surface menus", () => {
   it("hides chat move entries for pinned chats or activity order", () => {
     const chat = { id: "chat-1", cwd: "/work" } as unknown as PaseoAgent;
     const pinned = setup({ listUi: ui({ chatSort: "manual" }) });
-    pinned.menus.openChatMenu(makeBot(), chat, { x: 0, y: 0, width: 0, height: 0 }, "kebab", { siblings: ["chat-1", "chat-2"], pinned: true });
+    pinned.menus.openChatMenu(makeBot(), chat, { x: 0, y: 0, width: 0, height: 0 }, "kebab", {
+      siblings: ["chat-1", "chat-2"],
+      pinned: true,
+    });
     expect(item(pinned.opened[0]!.entries, "Move up")).toBeUndefined();
     expect(item(pinned.opened[0]!.entries, "Move down")).toBeUndefined();
 
     const activity = setup({ listUi: ui({ chatSort: "activity" }) });
-    activity.menus.openChatMenu(makeBot(), chat, { x: 0, y: 0, width: 0, height: 0 }, "kebab", { siblings: ["chat-1", "chat-2"], pinned: false });
+    activity.menus.openChatMenu(makeBot(), chat, { x: 0, y: 0, width: 0, height: 0 }, "kebab", {
+      siblings: ["chat-1", "chat-2"],
+      pinned: false,
+    });
     expect(item(activity.opened[0]!.entries, "Move up")).toBeUndefined();
   });
 
@@ -181,7 +209,10 @@ describe("Bots surface menus", () => {
     const chat = { id: "chat-1", cwd: null } as unknown as PaseoAgent;
     const { menus, opened, toast } = setup({ listUi: ui({ chatSort: "manual" }) });
 
-    menus.openChatMenu(makeBot(), chat, { x: 0, y: 0, width: 0, height: 0 }, "kebab", { siblings: ["chat-1", "chat-2"], pinned: false });
+    menus.openChatMenu(makeBot(), chat, { x: 0, y: 0, width: 0, height: 0 }, "kebab", {
+      siblings: ["chat-1", "chat-2"],
+      pinned: false,
+    });
     const entries = opened[0]!.entries;
     expect(item(entries, "Move up")?.disabled).toBe(true);
     expect(item(entries, "Move down")?.disabled).toBe(false);
@@ -192,7 +223,10 @@ describe("Bots surface menus", () => {
   });
 
   it("reflects display preferences and only offers routines with openScreen", () => {
-    const { menus, opened, updateUi } = setup({ archivedCount: 3, listUi: ui({ showArchived: false, chatSort: "manual" }) });
+    const { menus, opened, updateUi } = setup({
+      archivedCount: 3,
+      listUi: ui({ showArchived: false, chatSort: "manual" }),
+    });
 
     menus.openDisplayMenu({ x: 0, y: 0, width: 0, height: 0 });
     const spec = opened[0]!;
@@ -212,7 +246,12 @@ describe("Bots surface menus", () => {
 
     const withScreen = setup({ openScreen: vi.fn(), listUi: ui({ showArchived: true }) });
     withScreen.menus.openDisplayMenu({ x: 0, y: 0, width: 0, height: 0 });
-    expect(labels(withScreen.opened[0]!.entries)).toEqual(["Archived bots", "Chat order", "---", "Manage routines"]);
+    expect(labels(withScreen.opened[0]!.entries)).toEqual([
+      "Archived bots",
+      "Chat order",
+      "---",
+      "Manage routines",
+    ]);
     expect(item(withScreen.opened[0]!.entries, "Archived bots")?.trailing).toBe("Shown");
     item(withScreen.opened[0]!.entries, "Manage routines")!.onSelect();
     expect(withScreen.opened).toHaveLength(1);

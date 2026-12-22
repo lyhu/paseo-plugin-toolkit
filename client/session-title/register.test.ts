@@ -3,12 +3,20 @@ import type {
   PluginClientContext,
   PluginClientSlashCommandContribution,
 } from "@getpaseo/plugin/client";
+const localeState = vi.hoisted(() => ({ listener: null as null | (() => void) }));
 vi.mock("./panel", () => ({ SessionTitlePanel: () => null }));
 vi.mock("./pills", () => ({
   registerTitlePills: () => ({ refresh: vi.fn(), dispose: vi.fn() }),
 }));
-vi.mock("../i18n", () => ({ tr: (text: string) => text }));
-vi.mock("../chat-view/locale", () => ({ subscribeLocale: () => () => {} }));
+vi.mock("../i18n", () => ({
+  tr: (text: string) => text,
+  subscribeLocale: (listener: () => void) => {
+    localeState.listener = listener;
+    return () => {
+      localeState.listener = null;
+    };
+  },
+}));
 import { registerSessionTitle } from "./register";
 import { startTitle } from "../../shared/session-title/contracts";
 
@@ -49,4 +57,37 @@ it("runs naming silently and registers one workspace session list", async () => 
   ).rejects.toThrow("无需参数");
   await dispose();
   expect(remove).toHaveBeenCalledTimes(3);
+});
+
+it("serializes async unregister before re-registering on locale changes", async () => {
+  const order: string[] = [];
+  let releaseRemove!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releaseRemove = resolve;
+  });
+  let gen = 0;
+  const makeRemove = (current: number) => async () => {
+    order.push(`remove-start-${current}`);
+    if (current === 1) await gate;
+    order.push(`remove-end-${current}`);
+  };
+  const register = () => {
+    const current = ++gen;
+    order.push(`register-${current}`);
+    return makeRemove(current);
+  };
+  const dispose = registerSessionTitle({
+    rpc: vi.fn().mockResolvedValue({ resumed: 0 }),
+    addWorkspacePanel: () => register(),
+    addCommandCenterItem: () => async () => {},
+    addSlashCommand: () => async () => {},
+  } as unknown as PluginClientContext);
+
+  localeState.listener?.();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(order).toEqual(["register-1", "remove-start-1"]);
+  releaseRemove();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(order).toEqual(["register-1", "remove-start-1", "remove-end-1", "register-2"]);
+  await dispose();
 });

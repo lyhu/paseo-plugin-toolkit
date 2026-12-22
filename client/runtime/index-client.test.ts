@@ -1,0 +1,263 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { chatViewSettings } from "../../shared/settings/plugin";
+
+const mocks = vi.hoisted(() => {
+  const events: string[] = [];
+  let settingsCallback: ((values: unknown) => void) | undefined;
+  let localeCallback: (() => void) | undefined;
+  const unsubscribeLocale = vi.fn(() => {
+    events.push("unsubscribe-locale");
+    localeCallback = undefined;
+  });
+  const removeTooltips = vi.fn(() => {
+    events.push("remove-tooltips");
+  });
+  const installTooltips = vi.fn(() => {
+    events.push("install-tooltips");
+    return removeTooltips;
+  });
+  const featuresCleanup = vi.fn(() => {
+    events.push("features-cleanup");
+  });
+  const unobserveAgents = vi.fn(() => {
+    events.push("unobserve-agents");
+  });
+  const botsDisposeImpl = { current: () => Promise.resolve() };
+  const registerBots = vi.fn(() => {
+    events.push("bots-register");
+    return () => {
+      events.push("bots-dispose-start");
+      return botsDisposeImpl.current().then(() => {
+        events.push("bots-dispose-end");
+      });
+    };
+  });
+  const settingsRemoveImpl = { current: (): void | Promise<void> => undefined };
+  let settingsSeq = 0;
+  const addSettingsScreen = vi.fn(() => {
+    const id = ++settingsSeq;
+    events.push(`settings-add-${id}`);
+    return () => {
+      events.push(`settings-remove-start-${id}`);
+      const res = settingsRemoveImpl.current();
+      if (res && typeof res.then === "function") {
+        return res.then(() => {
+          events.push(`settings-remove-end-${id}`);
+        });
+      }
+      events.push(`settings-remove-end-${id}`);
+    };
+  });
+  return {
+    events,
+    getSettingsCallback: () => settingsCallback,
+    setSettingsCallback: (cb: ((values: unknown) => void) | undefined) => {
+      settingsCallback = cb;
+    },
+    getLocaleCallback: () => localeCallback,
+    setLocaleCallback: (cb: (() => void) | undefined) => {
+      localeCallback = cb;
+    },
+    unsubscribeLocale,
+    removeTooltips,
+    installTooltips,
+    featuresCleanup,
+    unobserveAgents,
+    botsDisposeImpl,
+    registerBots,
+    settingsRemoveImpl,
+    addSettingsScreen,
+    reset() {
+      events.length = 0;
+      settingsCallback = undefined;
+      localeCallback = undefined;
+      settingsSeq = 0;
+      botsDisposeImpl.current = () => Promise.resolve();
+      settingsRemoveImpl.current = () => undefined;
+      vi.clearAllMocks();
+    },
+  };
+});
+
+vi.mock("react-native", () => ({ Platform: { OS: "web" }, View: () => null }));
+vi.mock("../compact/register", () => ({
+  createCompactActivity: () => ({ apply: vi.fn(), dispose: vi.fn() }),
+}));
+vi.mock("../chat-view/sticky", () => ({
+  createStickyDomain: () => ({
+    settingKey: "stickyEnabled",
+    setEnabled: vi.fn(),
+    dispose: vi.fn(),
+  }),
+}));
+vi.mock("../chat-view/enhance", () => ({
+  createEnhanceDomain: () => ({
+    settingKey: "enhanceEnabled",
+    setEnabled: vi.fn(),
+    dispose: vi.fn(),
+  }),
+}));
+vi.mock("../chat-view/readonly", () => ({
+  createReadonlyDomain: () => ({
+    settingKey: "readonlyMessagesEnabled",
+    setEnabled: vi.fn(),
+    dispose: vi.fn(),
+  }),
+}));
+vi.mock("../ui/tooltip", () => ({ installTooltips: mocks.installTooltips }));
+vi.mock("../agent-directory", () => ({
+  observeAgents: vi.fn(() => mocks.unobserveAgents),
+}));
+vi.mock("../project-tree/register", () => ({
+  registerProjectTree: vi.fn(() => () => {
+    mocks.events.push("project-tree-dispose");
+  }),
+}));
+vi.mock("../quick-questions/register", () => ({
+  registerQuickQuestions: vi.fn(() => ({
+    setEnabled: vi.fn(),
+    dispose: () => {
+      mocks.events.push("quick-questions-dispose");
+    },
+  })),
+}));
+vi.mock("../session-title/register", () => ({
+  registerSessionTitle: vi.fn(() => () => {
+    mocks.events.push("session-title-dispose");
+  }),
+}));
+vi.mock("../bots/register", () => ({
+  default: mocks.registerBots,
+}));
+vi.mock("../settings", () => ({
+  ToolkitSettingsScreen: () => null,
+}));
+vi.mock("../i18n", () => ({
+  tr: (text: string) => text,
+  subscribeLocale: vi.fn((cb: () => void) => {
+    mocks.setLocaleCallback(cb);
+    return mocks.unsubscribeLocale;
+  }),
+}));
+vi.mock("./feature-controller", async () => {
+  const actual =
+    await vi.importActual<typeof import("./feature-controller")>("./feature-controller");
+  return {
+    ...actual,
+    createFeatureController: vi.fn(
+      (_client: unknown, onSettingsChange: (values: unknown) => void) => {
+        mocks.setSettingsCallback(onSettingsChange);
+        return {
+          apply: onSettingsChange,
+          registerAgent: vi.fn(),
+          unregisterAgent: vi.fn(),
+          cleanup: mocks.featuresCleanup,
+        };
+      },
+    ),
+  };
+});
+
+import contribute from "../../index.client";
+
+afterEach(() => {
+  mocks.reset();
+});
+
+it("全局安装 Tooltip，即使 botsEnabled 为 false 也保持生效直至总 dispose", async () => {
+  const dispose = contribute({
+    paseo: {},
+    addSettingsScreen: mocks.addSettingsScreen,
+  } as never);
+  const defaults = chatViewSettings.schema.parse({});
+  mocks.getSettingsCallback()?.({ ...defaults, botsEnabled: false });
+
+  expect(mocks.installTooltips).toHaveBeenCalledOnce();
+  expect(mocks.registerBots).not.toHaveBeenCalled();
+  expect(mocks.removeTooltips).not.toHaveBeenCalled();
+
+  await dispose();
+  expect(mocks.removeTooltips).toHaveBeenCalledOnce();
+});
+
+it("串行化异步 botsEnabled 切换与语言变更重建设置页，并在 dispose 时最先阻断重入", async () => {
+  let releaseBotsDispose!: () => void;
+  mocks.botsDisposeImpl.current = () =>
+    new Promise<void>((resolve) => {
+      releaseBotsDispose = resolve;
+    });
+
+  const dispose = contribute({
+    paseo: {},
+    addSettingsScreen: mocks.addSettingsScreen,
+  } as never);
+  const defaults = chatViewSettings.schema.parse({});
+
+  // 启动 Bots
+  mocks.getSettingsCallback()?.({ ...defaults, botsEnabled: true });
+  expect(mocks.registerBots).toHaveBeenCalledTimes(1);
+
+  // 关闭 Bots（挂起中），紧接着重新开启 Bots 与切换语言重建设置页
+  mocks.getSettingsCallback()?.({ ...defaults, botsEnabled: false });
+  mocks.getSettingsCallback()?.({ ...defaults, botsEnabled: true });
+  const localeTrigger = mocks.getLocaleCallback();
+  localeTrigger?.();
+
+  // 在第一次 disposeBots 尚未完成前，绝不能启动第二次 registerBots 或重建设置页
+  expect(mocks.events).toEqual([
+    "install-tooltips",
+    "settings-add-1",
+    "bots-register",
+    "bots-dispose-start",
+  ]);
+
+  releaseBotsDispose();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  // 严格按照 FIFO 顺序完成：dispose-end -> bots-register -> settings-remove-1 -> settings-add-2
+  expect(mocks.events).toEqual([
+    "install-tooltips",
+    "settings-add-1",
+    "bots-register",
+    "bots-dispose-start",
+    "bots-dispose-end",
+    "bots-register",
+    "settings-remove-start-1",
+    "settings-remove-end-1",
+    "settings-add-2",
+  ]);
+
+  // 再次挂起 disposeBots，然后触发总 dispose，验证最先同步 unsubscribeLocale 且等待清理完成
+  let releaseFinalBots!: () => void;
+  mocks.botsDisposeImpl.current = () =>
+    new Promise<void>((resolve) => {
+      releaseFinalBots = resolve;
+    });
+  mocks.getSettingsCallback()?.({ ...defaults, botsEnabled: false });
+  mocks.events.length = 0;
+
+  const disposePromise = dispose();
+  // 总 dispose 同步调用了 unsubscribeLocale / unobserveAgents / features.cleanup
+  expect(mocks.events).toEqual(["unsubscribe-locale", "unobserve-agents", "features-cleanup"]);
+  // 此时尝试重入触发语言变更或重新打开 Bots，必须被忽略
+  localeTrigger?.();
+  mocks.getSettingsCallback()?.({ ...defaults, botsEnabled: true });
+
+  releaseFinalBots();
+  await disposePromise;
+
+  expect(mocks.events).toEqual([
+    "unsubscribe-locale",
+    "unobserve-agents",
+    "features-cleanup",
+    "bots-dispose-end",
+    "session-title-dispose",
+    "settings-remove-start-2",
+    "settings-remove-end-2",
+    "project-tree-dispose",
+    "quick-questions-dispose",
+    "remove-tooltips",
+  ]);
+  expect(mocks.registerBots).toHaveBeenCalledTimes(2);
+  expect(mocks.addSettingsScreen).toHaveBeenCalledTimes(2);
+});

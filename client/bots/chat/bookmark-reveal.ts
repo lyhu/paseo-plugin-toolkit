@@ -1,7 +1,8 @@
 import { bookmarkKey, type MessageBookmark } from "../../../shared/bots/bookmarks";
 
 const pending = new Map<string, MessageBookmark>();
-const scope = (hostId: string, botId: string, chatId: string) => bookmarkKey({ hostId, botId, chatId, rowKey: "" });
+const scope = (hostId: string, botId: string, chatId: string) =>
+  bookmarkKey({ hostId, botId, chatId, rowKey: "" });
 
 /** Carries one jump through the normal chat navigation/remount without changing routes. */
 export function requestBookmarkReveal(bookmark: MessageBookmark): void {
@@ -9,7 +10,11 @@ export function requestBookmarkReveal(bookmark: MessageBookmark): void {
   if (pending.size > 20) pending.delete(pending.keys().next().value!);
 }
 
-export function takeBookmarkReveal(hostId: string, botId: string, chatId: string | null): MessageBookmark | null {
+export function takeBookmarkReveal(
+  hostId: string,
+  botId: string,
+  chatId: string | null,
+): MessageBookmark | null {
   if (!chatId) return null;
   const key = scope(hostId, botId, chatId);
   const row = pending.get(key) ?? null;
@@ -17,6 +22,10 @@ export function takeBookmarkReveal(hostId: string, botId: string, chatId: string
   return row;
 }
 
-export function pendingBookmarkReveal(hostId: string, botId: string, chatId: string | null): MessageBookmark | null {
-  return chatId ? pending.get(scope(hostId, botId, chatId)) ?? null : null;
+export function pendingBookmarkReveal(
+  hostId: string,
+  botId: string,
+  chatId: string | null,
+): MessageBookmark | null {
+  return chatId ? (pending.get(scope(hostId, botId, chatId)) ?? null) : null;
 }

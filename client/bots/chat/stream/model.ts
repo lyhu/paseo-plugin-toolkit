@@ -14,11 +14,26 @@ import {
   type ToolCallDetail,
   type ToolCallStatus,
 } from "../../../../shared/bots/tools";
-import { ROUTINE_RUN_CARD, RoutineRunCardSchema, type RoutineRunCard } from "../../../../shared/bots/rpc";
+import {
+  ROUTINE_RUN_CARD,
+  RoutineRunCardSchema,
+  type RoutineRunCard,
+} from "../../../../shared/bots/rpc";
 import { isBotPlugin } from "../../../../shared/bots/version";
-import { botToolName } from "../../../../shared/bots/bot-tools";
-import { INTERACTION_CARD, InteractionSchema, interactionIdOf, interactionReplySummary, interactionSearchText, type Interaction } from "../../../../shared/bots/interaction";
-import { HANDOFF_CARD, HandoffCardSchema, handoffSearchText, type HandoffCard } from "../../../../shared/bots/handoff";
+import {
+  INTERACTION_CARD,
+  InteractionSchema,
+  interactionIdOf,
+  interactionReplySummary,
+  interactionSearchText,
+  type Interaction,
+} from "../../../../shared/bots/interaction";
+import {
+  HANDOFF_CARD,
+  HandoffCardSchema,
+  handoffSearchText,
+  type HandoffCard,
+} from "../../../../shared/bots/handoff";
 import { appSignIns } from "../../../../shared/bots/apps";
 import { proposalIdOf } from "../../../../shared/bots/proposals";
 import { extractToolSources } from "../../../../shared/bots/tool-results";
@@ -50,7 +65,13 @@ export type ToolStreamRow = RowBase & {
 };
 
 export type StreamRow =
-  | (RowBase & { kind: "user"; text: string; messageId?: string; clientMessageId?: string; cardReply?: string })
+  | (RowBase & {
+      kind: "user";
+      text: string;
+      messageId?: string;
+      clientMessageId?: string;
+      cardReply?: string;
+    })
   | (RowBase & { kind: "assistant"; text: string; phase: "streaming" | "complete" })
   | (RowBase & { kind: "thought"; text: string; loading: boolean })
   | ToolStreamRow
@@ -58,7 +79,12 @@ export type StreamRow =
   | (RowBase & { kind: "speak"; text: string })
   | (RowBase & { kind: "todo"; items: TaskEntry[]; activity: TaskActivity })
   | (RowBase & { kind: "notification"; level: "info" | "warning" | "error"; message: string })
-  | (RowBase & { kind: "compaction"; status: "loading" | "completed"; trigger?: "auto" | "manual"; preTokens?: number })
+  | (RowBase & {
+      kind: "compaction";
+      status: "loading" | "completed";
+      trigger?: "auto" | "manual";
+      preTokens?: number;
+    })
   | (RowBase & { kind: "routine-run"; card: RoutineRunCard })
   | (RowBase & { kind: "interaction"; card: Interaction })
   | (RowBase & { kind: "handoff"; card: HandoffCard });
@@ -110,7 +136,13 @@ export function buildRows(entries: readonly StreamEntry[], running: boolean): St
   // card reply. A copied JSON message or a stale/missing card stays plain text.
   const interactions = new Map<string, Interaction>();
   for (const { item } of entries) {
-    if (item.type !== "plugin" || !isBotPlugin(item.pluginId) || item.kind !== INTERACTION_CARD.kind || item.version !== INTERACTION_CARD.version) continue;
+    if (
+      item.type !== "plugin" ||
+      !isBotPlugin(item.pluginId) ||
+      item.kind !== INTERACTION_CARD.kind ||
+      item.version !== INTERACTION_CARD.version
+    )
+      continue;
     const card = InteractionSchema.safeParse(item.data);
     if (card.success) interactions.set(`bots-card-${card.data.id}`, card.data);
   }
@@ -140,7 +172,14 @@ export function buildRows(entries: readonly StreamEntry[], running: boolean): St
       return;
     }
     activities.forEach((activity, index) => {
-      const row: Extract<StreamRow, { kind: "todo" }> = { key: `${entry.seqStart}:todo:${index}`, kind: "todo", turnId: entry.turnId, timestamp, items, activity };
+      const row: Extract<StreamRow, { kind: "todo" }> = {
+        key: `${entry.seqStart}:todo:${index}`,
+        kind: "todo",
+        turnId: entry.turnId,
+        timestamp,
+        items,
+        activity,
+      };
       rows.push(row);
       lastTodo = row;
     });
@@ -148,12 +187,18 @@ export function buildRows(entries: readonly StreamEntry[], running: boolean): St
 
   entries.forEach((entry, index) => {
     const item = entry.item;
-    const base = { key: `e${entry.seqStart}`, turnId: entry.turnId, timestamp: toTime(entry.timestamp) };
+    const base = {
+      key: `e${entry.seqStart}`,
+      turnId: entry.turnId,
+      timestamp: toTime(entry.timestamp),
+    };
     const isLast = index === entries.length - 1;
     switch (item.type) {
       case "user_message": {
         const text = String(item.text ?? "");
-        const messageIds = [item.messageId, item.clientMessageId].filter((id): id is string => typeof id === "string");
+        const messageIds = [item.messageId, item.clientMessageId].filter(
+          (id): id is string => typeof id === "string",
+        );
         const card = messageIds[0] ? interactions.get(messageIds[0]) : undefined;
         const cardReply = card ? interactionReplySummary(card, text, messageIds) : null;
         rows.push({
@@ -162,12 +207,19 @@ export function buildRows(entries: readonly StreamEntry[], running: boolean): St
           text,
           ...(cardReply === null ? {} : { cardReply }),
           ...(typeof item.messageId === "string" ? { messageId: item.messageId } : {}),
-          ...(typeof item.clientMessageId === "string" ? { clientMessageId: item.clientMessageId } : {}),
+          ...(typeof item.clientMessageId === "string"
+            ? { clientMessageId: item.clientMessageId }
+            : {}),
         });
         break;
       }
       case "assistant_message":
-        rows.push({ ...base, kind: "assistant", text: String(item.text ?? ""), phase: running && isLast ? "streaming" : "complete" });
+        rows.push({
+          ...base,
+          kind: "assistant",
+          text: String(item.text ?? ""),
+          phase: running && isLast ? "streaming" : "complete",
+        });
         break;
       case "reasoning": {
         const text = String(item.text ?? "");
@@ -181,15 +233,28 @@ export function buildRows(entries: readonly StreamEntry[], running: boolean): St
         // visible until its durable card has been restored.
         const cardId = interactionIdOf({ name, status, detail: item.detail, error: item.error });
         if (cardId && interactions.has(`bots-card-${cardId}`)) break;
-        const detail = (item.detail ?? { type: "unknown", input: null, output: null }) as ToolCallDetail;
+        const detail = (item.detail ?? {
+          type: "unknown",
+          input: null,
+          output: null,
+        }) as ToolCallDetail;
         if (isHiddenToolCall(name, status) || isHiddenTaskTool(name, entry.provider)) break;
-        const tasks = extractTaskEntriesFromToolCall(name, detail.type === "unknown" ? detail.input : null);
+        const tasks = extractTaskEntriesFromToolCall(
+          name,
+          detail.type === "unknown" ? detail.input : null,
+        );
         if (tasks) {
           appendTodo(entry, tasks);
           break;
         }
-        const key = typeof item.callId === "string" && item.callId ? `tool:${item.callId}` : base.key;
-        if (name === "speak" && detail.type === "unknown" && typeof detail.input === "string" && detail.input.trim()) {
+        const key =
+          typeof item.callId === "string" && item.callId ? `tool:${item.callId}` : base.key;
+        if (
+          name === "speak" &&
+          detail.type === "unknown" &&
+          typeof detail.input === "string" &&
+          detail.input.trim()
+        ) {
           rows.push({ ...base, key, kind: "speak", text: detail.input });
           break;
         }
@@ -201,7 +266,9 @@ export function buildRows(entries: readonly StreamEntry[], running: boolean): St
           status,
           error: item.error ?? null,
           detail,
-          ...(item.metadata && typeof item.metadata === "object" ? { metadata: item.metadata as Record<string, unknown> } : {}),
+          ...(item.metadata && typeof item.metadata === "object"
+            ? { metadata: item.metadata as Record<string, unknown> }
+            : {}),
         });
         break;
       }
@@ -211,7 +278,12 @@ export function buildRows(entries: readonly StreamEntry[], running: boolean): St
         break;
       }
       case "error":
-        rows.push({ ...base, kind: "notification", level: "error", message: String(item.message ?? "") });
+        rows.push({
+          ...base,
+          kind: "notification",
+          level: "error",
+          message: String(item.message ?? ""),
+        });
         break;
       case "notification": {
         const level = item.level === "warning" || item.level === "error" ? item.level : "info";
@@ -223,7 +295,9 @@ export function buildRows(entries: readonly StreamEntry[], running: boolean): St
           ...base,
           kind: "compaction",
           status: item.status === "loading" ? "loading" : "completed",
-          ...(item.trigger === "auto" || item.trigger === "manual" ? { trigger: item.trigger } : {}),
+          ...(item.trigger === "auto" || item.trigger === "manual"
+            ? { trigger: item.trigger }
+            : {}),
           ...(typeof item.preTokens === "number" ? { preTokens: item.preTokens } : {}),
         });
         break;
@@ -232,18 +306,36 @@ export function buildRows(entries: readonly StreamEntry[], running: boolean): St
         if (item.kind === HANDOFF_CARD.kind) {
           if (item.version !== HANDOFF_CARD.version) break;
           const card = HandoffCardSchema.safeParse(item.data);
-          if (card.success) rows.push({ ...base, key: `handoff:${card.data.targetAgentId}`, kind: "handoff", card: card.data });
+          if (card.success)
+            rows.push({
+              ...base,
+              key: `handoff:${card.data.targetAgentId}`,
+              kind: "handoff",
+              card: card.data,
+            });
           break;
         }
         if (item.kind === INTERACTION_CARD.kind) {
           if (item.version !== INTERACTION_CARD.version) break;
           const card = InteractionSchema.safeParse(item.data);
-          if (card.success) rows.push({ ...base, key: `interaction:${card.data.id}`, kind: "interaction", card: card.data });
+          if (card.success)
+            rows.push({
+              ...base,
+              key: `interaction:${card.data.id}`,
+              kind: "interaction",
+              card: card.data,
+            });
           break;
         }
         if (item.kind !== ROUTINE_RUN_CARD.kind) break;
         const card = RoutineRunCardSchema.safeParse(item.data);
-        if (card.success) rows.push({ ...base, key: `plugin:${String(item.id ?? entry.seqStart)}`, kind: "routine-run", card: card.data });
+        if (card.success)
+          rows.push({
+            ...base,
+            key: `plugin:${String(item.id ?? entry.seqStart)}`,
+            kind: "routine-run",
+            card: card.data,
+          });
         break;
       }
       default:
@@ -266,13 +358,31 @@ export function groupToolRows(rows: readonly StreamRow[]): StreamRow[] {
   const grouped: StreamRow[] = [];
   let pending: ToolStreamRow[] = [];
   const flush = () => {
-    if (pending.length >= 3) grouped.push({ key: `steps:${pending[0]!.key}`, turnId: pending[0]!.turnId, timestamp: pending[pending.length - 1]!.timestamp, kind: "tool-group", tools: pending });
+    if (pending.length >= 3)
+      grouped.push({
+        key: `steps:${pending[0]!.key}`,
+        turnId: pending[0]!.turnId,
+        timestamp: pending[pending.length - 1]!.timestamp,
+        kind: "tool-group",
+        tools: pending,
+      });
     else grouped.push(...pending);
     pending = [];
   };
   for (const row of rows) {
-    const eligible = row.kind === "tool" && row.status === "completed" && !row.error && row.detail.type !== "plan" && !proposalIdOf(row) && !appSignIns(row).length && !extractToolSources(row.detail, row.name).length;
-    if (!eligible) { flush(); grouped.push(row); continue; }
+    const eligible =
+      row.kind === "tool" &&
+      row.status === "completed" &&
+      !row.error &&
+      row.detail.type !== "plan" &&
+      !proposalIdOf(row) &&
+      !appSignIns(row).length &&
+      !extractToolSources(row.detail, row.name).length;
+    if (!eligible) {
+      flush();
+      grouped.push(row);
+      continue;
+    }
     if (pending.length && pending[0]!.turnId !== row.turnId) flush();
     pending.push(row);
   }
@@ -304,11 +414,13 @@ function category(row: StreamRow | null | undefined): Category | null {
 
 /** turn-membership.ts continuesTurn: canonical turn ids first, else a user message starts a turn. */
 /** Routine result cards arrive between turns and belong to none. */
-const standsAlone = (row: StreamRow) => row.kind === "routine-run" || row.kind === "interaction" || row.kind === "handoff";
+const standsAlone = (row: StreamRow) =>
+  row.kind === "routine-run" || row.kind === "interaction" || row.kind === "handoff";
 
 function continuesTurn(previous: StreamRow | null, next: StreamRow | null): boolean {
   if (!previous || !next || standsAlone(previous) || standsAlone(next)) return false;
-  if (previous.turnId !== undefined && next.turnId !== undefined) return previous.turnId === next.turnId;
+  if (previous.turnId !== undefined && next.turnId !== undefined)
+    return previous.turnId === next.turnId;
   return next.kind !== "user";
 }
 
@@ -341,7 +453,10 @@ interface TurnTiming {
 }
 
 /** timeline/turn-time.ts deriveStreamTurnTiming, keyed by assistant row key. */
-export function deriveTurnTiming(rows: readonly StreamRow[], running: boolean): Map<string, TurnTiming> {
+export function deriveTurnTiming(
+  rows: readonly StreamRow[],
+  running: boolean,
+): Map<string, TurnTiming> {
   const timing = new Map<string, TurnTiming>();
   let userAt: number | null = null;
   let lastAt: number | null = null;
@@ -349,7 +464,10 @@ export function deriveTurnTiming(rows: readonly StreamRow[], running: boolean): 
   let previous: StreamRow | null = null;
   const flush = () => {
     if (lastAt === null || assistants.length === 0) return;
-    const value = { completedAt: lastAt, durationMs: userAt !== null ? Math.max(0, lastAt - userAt) : null };
+    const value = {
+      completedAt: lastAt,
+      durationMs: userAt !== null ? Math.max(0, lastAt - userAt) : null,
+    };
     for (const key of assistants) timing.set(key, value);
   };
   for (const row of rows) {
@@ -392,10 +510,19 @@ function responseText(rows: readonly StreamRow[], index: number): string {
   return messages.reverse().join("\n\n");
 }
 
-function footerFor(rows: readonly StreamRow[], assistantIndex: number, timing: Map<string, TurnTiming>): TurnFooterInfo {
+function footerFor(
+  rows: readonly StreamRow[],
+  assistantIndex: number,
+  timing: Map<string, TurnTiming>,
+): TurnFooterInfo {
   const row = rows[assistantIndex]!;
   const time = timing.get(row.key);
-  return { key: row.key, copy: responseText(rows, assistantIndex), completedAt: time?.completedAt ?? null, durationMs: time?.durationMs ?? null };
+  return {
+    key: row.key,
+    copy: responseText(rows, assistantIndex),
+    completedAt: time?.completedAt ?? null,
+    durationMs: time?.durationMs ?? null,
+  };
 }
 
 /** layout.ts layoutStream for a forward (oldest-first) list. */
@@ -412,9 +539,11 @@ export function layoutStream(rows: readonly StreamRow[], running: boolean): Stre
     let footer: TurnFooterInfo | null = null;
     if (row.kind !== "user" && isResponseBoundary(row, below)) {
       const assistant = latestAssistantInResponse(rows, index);
-      if (assistant !== null && rows[assistant]!.key !== auxiliaryFooter?.key) footer = footerFor(rows, assistant, timing);
+      if (assistant !== null && rows[assistant]!.key !== auxiliaryFooter?.key)
+        footer = footerFor(rows, assistant, timing);
     }
-    const compactBottom = row.kind === "assistant" && (footer !== null || (hasAuxiliaryFooter && below === null));
+    const compactBottom =
+      row.kind === "assistant" && (footer !== null || (hasAuxiliaryFooter && below === null));
     return { row, gapBelow: footer ? 0 : gapBetween(row, below), compactBottom, footer };
   });
   return { items, auxiliaryFooter };
@@ -446,7 +575,12 @@ function shallowEqual(a: object, b: object): boolean {
 function sameFooter(a: TurnFooterInfo | null, b: TurnFooterInfo | null): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
-  return a.key === b.key && a.copy === b.copy && a.completedAt === b.completedAt && a.durationMs === b.durationMs;
+  return (
+    a.key === b.key &&
+    a.copy === b.copy &&
+    a.completedAt === b.completedAt &&
+    a.durationMs === b.durationMs
+  );
 }
 
 /**
@@ -463,19 +597,30 @@ export function retainLayout(previous: StreamLayout | null, next: StreamLayout):
       changed = true;
       return item;
     }
-    const row = old.row === item.row || (old.row.kind === item.row.kind && shallowEqual(old.row, item.row)) ? old.row : item.row;
-    const same = row === old.row && old.gapBelow === item.gapBelow && old.compactBottom === item.compactBottom && sameFooter(old.footer, item.footer);
+    const row =
+      old.row === item.row || (old.row.kind === item.row.kind && shallowEqual(old.row, item.row))
+        ? old.row
+        : item.row;
+    const same =
+      row === old.row &&
+      old.gapBelow === item.gapBelow &&
+      old.compactBottom === item.compactBottom &&
+      sameFooter(old.footer, item.footer);
     const kept = same ? old : { ...item, row };
     if (kept !== previous.items[index]) changed = true;
     return kept;
   });
-  const auxiliaryFooter = sameFooter(previous.auxiliaryFooter, next.auxiliaryFooter) ? previous.auxiliaryFooter : next.auxiliaryFooter;
+  const auxiliaryFooter = sameFooter(previous.auxiliaryFooter, next.auxiliaryFooter)
+    ? previous.auxiliaryFooter
+    : next.auxiliaryFooter;
   if (!changed && auxiliaryFooter === previous.auxiliaryFooter) return previous;
   return { items: changed ? items : previous.items, auxiliaryFooter };
 }
 
 /** Web treats programmatic scrolling as a drag, so dismissing there blurs a composing input. */
-export function chatKeyboardDismissMode(platform: "ios" | "android" | "web"): "none" | "on-drag" | "interactive" {
+export function chatKeyboardDismissMode(
+  platform: "ios" | "android" | "web",
+): "none" | "on-drag" | "interactive" {
   if (platform === "web") return "none";
   return platform === "ios" ? "interactive" : "on-drag";
 }
@@ -503,12 +648,24 @@ export function findRows(items: readonly StreamLayoutItem[], needle: string): nu
   if (!needle) return [];
   return items.flatMap((item, index) => {
     const row = item.row;
-    const text = row.kind === "user" ? `${row.text}\n${row.cardReply ?? ""}` : row.kind === "assistant" || row.kind === "speak" ? row.text : row.kind === "interaction" ? interactionSearchText(row.card) : row.kind === "handoff" ? handoffSearchText(row.card) : "";
+    const text =
+      row.kind === "user"
+        ? `${row.text}\n${row.cardReply ?? ""}`
+        : row.kind === "assistant" || row.kind === "speak"
+          ? row.text
+          : row.kind === "interaction"
+            ? interactionSearchText(row.card)
+            : row.kind === "handoff"
+              ? handoffSearchText(row.card)
+              : "";
     return text.toLowerCase().includes(needle) ? [index] : [];
   });
 }
 
-export function mergeEntries<T extends MergeableEntry>(current: readonly T[], incoming: readonly T[]): T[] {
+export function mergeEntries<T extends MergeableEntry>(
+  current: readonly T[],
+  incoming: readonly T[],
+): T[] {
   if (incoming.length === 0) return current as T[];
   const bySeq = new Map<number, T>();
   for (const entry of current) bySeq.set(entry.seqStart, entry);

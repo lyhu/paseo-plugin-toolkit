@@ -40,9 +40,18 @@ import {
   navMetrics,
   stateLabels,
 } from "./navigation-controls";
-import { groupLabel, projectsInGroup, reorderIds } from "../workbench/groups";
-import { mountGroupReorder } from "../workbench/reorder";
+import {
+  editGroupMembersTabs,
+  groupLabel,
+  nonAllGroups,
+  projectsInGroup,
+  reorderGroupProjectsTabs,
+  reorderGroupTabs,
+  reorderIds,
+} from "../workbench/groups";
+import { mountDragReorder } from "../workbench/reorder";
 import { tr } from "../i18n";
+import { eventMenuAnchor } from "./menu-anchor";
 import {
   NavigationActionMenu,
   WorkspacePin,
@@ -68,24 +77,23 @@ export interface NavigationViewProps extends PluginSidebarViewProps {
 
 type Palette = ReturnType<typeof navigationPalette>;
 
-interface PointerLike {
-  pageX?: number;
-  pageY?: number;
-  clientX?: number;
-  clientY?: number;
-}
-
-interface MenuEventLike extends PointerLike {
-  nativeEvent?: PointerLike;
-  preventDefault?(): void;
-  stopPropagation?(): void;
-  currentTarget?: unknown;
-}
-
 interface FocusEventLike {
   currentTarget?: unknown;
   relatedTarget?: unknown;
   nativeEvent?: { relatedTarget?: unknown };
+}
+
+interface MenuEventLike {
+  preventDefault?(): void;
+}
+
+function isLegacyProjectBranchKey(key: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(key);
+    return Array.isArray(parsed) && parsed[0] === "project";
+  } catch {
+    return false;
+  }
 }
 
 /** 指针悬停或键盘焦点位于行内时显示行内操作按钮，保证键盘用户也能使用。 */
@@ -256,7 +264,8 @@ function WorkspaceLine({
   children: React.ReactNode;
 }) {
   const row = useRowActivity(menuOpen);
-  const over = (enabled && row.active) || row.menuOpen;
+  // 离线工作区仍允许打开操作菜单（复制路径、管理所属分组等），仅禁用需要在线 Host 的操作。
+  const over = row.active || row.menuOpen;
   const highlighted = (enabled && row.hovered) || row.menuOpen;
   return (
     <View
@@ -315,7 +324,7 @@ function WorkspaceLine({
           palette={palette}
           accessibilityRole="button"
           accessibilityLabel={tr("归档 workspace")}
-          onPress={(event) => onArchive(pointerAnchor(event))}
+          onPress={(event) => onArchive(eventMenuAnchor(event))}
           style={rowActionStyle}
         >
           <Icon name="Archive" size={15} color={muted} />
@@ -326,7 +335,7 @@ function WorkspaceLine({
           palette={palette}
           accessibilityRole="button"
           accessibilityLabel={tr("更多：{0}", { "0": name })}
-          onPress={(event) => onOpenMenu(pointerAnchor(event))}
+          onPress={(event) => onOpenMenu(eventMenuAnchor(event))}
           style={rowActionStyle}
         >
           <Icon name="MoreHorizontal" size={15} color={muted} />
@@ -384,7 +393,7 @@ function SessionLine({
           palette={palette}
           accessibilityRole="button"
           accessibilityLabel={tr("更多：{0}", { "0": label })}
-          onPress={(event) => onOpenMenu(pointerAnchor(event))}
+          onPress={(event) => onOpenMenu(eventMenuAnchor(event))}
           style={{ ...rowActionStyle, height: navMetrics.height.session - 4 }}
         >
           <Icon name="MoreHorizontal" size={15} color={muted} />
@@ -396,22 +405,6 @@ function SessionLine({
 
 function indexRefs<T extends { hostId: string; id: string }>(refs: readonly T[]) {
   return new Map(refs.map((ref) => [JSON.stringify([ref.hostId, ref.id]), ref] as const));
-}
-
-function pointerAnchor(event: unknown): NavigationMenuAnchor {
-  const source = (event ?? {}) as MenuEventLike;
-  const pointer: PointerLike = source.nativeEvent ?? source;
-  const anchor = {
-    x: Number(pointer.pageX ?? pointer.clientX ?? 0) || 0,
-    y: Number(pointer.pageY ?? pointer.clientY ?? 0) || 0,
-  };
-  if (anchor.x || anchor.y) return anchor;
-  // 键盘菜单键或 Shift+F10 触发的右键菜单没有指针坐标，改为锚定到当前行下方。
-  const target = source.currentTarget as
-    | { getBoundingClientRect?: () => { left: number; bottom: number } }
-    | undefined;
-  const rect = target?.getBoundingClientRect?.();
-  return rect ? { x: rect.left, y: rect.bottom } : anchor;
 }
 
 export function NavigationView({
@@ -456,8 +449,22 @@ export function NavigationView({
   const [collapsedWorkspaces, setCollapsedWorkspaces] = useState(() =>
     readNavigationCollapsed(configurationHost, "collapsed-workspaces"),
   );
+  const mountedHostRef = useRef(configurationHost);
   useEffect(() => {
     setCollapsedWorkspaces(readNavigationCollapsed(configurationHost, "collapsed-workspaces"));
+    if (mountedHostRef.current === configurationHost) return;
+    mountedHostRef.current = configurationHost;
+    const nextMemory = getNavigationMemoryContext(configurationHost);
+    const nextOptions = readNavigationOptions(configurationHost);
+    const nextMode = nextMemory?.mode ?? nextOptions.mode;
+    setNavOptions(nextOptions);
+    setMode(nextMode);
+    updateFilters(nextMemory?.filters ? normalizeFilters(nextMemory.filters) : clearFilters());
+    setCollapsed(readNavigationCollapsed(configurationHost, nextMode));
+    setSortTarget(null);
+    setLocateNotice(null);
+    setActionMenu(null);
+    setMenuRow(null);
   }, [configurationHost]);
   const [locateNotice, setLocateNotice] = useState<"filtered" | "missing" | null>(null);
   const [agentVersion, setAgentVersion] = useState(0);
@@ -506,7 +513,7 @@ export function NavigationView({
     dismiss,
   });
 
-  // 可见工作区集合（排除系统项目）
+  // 可见工作区集合（排除系统项目），通过 ref 提供给长生命周期订阅，避免工作区微变重建全 Host 订阅。
   const visibleWorkspaces = useMemo(() => {
     const systemIds = new Set(model.projects.filter((p) => p.system).map((p) => p.id));
     const set = new Set<string>();
@@ -518,15 +525,16 @@ export function NavigationView({
     }
     return set;
   }, [snapshot.catalogs, model.projects]);
+  const visibleWorkspacesRef = useRef(visibleWorkspaces);
+  visibleWorkspacesRef.current = visibleWorkspaces;
 
   const onlineHostIds = useMemo(
     () => snapshot.hosts.filter((h) => h.status === "online").map((h) => h.serverId),
     [snapshot.hosts],
   );
   const onlineHostKey = JSON.stringify(onlineHostIds);
-  const visibilityKey = JSON.stringify([...visibleWorkspaces].sort());
 
-  // 订阅每台在线 Host 的实时 Agent 目录
+  // 订阅每台在线 Host 的实时 Agent 目录（仅随在线 Host 集合变化重建）。
   useEffect(() => {
     trackerRef.current = createLiveAgentTracker();
     const onlineSet = new Set(onlineHostIds);
@@ -552,7 +560,7 @@ export function NavigationView({
       if (!api?.agents?.list) continue;
       const stop = observeAgents(api, {
         upsert(agent) {
-          trackerRef.current.upsert(hostId, agent as never, visibleWorkspaces);
+          trackerRef.current.upsert(hostId, agent as never, visibleWorkspacesRef.current);
           setAgentVersion((v) => v + 1);
         },
         remove(id) {
@@ -574,7 +582,7 @@ export function NavigationView({
       for (const stop of cleanups) stop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onlineHostKey, visibilityKey]);
+  }, [onlineHostKey]);
 
   const directory = useMemo(
     () => browse(snapshot, model.projects, model.preferences, mode),
@@ -612,23 +620,41 @@ export function NavigationView({
   const [showHidden, setShowHidden] = useState(false);
   const [restoringProject, setRestoringProject] = useState(false);
   const [restoreError, setRestoreError] = useState(false);
+  const restoringRef = useRef(false);
+  const aliveRef = useRef(true);
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
   const hiddenKeys = useMemo(
     () => new Set(model.preferences.hiddenProjects ?? []),
     [model.preferences.hiddenProjects],
   );
-  const hiddenProjects = model.projects.filter(
-    (project) => !project.system && hiddenKeys.has(project.id),
+  const hiddenProjects = useMemo(
+    () => model.projects.filter((project) => !project.system && hiddenKeys.has(project.id)),
+    [model.projects, hiddenKeys],
   );
+  // ADR-0001：不在当前已加载目录中的项目 ID 隐藏记录视为失效记录，展示以便手动清除；
+  // 旧版三段式分支键（["project", ...]）升级后自动忽略，不作为失效记录提示。
+  const staleHiddenKeys = useMemo(() => {
+    const known = new Set(model.projects.map((project) => project.id));
+    return [...hiddenKeys].filter((key) => !known.has(key) && !isLegacyProjectBranchKey(key));
+  }, [model.projects, hiddenKeys]);
+  const hiddenCount = hiddenProjects.length + staleHiddenKeys.length;
   const restoreProject = async (id: string) => {
-    if (!model.editable || restoringProject) return;
+    if (!model.editable || restoringRef.current) return;
+    restoringRef.current = true;
     setRestoringProject(true);
     setRestoreError(false);
     try {
       await model.savePreferences({ hiddenProjects: [...hiddenKeys].filter((key) => key !== id) });
     } catch {
-      setRestoreError(true);
+      if (aliveRef.current) setRestoreError(true);
     } finally {
-      setRestoringProject(false);
+      restoringRef.current = false;
+      if (aliveRef.current) setRestoringProject(false);
     }
   };
 
@@ -737,15 +763,14 @@ export function NavigationView({
 
   useEffect(() => {
     if (Platform.OS !== "web" || !model.editable || pinsCollapsed || pinnedRows.length < 2) return;
-    return mountGroupReorder(
-      pinRoot.current,
-      "pin-row-",
-      false,
-      palette.blue,
-      (source, target, after) => {
+    return mountDragReorder(pinRoot.current, {
+      itemPrefix: "pin-row-",
+      horizontal: false,
+      color: palette.blue,
+      onMove: (source, target, after) => {
         movePin.current(source, target, after);
       },
-    );
+    });
   }, [model.editable, pinsCollapsed, pinnedRows.length, dragOrder, palette.blue]);
 
   const syncing = useMemo(
@@ -823,7 +848,7 @@ export function NavigationView({
     [directory.branches],
   );
   const groupInScope = (scope: string) => groupScopes.get(scope);
-  const groups = model.preferences.tabs.filter((tab) => tab.id !== "all");
+  const groups = nonAllGroups(model.preferences.tabs);
   const pickerTab = groups.find((tab) => tab.id === pickerGroup && tab.kind === "manual");
   const sortedTab =
     sortTarget?.kind === "group-projects"
@@ -845,7 +870,8 @@ export function NavigationView({
           labelCounts.set(branch.label, (labelCounts.get(branch.label) ?? 0) + 1);
         }
         return directory.branches.map((branch) => {
-          const instance = projectLookup.get(branch.ids[0]!)?.instances[0];
+          const firstId = branch.ids[0];
+          const instance = firstId ? projectLookup.get(firstId)?.instances[0] : undefined;
           const name =
             instance && (labelCounts.get(branch.label) ?? 0) > 1
               ? [
@@ -941,26 +967,12 @@ export function NavigationView({
   };
   function saveProjectOrder(tab: WorkbenchModel["preferences"]["tabs"][number], ids: string[]) {
     return model.savePreferences({
-      tabs: model.preferences.tabs.map((item) =>
-        item.id === tab.id
-          ? {
-              ...item,
-              projectOrder: [
-                ...ids,
-                ...(item.projectOrder ?? []).filter((id) => !ids.includes(id)),
-              ],
-            }
-          : item,
-      ),
+      tabs: reorderGroupProjectsTabs(model.preferences.tabs, tab.id, ids),
     });
   }
   function saveGroupOrder(ids: string[]) {
-    const byId = new Map(groups.map((tab) => [tab.id, tab]));
-    const reordered = ids.flatMap((id) => byId.get(id) ?? []);
-    const ordered = [...reordered, ...groups.filter((tab) => !ids.includes(tab.id))];
-    let index = 0;
     return model.savePreferences({
-      tabs: model.preferences.tabs.map((tab) => (tab.id === "all" ? tab : ordered[index++]!)),
+      tabs: reorderGroupTabs(model.preferences.tabs, ids),
     });
   }
 
@@ -1063,13 +1075,13 @@ export function NavigationView({
       ? {
           onContextMenu: (event: MenuEventLike) => {
             event.preventDefault?.();
-            openMenu({ ...target, anchor: pointerAnchor(event) }, row);
+            openMenu({ ...target, anchor: eventMenuAnchor(event) }, row);
           },
         }
       : {};
 
   const openLongPressMenu = (event: unknown, target: NavigationMenuTarget, row: string) => {
-    const anchor = pointerAnchor(event);
+    const anchor = eventMenuAnchor(event);
     openMenu(
       {
         ...target,
@@ -1083,13 +1095,29 @@ export function NavigationView({
     () => new Map(model.projects.map((project) => [project.id, project.name] as const)),
     [model.projects],
   );
-  const projectTarget = (project: Branch): Extract<NavigationMenuTarget, { kind: "project" }> => ({
+  const projectWorkspaceKeys = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const catalog of Object.values(snapshot.catalogs)) {
+      for (const ws of catalog.workspaces) {
+        const projectId = JSON.stringify([ws.serverId, ws.projectId]);
+        const list = map.get(projectId) ?? [];
+        list.push(workspaceKey(ws.serverId, ws.id));
+        map.set(projectId, list);
+      }
+    }
+    return map;
+  }, [snapshot.catalogs]);
+  const projectTarget = (
+    project: Branch,
+    ids: readonly string[] = project.ids,
+  ): Extract<NavigationMenuTarget, { kind: "project" }> => ({
     kind: "project",
     name: project.label,
-    originalName: nativeNames.get(project.ids[0]!) ?? project.label,
+    originalName: (project.ids[0] && nativeNames.get(project.ids[0])) || project.label,
     pinKey: project.key,
     aliases: project.aliases ?? [project.key],
-    projectIds: project.ids,
+    workspaceKeys: [...new Set(ids.flatMap((id) => projectWorkspaceKeys.get(id) ?? []))],
+    projectIds: [...ids],
     enabled: model.editable,
     anchor: { x: 0, y: 0 },
   });
@@ -1145,11 +1173,11 @@ export function NavigationView({
   };
 
   const projectLabel = (project: WorkbenchProject, scope: string) => {
-    const branch = projectBranches.byId.get(project.id)!;
+    const branch = projectBranches.byId.get(project.id);
+    if (!branch) return null;
     const target = {
-      ...projectTarget(branch),
+      ...projectTarget(branch, [project.id]),
       removalScope: hostPillLabel([project.id]),
-      projectIds: [project.id],
       fromGroup: groupInScope(scope)?.id,
       groupItems: shiftProjectItems(scope, project.id),
     };
@@ -1199,10 +1227,18 @@ export function NavigationView({
   };
 
   const locationRows = useRef(new Map<string, View>());
+  const rowRefCallbacks = useRef(new Map<string, (row: View | null) => void>());
   const [locateKey, setLocateKey] = useState<string | null>(null);
-  const rowRef = (key: string) => (row: View | null) => {
-    if (row) locationRows.current.set(key, row);
-    else locationRows.current.delete(key);
+  const rowRef = (key: string) => {
+    let cb = rowRefCallbacks.current.get(key);
+    if (!cb) {
+      cb = (row: View | null) => {
+        if (row) locationRows.current.set(key, row);
+        else locationRows.current.delete(key);
+      };
+      rowRefCallbacks.current.set(key, cb);
+    }
+    return cb;
   };
   useEffect(() => {
     if (!locateKey) return;
@@ -1217,45 +1253,45 @@ export function NavigationView({
   }, [locateKey]);
 
   const handleLocateActive = (clear = false) => {
+    const activeAgent = active.agent;
     const agent =
-      active.agent &&
-      trackerRef.current.agents.get(JSON.stringify([active.agent.hostId, active.agent.id]));
+      activeAgent &&
+      trackerRef.current.agents.get(JSON.stringify([activeAgent.hostId, activeAgent.id]));
     const target =
       active.workspace ?? (agent ? { hostId: agent.hostId, id: agent.workspaceId } : null);
-    const ws = target && workspaceLookup.get(workspaceKey(target.hostId, target.id));
-    if (!ws) return setLocateNotice("missing");
+    const wsKeyCandidate = target ? workspaceKey(target.hostId, target.id) : null;
+    const ws = wsKeyCandidate ? workspaceLookup.get(wsKeyCandidate) : undefined;
+    if (!ws || !wsKeyCandidate) return setLocateNotice("missing");
     const ownerKey = JSON.stringify([ws.serverId, ws.projectId]);
     setLocateNotice(null);
-    const wsKey = workspaceKey(ws.serverId, ws.id);
-    if (
-      !clear &&
-      filtering &&
-      (!workspacesByProject.get(ownerKey)?.includes(ws) ||
-        (revealAgents.has(wsKey) &&
-          active.agent &&
-          !agentsByWorkspace
-            .get(wsKey)
-            ?.some((a) => a.id === active.agent?.id && a.hostId === active.agent.hostId)))
-    ) {
-      return setLocateNotice("filtered");
+    const wsKey = wsKeyCandidate;
+    if (!clear && filtering) {
+      const wsMatched = Boolean(workspacesByProject.get(ownerKey)?.includes(ws));
+      const agentHidden = Boolean(
+        revealAgents.has(wsKey) &&
+        activeAgent &&
+        !agentsByWorkspace
+          .get(wsKey)
+          ?.some((a) => a.id === activeAgent.id && a.hostId === activeAgent.hostId),
+      );
+      if (!wsMatched || agentHidden) return setLocateNotice("filtered");
     }
     if (clear) setFilters(clearFilters());
+    const targetGroupBranchKey =
+      !clear && mode === "group" && filters.groupId
+        ? JSON.stringify(["group", filters.groupId])
+        : null;
     const branches = directory.branches.filter(
-      (b) =>
-        b.ids.includes(ownerKey) &&
-        (clear ||
-          mode !== "group" ||
-          !filters.groupId ||
-          b.key === JSON.stringify(["group", filters.groupId])),
+      (b) => b.ids.includes(ownerKey) && (!targetGroupBranchKey || b.key === targetGroupBranchKey),
     );
     const hidden = clear ? collapsed : folded;
     const branch = branches.find((b) => !hidden.has(b.key)) ?? branches[0];
     if (!branch) return setLocateNotice("missing");
     if (hidden.has(branch.key)) toggleCollapsed(branch.key, filtering && !clear);
     // 定位到会话时展开它所在的工作区。
-    if (active.agent && collapsedWorkspaces.has(wsKey) && (!filtering || clear)) {
+    if (activeAgent && collapsedWorkspaces.has(wsKey) && (!filtering || clear)) {
       saveCollapsedWorkspaces(toggleKey(collapsedWorkspaces, wsKey));
-    } else if (active.agent && filtering && !clear && resultToggles.has(wsKey)) {
+    } else if (activeAgent && filtering && !clear && resultToggles.has(wsKey)) {
       setResultToggles((prev) => toggleKey(prev, wsKey));
     }
     setLocateKey(JSON.stringify([branch.key, wsKey]));
@@ -1554,9 +1590,8 @@ export function NavigationView({
     const emptyBranch = projectBranches.byId.get(project.id);
     const emptyTarget = emptyBranch
       ? {
-          ...projectTarget(emptyBranch),
+          ...projectTarget(emptyBranch, [project.id]),
           removalScope: hostLabel,
-          projectIds: [project.id],
           fromGroup: groupInScope(branchKey)?.id,
           groupItems: shiftProjectItems(branchKey, project.id),
         }
@@ -1628,17 +1663,18 @@ export function NavigationView({
       return null;
     const isCollapsed = folded.has(branch.key);
     const projectMode = mode === "project" || mode === "name";
-    const projectBranch = projectMode ? projectBranches.byId.get(visibleIds[0]!) : undefined;
-    const firstProject = projectLookup.get(visibleIds[0] ?? "");
+    const firstVisibleId = visibleIds[0];
+    const projectBranch =
+      projectMode && firstVisibleId ? projectBranches.byId.get(firstVisibleId) : undefined;
+    const firstProject = firstVisibleId ? projectLookup.get(firstVisibleId) : undefined;
     const branchGroup =
       mode === "group"
         ? model.preferences.tabs.find((tab) => branch.key === JSON.stringify(["group", tab.id]))
         : undefined;
     const headerTarget: NavigationMenuTarget | undefined = projectBranch
       ? {
-          ...projectTarget(projectBranch),
+          ...projectTarget(projectBranch, branch.ids),
           removalScope: hostPillLabel(branch.ids),
-          projectIds: branch.ids,
         }
       : branchGroup
         ? {
@@ -1763,7 +1799,7 @@ export function NavigationView({
                   accessibilityRole="button"
                   accessibilityLabel={tr("更多操作：{0}", { "0": label })}
                   onPress={(event) =>
-                    openMenu({ ...headerTarget, anchor: pointerAnchor(event) }, headerRow)
+                    openMenu({ ...headerTarget, anchor: eventMenuAnchor(event) }, headerRow)
                   }
                   style={rowActionStyle}
                 >
@@ -1867,8 +1903,7 @@ export function NavigationView({
           label: h.label || h.serverId,
           online: h.status === "online",
         }))}
-        groups={model.preferences.tabs
-          .filter((t) => t.id !== "all")
+        groups={nonAllGroups(model.preferences.tabs)
           .map((t) => ({ id: t.id, label: groupLabel(t) }))
           .concat({ id: "ungrouped", label: tr("未分组") })}
         hasActiveTarget={Boolean(active?.workspace || active?.agent)}
@@ -1885,7 +1920,7 @@ export function NavigationView({
             : undefined
         }
         onManageGroups={(event) => {
-          const anchor = pointerAnchor(event);
+          const anchor = eventMenuAnchor(event);
           if (mode !== "group") {
             setFilters(clearFilters());
             changeOptions({ ...navOptions, mode: "group" });
@@ -2078,7 +2113,8 @@ export function NavigationView({
                 {!pinsCollapsed ? (
                   <View ref={pinRoot} style={guideStyle(palette, navMetrics.space.sm + 6)}>
                     {pinnedRows.map((key) => {
-                      const ws = workspaceLookup.get(key)!;
+                      const ws = workspaceLookup.get(key);
+                      if (!ws) return null;
                       const project = projectLookup.get(
                         JSON.stringify([ws.serverId, ws.projectId]),
                       );
@@ -2117,6 +2153,7 @@ export function NavigationView({
           <ArchivedSection
             theme={theme}
             client={client}
+            configurationHost={configurationHost}
             hostIds={readyOnlineHosts}
             lookup={archivedLookup}
             projectName={archivedProjectName}
@@ -2124,12 +2161,12 @@ export function NavigationView({
             searchText={filtering ? filters.text : undefined}
           />
         ) : null}
-        {sortTarget === null && !filtering && hiddenProjects.length > 0 && (
+        {sortTarget === null && !filtering && hiddenCount > 0 && (
           <View>
             <NavButton
               palette={palette}
               accessibilityRole="button"
-              accessibilityLabel={tr("已隐藏的项目（{0}）", { "0": hiddenProjects.length })}
+              accessibilityLabel={tr("已隐藏的项目（{0}）", { "0": hiddenCount })}
               accessibilityState={{ expanded: showHidden }}
               onPress={() => setShowHidden((value) => !value)}
               style={{
@@ -2146,7 +2183,7 @@ export function NavigationView({
                 color={colors.foregroundMuted}
               />
               <Text style={{ color: colors.foregroundMuted }}>
-                {tr("已隐藏的项目（{0}）", { "0": hiddenProjects.length })}
+                {tr("已隐藏的项目（{0}）", { "0": hiddenCount })}
               </Text>
             </NavButton>
             {showHidden &&
@@ -2182,6 +2219,42 @@ export function NavigationView({
                   </View>
                 );
               })}
+            {showHidden &&
+              staleHiddenKeys.map((staleKey) => (
+                <View
+                  key={`stale-${staleKey}`}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    paddingLeft: navMetrics.indent,
+                  }}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      flex: 1,
+                      color: colors.foregroundMuted,
+                      fontSize: navMetrics.font.meta,
+                    }}
+                  >
+                    {tr("失效记录：{0}", { "0": staleKey })}
+                  </Text>
+                  <NavButton
+                    palette={palette}
+                    accessibilityRole="button"
+                    accessibilityLabel={tr("清除失效记录：{0}", { "0": staleKey })}
+                    disabled={!model.editable || restoringProject}
+                    onPress={() => void restoreProject(staleKey)}
+                    style={{
+                      minHeight: navMetrics.height.action,
+                      justifyContent: "center",
+                      paddingHorizontal: navMetrics.space.sm,
+                    }}
+                  >
+                    <Text style={{ color: palette.blue }}>{tr("清除")}</Text>
+                  </NavButton>
+                </View>
+              ))}
             {restoreError && (
               <Text accessibilityRole="alert" style={{ color: palette.error }}>
                 {tr("恢复项目失败，请稍后重试。")}
@@ -2205,19 +2278,8 @@ export function NavigationView({
             onClose={() => setPickerGroup(null)}
             onSave={async (added, removed) => {
               if (!added.length && !removed.length) return;
-              const dropped = new Set(removed);
               await model.savePreferences({
-                tabs: model.preferences.tabs.map((tab) =>
-                  tab.id === pickerTab.id
-                    ? {
-                        ...tab,
-                        projectIds: [...new Set([...(tab.projectIds ?? []), ...added])].filter(
-                          (id) => !dropped.has(id),
-                        ),
-                        projectOrder: tab.projectOrder?.filter((id) => !dropped.has(id)),
-                      }
-                    : tab,
-                ),
+                tabs: editGroupMembersTabs(model.preferences.tabs, pickerTab.id, added, removed),
               });
             }}
           />
@@ -2229,6 +2291,7 @@ export function NavigationView({
         theme={theme}
         model={model}
         client={client}
+        configurationHost={configurationHost}
         onClose={() => {
           setActionMenu(null);
           setMenuRow(null);

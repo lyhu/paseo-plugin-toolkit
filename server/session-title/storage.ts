@@ -1,9 +1,7 @@
-import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { z } from "zod";
 import { jobSchema, resultSchema } from "../../shared/session-title/contracts";
-import { createRevisionedJsonStore } from "../storage/revisioned-json";
+import { createKeyedJsonStore } from "../storage/keyed-json";
 import { paseoHome } from "../models/storage";
 
 const stateSchema = z.object({
@@ -40,68 +38,74 @@ const stateSchema = z.object({
   deletedProvider: z.object({ id: z.string(), provider: z.string() }).nullable().default(null),
 });
 export type TitleState = z.infer<typeof stateSchema>;
-export function createTitleStore(home = paseoHome()) {
-  const directory = join(home, "toolkit", "session-title");
-  const store = (id: string) =>
-    createRevisionedJsonStore({
-      filename: join(
-        home,
-        "toolkit",
-        "session-title",
-        `${createHash("sha256").update(id).digest("hex")}.json`,
-      ),
-      schema: stateSchema,
-      create: () => ({
-        revision: 0,
-        agentId: null,
-        workspaceId: null,
-        archivedAt: null,
-        jobs: [],
-        archiveRequest: null,
-        observedCreation: false,
-        rounds: 0,
-        epoch: null,
-        lastRequest: null,
-        title: null,
-        protected: false,
-        result: null,
-        error: null,
-        deleting: false,
-        deletedProvider: null,
-      }),
-      concurrencyError: "会话总结已变化，请刷新后重试。",
-    });
-  function compatible(state: TitleState) {
-    if (state.protected && !state.protectionReason) state.protectionReason = "legacy-unknown";
-    return state;
+
+function compatible(state: TitleState) {
+  if (state.protected && !state.protectionReason) state.protectionReason = "legacy-unknown";
+  return state;
+}
+
+export interface TitleStore {
+  remove(id: string): void;
+  list(): TitleState[];
+  read(id: string): TitleState;
+  update(id: string, change: (state: TitleState) => TitleState): TitleState;
+  update(
+    id: string,
+    expectedRevision: number,
+    change: (state: TitleState) => TitleState,
+  ): TitleState;
+}
+
+export function createTitleStore(home = paseoHome()): TitleStore {
+  const store = createKeyedJsonStore<TitleState>({
+    directory: join(home, "toolkit", "session-title"),
+    schema: stateSchema,
+    create: () => ({
+      revision: 0,
+      agentId: null,
+      workspaceId: null,
+      archivedAt: null,
+      jobs: [],
+      archiveRequest: null,
+      observedCreation: false,
+      rounds: 0,
+      epoch: null,
+      lastRequest: null,
+      title: null,
+      protected: false,
+      result: null,
+      error: null,
+      deleting: false,
+      deletedProvider: null,
+    }),
+    normalize: compatible,
+    concurrencyError: "会话总结已变化，请刷新后重试。",
+    onCorrupt: (name, error) => {
+      console.warn(`[toolkit] 跳过损坏的会话标题状态文件 ${name}:`, error);
+    },
+  });
+
+  function update(id: string, change: (state: TitleState) => TitleState): TitleState;
+  function update(
+    id: string,
+    expectedRevision: number,
+    change: (state: TitleState) => TitleState,
+  ): TitleState;
+  function update(
+    id: string,
+    expectedOrChange: number | ((state: TitleState) => TitleState),
+    maybeChange?: (state: TitleState) => TitleState,
+  ): TitleState {
+    if (typeof expectedOrChange === "number") {
+      return store.update(id, expectedOrChange, maybeChange!);
+    }
+    return store.update(id, expectedOrChange);
   }
+
   return {
-    remove(id: string) {
-      rmSync(join(directory, `${createHash("sha256").update(id).digest("hex")}.json`), {
-        force: true,
-      });
-    },
-    list() {
-      if (!existsSync(directory)) return [];
-      const states: TitleState[] = [];
-      for (const name of readdirSync(directory).filter((name) =>
-        /^[a-f0-9]{64}\.json$/.test(name),
-      )) {
-        try {
-          states.push(
-            compatible(stateSchema.parse(JSON.parse(readFileSync(join(directory, name), "utf8")))),
-          );
-        } catch (error) {
-          console.warn(`[toolkit] 跳过损坏的会话标题状态文件 ${name}:`, error);
-        }
-      }
-      return states;
-    },
-    read: (id: string) => compatible(store(id).read()),
-    update(id: string, change: (state: TitleState) => TitleState) {
-      const document = store(id);
-      return document.update(document.read().revision, (state) => change(compatible(state)));
-    },
+    remove: (id) => store.remove(id),
+    list: () => store.list(),
+    read: (id) => store.read(id),
+    update,
   };
 }
-export type TitleStore = ReturnType<typeof createTitleStore>;

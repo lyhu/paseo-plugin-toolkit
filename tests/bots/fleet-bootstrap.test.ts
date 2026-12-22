@@ -5,7 +5,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseManifest } from "../../shared/bots/fleet";
 import { applyFleet, planFleet } from "../../server/bots/fleet/bootstrap";
 import { FleetStateStore } from "../../server/bots/fleet/state";
-import type { FleetTarget, ProjectInfo, ScheduleInfo, ScheduleInput, WorkspaceCreateInput, WorkspaceInfo } from "../../server/bots/fleet/target";
+import type {
+  FleetTarget,
+  ProjectInfo,
+  ScheduleInfo,
+  ScheduleInput,
+  WorkspaceCreateInput,
+  WorkspaceInfo,
+} from "../../server/bots/fleet/target";
 
 // An in-memory daemon: enough of the target surface for plan/apply. Ids are
 // generated per endpoint so the receipts are real ids, not names.
@@ -24,7 +31,14 @@ class FakeTarget implements FleetTarget {
   counter = 0;
 
   add(endpoint: string, serverId: string | null, reachable = true): Endpoint {
-    const state: Endpoint = { serverId, reachable, projects: [], workspaces: [], projectOf: new Map(), schedules: [] };
+    const state: Endpoint = {
+      serverId,
+      reachable,
+      projects: [],
+      workspaces: [],
+      projectOf: new Map(),
+      schedules: [],
+    };
     this.endpoints.set(endpoint, state);
     return state;
   }
@@ -43,7 +57,8 @@ class FakeTarget implements FleetTarget {
 
   async status(endpoint: string) {
     const state = this.endpoints.get(endpoint);
-    if (!state || !state.reachable) return { reachable: false, serverId: null, version: null, error: "unreachable" };
+    if (!state || !state.reachable)
+      return { reachable: false, serverId: null, version: null, error: "unreachable" };
     return { reachable: true, serverId: state.serverId, version: "0.18.2", error: null };
   }
 
@@ -61,7 +76,11 @@ class FakeTarget implements FleetTarget {
 
   async createProject(endpoint: string, rootPath: string): Promise<ProjectInfo> {
     const state = this.state(endpoint);
-    const project = { id: this.id("proj"), path: rootPath, name: rootPath.split("/").filter(Boolean).at(-1) ?? rootPath };
+    const project = {
+      id: this.id("proj"),
+      path: rootPath,
+      name: rootPath.split("/").filter(Boolean).at(-1) ?? rootPath,
+    };
     state.projects.push(project);
     state.projectOf.set(project.id, project.name);
     return project;
@@ -116,11 +135,21 @@ class FakeTarget implements FleetTarget {
     return updated;
   }
 
-  async setSchedulePaused(): Promise<void> { throw new Error("not used by bootstrap"); }
-  async scriptList() { return []; }
-  async startScript(): Promise<void> { throw new Error("not used by bootstrap"); }
-  async runAgent() { return { agentId: "agent_1" }; }
-  async inspectAgent() { return { status: "idle", labels: {}, archivedAt: null }; }
+  async setSchedulePaused(): Promise<void> {
+    throw new Error("not used by bootstrap");
+  }
+  async scriptList() {
+    return [];
+  }
+  async startScript(): Promise<void> {
+    throw new Error("not used by bootstrap");
+  }
+  async runAgent() {
+    return { agentId: "agent_1" };
+  }
+  async inspectAgent() {
+    return { status: "idle", labels: {}, archivedAt: null };
+  }
 }
 
 const MANIFEST = [
@@ -161,7 +190,9 @@ let root: string;
 
 describe("fleet bootstrap", () => {
   beforeEach(async () => {
-    root = await mkdtemp(join(process.env.HS_TEMP || join(homedir(), "Temp"), "paseo-bots-bootstrap-"));
+    root = await mkdtemp(
+      join(process.env.HS_TEMP || join(homedir(), "Temp"), "paseo-bots-bootstrap-"),
+    );
   });
   afterEach(async () => {
     await rm(root, { recursive: true, force: true });
@@ -181,8 +212,15 @@ describe("fleet bootstrap", () => {
     // The project exists but has no receipt yet, so its first visit records one.
     expect(first.counts).toMatchObject({ create: 1, update: 1, reuse: 0, unreachable: 1 });
     const created = first.actions.find((action) => action.op === "create")!;
-    expect(created).toMatchObject({ kind: "workspace", key: "source", dependsOn: ["checkout/dev@srv-dev"] });
-    expect(first.unreachable[0]).toMatchObject({ address: "checkout/prod@srv-prod", endpointRef: "paseo-prod" });
+    expect(created).toMatchObject({
+      kind: "workspace",
+      key: "source",
+      dependsOn: ["checkout/dev@srv-dev"],
+    });
+    expect(first.unreachable[0]).toMatchObject({
+      address: "checkout/prod@srv-prod",
+      endpointRef: "paseo-prod",
+    });
 
     const applied = await applyFleet(manifest!, first, target, store);
     expect(applied.failed).toEqual([]);
@@ -191,7 +229,11 @@ describe("fleet bootstrap", () => {
       "project:checkout/dev@srv-dev",
       "workspace:checkout/dev@srv-dev/source",
     ]);
-    expect(dev.workspaces[0]).toMatchObject({ path: "/srv/dev/checkout", title: "checkout-dev", projectName: "checkout" });
+    expect(dev.workspaces[0]).toMatchObject({
+      path: "/srv/dev/checkout",
+      title: "checkout-dev",
+      projectName: "checkout",
+    });
 
     const second = await planFleet(manifest!, target, store);
     expect(second.counts).toMatchObject({ create: 0, update: 0, reuse: 2, unreachable: 1 });
@@ -199,7 +241,9 @@ describe("fleet bootstrap", () => {
 
   it("keeps the receipts readable when a schedule's prompt is long", async () => {
     const prompt = "汇总昨日演练结果与未恢复事件。".repeat(120);
-    const { manifest } = parseManifest(MANIFEST.replace("prompt: 汇总昨日事件。", `prompt: ${prompt}`));
+    const { manifest } = parseManifest(
+      MANIFEST.replace("prompt: 汇总昨日事件。", `prompt: ${prompt}`),
+    );
     const target = new FakeTarget();
     target.add("paseo-dev", "srv-dev");
     const prod = target.add("paseo-prod", "srv-prod");
@@ -245,14 +289,30 @@ describe("fleet bootstrap", () => {
     const prod = target.add("paseo-prod", "srv-prod");
     prod.projects.push({ id: "proj_prod", path: "/srv/ops/checkout", name: "checkout" });
     prod.projectOf.set("proj_prod", "checkout");
-    prod.schedules.push({ id: "sch_old", name: "checkout-daily", prompt: "old prompt", cron: "0 1 * * *", every: null, timezone: "UTC", provider: null, cwd: "/srv/ops/checkout", paused: false });
+    prod.schedules.push({
+      id: "sch_old",
+      name: "checkout-daily",
+      prompt: "old prompt",
+      cron: "0 1 * * *",
+      every: null,
+      timezone: "UTC",
+      provider: null,
+      cwd: "/srv/ops/checkout",
+      paused: false,
+    });
     const store = new FleetStateStore(join(root, "fleet", "state.json"));
 
     const plan = await planFleet(manifest!, target, store);
-    const update = plan.actions.find((action) => action.kind === "schedule" && action.op === "update");
+    const update = plan.actions.find(
+      (action) => action.kind === "schedule" && action.op === "update",
+    );
     expect(update).toMatchObject({ kind: "schedule", resourceId: "sch_old" });
 
     await applyFleet(manifest!, plan, target, store);
-    expect(prod.schedules[0]).toMatchObject({ cron: "0 9 * * *", timezone: "Asia/Shanghai", prompt: "汇总昨日事件。" });
+    expect(prod.schedules[0]).toMatchObject({
+      cron: "0 9 * * *",
+      timezone: "Asia/Shanghai",
+      prompt: "汇总昨日事件。",
+    });
   });
 });

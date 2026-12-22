@@ -4,19 +4,22 @@ import { Icon } from "@getpaseo/plugin/client/react-native";
 import type { AgentTimelineItem } from "@getpaseo/protocol/agent-types";
 import React, { useEffect, useMemo, useState } from "react";
 import { Text, View } from "react-native";
-import type { ActivityStyles } from "./activity";
+import type { ActivityStyles } from "./styles";
 import {
   childTimelineEntryKey,
   recentChildTimelineEntries,
 } from "../../shared/compact/child-agent";
+import { compactText } from "../../shared/compact/json-helpers";
 import {
   formatReasoningText,
   resolveToolCallPresentation,
   type ActivityPalette,
 } from "../../shared/compact/presentation";
+import { tr } from "../i18n";
 
 const CHILD_TIMELINE_PAGE_SIZE = 100;
 const MAX_VISIBLE_CHILD_ACTIVITY_ENTRIES = 3;
+const CHILD_TIMELINE_THROTTLE_MS = 250;
 
 type TimelineEntry = Awaited<
   ReturnType<PaseoAgentHandle["timeline"]["refetch"]>
@@ -57,7 +60,7 @@ export function ChildAgentTimeline({
   return (
     <View style={styles.childTimelineSection}>
       <View style={styles.childTimelineHeader}>
-        <Text style={styles.detailLabel}>Live child activity</Text>
+        <Text style={styles.detailLabel}>{tr("Live child activity")}</Text>
         {state.agent?.status ? (
           <Text style={[styles.paseoListItemMeta, { color: statusColor }]}>
             {state.agent.status}
@@ -65,11 +68,13 @@ export function ChildAgentTimeline({
         ) : null}
       </View>
       {state.error ? (
-        <Text style={styles.empty}>Unable to load child activity: {state.error}</Text>
+        <Text style={styles.empty}>
+          {tr("Unable to load child activity: {0}", { 0: state.error })}
+        </Text>
       ) : state.loading && entries.length === 0 ? (
-        <Text style={styles.empty}>Loading child activity…</Text>
+        <Text style={styles.empty}>{tr("Loading child activity…")}</Text>
       ) : entries.length === 0 ? (
-        <Text style={styles.empty}>No child activity yet.</Text>
+        <Text style={styles.empty}>{tr("No child activity yet.")}</Text>
       ) : (
         <View style={styles.childTimelineList}>
           {entries.map((entry) => (
@@ -95,8 +100,28 @@ function useChildTimeline(agentId: string): ChildTimelineState {
     let disposed = false;
     let refreshing = false;
     let refreshQueued = false;
+    let throttleTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastRefreshAt = 0;
 
     setState(EMPTY_STATE);
+
+    const scheduleRefresh = (): void => {
+      if (disposed) return;
+      if (refreshing) {
+        refreshQueued = true;
+        return;
+      }
+      const elapsed = Date.now() - lastRefreshAt;
+      if (elapsed >= CHILD_TIMELINE_THROTTLE_MS) {
+        void refresh();
+        return;
+      }
+      if (throttleTimer !== null) return;
+      throttleTimer = setTimeout(() => {
+        throttleTimer = null;
+        void refresh();
+      }, CHILD_TIMELINE_THROTTLE_MS - elapsed);
+    };
 
     const refresh = async (): Promise<void> => {
       if (disposed) return;
@@ -105,6 +130,7 @@ function useChildTimeline(agentId: string): ChildTimelineState {
         return;
       }
       refreshing = true;
+      lastRefreshAt = Date.now();
       try {
         const response = await handle.timeline.refetch({
           direction: "tail",
@@ -112,6 +138,25 @@ function useChildTimeline(agentId: string): ChildTimelineState {
           projection: "projected",
         });
         if (disposed) return;
+        const responseError = (response as { error?: unknown }).error;
+        if (responseError) {
+          const message =
+            responseError instanceof Error
+              ? responseError.message
+              : typeof responseError === "string"
+                ? responseError
+                : typeof responseError === "object" &&
+                    "message" in responseError &&
+                    typeof (responseError as { message?: unknown }).message === "string"
+                  ? (responseError as { message: string }).message
+                  : String(responseError);
+          setState((current) => ({
+            ...current,
+            loading: false,
+            error: message,
+          }));
+          return;
+        }
         setState({
           agent: response.agent ?? handle.current(),
           entries: response.entries,
@@ -129,14 +174,14 @@ function useChildTimeline(agentId: string): ChildTimelineState {
         refreshing = false;
         if (!disposed && refreshQueued) {
           refreshQueued = false;
-          void refresh();
+          scheduleRefresh();
         }
       }
     };
 
     const unsubscribeTimeline = handle.timeline.subscribe((event) => {
       if (event.event.type === "timeline" || event.event.type === "replacement") {
-        void refresh();
+        scheduleRefresh();
       }
     });
     const unsubscribeAgent = handle.subscribe((update) => {
@@ -151,6 +196,10 @@ function useChildTimeline(agentId: string): ChildTimelineState {
 
     return () => {
       disposed = true;
+      if (throttleTimer !== null) {
+        clearTimeout(throttleTimer);
+        throttleTimer = null;
+      }
       unsubscribeTimeline();
       unsubscribeAgent();
     };
@@ -279,11 +328,6 @@ function childTimelineRow(
         color: palette.categoryColors.unknown,
       };
   }
-}
-
-function compactText(value: string): string | undefined {
-  const text = value.replace(/\s+/g, " ").trim();
-  return text || undefined;
 }
 
 function toolStatusColor(

@@ -44,7 +44,9 @@ function makeBot(patch: Partial<BotDefaultsLike> = {}): BotDefaultsLike {
 describe("buildAgentControls entry guard", () => {
   it("returns null without an entry or provider", () => {
     expect(buildAgentControls({ entry: null, agent: null, bot: makeBot() })).toBeNull();
-    expect(buildAgentControls({ entry: makeEntry({ provider: "" }), agent: null, bot: makeBot() })).toBeNull();
+    expect(
+      buildAgentControls({ entry: makeEntry({ provider: "" }), agent: null, bot: makeBot() }),
+    ).toBeNull();
   });
 });
 

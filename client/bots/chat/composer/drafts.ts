@@ -10,7 +10,10 @@ const stores = new WeakMap<DeviceStore, ComposerDraftStore>();
 export function useDraftStore(): ComposerDraftStore {
   const storage = useDeviceStorage();
   let store = stores.get(storage);
-  if (!store) { store = new ComposerDraftStore(storage); stores.set(storage, store); }
+  if (!store) {
+    store = new ComposerDraftStore(storage);
+    stores.set(storage, store);
+  }
   return store;
 }
 
@@ -30,9 +33,17 @@ export function useDraftAttachmentPending(store: ComposerDraftStore, key: string
   );
 }
 
-export async function insertDraftText(store: ComposerDraftStore, key: string, text: string): Promise<void> {
+export async function insertDraftText(
+  store: ComposerDraftStore,
+  key: string,
+  text: string,
+): Promise<void> {
   if (!text.trim()) return;
-  await store.mutate(key, (current) => ({ ...current, text: appendDraftText(current.text, text) }), { focus: true });
+  await store.mutate(
+    key,
+    (current) => ({ ...current, text: appendDraftText(current.text, text) }),
+    { focus: true },
+  );
 }
 
 // ---------------------------------------------------------------- queue

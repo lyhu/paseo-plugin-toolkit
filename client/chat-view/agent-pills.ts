@@ -5,12 +5,20 @@ function isLive(agent: PaseoAgent): boolean {
   return !agent.archivedAt && Boolean(agent.workspaceId);
 }
 
+export interface AgentPillsOptions {
+  /** 当已存在 pill 的 agent 信息变化（未切换 workspace 且仍存活）时触发原地更新。 */
+  update?(registration: PluginButtonRegistration, agent: PaseoAgent): void;
+}
+
 /**
  * Per-agent composer pills. A domain's switch is one boolean, but a composer pill exists per
  * conversation, so the pills cannot be described by a single attach/detach pair. This tracks the
  * agents the domain was told about and keeps one pill per live agent while the switch is on.
  */
-export function createAgentPills(build: (agent: PaseoAgent) => PluginButtonRegistration) {
+export function createAgentPills(
+  build: (agent: PaseoAgent) => PluginButtonRegistration,
+  options?: AgentPillsOptions,
+) {
   const agents = new Map<string, PaseoAgent>();
   const pills = new Map<string, PluginButtonRegistration>();
   let enabled = false;
@@ -20,7 +28,12 @@ export function createAgentPills(build: (agent: PaseoAgent) => PluginButtonRegis
       pills.delete(agent.id);
       return;
     }
-    if (!pills.has(agent.id)) pills.set(agent.id, build(agent));
+    const existing = pills.get(agent.id);
+    if (existing) {
+      options?.update?.(existing, agent);
+      return;
+    }
+    pills.set(agent.id, build(agent));
   }
   return {
     setEnabled(next: boolean) {

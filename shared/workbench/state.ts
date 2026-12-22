@@ -24,7 +24,7 @@ export const preferencesSchema = z.object({
     .record(z.string().min(1).max(2048), z.string().trim().min(1).max(200))
     .refine((names) => Object.keys(names).length <= 5000, "项目自定义名称最多 5000 条。")
     .optional(),
-  // 兼容旧配置，导航读取时忽略该字段。
+  // 仅插件导航视图生效的已隐藏项目 ID 列表（最多 5000 条），可在侧栏底部「已隐藏的项目」中恢复或清除失效记录。
   hiddenProjects: z.array(z.string().min(1).max(2048)).max(5000).optional(),
   projectOrder: z.array(z.string().min(1).max(2048)).max(5000).optional(),
   hostOrder: z.array(id).max(5000).optional(),

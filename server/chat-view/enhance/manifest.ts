@@ -104,7 +104,7 @@ export function readPackageManifest(root: string): PackageManifest | undefined {
 }
 
 /** Languages, runners, toolchain-guaranteed commands and declared tooling, all read from disk. */
-export function readManifestFacts(root: string): ManifestFacts {
+export function readManifestFacts(root: string, loadedManifest?: PackageManifest): ManifestFacts {
   const facts: ManifestFacts = {
     languages: [],
     packageManagers: [],
@@ -130,7 +130,7 @@ export function readManifestFacts(root: string): ManifestFacts {
     } catch {
       // A malformed tsconfig is not a constraint worth reporting.
     }
-  const manifest = readPackageManifest(root);
+  const manifest = loadedManifest ?? readPackageManifest(root);
   if (!manifest) return facts;
   const runner = detectRunner(root, manifest);
   pushUnique(facts.packageManagers, runner);

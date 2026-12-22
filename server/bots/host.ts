@@ -1,12 +1,33 @@
 import type { PluginSettings } from "@getpaseo/plugin/server";
-import { EMPTY_LIBRARY, type Bot, type BotSettingsValues, type botSettings, type Library } from "../../shared/bots/bot";
+import {
+  EMPTY_LIBRARY,
+  type Bot,
+  type BotSettingsValues,
+  type botSettings,
+  type Library,
+} from "../../shared/bots/bot";
 import { BotChatIndex, type BotChatInfo } from "./host/bot-chat-index";
 import type { PaseoApi } from "./paseo";
 import { PaseoConnection, type PaseoListener } from "./host/paseo-connection";
-import { RoutineRegistry } from "./host/routine-registry";
-import type { RoutineService } from "./routine-service";
+import type { RoutineRecord, RoutineRun } from "../../shared/bots/rpc";
 import type { RemoteServices } from "./remote";
 import { HandoffService } from "./handoffs";
+
+/** scoped routine 工具借用 host 的 scheduler；它们绝不自己创建 timer。 */
+export interface RoutineService {
+  status(): Promise<{
+    scheduler: boolean;
+    timeZone: string;
+    error: string | null;
+    routines: Record<string, RoutineRecord>;
+  }>;
+  runNow(botId: string, routineId: string, requestKey?: string): Promise<{ run: RoutineRun }>;
+  cancelRun(
+    botId: string,
+    routineId: string,
+    runId: string,
+  ): Promise<{ run: RoutineRun; sessionReopened: boolean }>;
+}
 
 // 每个 server 功能都需要两样东西：已保存的 settings（server 端只读）与插件的 Paseo API。
 // 这里只做 settings 读取与三个内部 module 的组合；连接、chat 归属索引与 routine 注册
@@ -16,7 +37,7 @@ export class BotsHost {
   readonly settings: PluginSettings<typeof botSettings.schema>;
   private readonly connection = new PaseoConnection();
   private readonly chats: BotChatIndex;
-  private readonly routines = new RoutineRegistry();
+  private routineService: RoutineService | null = null;
 
   constructor(settings: PluginSettings<typeof botSettings.schema>) {
     this.settings = settings;
@@ -24,11 +45,18 @@ export class BotsHost {
   }
 
   attachRoutines(service: RoutineService): () => void {
-    return this.routines.attach(service);
+    this.routineService = service;
+    return () => {
+      if (this.routineService === service) this.routineService = null;
+    };
   }
 
   requireRoutines(): RoutineService {
-    return this.routines.require();
+    if (!this.routineService)
+      throw new Error(
+        "The routine scheduler is not available. Reopen the Bots plugin and try again.",
+      );
+    return this.routineService;
   }
 
   private remote: RemoteServices | null = null;
@@ -43,7 +71,9 @@ export class BotsHost {
   /** Project links, remote dispatch and activity (server/remote). */
   attachRemote(services: RemoteServices): () => void {
     this.remote = services;
-    return () => { if (this.remote === services) this.remote = null; };
+    return () => {
+      if (this.remote === services) this.remote = null;
+    };
   }
 
   get remoteServices(): RemoteServices | null {
@@ -63,7 +93,9 @@ export class BotsHost {
     return this.connection.onAttach(listener);
   }
 
-  get hasPluginApi(): boolean { return this.connection.hasPluginApi; }
+  get hasPluginApi(): boolean {
+    return this.connection.hasPluginApi;
+  }
 
   get paseo(): PaseoApi | null {
     return this.connection.paseo;
@@ -74,8 +106,12 @@ export class BotsHost {
     return this.connection.requirePaseo();
   }
 
-  get bootstrapError(): string | null { return this.connection.bootstrapError; }
-  set bootstrapError(value: string | null) { this.connection.bootstrapError = value; }
+  get bootstrapError(): string | null {
+    return this.connection.bootstrapError;
+  }
+  set bootstrapError(value: string | null) {
+    this.connection.bootstrapError = value;
+  }
 
   async values(): Promise<BotSettingsValues | null> {
     const state = await this.settings.read();

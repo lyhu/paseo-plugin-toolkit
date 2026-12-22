@@ -13,13 +13,24 @@ export const HandoffRequestSchema = z.object({
 });
 
 /** Labels identify the delegating bot permanently; metadata routes a later request. */
-export function handoffRequest(labels: Record<string, string> | undefined, metadata?: Readonly<Record<string, unknown>>) {
+export function handoffRequest(
+  labels: Record<string, string> | undefined,
+  metadata?: Readonly<Record<string, unknown>>,
+) {
   if (!labels?.[BOT_LABEL] || !labels[ASKED_BY_LABEL]) return null;
   if (metadata?.[HANDOFF_REQUEST_METADATA] !== undefined) {
     const parsed = HandoffRequestSchema.safeParse(metadata[HANDOFF_REQUEST_METADATA]);
-    return parsed.success && parsed.data.requesterBotId === labels[ASKED_BY_LABEL] ? parsed.data : null;
+    return parsed.success && parsed.data.requesterBotId === labels[ASKED_BY_LABEL]
+      ? parsed.data
+      : null;
   }
-  return labels[ASKED_IN_LABEL] ? { requesterBotId: labels[ASKED_BY_LABEL]!, requesterAgentId: labels[ASKED_IN_LABEL]!, notify: labels[ASK_NOTIFY_LABEL] === "true" } : null;
+  return labels[ASKED_IN_LABEL]
+    ? {
+        requesterBotId: labels[ASKED_BY_LABEL]!,
+        requesterAgentId: labels[ASKED_IN_LABEL]!,
+        notify: labels[ASK_NOTIFY_LABEL] === "true",
+      }
+    : null;
 }
 
 export const HandoffStatusSchema = z.object({
@@ -43,7 +54,12 @@ export const HANDOFF_CARD = { kind: "bot-handoff", version: 1 } as const;
 
 export const handoffStatusRpc = defineRpc({
   name: "bots.handoffs.status",
-  input: z.object({ requesterAgentId: z.string().min(1).max(200), targetAgentId: z.string().min(1).max(200) }).strict(),
+  input: z
+    .object({
+      requesterAgentId: z.string().min(1).max(200),
+      targetAgentId: z.string().min(1).max(200),
+    })
+    .strict(),
   output: z.object({ status: HandoffStatusSchema.nullable() }),
 });
 

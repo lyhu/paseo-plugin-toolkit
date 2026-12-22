@@ -6,14 +6,42 @@ export interface NativeProjectGroup {
   name: string;
   members: ProjectMember[];
 }
+/** 统计每台 Host 内各个项目键的出现次数，用于识别键冲突（同一 Host 重复键）。 */
+export function countProjectKeysByHost(
+  projects: Iterable<Pick<CatalogProject, "serverId" | "key">>,
+  options: { trim?: boolean } = {},
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const project of projects) {
+    const raw = project.key ?? "";
+    const key = options.trim ? raw.trim() : raw;
+    if (!key) continue;
+    const id = JSON.stringify([project.serverId, key]);
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** 返回在任一 Host 内存在重复的项目键集合。 */
+export function conflictingProjectKeys(
+  projects: Iterable<Pick<CatalogProject, "serverId" | "key">>,
+): Set<string> {
+  const counts = new Map<string, number>();
+  const conflicts = new Set<string>();
+  for (const project of projects) {
+    const trimmed = project.key?.trim() ?? "";
+    if (!trimmed) continue;
+    const id = JSON.stringify([project.serverId, trimmed]);
+    const next = (counts.get(id) ?? 0) + 1;
+    counts.set(id, next);
+    if (next > 1) conflicts.add(trimmed);
+  }
+  return conflicts;
+}
+
 /** Mirrors Paseo 0.12's workspace-structure view keys. Keys are opaque, including JSON-shaped keys. */
 export function nativeProjectGroups(projects: CatalogProject[]): NativeProjectGroup[] {
-  const counts = new Map<string, number>();
-  for (const project of projects)
-    if (project.key) {
-      const id = JSON.stringify([project.serverId, project.key]);
-      counts.set(id, (counts.get(id) ?? 0) + 1);
-    }
+  const counts = countProjectKeysByHost(projects);
   const allocated = new Set(projects.flatMap((project) => (project.key ? [project.key] : [])));
   const ambiguous = new Set<string>();
   // A native Host filter can release an opaque key and change placement allocation.

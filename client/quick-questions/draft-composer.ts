@@ -1,6 +1,6 @@
 import { Platform } from "react-native";
 import type { Document, Element, Window, WindowConstructors } from "../chat-view/dom";
-import { createComposerAccess, type ComposerAccess } from "../chat-view/enhance/dom";
+import { createComposerAccess, type ComposerAccess } from "../web/composer-bridge";
 
 declare const document: Document;
 declare const window: Window;

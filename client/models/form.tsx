@@ -4,7 +4,7 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { useMutation } from "@tanstack/react-query";
 import { useRpc } from "@getpaseo/plugin/client";
 import { listModels, testModel } from "../../shared/models/contracts";
-import { Button, Card, Field, Label, Row, useColors } from "../quick-questions/ui";
+import { Button, Card, Field, Label, Row, useColors } from "../ui/primitives";
 
 export interface ModelDraft {
   baseUrl: string;

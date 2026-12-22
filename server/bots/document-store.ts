@@ -57,8 +57,15 @@ export async function readJsonDocument<T>(
 }
 
 /** 原子写入一个 JSON 文档，格式与各 store 现有文件保持一致。 */
-export async function writeJsonDocument(path: string, value: unknown, limit?: number): Promise<void> {
+export async function writeJsonDocument(
+  path: string,
+  value: unknown,
+  limit?: number,
+): Promise<void> {
   const text = JSON.stringify(value, null, 2);
-  if (limit !== undefined && Buffer.byteLength(text) > limit) throw new Error(`Document exceeds the read limit for ${path}. The original file was preserved.`);
+  if (limit !== undefined && Buffer.byteLength(text) > limit)
+    throw new Error(
+      `Document exceeds the read limit for ${path}. The original file was preserved.`,
+    );
   await atomicWrite(path, text);
 }

@@ -1,7 +1,8 @@
 import { useSettings } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { botSettings, type BotSettingsValues } from "../../shared/bots/bot";
+import { useT } from "./i18n";
 
 export type BotSettingsState = ReturnType<typeof useBotSettingsState>;
 
@@ -17,28 +18,70 @@ function useBotSettingsState() {
 export function useBotSettings() {
   const settings = useBotSettingsState();
   const toast = useToast();
+  const t = useT();
   const latest = useRef(settings);
   latest.current = settings;
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const waiters = useRef<Set<() => void>>(new Set());
+
+  // 每次 revision/values/status 提交到 React 状态后唤醒正在等待新快照的队列写入。
+  useEffect(() => {
+    const pending = [...waiters.current];
+    waiters.current.clear();
+    for (const resolve of pending) resolve();
+  }, [
+    settings.status,
+    settings.status === "ready" ? settings.revision : null,
+    settings.status === "ready" ? settings.values : null,
+  ]);
+
+  useEffect(
+    () => () => {
+      const pending = [...waiters.current];
+      waiters.current.clear();
+      for (const resolve of pending) resolve();
+    },
+    [],
+  );
+
+  const waitForNextSnapshot = (previousRevision: number | string | null | undefined) => {
+    const current = latest.current;
+    if (current.status === "ready" && current.revision !== previousRevision)
+      return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(guard);
+        waiters.current.delete(finish);
+        resolve();
+      };
+      // 安全兜底：防止宿主返回相同 revision 或卸载时队列永久挂起。
+      const guard = setTimeout(finish, 100);
+      waiters.current.add(finish);
+    });
+  };
 
   const commit = (mutate: (values: BotSettingsValues) => BotSettingsValues): Promise<boolean> => {
+    const fallbackError = t("Couldn't save bots. Try again.");
     const run = async () => {
       for (let attempt = 0; attempt < 3; attempt++) {
         const current = latest.current;
         if (current.status !== "ready") return false;
-        if (await current.save(mutate(current.values), current.revision)) {
-          // Let the hook render the new revision before the next queued write reads it.
-          await new Promise((resolve) => setTimeout(resolve, 0));
+        const previousRevision = current.revision;
+        if (await current.save(mutate(current.values), previousRevision)) {
+          await waitForNextSnapshot(previousRevision);
           return true;
         }
         await current.reload();
-        await new Promise((resolve) => setTimeout(resolve, 50));
+        await waitForNextSnapshot(previousRevision);
       }
-      toast.error(latest.current.saveError ?? "Couldn't save bots. Try again.");
+      toast.error(latest.current.saveError ?? fallbackError);
       return false;
     };
     const result = queue.current.then(run).catch((error: unknown) => {
-      toast.error(error instanceof Error ? error.message : "Couldn't save bots. Try again.");
+      toast.error(error instanceof Error ? error.message : fallbackError);
       return false;
     });
     queue.current = result.catch(() => false);

@@ -93,4 +93,12 @@ describe("Syntax highlighting", () => {
     const keyword = tokens?.find((t) => t.content === "if");
     expect(keyword?.color).toBe(themeColors.accent);
   });
+
+  it("reuses cached tokens via content hash and length key without storing raw source keys", async () => {
+    const code = "const payload = {\n" + '  "a": 1,\n'.repeat(200) + '  "end": true\n};';
+    const first = await highlightCode(code, "javascript", true);
+    const second = await highlightCode(code, "javascript", true);
+    expect(first).not.toBeNull();
+    expect(second).toBe(first);
+  });
 });

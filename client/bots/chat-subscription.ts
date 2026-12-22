@@ -67,23 +67,26 @@ export function startChatSubscription(deps: ChatSubscriptionDeps): () => void {
 
   const register = () => {
     if (closed) return;
-    deps.register().then((result) => {
-      if (closed) {
-        void result.subscription.release();
-        return;
-      }
-      subscription = result.subscription;
-      backoff = retryMinMs;
-      stopFallback();
-      // Whatever changed while unsubscribed is caught by one refresh, not by
-      // trusting an empty event history.
-      deps.refreshAll();
-    }).catch(() => {
-      if (closed) return;
-      ensureFallback();
-      retry = setTimeout(register, backoff);
-      backoff = Math.min(backoff * 2, retryMaxMs);
-    });
+    deps
+      .register()
+      .then((result) => {
+        if (closed) {
+          void result.subscription.release();
+          return;
+        }
+        subscription = result.subscription;
+        backoff = retryMinMs;
+        stopFallback();
+        // Whatever changed while unsubscribed is caught by one refresh, not by
+        // trusting an empty event history.
+        deps.refreshAll();
+      })
+      .catch(() => {
+        if (closed) return;
+        ensureFallback();
+        retry = setTimeout(register, backoff);
+        backoff = Math.min(backoff * 2, retryMaxMs);
+      });
   };
 
   const unsubscribe = deps.subscribe((change) => {
@@ -92,7 +95,8 @@ export function startChatSubscription(deps: ChatSubscriptionDeps): () => void {
       const previous = owners.get(change.agentId);
       owners.set(change.agentId, owner);
       // Re-labelled to another bot: the old bot's list is now wrong too.
-      if (previous && (previous.hostKey !== owner.hostKey || previous.botId !== owner.botId)) queue(previous);
+      if (previous && (previous.hostKey !== owner.hostKey || previous.botId !== owner.botId))
+        queue(previous);
       queue(owner);
       return;
     }
@@ -117,7 +121,10 @@ export function startChatSubscription(deps: ChatSubscriptionDeps): () => void {
 }
 
 /** The bot id a chat carries, or null when it is not one of ours. */
-export function botIdOfAgent(agent: Pick<PaseoAgent, "labels"> | { labels?: Record<string, string> }, label: string): string | null {
+export function botIdOfAgent(
+  agent: Pick<PaseoAgent, "labels"> | { labels?: Record<string, string> },
+  label: string,
+): string | null {
   const labels = (agent as { labels?: Record<string, string> }).labels;
   return labels?.[label] ?? null;
 }

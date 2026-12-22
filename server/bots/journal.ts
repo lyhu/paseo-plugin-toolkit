@@ -4,7 +4,14 @@ import { dirname, join } from "node:path";
 import { redactSecrets } from "../../shared/bots/activity";
 import { lineDiff } from "../../shared/bots/diff";
 import { pluginDataPath } from "./bot-home";
-import { MAIN_MEMORY, MAX_MEMORY_FILE_BYTES, memoryFilePath, memoryFolder, memoryRevision, ownsProjectsTopic } from "./memory";
+import {
+  MAIN_MEMORY,
+  MAX_MEMORY_FILE_BYTES,
+  memoryFilePath,
+  memoryFolder,
+  memoryRevision,
+  ownsProjectsTopic,
+} from "./memory";
 import { atomicWrite, ensureRealDirectory, missingFile, readRegularText } from "./files";
 
 // OpenMausBot's memory journal: every change to a bot's MEMORY.md and topic
@@ -43,8 +50,16 @@ async function snapshot(botId: string): Promise<Snapshot> {
   const files: Snapshot = new Map();
   const main = await readRegularText(memoryFilePath(botId, MAIN_MEMORY), MAX_MEMORY_FILE_BYTES);
   if (main !== null) files.set(MAIN_MEMORY, main);
-  const entries = await readdir(join(memoryFolder(botId), "memory"), { withFileTypes: true }).catch((error: unknown) => { if (missingFile(error)) return []; throw error; });
-  for (const name of entries.filter((entry) => entry.isFile() && /^[A-Za-z0-9 ._-]+\.md$/.test(entry.name)).map((entry) => entry.name).sort()) {
+  const entries = await readdir(join(memoryFolder(botId), "memory"), { withFileTypes: true }).catch(
+    (error: unknown) => {
+      if (missingFile(error)) return [];
+      throw error;
+    },
+  );
+  for (const name of entries
+    .filter((entry) => entry.isFile() && /^[A-Za-z0-9 ._-]+\.md$/.test(entry.name))
+    .map((entry) => entry.name)
+    .sort()) {
     const text = await readRegularText(memoryFilePath(botId, name), MAX_MEMORY_FILE_BYTES);
     if (text !== null && !ownsProjectsTopic(name, text)) files.set(name, text);
   }
@@ -59,7 +74,11 @@ export class MemoryJournal {
   /** Runs one change per bot at a time. */
   private serial<T>(botId: string, work: () => Promise<T>): Promise<T> {
     const next = (this.queues.get(botId) ?? Promise.resolve()).then(work);
-    const settled = next.catch(() => {}).finally(() => { if (this.queues.get(botId) === settled) this.queues.delete(botId); });
+    const settled = next
+      .catch(() => {})
+      .finally(() => {
+        if (this.queues.get(botId) === settled) this.queues.delete(botId);
+      });
     this.queues.set(botId, settled);
     return next;
   }
@@ -69,7 +88,8 @@ export class MemoryJournal {
     return this.serial(botId, async () => {
       const current = await snapshot(botId);
       const previous = this.seen.get(botId);
-      if (previous) await this.record(botId, previous, current, { actor: "you", via: "disk", chat: null });
+      if (previous)
+        await this.record(botId, previous, current, { actor: "you", via: "disk", chat: null });
       this.seen.set(botId, current);
     });
   }
@@ -80,25 +100,47 @@ export class MemoryJournal {
       const current = await snapshot(botId);
       const previous = this.seen.get(botId);
       // After a restart there's nothing to compare with until the next turn.
-      if (previous) await this.record(botId, previous, current, { actor: "bot", via: "chat", chat });
+      if (previous)
+        await this.record(botId, previous, current, { actor: "bot", via: "chat", chat });
       this.seen.set(botId, current);
     });
   }
 
   /** The app is about to write or delete a memory file (null) for the person. */
-  write(botId: string, file: string, text: string | null, via: "app" | "undo" = "app", expectedRevision?: string | null): Promise<void> {
+  write(
+    botId: string,
+    file: string,
+    text: string | null,
+    via: "app" | "undo" = "app",
+    expectedRevision?: string | null,
+  ): Promise<void> {
     return this.serial(botId, () => this.apply(botId, file, text, via, expectedRevision));
   }
 
-  private async apply(botId: string, file: string, text: string | null, via: "app" | "undo", expectedRevision?: string | null): Promise<void> {
+  private async apply(
+    botId: string,
+    file: string,
+    text: string | null,
+    via: "app" | "undo",
+    expectedRevision?: string | null,
+  ): Promise<void> {
     const path = memoryFilePath(botId, file);
     await ensureRealDirectory(memoryFolder(botId), dirname(path));
     const before = await readRegularText(path, MAX_MEMORY_FILE_BYTES);
-    if (ownsProjectsTopic(file, before)) throw new Error("This file is generated from project links. Edit the notes in Projects instead.");
-    if (expectedRevision !== undefined && memoryRevision(before) !== expectedRevision) throw new Error(expectedRevision === null ? "This memory file already exists. Choose another name or edit the existing file." : "This memory file changed since you opened it. Reopen it to review the latest version before saving.");
+    if (ownsProjectsTopic(file, before))
+      throw new Error(
+        "This file is generated from project links. Edit the notes in Projects instead.",
+      );
+    if (expectedRevision !== undefined && memoryRevision(before) !== expectedRevision)
+      throw new Error(
+        expectedRevision === null
+          ? "This memory file already exists. Choose another name or edit the existing file."
+          : "This memory file changed since you opened it. Reopen it to review the latest version before saving.",
+      );
     if (text === null) await rm(path, { force: true });
     else {
-      if (Buffer.byteLength(text, "utf8") > MAX_MEMORY_FILE_BYTES) throw new Error("A memory file must be at most 2 MB.");
+      if (Buffer.byteLength(text, "utf8") > MAX_MEMORY_FILE_BYTES)
+        throw new Error("A memory file must be at most 2 MB.");
       await atomicWrite(path, text);
     }
     await this.append(botId, file, before, text, { actor: "you", via, chat: null });
@@ -118,14 +160,21 @@ export class MemoryJournal {
     return this.serial(botId, async () => {
       const entry = (await this.load(botId)).find((candidate) => candidate.id === id);
       if (!entry) throw new Error("That change is no longer in the journal.");
-      if (entry.kind !== "created" && entry.before === null) throw new Error("This change was too large to keep a copy of.");
+      if (entry.kind !== "created" && entry.before === null)
+        throw new Error("This change was too large to keep a copy of.");
       // Undoing a new topic file deletes it; MEMORY.md is emptied instead.
-      const restore = entry.kind === "created" ? (entry.file === MAIN_MEMORY ? "" : null) : entry.before;
+      const restore =
+        entry.kind === "created" ? (entry.file === MAIN_MEMORY ? "" : null) : entry.before;
       await this.apply(botId, entry.file, restore, "undo");
     });
   }
 
-  private async record(botId: string, previous: Snapshot, current: Snapshot, who: Pick<JournalEntry, "actor" | "via" | "chat">): Promise<void> {
+  private async record(
+    botId: string,
+    previous: Snapshot,
+    current: Snapshot,
+    who: Pick<JournalEntry, "actor" | "via" | "chat">,
+  ): Promise<void> {
     for (const file of new Set([...previous.keys(), ...current.keys()])) {
       const before = previous.get(file) ?? null;
       const after = current.get(file) ?? null;
@@ -133,26 +182,42 @@ export class MemoryJournal {
     }
   }
 
-  private async append(botId: string, file: string, before: string | null, after: string | null, who: Pick<JournalEntry, "actor" | "via" | "chat">): Promise<void> {
+  private async append(
+    botId: string,
+    file: string,
+    before: string | null,
+    after: string | null,
+    who: Pick<JournalEntry, "actor" | "via" | "chat">,
+  ): Promise<void> {
     if (before === after) return;
-    const { diff, added, removed } = lineDiff(redactSecrets(before ?? ""), redactSecrets(after ?? ""));
+    const { diff, added, removed } = lineDiff(
+      redactSecrets(before ?? ""),
+      redactSecrets(after ?? ""),
+    );
     const entry: JournalEntry = {
       id: `j-${randomBytes(5).toString("hex")}`,
       at: new Date().toISOString(),
       file,
       ...who,
       kind: before === null ? "created" : after === null ? "deleted" : "edited",
-      before: before !== null && Buffer.byteLength(before, "utf8") <= MAX_BEFORE_BYTES ? before : null,
+      before:
+        before !== null && Buffer.byteLength(before, "utf8") <= MAX_BEFORE_BYTES ? before : null,
       diff,
       added,
       removed,
     };
     const entries = [...(await this.load(botId)), entry].slice(-KEEP);
-    await atomicWrite(journalPath(botId), entries.map((item) => JSON.stringify(item)).join("\n") + "\n");
+    await atomicWrite(
+      journalPath(botId),
+      entries.map((item) => JSON.stringify(item)).join("\n") + "\n",
+    );
   }
 
   private async load(botId: string): Promise<JournalEntry[]> {
-    const text = await readFile(journalPath(botId), "utf8").catch((error: unknown) => { if (missingFile(error)) return ""; throw error; });
+    const text = await readFile(journalPath(botId), "utf8").catch((error: unknown) => {
+      if (missingFile(error)) return "";
+      throw error;
+    });
     const entries: JournalEntry[] = [];
     for (const line of text.split("\n")) {
       if (!line.trim()) continue;

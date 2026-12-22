@@ -31,15 +31,29 @@ export function connectSchedulerHost(host: BotsHost): () => Promise<void> {
     if (stopped || host.hasPluginApi) return;
     try {
       const home = process.env.PASEO_HOME || join(homedir(), ".paseo");
-      const { stdout } = await execute("paseo", ["daemon", "status", "--json", "--home", home], { timeout: 15_000, maxBuffer: 256 * 1024 });
+      const { stdout } = await execute("paseo", ["daemon", "status", "--json", "--home", home], {
+        timeout: 15_000,
+        maxBuffer: 256 * 1024,
+      });
       if (stopped || host.hasPluginApi) return;
       const status = JSON.parse(stdout) as { listen?: string; connectedDaemon?: string };
-      if (!status.listen || status.connectedDaemon !== "reachable") throw new Error("The local Paseo daemon is not reachable.");
-      const client = createHostClient(status.listen, { clientId: "paseo-bots-scheduler", connectTimeoutMs: 10_000, reconnect: { enabled: true } });
+      if (!status.listen || status.connectedDaemon !== "reachable")
+        throw new Error("The local Paseo daemon is not reachable.");
+      const client = createHostClient(status.listen, {
+        clientId: "paseo-bots-scheduler",
+        connectTimeoutMs: 10_000,
+        reconnect: { enabled: true },
+      });
       const api = createPaseoApi(client);
-      close = async () => { await api.dispose(); await client.close(); };
+      close = async () => {
+        await api.dispose();
+        await client.close();
+      };
       await client.connect();
-      if (stopped || host.hasPluginApi) { await release(); return; }
+      if (stopped || host.hasPluginApi) {
+        await release();
+        return;
+      }
       host.attach(api, true);
     } catch (error) {
       await release().catch(() => {});
@@ -49,7 +63,9 @@ export function connectSchedulerHost(host: BotsHost): () => Promise<void> {
       timer.unref?.();
     }
   };
-  const start = () => { connecting = connect(); };
+  const start = () => {
+    connecting = connect();
+  };
   timer = setTimeout(start, 1_000);
   timer.unref?.();
   return async () => {

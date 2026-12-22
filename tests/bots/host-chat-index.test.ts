@@ -15,7 +15,17 @@ function fakePaseo(agents: Record<string, FakeAgent | null>) {
   const refresh = vi.fn(async (id: string) => {
     const agent = agents[id];
     return agent
-      ? { agent: { id, title: agent.title ?? null, labels: agent.labels ?? {}, status: "idle", pendingPermissions: [], lastError: null, metadata: {} } }
+      ? {
+          agent: {
+            id,
+            title: agent.title ?? null,
+            labels: agent.labels ?? {},
+            status: "idle",
+            pendingPermissions: [],
+            lastError: null,
+            metadata: {},
+          },
+        }
       : null;
   });
   const paseo = { agents: { ref: (id: string) => ({ refresh: () => refresh(id) }) } };
@@ -29,7 +39,10 @@ function refreshCount(refresh: ReturnType<typeof vi.fn>, id: string): number {
 describe("bot chat index", () => {
   it("returns a bot chat's bot, title, routine and labels", async () => {
     const { paseo } = fakePaseo({
-      "chat-1": { title: "Inbox: unread?", labels: { [BOT_LABEL]: "inbox", [ROUTINE_LABEL]: "digest" } },
+      "chat-1": {
+        title: "Inbox: unread?",
+        labels: { [BOT_LABEL]: "inbox", [ROUTINE_LABEL]: "digest" },
+      },
     });
     const index = new BotChatIndex(() => paseo);
 
@@ -61,7 +74,9 @@ describe("bot chat index", () => {
   });
 
   it("clears the cache once it grows past its limit", async () => {
-    const agents: Record<string, FakeAgent | null> = { first: { labels: { [BOT_LABEL]: "inbox" } } };
+    const agents: Record<string, FakeAgent | null> = {
+      first: { labels: { [BOT_LABEL]: "inbox" } },
+    };
     for (let i = 0; i <= 500; i += 1) agents[`filler-${i}`] = { labels: { [BOT_LABEL]: "inbox" } };
     const { paseo, refresh } = fakePaseo(agents);
     const index = new BotChatIndex(() => paseo);

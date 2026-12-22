@@ -107,4 +107,55 @@ describe("summary task feedback", () => {
     );
     expect(task.error).toBeNull();
   });
+  it("completes with empty candidates when all merge batches return empty", async () => {
+    const { paseo, jobs } = fixture();
+    const agent = {
+      id: "agent-1",
+      workspaceId: "workspace",
+      title: "long-chat",
+    };
+    vi.spyOn(paseo.agents, "list").mockResolvedValue({
+      requestId: "r",
+      entries: [{ agent } as never],
+      pageInfo: { nextCursor: null, prevCursor: null, hasMore: false },
+    });
+    const bigTextA = "问题甲".repeat(3000);
+    const bigTextB = "问题乙".repeat(3000);
+    vi.spyOn(paseo.agents, "ref").mockReturnValue({
+      timeline: {
+        refetch: vi.fn().mockResolvedValue({
+          entries: [
+            {
+              seqStart: 1,
+              timestamp: "2026-10-01T00:00:00.000Z",
+              item: { type: "user_message", text: bigTextA, messageId: "m1" },
+            },
+            {
+              seqStart: 2,
+              timestamp: "2026-10-01T00:01:00.000Z",
+              item: { type: "user_message", text: bigTextB, messageId: "m2" },
+            },
+          ],
+          startCursor: null,
+          hasOlder: false,
+          epoch: "e1",
+          error: null,
+        }),
+      },
+    } as never);
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: '{"candidates":[]}' } }] }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const task = jobs.start(paseo, "workspace", model);
+      await vi.waitFor(() => expect(task.phase).toBe("done"));
+      expect(task.candidates).toEqual([]);
+      expect(task.error).toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

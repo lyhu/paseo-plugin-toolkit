@@ -33,7 +33,15 @@ interface PermissionCardProps {
 }
 
 /** Paseo's PermissionRequestCard (agent-stream/view.tsx): plan, question and tool requests. */
-export function PermissionCard({ colors, permission, api, agentId, compact = false, botId, cwd }: PermissionCardProps) {
+export function PermissionCard({
+  colors,
+  permission,
+  api,
+  agentId,
+  compact = false,
+  botId,
+  cwd,
+}: PermissionCardProps) {
   const tr = useT();
   const { locale } = useI18n();
   const toast = useToast();
@@ -64,8 +72,19 @@ export function PermissionCard({ colors, permission, api, agentId, compact = fal
     if (permission.kind === "question") return [];
     if (permission.actions?.length) return permission.actions;
     return [
-      { id: "reject", label: translate(locale, "Deny"), behavior: "deny", variant: "danger", intent: "dismiss" },
-      { id: "accept", label: translate(locale, isPlan ? "Implement" : "Accept"), behavior: "allow", variant: "primary" },
+      {
+        id: "reject",
+        label: translate(locale, "Deny"),
+        behavior: "deny",
+        variant: "danger",
+        intent: "dismiss",
+      },
+      {
+        id: "accept",
+        label: translate(locale, isPlan ? "Implement" : "Accept"),
+        behavior: "allow",
+        variant: "primary",
+      },
     ];
   }, [permission, isPlan, locale]);
 
@@ -77,12 +96,25 @@ export function PermissionCard({ colors, permission, api, agentId, compact = fal
   }, [permission]);
 
   const detail = useMemo(
-    () => (permission.detail ?? { type: "unknown", input: permission.input ?? null, output: null }) as ToolCallDetail,
+    () =>
+      (permission.detail ?? {
+        type: "unknown",
+        input: permission.input ?? null,
+        output: null,
+      }) as ToolCallDetail,
     [permission.detail, permission.input],
   );
 
   if (permission.kind === "question") {
-    return <QuestionFormCard colors={colors} input={permission.input} compact={compact} isResponding={responding} onRespond={(response) => void respond(response)} />;
+    return (
+      <QuestionFormCard
+        colors={colors}
+        input={permission.input}
+        compact={compact}
+        isResponding={responding}
+        onRespond={(response) => void respond(response)}
+      />
+    );
   }
 
   // OpenMausBot's "Always allow": this exact command in this folder won't ask again for this bot.
@@ -93,7 +125,9 @@ export function PermissionCard({ colors, permission, api, agentId, compact = fal
       await allowCommand({ botId, command: shell.command, cwd: shell.cwd });
     } catch (error) {
       setRespondingId(null);
-      toast.error(translate(locale, "Couldn't save the command: {{error}}", { error: errorText(error) }));
+      toast.error(
+        translate(locale, "Couldn't save the command: {{error}}", { error: errorText(error) }),
+      );
       return;
     }
     await respond({ behavior: "allow" });
@@ -101,16 +135,37 @@ export function PermissionCard({ colors, permission, api, agentId, compact = fal
 
   const press = (action: Action) => {
     setRespondingId(action.id);
-    void respond(action.behavior === "allow" ? { behavior: "allow", selectedActionId: action.id } : { behavior: "deny", selectedActionId: action.id, message: "Denied by user" });
+    void respond(
+      action.behavior === "allow"
+        ? { behavior: "allow", selectedActionId: action.id }
+        : { behavior: "deny", selectedActionId: action.id, message: "Denied by user" },
+    );
   };
 
-  const title = isPlan ? tr("Plan") : (permission.title ?? permissionTitle(permission, locale) ?? tr("Permission Required"));
+  const title = isPlan
+    ? tr("Plan")
+    : (permission.title ?? permissionTitle(permission, locale) ?? tr("Permission Required"));
   const description = permission.description ?? "";
 
   const footer = (
     <>
-      <Text style={{ fontSize: ui(14), marginVertical: 4, color: colors.foregroundMuted }}>{tr("How would you like to proceed?")}</Text>
-      <View style={compact ? { gap: 8 } : { gap: 8, flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-start", alignItems: "center", width: "100%" }}>
+      <Text style={{ fontSize: ui(14), marginVertical: 4, color: colors.foregroundMuted }}>
+        {tr("How would you like to proceed?")}
+      </Text>
+      <View
+        style={
+          compact
+            ? { gap: 8 }
+            : {
+                gap: 8,
+                flexDirection: "row",
+                flexWrap: "wrap",
+                justifyContent: "flex-start",
+                alignItems: "center",
+                width: "100%",
+              }
+        }
+      >
         {actions.map((action) => (
           <CardButton
             key={action.id}
@@ -123,20 +178,55 @@ export function PermissionCard({ colors, permission, api, agentId, compact = fal
             onPress={() => press(action)}
           />
         ))}
-        {shell ? <CardButton colors={colors} label={tr("Always allow")} icon="CheckCheck" busy={responding || respondingId === "always"} spinning={respondingId === "always"} onPress={() => void always()} /> : null}
+        {shell ? (
+          <CardButton
+            colors={colors}
+            label={tr("Always allow")}
+            icon="CheckCheck"
+            busy={responding || respondingId === "always"}
+            spinning={respondingId === "always"}
+            onPress={() => void always()}
+          />
+        ) : null}
       </View>
     </>
   );
 
   if (isPlan && planText) {
-    return <PlanCard colors={colors} title={title} description={description} text={planText} outcome="pending" footer={footer} disableOuterSpacing />;
+    return (
+      <PlanCard
+        colors={colors}
+        title={title}
+        description={description}
+        text={planText}
+        outcome="pending"
+        footer={footer}
+        disableOuterSpacing
+      />
+    );
   }
 
   return (
-    <View style={{ marginVertical: 12, padding: 12, borderRadius: 8, borderWidth: 1, gap: 8, backgroundColor: colors.surface1, borderColor: colors.border }}>
+    <View
+      style={{
+        marginVertical: 12,
+        padding: 12,
+        borderRadius: 8,
+        borderWidth: 1,
+        gap: 8,
+        backgroundColor: colors.surface1,
+        borderColor: colors.border,
+      }}
+    >
       <Text style={{ fontSize: ui(14), lineHeight: 22, color: colors.foreground }}>{title}</Text>
-      {description ? <Text style={{ fontSize: ui(14), lineHeight: 20, color: colors.foregroundMuted }}>{description}</Text> : null}
-      {planText ? <PlanCard colors={colors} title={tr("Proposed plan")} text={planText} disableOuterSpacing /> : null}
+      {description ? (
+        <Text style={{ fontSize: ui(14), lineHeight: 20, color: colors.foregroundMuted }}>
+          {description}
+        </Text>
+      ) : null}
+      {planText ? (
+        <PlanCard colors={colors} title={tr("Proposed plan")} text={planText} disableOuterSpacing />
+      ) : null}
       {!isPlan ? <ToolCallDetailsContent colors={colors} detail={detail} maxHeight={200} /> : null}
       {footer}
     </View>
@@ -147,6 +237,7 @@ export function PermissionCard({ colors, permission, api, agentId, compact = fal
 function permissionTitle(permission: Permission, locale: string): string | null {
   if (!permission.name) return null;
   const bot = permission.input?.bot;
-  if (botToolName(permission.name) === "ask_bot" && typeof bot === "string" && bot.trim()) return translate(locale, "Ask {{name}}", { name: bot.trim() });
+  if (botToolName(permission.name) === "ask_bot" && typeof bot === "string" && bot.trim())
+    return translate(locale, "Ask {{name}}", { name: bot.trim() });
   return humanizeToolName(permission.name);
 }

@@ -1,14 +1,39 @@
 import { describe, expect, it } from "vitest";
-import { MAX_MESSAGE_BOOKMARKS, MessageBookmarkSchema, bookmarkKey, bookmarkMatchesRow, quoteMessage, setMessageBookmark, type MessageBookmark } from "../../shared/bots/bookmarks";
+import {
+  MAX_MESSAGE_BOOKMARKS,
+  MessageBookmarkSchema,
+  bookmarkKey,
+  bookmarkMatchesRow,
+  quoteMessage,
+  setMessageBookmark,
+  type MessageBookmark,
+} from "../../shared/bots/bookmarks";
 import { botSettings } from "../../shared/bots/bot";
 import { appendDraftText } from "../../client/bots/chat/composer/logic";
-import { pendingBookmarkReveal, requestBookmarkReveal, takeBookmarkReveal } from "../../client/bots/chat/bookmark-reveal";
+import {
+  pendingBookmarkReveal,
+  requestBookmarkReveal,
+  takeBookmarkReveal,
+} from "../../client/bots/chat/bookmark-reveal";
 
-const bookmark = (rowKey = "e12"): MessageBookmark => ({ botId: "bot-1", hostId: "host-1", chatId: "chat-1", rowKey, role: "assistant", chatTitle: "Weekly review", messageAt: 1_794_830_400_000, createdAt: "2026-11-16T12:00:00.000Z" });
+const bookmark = (rowKey = "e12"): MessageBookmark => ({
+  botId: "bot-1",
+  hostId: "host-1",
+  chatId: "chat-1",
+  rowKey,
+  role: "assistant",
+  chatTitle: "Weekly review",
+  messageAt: 1_794_830_400_000,
+  createdAt: "2026-11-16T12:00:00.000Z",
+});
 
 describe("saved messages", () => {
   it("stores host-scoped references without copying message text or raw tool content", () => {
-    const parsed = MessageBookmarkSchema.parse({ ...bookmark(), text: "private message", toolResult: "secret" });
+    const parsed = MessageBookmarkSchema.parse({
+      ...bookmark(),
+      text: "private message",
+      toolResult: "secret",
+    });
     expect(parsed).not.toHaveProperty("text");
     expect(parsed).not.toHaveProperty("toolResult");
     const values = botSettings.schema.parse({ bookmarks: [parsed] });
@@ -31,7 +56,9 @@ describe("saved messages", () => {
     expect(full).toHaveLength(MAX_MESSAGE_BOOKMARKS);
     expect(setMessageBookmark(full, full[0]!, true)).toHaveLength(MAX_MESSAGE_BOOKMARKS);
     expect(setMessageBookmark(full, full[0]!, false)).toHaveLength(MAX_MESSAGE_BOOKMARKS - 1);
-    expect(botSettings.schema.safeParse({ bookmarks: [...full, bookmark("e9999")] }).success).toBe(false);
+    expect(botSettings.schema.safeParse({ bookmarks: [...full, bookmark("e9999")] }).success).toBe(
+      false,
+    );
   });
 
   it("carries cross-chat jumps once and scopes them to the exact bot and host", () => {
@@ -47,7 +74,9 @@ describe("saved messages", () => {
   it("does not reveal an unrelated message after a timeline replacement reuses a sequence", () => {
     const original = { key: "e12", kind: "assistant", timestamp: bookmark().messageAt };
     expect(bookmarkMatchesRow(bookmark(), original)).toBe(true);
-    expect(bookmarkMatchesRow(bookmark(), { ...original, timestamp: original.timestamp + 1 })).toBe(false);
+    expect(bookmarkMatchesRow(bookmark(), { ...original, timestamp: original.timestamp + 1 })).toBe(
+      false,
+    );
     expect(bookmarkMatchesRow(bookmark(), { ...original, kind: "user" })).toBe(false);
     expect(bookmarkMatchesRow(bookmark(), { ...original, key: "e13" })).toBe(false);
   });
@@ -63,7 +92,9 @@ describe("quote in reply", () => {
   });
 
   it("refuses an oversized quote instead of silently truncating it", () => {
-    expect(() => quoteMessage("x".repeat(64_001), "assistant")).toThrow(/too long to quote in full/);
+    expect(() => quoteMessage("x".repeat(64_001), "assistant")).toThrow(
+      /too long to quote in full/,
+    );
     expect(quoteMessage("x".repeat(64_000), "assistant")).toContain("x".repeat(64_000));
   });
 });

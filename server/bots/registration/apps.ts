@@ -33,7 +33,10 @@ export interface AppsRegistrationDeps {
 }
 
 /** Composio 应用与每个 chat 的 tool/app 挂载配置。 */
-export function registerApps(server: PluginServerContext, { host, relay }: AppsRegistrationDeps): void {
+export function registerApps(
+  server: PluginServerContext,
+  { host, relay }: AppsRegistrationDeps,
+): void {
   server.handle(appsStatusRpc, () => appsStatus());
   server.handle(appsLoginRpc, () => startLogin());
   server.handle(appsCancelLoginRpc, () => cancelLogin());
@@ -47,6 +50,9 @@ export function registerApps(server: PluginServerContext, { host, relay }: AppsR
   // 挂载组合：工具总是挂，应用只在 bot 有连接时挂。
   server.handle(mountRpc, async ({ botId, agentId }) => {
     const bot = await host.bot(botId);
-    return { tools: await relay.mountTools(botId, agentId), apps: bot?.apps.length ? await relay.mountApps(botId) : null };
+    return {
+      tools: await relay.mountTools(botId, agentId),
+      apps: bot?.apps.length ? await relay.mountApps(botId) : null,
+    };
   });
 }

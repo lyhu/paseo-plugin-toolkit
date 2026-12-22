@@ -1,6 +1,12 @@
 import type { ToolCallDetail } from "@getpaseo/protocol/agent-types";
 import { beforeEach, describe, expect, it } from "vitest";
-import { resetTurnIndex, setDisplayMode, transformReasoning, transformToolCall } from "./transform";
+import {
+  createTurnActivityStore,
+  resetTurnIndex,
+  setDisplayMode,
+  transformReasoning,
+  transformToolCall,
+} from "./transform";
 import { getTurnGroup } from "./group-store";
 
 function toolCall(
@@ -225,5 +231,65 @@ describe("colorful activity timeline transforms", () => {
       },
     });
     expect(t2?.items).toHaveLength(1);
+  });
+
+  it("reuses a stable itemId across streaming reasoning deltas and completion", () => {
+    const store = createTurnActivityStore();
+    store.setDisplayMode("folded");
+
+    const d1 = store.transformReasoning({
+      phase: "streaming",
+      item: { type: "reasoning", text: "Step 1" },
+    });
+    const d2 = store.transformReasoning({
+      phase: "streaming",
+      item: { type: "reasoning", text: "Step 1 and 2" },
+    });
+    const d3 = store.transformReasoning({
+      phase: "complete",
+      item: { type: "reasoning", text: "Step 1, 2, done." },
+    });
+
+    expect(d1?.items).toHaveLength(1);
+    expect(d2?.items).toHaveLength(1);
+    expect(d3?.items).toHaveLength(1);
+    const firstData = d1?.items[0]?.data as { callId?: string } | undefined;
+    const secondData = d2?.items[0]?.data as { callId?: string } | undefined;
+    const thirdData = d3?.items[0]?.data as { callId?: string } | undefined;
+    expect(firstData?.callId).toBe(secondData?.callId);
+    expect(firstData?.callId).toBe(thirdData?.callId);
+
+    const group = store.getTurnGroup("turn_0");
+    expect(group?.items).toHaveLength(1);
+    expect(group?.items[0]?.reasoningData?.text).toBe("Step 1, 2, done.");
+    expect(group?.items[0]?.reasoningData?.phase).toBe("complete");
+  });
+
+  it("isolates turn state by agentId", () => {
+    const store = createTurnActivityStore();
+    store.recordTurnBoundary({ id: "u1" }, "agent-a");
+    store.recordTurnBoundary({ id: "u1" }, "agent-b");
+
+    const aRes = store.transformToolCall({
+      agentId: "agent-a",
+      phase: "complete",
+      item: toolCall({ type: "shell", command: "echo a" }, "completed", "c1"),
+    } as never);
+    const bRes = store.transformToolCall({
+      agentId: "agent-b",
+      phase: "complete",
+      item: toolCall({ type: "shell", command: "echo b" }, "completed", "c1"),
+    } as never);
+
+    expect((aRes?.items[0]?.data as { turnId?: string } | undefined)?.turnId).toBe("agent-a:u1");
+    expect((bRes?.items[0]?.data as { turnId?: string } | undefined)?.turnId).toBe("agent-b:u1");
+    expect(store.getTurnGroup("agent-a:u1")?.items).toHaveLength(1);
+    expect(store.getTurnGroup("agent-b:u1")?.items).toHaveLength(1);
+    expect(store.getTurnGroup("agent-a:u1")?.items[0]?.toolCallData?.detail).toMatchObject({
+      command: "echo a",
+    });
+    expect(store.getTurnGroup("agent-b:u1")?.items[0]?.toolCallData?.detail).toMatchObject({
+      command: "echo b",
+    });
   });
 });

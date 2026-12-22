@@ -2,7 +2,8 @@
 const ASSISTANT_MESSAGE_RENDER_CHARACTER_LIMIT = 32_000;
 
 export function capMessageForRender(message: string): { text: string; capped: boolean } {
-  if (message.length <= ASSISTANT_MESSAGE_RENDER_CHARACTER_LIMIT) return { text: message, capped: false };
+  if (message.length <= ASSISTANT_MESSAGE_RENDER_CHARACTER_LIMIT)
+    return { text: message, capped: false };
   let end = ASSISTANT_MESSAGE_RENDER_CHARACTER_LIMIT;
   const code = message.charCodeAt(end - 1);
   if (code >= 0xd800 && code <= 0xdbff) end -= 1;
@@ -57,12 +58,20 @@ let timeFormatter: Intl.DateTimeFormat | null = null;
  */
 export function formatMessageTimestamp(date: Date, now: Date = new Date()): string {
   if (!timeFormatter) {
-    const resolved = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).resolvedOptions();
-    timeFormatter = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", hourCycle: resolved.hourCycle });
+    const resolved = new Intl.DateTimeFormat(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    }).resolvedOptions();
+    timeFormatter = new Intl.DateTimeFormat(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+      hourCycle: resolved.hourCycle,
+    });
   }
   const time = timeFormatter.format(date);
   const daysAgo = calendarDaysBetween(date, now);
   if (daysAgo === 0) return time;
-  if (daysAgo > 0 && daysAgo < 7) return `${date.toLocaleDateString(undefined, { weekday: "long" })} ${time}`;
+  if (daysAgo > 0 && daysAgo < 7)
+    return `${date.toLocaleDateString(undefined, { weekday: "long" })} ${time}`;
   return `${date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}, ${time}`;
 }

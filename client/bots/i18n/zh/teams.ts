@@ -48,7 +48,8 @@ export const teams: Record<string, string> = {
   "Added {{count}} bot": "已添加 {{count}} 个 Bot",
   " and {{count}} team": "和 {{count}} 个团队",
   " and {{count}} teams": "和 {{count}} 个团队",
-  "{{added}}. Routines arrive paused and skills need a review.": "{{added}}。例程会以暂停状态导入，技能需要审核。",
+  "{{added}}. Routines arrive paused and skills need a review.":
+    "{{added}}。例程会以暂停状态导入，技能需要审核。",
   "Share your bots and their teams at once. Chats, keys and each bot's host, folder, tool grants and connected apps stay behind. Imports only add bots and teams; a bot name already in use gets a number.":
     "一次性分享你的 Bot 及其团队。聊天、密钥以及每个 Bot 的主机、文件夹、工具授权和已连接应用都会保留在原处。导入只会添加 Bot 和团队；已存在的 Bot 名称会自动加编号。",
   "Copy a team file": "复制团队文件",
@@ -65,14 +66,17 @@ export const teams: Record<string, string> = {
 
   // 例程概览
   "Bot routines": "Bot 例程",
-  "Scheduled work and webhooks for every bot on {{host}}.": "{{host}} 上每个 Bot 的定时任务和 Webhook。",
-  "{{count}} routines · {{enabled}} enabled · {{running}} running": "{{count}} 个例程 · {{enabled}} 个已启用 · {{running}} 个运行中",
+  "Scheduled work and webhooks for every bot on {{host}}.":
+    "{{host}} 上每个 Bot 的定时任务和 Webhook。",
+  "{{count}} routines · {{enabled}} enabled · {{running}} running":
+    "{{count}} 个例程 · {{enabled}} 个已启用 · {{running}} 个运行中",
   Scheduler: "调度器",
   "Find routines": "查找例程",
   "Bot name, routine name or prompt": "Bot 名称、例程名称或提示词",
   "No bots": "没有 Bot",
   "No bots or routines match this search.": "没有 Bot 或例程匹配此搜索。",
-  "Create a bot on this host to give it scheduled work.": "在此主机上创建一个 Bot，为它安排定时工作。",
+  "Create a bot on this host to give it scheduled work.":
+    "在此主机上创建一个 Bot，为它安排定时工作。",
   "Could not load bot settings.": "无法加载 Bot 设置。",
   "Loading routines…": "正在加载例程…",
   "Could not save the routine. Try again.": "无法保存例程，请重试。",
@@ -94,7 +98,8 @@ export const teams: Record<string, string> = {
   "Next {{time}}": "下次 {{time}}",
   "last {{time}}": "上次 {{time}}",
   Upcoming: "即将运行",
-  "The next runs over the coming {{days}} days, in your device's time zone.": "未来 {{days}} 天内的后续运行，按你设备的时区显示。",
+  "The next runs over the coming {{days}} days, in your device's time zone.":
+    "未来 {{days}} 天内的后续运行，按你设备的时区显示。",
   "Nothing scheduled": "没有已安排的项目",
   "Active and recent runs": "活动及最近的运行",
   "Open a run to see its chat. Stop ends an active turn without changing its schedule or undoing actions already completed.":
@@ -108,8 +113,9 @@ export const teams: Record<string, string> = {
     "例程在存储该 Bot 的主机上运行。将 Bot 切换到此主机后再安排。",
   "The scheduler is connecting to Paseo. Routines resume when the connection is ready.":
     "调度器正在连接 Paseo。连接就绪后例程会恢复。",
-  "Started \"{{name}}\". It appears as a chat under {{bot}}.": "已启动“{{name}}”。它会以聊天形式出现在 {{bot}} 下。",
-  "\"{{name}}\" is still working on its last run.": "“{{name}}”仍在处理上一次运行。",
+  'Started "{{name}}". It appears as a chat under {{bot}}.':
+    "已启动“{{name}}”。它会以聊天形式出现在 {{bot}} 下。",
+  '"{{name}}" is still working on its last run.': "“{{name}}”仍在处理上一次运行。",
   "Couldn't start the run.": "无法启动运行。",
   "Webhook URL copied": "已复制 Webhook URL",
 
@@ -137,7 +143,8 @@ export const teams: Record<string, string> = {
   "Save this routine to get its webhook URL. Only callers on the host can reach this URL.":
     "保存此例程后即可获取其 Webhook URL。只有该主机上的调用方能访问此 URL。",
   "Every (minutes)": "每（分钟）",
-  "5 to 1440 minutes. Fixed intervals keep their cadence.": "5 到 1440 分钟。固定间隔会保持其节奏。",
+  "5 to 1440 minutes. Fixed intervals keep their cadence.":
+    "5 到 1440 分钟。固定间隔会保持其节奏。",
   At: "时间",
   "{{time}} on your device": "你设备上的 {{time}}",
   "YYYY-MM-DD HH:MM in the selected time zone": "所选时区中的 YYYY-MM-DD HH:MM",
@@ -178,7 +185,8 @@ export const teams: Record<string, string> = {
   "updated {{when}}": "更新于 {{when}}",
   "Couldn't refresh: {{error}}": "无法刷新：{{error}}",
   "Showing the last data from {{time}}.": "显示的是来自 {{time}} 的最后数据。",
-  "These sources couldn't be read: {{kinds}}. The list is incomplete.": "这些来源无法读取：{{kinds}}。列表不完整。",
+  "These sources couldn't be read: {{kinds}}. The list is incomplete.":
+    "这些来源无法读取：{{kinds}}。列表不完整。",
   "{{count}} bot runs on another host, so its permissions aren't included here.":
     "{{count}} 个 Bot 运行在另一台主机上，因此这里未包含它的权限。",
   "{{count}} bots run on another host, so its permissions aren't included here.":
@@ -232,10 +240,12 @@ export const teams: Record<string, string> = {
   "Run stopped. Its conversation was reopened; its schedule is unchanged.":
     "运行已停止。其对话已重新打开；计划未改变。",
   "Run stopped. Its schedule is unchanged.": "运行已停止。计划未改变。",
-  "This run already finished successfully. Its schedule is unchanged.": "此运行已成功完成。计划未改变。",
+  "This run already finished successfully. Its schedule is unchanged.":
+    "此运行已成功完成。计划未改变。",
   "This run already failed: {{error}}": "此运行已失败：{{error}}",
   "This run already failed.": "此运行已失败。",
-  "This run was skipped; there is no active turn to stop.": "此运行已被跳过；没有可停止的活动回合。",
+  "This run was skipped; there is no active turn to stop.":
+    "此运行已被跳过；没有可停止的活动回合。",
   "The run is still active. Check its conversation and try stopping it again.":
     "运行仍在进行。请查看其对话并再次尝试停止。",
 };

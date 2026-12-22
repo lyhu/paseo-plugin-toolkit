@@ -10,7 +10,11 @@ import { Avatar } from "./Avatar";
 import { Composer } from "./chat/Composer";
 import { ChatStream } from "./chat/Stream";
 import { BookmarksSheet, useMessageBookmarks } from "./chat/Bookmarks";
-import { pendingBookmarkReveal, requestBookmarkReveal, takeBookmarkReveal } from "./chat/bookmark-reveal";
+import {
+  pendingBookmarkReveal,
+  requestBookmarkReveal,
+  takeBookmarkReveal,
+} from "./chat/bookmark-reveal";
 import { insertDraftText, useDraftStore } from "./chat/composer/drafts";
 import { composerDraftKey } from "./chat/composer/logic";
 import type { BotHost } from "./data";
@@ -56,31 +60,63 @@ export interface OutgoingMessage {
   attachments: ReturnType<typeof toWire>["attachments"];
 }
 
-export function ChatPane({ colors, bot, host, chat, chatId, panelOpen, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, onOpenChat, onOpenBotChat, onOpenModelSettings }: ChatPaneProps) {
+export function ChatPane({
+  colors,
+  bot,
+  host,
+  chat,
+  chatId,
+  panelOpen,
+  layout,
+  keyboardOpen,
+  typeVersion,
+  hostHeader = false,
+  onBack,
+  onBotMenu,
+  onTogglePanel,
+  onStart,
+  onOpenChat,
+  onOpenBotChat,
+  onOpenModelSettings,
+}: ChatPaneProps) {
   const tr = useT();
   const running = chat.agent?.status === "running" || chat.agent?.status === "initializing";
-  const empty = chat.entries.length === 0 && !chat.loading && !chat.error && (chat.agent?.pendingPermissions.length ?? 0) === 0;
+  const empty =
+    chat.entries.length === 0 &&
+    !chat.loading &&
+    !chat.error &&
+    (chat.agent?.pendingPermissions.length ?? 0) === 0;
   const title = chatId ? displayTitle(chat.agent?.title) : tr("New chat");
   const canFind = chatId !== null && !empty;
   const toast = useToast();
   const saved = useMessageBookmarks(bot.id, host.key, chatId);
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
-  const [revealBookmark, setRevealBookmark] = useState(() => pendingBookmarkReveal(host.key, bot.id, chatId));
-  useEffect(() => { takeBookmarkReveal(host.key, bot.id, chatId); }, [host.key, bot.id, chatId]);
+  const [revealBookmark, setRevealBookmark] = useState(() =>
+    pendingBookmarkReveal(host.key, bot.id, chatId),
+  );
+  useEffect(() => {
+    takeBookmarkReveal(host.key, bot.id, chatId);
+  }, [host.key, bot.id, chatId]);
   const [findOpen, setFindOpen] = useState(false);
   const draftStore = useDraftStore();
   useEffect(() => setFindOpen(false), [chatId]);
   // ⌘F / Ctrl+F finds in the open chat on the desktop.
   useEffect(() => (canFind ? listenForFind(() => setFindOpen(true)) : undefined), [canFind]);
   const applyDraft = async (text: string) => {
-    try { await insertDraftText(draftStore, composerDraftKey(host.key, bot.id, chatId), text); }
-    catch (error) { toast.error(errorText(error)); }
+    try {
+      await insertDraftText(draftStore, composerDraftKey(host.key, bot.id, chatId), text);
+    } catch (error) {
+      toast.error(errorText(error));
+    }
   };
   const openBookmark = (bookmark: MessageBookmark) => {
     setBookmarksOpen(false);
     setFindOpen(false);
     if (bookmark.chatId === chatId) setRevealBookmark(bookmark);
-    else { requestBookmarkReveal(bookmark); onOpenChat(bookmark.chatId); }
+    else {
+      requestBookmarkReveal(bookmark);
+      onOpenChat(bookmark.chatId);
+    }
   };
 
   return (
@@ -100,23 +136,96 @@ export function ChatPane({ colors, bot, host, chat, chatId, panelOpen, layout, k
         onBookmarks={() => setBookmarksOpen(true)}
       />
       {chatId === null || (empty && !revealBookmark) ? (
-        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 24 }}>
+        <View
+          style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 24 }}
+        >
           <Avatar avatar={bot.avatar} size={56} />
-          <Text style={{ color: colors.foreground, fontSize: ui(18), fontWeight: "500" }}>{bot.name}</Text>
+          <Text style={{ color: colors.foreground, fontSize: ui(18), fontWeight: "500" }}>
+            {bot.name}
+          </Text>
           {bot.description ? (
-            <Text style={{ color: colors.foregroundMuted, fontSize: ui(14), textAlign: "center", maxWidth: 420 }}>{bot.description}</Text>
+            <Text
+              style={{
+                color: colors.foregroundMuted,
+                fontSize: ui(14),
+                textAlign: "center",
+                maxWidth: 420,
+              }}
+            >
+              {bot.description}
+            </Text>
           ) : null}
         </View>
       ) : (
-        <ChatStream key={chatId} colors={colors} chat={chat} api={host.api} agentId={chatId} sessionKey={composerDraftKey(host.key, bot.id, chatId)} compact={layout.compact} platform={layout.platform} typeVersion={typeVersion} onOpenChat={onOpenChat} onOpenBotChat={onOpenBotChat} voice={bot.voice} findOpen={findOpen} onCloseFind={() => setFindOpen(false)} onUseDraft={(text) => void applyDraft(text)}
-          onQuote={(row) => { try { void applyDraft(quoteMessage(row.text, row.kind)); } catch (error) { toast.error(errorText(error)); } }}
+        <ChatStream
+          key={chatId}
+          colors={colors}
+          chat={chat}
+          api={host.api}
+          agentId={chatId}
+          sessionKey={composerDraftKey(host.key, bot.id, chatId)}
+          compact={layout.compact}
+          platform={layout.platform}
+          typeVersion={typeVersion}
+          onOpenChat={onOpenChat}
+          onOpenBotChat={onOpenBotChat}
+          voice={bot.voice}
+          findOpen={findOpen}
+          onCloseFind={() => setFindOpen(false)}
+          onUseDraft={(text) => void applyDraft(text)}
+          onQuote={(row) => {
+            try {
+              void applyDraft(quoteMessage(row.text, row.kind));
+            } catch (error) {
+              toast.error(errorText(error));
+            }
+          }}
           bookmarkedRows={saved.savedRows}
-          onBookmark={saved.ready ? (row, keep) => void saved.change({ botId: bot.id, hostId: host.key, chatId, rowKey: row.key, role: row.kind, chatTitle: title.slice(0, 200), messageAt: row.timestamp, createdAt: new Date().toISOString() }, keep) : undefined}
-          revealBookmark={revealBookmark} onRevealComplete={() => setRevealBookmark(null)}
-          {...(host.isLocal ? { botId: bot.id } : {})} />
+          onBookmark={
+            saved.ready
+              ? (row, keep) =>
+                  void saved.change(
+                    {
+                      botId: bot.id,
+                      hostId: host.key,
+                      chatId,
+                      rowKey: row.key,
+                      role: row.kind,
+                      chatTitle: title.slice(0, 200),
+                      messageAt: row.timestamp,
+                      createdAt: new Date().toISOString(),
+                    },
+                    keep,
+                  )
+              : undefined
+          }
+          revealBookmark={revealBookmark}
+          onRevealComplete={() => setRevealBookmark(null)}
+          {...(host.isLocal ? { botId: bot.id } : {})}
+        />
       )}
-      <Composer colors={colors} bot={bot} host={host} agentId={chatId} agent={chat.agent} running={running} layout={layout} keyboardOpen={keyboardOpen} onStart={onStart} onOpenModelSettings={onOpenModelSettings} />
-      {bookmarksOpen ? <BookmarksSheet colors={colors} botName={bot.name} bookmarks={saved.bookmarks} onOpen={openBookmark} onRemove={(bookmark) => void saved.change(bookmark, false)} onClose={() => setBookmarksOpen(false)} /> : null}
+      <Composer
+        colors={colors}
+        bot={bot}
+        host={host}
+        agentId={chatId}
+        agent={chat.agent}
+        running={running}
+        layout={layout}
+        keyboardOpen={keyboardOpen}
+        onStart={onStart}
+        onOpenModelSettings={onOpenModelSettings}
+      />
+      {bookmarksOpen ? (
+        <BookmarksSheet
+          colors={colors}
+          botName={bot.name}
+          bookmarks={saved.bookmarks}
+          onOpen={openBookmark}
+          onRemove={(bookmark) => void saved.change(bookmark, false)}
+          onClose={() => setBookmarksOpen(false)}
+        />
+      ) : null}
     </View>
   );
 }
@@ -144,42 +253,83 @@ interface HeaderProps {
 // 36 high on desktop with the title (weight 300) and project name inline; 56 on phones
 // with the title (weight 400) over a 12pt subtitle row. Icon buttons are 26 (desktop) or
 // 32 (phones) with 16pt glyphs; the back arrow is Paseo's BackHeader (ArrowLeft 20, 44pt box).
-function Header({ colors, title, subtitle, hostBadge, compact, panelOpen, onBack, onMenu, onTogglePanel, onFind, onBookmarks, hostHeader }: HeaderProps) {
+function Header({
+  colors,
+  title,
+  subtitle,
+  hostBadge,
+  compact,
+  panelOpen,
+  onBack,
+  onMenu,
+  onTogglePanel,
+  onFind,
+  onBookmarks,
+  hostHeader,
+}: HeaderProps) {
   const tr = useT();
   const tokens = nativeTokens(colors);
   const menuButton = useRef<View>(null);
   const openMenu = () => void measureAnchor(menuButton).then(onMenu);
-  const separator = <Text style={{ fontSize: ui(12), color: tokens.foregroundExtraMuted }}> · </Text>;
+  const separator = (
+    <Text style={{ fontSize: ui(12), color: tokens.foregroundExtraMuted }}> · </Text>
+  );
   return (
-    <View style={{ height: compact ? (hostHeader ? 44 : 56) : 36, flexDirection: "row", alignItems: "center", gap: compact ? 4 : 8, paddingHorizontal: compact ? (hostHeader ? 12 : 4) : 12, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.surface0 }}>
+    <View
+      style={{
+        height: compact ? (hostHeader ? 44 : 56) : 36,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: compact ? 4 : 8,
+        paddingHorizontal: compact ? (hostHeader ? 12 : 4) : 12,
+        borderBottomWidth: 1,
+        borderBottomColor: colors.border,
+        backgroundColor: colors.surface0,
+      }}
+    >
       {onBack && !hostHeader ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={tr("Back to bots")}
           onPress={onBack}
-          style={({ pressed }) => ({ padding: compact ? 12 : 8, borderRadius: 8, backgroundColor: pressed ? tokens.interactionHighlight : "transparent" })}
+          style={({ pressed }) => ({
+            padding: compact ? 12 : 8,
+            borderRadius: 8,
+            backgroundColor: pressed ? tokens.interactionHighlight : "transparent",
+          })}
         >
           <Icon name="ArrowLeft" size={20} color={colors.foregroundMuted} />
         </Pressable>
       ) : null}
       {compact ? (
         <View style={{ flexShrink: 1, gap: 2 }}>
-          <Text numberOfLines={1} style={{ fontSize: ui(14), fontWeight: "400", color: colors.foreground }}>
+          <Text
+            numberOfLines={1}
+            style={{ fontSize: ui(14), fontWeight: "400", color: colors.foreground }}
+          >
             {title}
           </Text>
-          {hostHeader ? null : <Text numberOfLines={1} style={{ fontSize: ui(12), color: colors.foregroundMuted }}>
-            {subtitle}
-            {hostBadge ? separator : null}
-            {hostBadge}
-          </Text>}
+          {hostHeader ? null : (
+            <Text numberOfLines={1} style={{ fontSize: ui(12), color: colors.foregroundMuted }}>
+              {subtitle}
+              {hostBadge ? separator : null}
+              {hostBadge}
+            </Text>
+          )}
         </View>
       ) : (
         <>
-          <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: ui(14), fontWeight: "300", color: colors.foreground }}>
+          <Text
+            numberOfLines={1}
+            style={{ flexShrink: 1, fontSize: ui(14), fontWeight: "300", color: colors.foreground }}
+          >
             {title}
           </Text>
           {subtitle !== title ? (
-            <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: ui(14), color: colors.foregroundMuted }}>
+            <Text
+              numberOfLines={1}
+              style={{ flexShrink: 1, fontSize: ui(14), color: colors.foregroundMuted }}
+            >
               {subtitle}
               {hostBadge ? ` · ${hostBadge}` : ""}
             </Text>
@@ -188,20 +338,53 @@ function Header({ colors, title, subtitle, hostBadge, compact, panelOpen, onBack
       )}
       {compact ? null : (
         <View ref={menuButton} collapsable={false}>
-          <HeaderButton colors={colors} compact={false} icon="Ellipsis" label={tr("Bot actions")} onPress={openMenu} />
+          <HeaderButton
+            colors={colors}
+            compact={false}
+            icon="Ellipsis"
+            label={tr("Bot actions")}
+            onPress={openMenu}
+          />
         </View>
       )}
       <View style={{ flex: 1 }} />
       {compact ? (
         <View ref={menuButton} collapsable={false}>
-          <HeaderButton colors={colors} compact icon="Ellipsis" label={tr("Bot actions")} onPress={openMenu} />
+          <HeaderButton
+            colors={colors}
+            compact
+            icon="Ellipsis"
+            label={tr("Bot actions")}
+            onPress={openMenu}
+          />
         </View>
       ) : null}
-      {onFind ? <HeaderButton colors={colors} compact={compact} icon="Search" label={tr("Find in chat")} onPress={onFind} /> : null}
-      <HeaderButton colors={colors} compact={compact} icon="Bookmark" label={tr("Saved messages")} onPress={onBookmarks} />
+      {onFind ? (
+        <HeaderButton
+          colors={colors}
+          compact={compact}
+          icon="Search"
+          label={tr("Find in chat")}
+          onPress={onFind}
+        />
+      ) : null}
+      <HeaderButton
+        colors={colors}
+        compact={compact}
+        icon="Bookmark"
+        label={tr("Saved messages")}
+        onPress={onBookmarks}
+      />
       {/* On desktop the open panel owns its close button, so the toggle hides (workspace-explorer-toggle.tsx). */}
       {compact || !panelOpen ? (
-        <HeaderButton colors={colors} compact={compact} icon="PanelRight" label={tr("Show bot settings")} expanded={panelOpen} onPress={onTogglePanel} />
+        <HeaderButton
+          colors={colors}
+          compact={compact}
+          icon="PanelRight"
+          label={tr("Show bot settings")}
+          expanded={panelOpen}
+          onPress={onTogglePanel}
+        />
       ) : null}
     </View>
   );

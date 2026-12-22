@@ -9,7 +9,7 @@ import {
   restoreHighlight,
   editorHighlightSettings,
 } from "../../../shared/editor-highlight/contracts";
-import type { ChatViewSettings } from "../../../shared/chat-view/settings";
+import type { ChatViewSettings } from "../../../shared/settings/plugin";
 import { tr } from "../../i18n";
 import type { z } from "zod";
 

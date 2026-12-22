@@ -1,17 +1,14 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import type { PaseoAgent } from "@getpaseo/client";
-import {
-  useSettings,
-  type PluginButtonIconProps,
-  type PluginButtonRegistration,
-  type PluginClientContext,
+import type {
+  PluginButtonIconProps,
+  PluginButtonRegistration,
+  PluginClientContext,
 } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/react-native";
+import { tr } from "../../i18n";
 import { useStickyMessage } from "./StickyBar";
-
-import { chatViewSettings, type ChatViewSettings } from "../../../shared/chat-view/settings";
-import { tr } from "../locale";
 
 const disabled = new Set<string>();
 const listeners = new Set<() => void>();
@@ -29,7 +26,6 @@ export function toggleSticky(agentId: string) {
 export function createStickyPill(
   client: PluginClientContext,
   agent: PaseoAgent,
-  onSettingsChange: (values: ChatViewSettings) => void,
 ): PluginButtonRegistration {
   const pillTitle = tr("sticky.pill");
   return client.addComposerPill({
@@ -39,23 +35,17 @@ export function createStickyPill(
     button: {
       title: pillTitle,
       label: pillTitle,
-      icon: (props) => <StickyIcon {...props} onSettingsChange={onSettingsChange} />,
+      icon: (props) => <StickyIcon {...props} />,
       behavior: { kind: "action", onPress: () => toggleSticky(agent.id) },
     },
   });
 }
 
-export function StickyIcon(
-  props: PluginButtonIconProps & { onSettingsChange: (values: ChatViewSettings) => void },
-) {
-  const settings = useSettings(chatViewSettings);
-  const values = settings.status === "ready" ? settings.values : undefined;
-  useEffect(() => {
-    if (values) props.onSettingsChange(values);
-  }, [values, props.onSettingsChange]);
+// 吸顶全局开关由 feature-controller 与 createStickyDomain 控制（关闭时卸载 pill 并清理视口），
+// 此图标只维护单会话本地开关状态，不再订阅或反向回推全局宿主设置。
+export function StickyIcon(props: PluginButtonIconProps) {
   const agentId = props.context === "agent" ? props.agentId : "";
-  const locallyEnabled = useSyncExternalStore(subscribe, () => !disabled.has(agentId));
-  const enabled = values?.stickyEnabled === true && locallyEnabled;
+  const enabled = useSyncExternalStore(subscribe, () => !disabled.has(agentId));
   const anchor = useRef<View>(null);
   useStickyMessage(anchor, agentId, props.theme, enabled);
   return (

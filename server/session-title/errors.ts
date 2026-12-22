@@ -98,3 +98,7 @@ export class InvalidTitleError extends TitleFailureError {
     this.limit = limit;
   }
 }
+
+export function checkCanceled(signal: AbortSignal) {
+  if (signal.aborted) throw new TitleFailureError("canceled", TITLE_MESSAGES.canceled);
+}

@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { beginDraftAttachments, beginDraftCreation, draftCreationGuard, isDraftAttachmentPending, isDraftCreationPending, subscribeDraftCreation } from "../../client/bots/chat/composer/draft-creation";
+import {
+  beginDraftAttachments,
+  beginDraftCreation,
+  draftCreationGuard,
+  isDraftAttachmentPending,
+  isDraftCreationPending,
+  subscribeDraftCreation,
+} from "../../client/bots/chat/composer/draft-creation";
 import { mutateDraft, type DraftContent } from "../../client/bots/chat/composer/draft-mutations";
 
 describe("draft creation across route mounts", () => {
@@ -54,8 +61,11 @@ describe("draft creation across route mounts", () => {
     const store = {};
     const start = async () => {
       const release = beginDraftCreation(store, "draft");
-      try { await Promise.reject(new Error("offline")); }
-      finally { release(); }
+      try {
+        await Promise.reject(new Error("offline"));
+      } finally {
+        release();
+      }
     };
     await expect(start()).rejects.toThrow("offline");
     expect(isDraftCreationPending(store, "draft")).toBe(false);
@@ -118,15 +128,29 @@ describe("draft creation across route mounts", () => {
     const store = {
       load: async () => {},
       get: () => ({ ...draft, updatedAt: 1 }),
-      set: (_key: string, next: DraftContent | null) => { draft = next ?? { text: "", attachments: [] }; },
+      set: (_key: string, next: DraftContent | null) => {
+        draft = next ?? { text: "", attachments: [] };
+      },
     };
     const releaseFiles = beginDraftAttachments(store, "draft");
     draft = { ...draft, text: "message plus typing after returning" };
     expect(() => beginDraftCreation(store, "draft")).toThrow("attachments to finish");
-    const attachment = { kind: "text" as const, id: "file", name: "note.txt", size: 4, text: "note" };
-    await mutateDraft(store, "draft", (current) => ({ ...current, attachments: [...current.attachments, attachment] }));
+    const attachment = {
+      kind: "text" as const,
+      id: "file",
+      name: "note.txt",
+      size: 4,
+      text: "note",
+    };
+    await mutateDraft(store, "draft", (current) => ({
+      ...current,
+      attachments: [...current.attachments, attachment],
+    }));
     releaseFiles();
-    expect(draft).toEqual({ text: "message plus typing after returning", attachments: [attachment] });
+    expect(draft).toEqual({
+      text: "message plus typing after returning",
+      attachments: [attachment],
+    });
     const release = beginDraftCreation(store, "draft");
     expect(draft.attachments).toEqual([attachment]);
     release();

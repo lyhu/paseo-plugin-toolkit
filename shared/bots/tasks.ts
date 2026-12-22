@@ -5,9 +5,31 @@ import { z } from "zod";
 // receipt or a gate, and only then lets the task settle. These shapes are pure
 // data so the client, the server and the coordinator all read the same ones.
 
-export const TASK_STATUSES = ["pending", "ready", "dispatched", "waiting-gate", "completed", "failed", "blocked", "cancelled"] as const;
-export const ATTEMPT_STATES = ["dispatched", "running", "succeeded", "failed", "timed-out", "abandoned"] as const;
-export const DELIVERY_KINDS = ["worker_done", "escalation", "question", "heartbeat", "gate_resolved"] as const;
+export const TASK_STATUSES = [
+  "pending",
+  "ready",
+  "dispatched",
+  "waiting-gate",
+  "completed",
+  "failed",
+  "blocked",
+  "cancelled",
+] as const;
+export const ATTEMPT_STATES = [
+  "dispatched",
+  "running",
+  "succeeded",
+  "failed",
+  "timed-out",
+  "abandoned",
+] as const;
+export const DELIVERY_KINDS = [
+  "worker_done",
+  "escalation",
+  "question",
+  "heartbeat",
+  "gate_resolved",
+] as const;
 export const GATE_STATUSES = ["pending", "resolved", "expired"] as const;
 
 export type TaskStatus = (typeof TASK_STATUSES)[number];
@@ -23,7 +45,11 @@ export const GATE_ID_PATTERN = /^g-[a-z0-9]{12}$/;
 export const TASK_WORKER_LABEL = "paseo-bots.task-worker";
 
 export const RequesterSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("bot"), botId: z.string().min(1).max(200), agentId: z.string().min(1).max(200) }),
+  z.object({
+    kind: z.literal("bot"),
+    botId: z.string().min(1).max(200),
+    agentId: z.string().min(1).max(200),
+  }),
   z.object({ kind: z.literal("user") }),
   z.object({ kind: z.literal("routine"), routineId: z.string().min(1).max(200) }),
 ]);
@@ -31,7 +57,11 @@ export type Requester = z.infer<typeof RequesterSchema>;
 
 export const PlacementSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("bot-home") }),
-  z.object({ kind: z.literal("worktree"), branch: z.string().min(1).max(500), base: z.string().max(500) }),
+  z.object({
+    kind: z.literal("worktree"),
+    branch: z.string().min(1).max(500),
+    base: z.string().max(500),
+  }),
 ]);
 export type Placement = z.infer<typeof PlacementSchema>;
 
@@ -155,9 +185,14 @@ export type DispatchCheck = { ok: true } | { ok: false; reason: string };
 export function canDispatch(task: Task): DispatchCheck {
   if (task.status !== "ready") return { ok: false, reason: `Task is ${task.status}, not ready.` };
   if (task.activeDispatchId !== null) return { ok: false, reason: "A dispatch is already active." };
-  if (task.attempts.some((attempt) => attempt.state === "dispatched" || attempt.state === "running")) return { ok: false, reason: "An attempt is still open." };
-  if (task.attempts.length >= task.maxAttempts) return { ok: false, reason: `All ${task.maxAttempts} attempts are used.` };
-  if (task.gates.some((gate) => gate.status === "pending")) return { ok: false, reason: "A gate is awaiting resolution." };
+  if (
+    task.attempts.some((attempt) => attempt.state === "dispatched" || attempt.state === "running")
+  )
+    return { ok: false, reason: "An attempt is still open." };
+  if (task.attempts.length >= task.maxAttempts)
+    return { ok: false, reason: `All ${task.maxAttempts} attempts are used.` };
+  if (task.gates.some((gate) => gate.status === "pending"))
+    return { ok: false, reason: "A gate is awaiting resolution." };
   return { ok: true };
 }
 

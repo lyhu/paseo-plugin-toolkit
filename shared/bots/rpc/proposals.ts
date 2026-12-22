@@ -15,7 +15,11 @@ export const proposalGetRpc = defineRpc({
 export const proposalPrepareRpc = defineRpc({
   name: "bots.proposals.prepare",
   input: z.object({ id: ProposalId, receiptIds: z.array(ProposalId).max(200) }),
-  output: z.object({ proposal: ProposalSchema, skill: ProposalSkillSchema.optional(), expiredReceiptIds: z.array(ProposalId) }),
+  output: z.object({
+    proposal: ProposalSchema,
+    skill: ProposalSkillSchema.optional(),
+    expiredReceiptIds: z.array(ProposalId),
+  }),
 });
 
 /** Completes an application already committed to settings, then notifies its original chat. */

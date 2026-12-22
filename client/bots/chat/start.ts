@@ -1,6 +1,9 @@
 import type { WireAttachment } from "../../../shared/bots/attachments";
 import type { Bot, Library, PluginServers } from "../../../shared/bots/bot";
-import { startBotChat, type StartChatInput as SharedStartChatInput } from "../../../shared/bots/chat";
+import {
+  startBotChat,
+  type StartChatInput as SharedStartChatInput,
+} from "../../../shared/bots/chat";
 import { newUuid } from "../../../shared/bots/uuid";
 import type { PaseoApi } from "../paseo";
 
@@ -44,11 +47,16 @@ export interface StartChatRequest {
  * the system prompt rendered for its first message, and the plugin's servers on
  * a local host. This is the one place a new chat's recipe is assembled.
  */
-export async function planNewChat(ports: StartChatPorts, request: StartChatRequest): Promise<SharedStartChatInput> {
+export async function planNewChat(
+  ports: StartChatPorts,
+  request: StartChatRequest,
+): Promise<SharedStartChatInput> {
   const { bot, library, host, message } = request;
   // The bot's folder holds its memory and skills even when it works elsewhere.
   const home = await ports.ensureHome({ botId: bot.id });
-  const placement = bot.cwd ? { path: bot.cwd, projectRoot: null } : { path: home.path, projectRoot: home.root };
+  const placement = bot.cwd
+    ? { path: bot.cwd, projectRoot: null }
+    : { path: home.path, projectRoot: home.root };
   const { systemPrompt } = await ports.compose({ bot, local: host.isLocal, message: message.text });
   // The plugin's tools and connected apps go through this host's relay, so only bots here get them.
   const agentId = newUuid();
@@ -73,7 +81,10 @@ export async function planNewChat(ports: StartChatPorts, request: StartChatReque
  * Starts a new chat for a bot through the shared recipe. Fails before touching
  * anything when the host is offline, as the app always has.
  */
-export async function startNewChat(ports: StartChatPorts, request: StartChatRequest): Promise<string> {
+export async function startNewChat(
+  ports: StartChatPorts,
+  request: StartChatRequest,
+): Promise<string> {
   if (!request.api) throw new Error(`${request.host.label} is offline.`);
   const plan = await planNewChat(ports, request);
   return (ports.start ?? startBotChat)(request.api, plan);

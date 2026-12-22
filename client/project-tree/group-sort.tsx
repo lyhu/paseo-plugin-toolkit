@@ -27,6 +27,27 @@ export function GroupSort({
   const [ids, setIds] = useState(() => items.map((item) => item.id));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const pendingRef = useRef(false);
+  const aliveRef = useRef(true);
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
+  const itemIdsKey = JSON.stringify(items.map((item) => item.id));
+  useEffect(() => {
+    setIds((prev) => {
+      const incoming = items.map((item) => item.id);
+      const present = new Set(incoming);
+      const kept = prev.filter((id) => present.has(id));
+      const known = new Set(kept);
+      const added = incoming.filter((id) => !known.has(id));
+      if (added.length === 0 && kept.length === prev.length) return prev;
+      return [...kept, ...added];
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itemIdsKey]);
   const byId = new Map(items.map((item) => [item.id, item.name]));
   const ordered = ids.filter((id) => byId.has(id));
   const orderKey = JSON.stringify(ordered);
@@ -46,15 +67,20 @@ export function GroupSort({
   }, [orderKey, enabled, palette.blue]);
 
   async function save() {
-    if (!enabled) return;
+    if (!enabled || pendingRef.current) return;
+    pendingRef.current = true;
     setError("");
     setPending(true);
     try {
       await onSave(ordered);
-      onClose();
+      if (aliveRef.current) onClose();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-      setPending(false);
+      if (aliveRef.current) {
+        setError(cause instanceof Error ? cause.message : String(cause));
+        setPending(false);
+      }
+    } finally {
+      pendingRef.current = false;
     }
   }
 
