@@ -169,6 +169,7 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
       align: source === "kebab" ? "end" : "start",
       width: 220,
       title: tr("Bot actions"),
+      heading: bot.name,
       entries: localizeEntries(
         botMenuEntries({
           bot,

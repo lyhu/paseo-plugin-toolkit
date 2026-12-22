@@ -489,6 +489,7 @@ export function botMenuEntries(actions: BotMenuActions): MenuEntry[] {
       icon: bot.archived ? "ArchiveRestore" : "Archive",
       onSelect: actions.onToggleArchive,
     },
+    { kind: "separator" },
     {
       label: "Delete bot",
       icon: "Trash2",

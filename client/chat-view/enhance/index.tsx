@@ -1,5 +1,6 @@
 import type { PaseoAgent } from "@getpaseo/client";
-import type { PluginClientContext } from "@getpaseo/plugin/client";
+import type { PluginClientContext, PluginComposerItemProps } from "@getpaseo/plugin/client";
+import { useSyncExternalStore } from "react";
 import { enhancePromptRpc } from "../../../shared/chat-view/enhance";
 import type { FeatureDomain } from "../feature";
 import { currentLocale, subscribeLocale, tr } from "../../i18n";
@@ -8,6 +9,7 @@ import { submitEnhanceIntent } from "./intent";
 import { createComposerOwnerLookup } from "./owner";
 import { createEnhanceSession, type EnhanceSession } from "./session";
 import { showToast } from "./toast";
+import { BotStickyControl } from "../sticky/pill";
 
 type Cleanup = () => void | Promise<void>;
 
@@ -19,7 +21,7 @@ const waitForComposerClear = () =>
   });
 
 /** 每个输入框一个操作，外加 `/enhance`，由同一份会话状态驱动。 */
-export function createEnhanceDomain(client: PluginClientContext): FeatureDomain<"enhanceEnabled"> {
+export function createEnhanceDomain(client: PluginClientContext) {
   const lookup = createComposerOwnerLookup(client);
   const sessions = new Map<string, EnhanceSession>();
   const sessionForAgent = (agentId: string): EnhanceSession => {
@@ -34,7 +36,7 @@ export function createEnhanceDomain(client: PluginClientContext): FeatureDomain<
     }
     return session;
   };
-  const Component = createEnhanceComposerItem({ client, lookup, sessionForAgent });
+  const EnhanceControl = createEnhanceComposerItem({ client, lookup, sessionForAgent });
 
   const addCommand = (): Cleanup =>
     client.addSlashCommand({
@@ -66,9 +68,28 @@ export function createEnhanceDomain(client: PluginClientContext): FeatureDomain<
   let removeCommand: Cleanup | undefined;
   let removeItem: Cleanup | undefined;
   let enabled = false;
+  let sticky = false;
   let disposed = false;
   let transition: Promise<void> = Promise.resolve();
   let epoch = 0;
+  const listeners = new Set<() => void>();
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
+  const getShowEnhance = () => enabled;
+  const getShowSticky = () => sticky;
+
+  function Component(props: PluginComposerItemProps) {
+    const showEnhance = useSyncExternalStore(subscribe, getShowEnhance, getShowEnhance);
+    const showSticky = useSyncExternalStore(subscribe, getShowSticky, getShowSticky);
+    return (
+      <>
+        {showEnhance && <EnhanceControl {...props} />}
+        {showSticky && <BotStickyControl {...props} />}
+      </>
+    );
+  }
 
   const enqueue = (task: () => Promise<void>) => {
     transition = transition.then(task, task);
@@ -91,8 +112,9 @@ export function createEnhanceDomain(client: PluginClientContext): FeatureDomain<
   };
   const unsubscribeLocale = subscribeLocale(() => {
     if (disposed || !enabled) return;
-    const current = ++epoch;
+    const current = epoch;
     void enqueue(async () => {
+      if (disposed || !enabled || current !== epoch) return;
       await unmountCommand();
       if (disposed || !enabled || current !== epoch) return;
       removeCommand = addCommand();
@@ -101,21 +123,24 @@ export function createEnhanceDomain(client: PluginClientContext): FeatureDomain<
 
   return {
     settingKey: "enhanceEnabled",
-    setEnabled(next) {
-      if (disposed || next === enabled) return;
+    setEnabled(next: boolean, nextSticky = false) {
+      if (disposed || (next === enabled && nextSticky === sticky)) return;
       enabled = next;
+      sticky = nextSticky;
       const current = ++epoch;
-      if (enabled) {
-        void enqueue(async () => {
+      if (!next) resetSessions();
+      for (const listener of listeners) listener();
+      void enqueue(async () => {
+        if (disposed || current !== epoch) return;
+        if (!next && !nextSticky) {
           await unmount();
-          if (disposed || !enabled || current !== epoch) return;
-          removeItem = client.addComposerItem({ id: "enhance-prompt", Component });
-          removeCommand = addCommand();
-        });
-      } else {
-        resetSessions();
-        void enqueue(unmount);
-      }
+          return;
+        }
+        // 同一工具栏项内按顺序渲染，开关切换时图钉仍在增强按钮后面。
+        removeItem ??= client.addComposerItem?.({ id: "enhance-prompt", Component });
+        if (next) removeCommand ??= addCommand();
+        else await unmountCommand();
+      });
     },
     registerAgent(agent: PaseoAgent) {
       lookup.register(agent);
@@ -139,6 +164,7 @@ export function createEnhanceDomain(client: PluginClientContext): FeatureDomain<
       sessions.clear();
       lookup.dispose();
       await enqueue(unmount);
+      listeners.clear();
     },
-  };
+  } satisfies FeatureDomain<"enhanceEnabled">;
 }
