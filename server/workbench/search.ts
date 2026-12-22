@@ -27,34 +27,77 @@ const documentSchema = z.object({
 const key = (s: Pick<SearchSession, "serverId" | "agentId">) =>
   JSON.stringify([s.serverId, s.agentId]);
 const normalize = (s: string) => s.normalize("NFKC").toLocaleLowerCase();
-function grams(s: string) {
-  const chars = Array.from(normalize(s));
-  return new Set(
-    chars.length < 3
-      ? [chars.join("")]
-      : chars.slice(0, -2).map((_, i) => chars.slice(i, i + 3).join("")),
-  );
+/** 搜索空闲这么久之后释放内存里的全文，只保留元数据；下次搜索再从分片按需加载。 */
+const IDLE_UNLOAD_MS = 2 * 60_000;
+/**
+ * 一个会话分片的列式全文：不建倒排表（逐字符三元组的 Set 约占文本 10 倍内存），
+ * 改为对归一化文本线性 `includes` 扫描。归一化结果与原文相同时不另存副本；
+ * 重复的 epoch/indexedAt 字符串共用同一引用。
+ */
+interface Columns {
+  texts: string[];
+  normalized: Array<string | undefined>;
+  seqs: Float64Array;
+  epochs: string[];
+  indexedAts: string[];
+}
+interface IndexedDocument {
+  session: SearchSession;
+  indexedAt: string;
+  count: number;
+  file: string;
+  columns: Columns | null;
+}
+function toColumns(hits: SearchHit[]): Columns {
+  const columns: Columns = {
+    texts: new Array(hits.length),
+    normalized: new Array(hits.length),
+    seqs: new Float64Array(hits.length),
+    epochs: new Array(hits.length),
+    indexedAts: new Array(hits.length),
+  };
+  let epoch = "",
+    indexedAt = "";
+  hits.forEach((hit, i) => {
+    const folded = normalize(hit.text);
+    columns.texts[i] = hit.text;
+    columns.normalized[i] = folded === hit.text ? undefined : folded;
+    columns.seqs[i] = hit.seq;
+    if (hit.epoch !== epoch) epoch = hit.epoch;
+    if (hit.indexedAt !== indexedAt) indexedAt = hit.indexedAt;
+    columns.epochs[i] = epoch;
+    columns.indexedAts[i] = indexedAt;
+  });
+  return columns;
 }
 export function createHistoryIndex(home = paseoHome()) {
   const directory = join(home, "toolkit", "workbench", "search");
-  const documents = new Map<string, z.infer<typeof documentSchema>>();
-  const postings = new Map<string, Set<string>>();
-  const hits = new Map<string, SearchHit>();
-  const normalized = new Map<string, string>();
+  const documents = new Map<string, IndexedDocument>();
   const errors = new Map<string, IndexStatus>();
   let loaded = false;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  function parseFile(file: string) {
+    return documentSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+  }
   function ensureLoaded() {
     if (loaded) return;
     loaded = true;
     if (!existsSync(directory)) return;
-    for (const file of readdirSync(directory).filter((x) => /^[a-f0-9]{64}\.json$/.test(x))) {
+    for (const name of readdirSync(directory).filter((x) => /^[a-f0-9]{64}\.json$/.test(x))) {
+      const file = join(directory, name);
       try {
-        const doc = documentSchema.parse(JSON.parse(readFileSync(join(directory, file), "utf8")));
-        documents.set(key(doc.session), doc);
+        const doc = parseFile(file);
+        documents.set(key(doc.session), {
+          session: doc.session,
+          indexedAt: doc.indexedAt,
+          count: doc.hits.length,
+          file,
+          columns: toColumns(doc.hits),
+        });
       } catch {
-        errors.set(file, {
+        errors.set(name, {
           serverId: "unknown",
-          agentId: file,
+          agentId: name,
           workspaceId: "unknown",
           title: "损坏的索引分片",
           status: "failed",
@@ -63,32 +106,29 @@ export function createHistoryIndex(home = paseoHome()) {
         });
       }
     }
-    for (const [id, doc] of documents) addPostings(id, doc);
+    scheduleUnload();
   }
-  const hitKey = (documentId: string, hit: SearchHit) =>
-    JSON.stringify([documentId, hit.epoch, hit.seq]);
-  function removePostings(documentId: string) {
-    for (const hit of documents.get(documentId)?.hits ?? []) {
-      const id = hitKey(documentId, hit);
-      for (const gram of grams(hit.text)) {
-        const ids = postings.get(gram);
-        ids?.delete(id);
-        if (ids?.size === 0) postings.delete(gram);
-      }
-      hits.delete(id);
-      normalized.delete(id);
-    }
+  /** 全文只在搜索活跃期间常驻；空闲后释放，状态查询只依赖元数据。 */
+  function scheduleUnload() {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      idleTimer = undefined;
+      for (const doc of documents.values()) doc.columns = null;
+    }, IDLE_UNLOAD_MS);
+    idleTimer.unref?.();
   }
-  function addPostings(documentId: string, doc: z.infer<typeof documentSchema>) {
-    for (const hit of doc.hits) {
-      const id = hitKey(documentId, hit);
-      hits.set(id, hit);
-      normalized.set(id, normalize(hit.text));
-      for (const gram of grams(hit.text)) {
-        let ids = postings.get(gram);
-        if (!ids) postings.set(gram, (ids = new Set()));
-        ids.add(id);
-      }
+  function columnsOf(doc: IndexedDocument): Columns | null {
+    if (doc.columns) return doc.columns;
+    try {
+      const parsed = parseFile(doc.file);
+      if (key(parsed.session) !== key(doc.session)) return null;
+      doc.columns = toColumns(parsed.hits);
+      doc.count = parsed.hits.length;
+      doc.indexedAt = parsed.indexedAt;
+      doc.session = parsed.session;
+      return doc.columns;
+    } catch {
+      return null;
     }
   }
   const filename = (session: SearchSession) =>
@@ -101,11 +141,16 @@ export function createHistoryIndex(home = paseoHome()) {
         hits: entries,
         indexedAt: new Date().toISOString(),
       });
-      writePrivateJsonFile(filename(session), document);
-      const id = key(session);
-      removePostings(id);
-      documents.set(id, document);
-      addPostings(id, document);
+      const file = filename(session);
+      writePrivateJsonFile(file, document);
+      documents.set(key(session), {
+        session: document.session,
+        indexedAt: document.indexedAt,
+        count: document.hits.length,
+        file,
+        columns: toColumns(document.hits),
+      });
+      scheduleUnload();
     },
     remove(session: SearchSession) {
       ensureLoaded();
@@ -122,9 +167,7 @@ export function createHistoryIndex(home = paseoHome()) {
       }
       const file = filename(session);
       if (existsSync(file)) unlinkSync(file);
-      const id = key(session);
-      removePostings(id);
-      documents.delete(id);
+      documents.delete(key(session));
     },
     statuses(): IndexStatus[] {
       ensureLoaded();
@@ -132,7 +175,7 @@ export function createHistoryIndex(home = paseoHome()) {
         ...[...documents.values()].map((d) => ({
           ...d.session,
           status: "ready" as const,
-          count: d.hits.length,
+          count: d.count,
           indexedAt: d.indexedAt,
         })),
         ...errors.values(),
@@ -141,22 +184,38 @@ export function createHistoryIndex(home = paseoHome()) {
     search(query: string, serverId?: string, limit = 30) {
       ensureLoaded();
       const q = normalize(query);
-      let candidates: Iterable<string> = hits.keys();
-      if (Array.from(q).length >= 3) {
-        const lists = [...grams(q)]
-          .map((g) => postings.get(g) ?? new Set<string>())
-          .sort((a, b) => a.size - b.size);
-        candidates = [...(lists[0] ?? [])].filter((id) => lists.every((list) => list.has(id)));
+      const matches: Array<{ doc: IndexedDocument; columns: Columns; i: number }> = [];
+      for (const doc of documents.values()) {
+        if (serverId && doc.session.serverId !== serverId) continue;
+        const columns = columnsOf(doc);
+        if (!columns) continue;
+        const { texts, normalized } = columns;
+        for (let i = 0; i < texts.length; i++)
+          if ((normalized[i] ?? texts[i]!).includes(q)) matches.push({ doc, columns, i });
       }
-      const result: SearchHit[] = [];
-      for (const id of candidates) {
-        const hit = hits.get(id)!;
-        if ((!serverId || hit.serverId === serverId) && normalized.get(id)!.includes(q))
-          result.push(hit);
-      }
-      return result
-        .sort((a, b) => b.indexedAt.localeCompare(a.indexedAt) || b.seq - a.seq)
-        .slice(0, limit);
+      scheduleUnload();
+      return matches
+        .sort(
+          (a, b) =>
+            b.columns.indexedAts[b.i]!.localeCompare(a.columns.indexedAts[a.i]!) ||
+            b.columns.seqs[b.i]! - a.columns.seqs[a.i]!,
+        )
+        .slice(0, limit)
+        .map(
+          ({ doc, columns, i }): SearchHit => ({
+            ...doc.session,
+            text: columns.texts[i]!,
+            seq: columns.seqs[i]!,
+            epoch: columns.epochs[i]!,
+            indexedAt: columns.indexedAts[i]!,
+          }),
+        );
+    },
+    /** 释放全文与空闲定时器（插件卸载时调用）。 */
+    dispose() {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = undefined;
+      for (const doc of documents.values()) doc.columns = null;
     },
   };
 }
@@ -339,6 +398,7 @@ export function registerWorkbenchSearch(server: PluginServerContext) {
     () => {
       jobs?.dispose();
       jobs = undefined;
+      index.dispose();
     },
     {
       removeSession(agentId: string) {

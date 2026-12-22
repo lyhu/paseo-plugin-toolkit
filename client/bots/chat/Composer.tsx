@@ -31,9 +31,11 @@ import { uploadRpc } from "../../../shared/bots/rpc";
 import { LEARN_COMMAND } from "../../../shared/bots/skills";
 import { AttachmentPill, PendingAttachmentPill } from "../AttachmentPill";
 import type { BotHost } from "../data";
+import { readHostContentWidth, useHostSettingsRaw } from "../host-prefs";
 import { homeIndicatorInset } from "../keyboard";
 import { translate, useI18n, useT } from "../i18n";
 import { CONTENT_MAX_WIDTH, errorText, nativeTokens, placeholderColor, useHover } from "../native";
+import { isTouchLayout } from "../../../shared/bots/layout";
 import { newMessageId } from "./session/outbox";
 import { stopAgent } from "../stop-agent";
 import { measureAnchor, useMenu, type MenuEntry } from "../ui/Menu";
@@ -41,6 +43,7 @@ import {
   decodeUtf8,
   domNode,
   focusWithRetries,
+  hasTouchScreen,
   listenForFileDrop,
   listenForImagePaste,
   pickFileHandles,
@@ -128,10 +131,7 @@ const PLUGIN_COMMANDS: SlashCommand[] = [{ ...LEARN_COMMAND, kind: "command" }];
 // Commands are listed per live session; cache them per agent for the session.
 const commandCache = new Map<string, Promise<{ commands: SlashCommand[]; error: string | null }>>();
 
-// Paseo's composer (composer/index.tsx + composer/input/input.tsx): the queue track and any
-// send error above a surface1 card with a borderAccent frame, radius 16; attachment tray,
-// auto-growing input, then a toolbar with "Add attachment" on the left and the context
-// meter and send/stop button on the right.
+// 草稿输入框沿用 Paseo 的输入卡片、附件托盘和工具栏布局。
 function ChatComposer({
   colors,
   bot,
@@ -151,6 +151,11 @@ function ChatComposer({
   const menu = useMenu();
   const upload = useRpc(uploadRpc);
   const tokens = nativeTokens(colors);
+  const hostSettings = useHostSettingsRaw();
+  const contentWidth = useMemo(
+    () => readHostContentWidth(hostSettings, CONTENT_MAX_WIDTH),
+    [hostSettings],
+  );
   const { height: windowHeight } = useWindowDimensions();
   const drafts = useDraftStore();
   const creationPending = useDraftCreationPending(drafts, draftKey) && agentId === null;
@@ -175,6 +180,7 @@ function ChatComposer({
   const [activeCommand, setActiveCommand] = useState(0);
   const [commandsDismissed, setCommandsDismissed] = useState(false);
   const [leftToolbarWidth, setLeftToolbarWidth] = useState<number | undefined>(undefined);
+  const [focused, setFocused] = useState(false);
 
   const inputRef = useRef<NativeTextInput>(null);
   const outerRef = useRef<View>(null);
@@ -190,7 +196,9 @@ function ChatComposer({
   const queue = useQueue(draftKey);
   const canQueue = agentId !== null;
   const desktopWeb = layout.platform === "web" && !layout.compact;
-  const buttonIconSize = web ? 16 : 20;
+  const touch = isTouchLayout(layout, hasTouchScreen());
+  const buttonIconSize = touch ? 20 : 16;
+  const discSize = touch ? 36 : 28;
   const hasContent = text.trim().length > 0 || attachments.length > 0;
   const loading = processing || creationPending || attachmentsPending || pending.length > 0;
   const canInterrupt = (running || permissions.length > 0) && agentId !== null && !!host.api;
@@ -674,7 +682,7 @@ function ChatComposer({
         flexShrink: 1,
       }}
     >
-      <View style={{ width: "100%", maxWidth: CONTENT_MAX_WIDTH, gap: 12, flexShrink: 1 }}>
+      <View style={{ width: "100%", maxWidth: contentWidth, gap: 12, flexShrink: 1 }}>
         {queue.length > 0 ? (
           <View style={{ gap: 8 }}>
             {drain === "stopped" ? (
@@ -716,10 +724,11 @@ function ChatComposer({
               gap: 12,
               backgroundColor: colors.surface1,
               borderWidth: 1,
-              borderColor: tokens.borderAccent,
-              borderRadius: 16,
-              paddingVertical: layout.compact ? 8 : 16,
-              paddingHorizontal: layout.compact ? 12 : 16,
+              borderColor: focused ? tokens.borderFocus : colors.border,
+              borderRadius: touch ? 26 : 16,
+              paddingTop: touch ? 12 : 16,
+              paddingBottom: touch ? 4 : 12,
+              paddingHorizontal: 16,
             }}
           >
             {attachments.length > 0 || pending.length > 0 ? (
@@ -749,7 +758,9 @@ function ChatComposer({
               value={text}
               onChangeText={updateText}
               placeholder={placeholder}
-              placeholderTextColor={placeholderColor(colors)}
+              placeholderTextColor={tokens.foregroundExtraMuted}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
               multiline
               scrollEnabled={inputHeight.scrollEnabled}
               editable={!!host.api}
@@ -772,9 +783,11 @@ function ChatComposer({
               style={{
                 flexShrink: 0,
                 flexDirection: "row",
-                alignItems: "flex-end",
+                alignItems: "center",
                 justifyContent: "space-between",
-                marginHorizontal: -6,
+                minHeight: touch ? 44 : 28,
+                marginLeft: touch ? -11 : -6,
+                marginRight: touch ? -8 : -6,
               }}
             >
               <View
@@ -783,13 +796,15 @@ function ChatComposer({
                   flexShrink: 1,
                   flexGrow: 1,
                   flexDirection: "row",
-                  alignItems: "flex-end",
+                  alignItems: "center",
+                  gap: touch ? 0 : 4,
                 }}
                 onLayout={(event) => setLeftToolbarWidth(event.nativeEvent.layout.width)}
               >
                 <AttachButton
                   colors={colors}
                   anchorRef={attachRef}
+                  size={discSize}
                   iconSize={buttonIconSize}
                   disabled={!host.api || creationPending}
                   onPress={() => void openAttachMenu()}
@@ -827,6 +842,7 @@ function ChatComposer({
                 ) : null}
                 {primary === "send" ? (
                   <RoundButton
+                    size={discSize}
                     label={translate(
                       locale,
                       submitAccessibilityLabel({ canPressLoading, behavior, running }),
@@ -843,6 +859,7 @@ function ChatComposer({
                   </RoundButton>
                 ) : primary === "active" && canInterrupt ? (
                   <RoundButton
+                    size={discSize}
                     label={stopping ? tr("Canceling agent") : tr("Stop agent")}
                     background={RED_600}
                     disabled={stopping}
@@ -889,16 +906,18 @@ function ChatComposer({
   );
 }
 
-/** Paseo's "Add attachment" trigger: 28 round, Plus muted, foreground and surface2 on hover. */
+/** 附件按钮在触屏上使用更大的圆形触控区域。 */
 function AttachButton({
   colors,
   anchorRef,
+  size,
   iconSize,
   disabled,
   onPress,
 }: {
   colors: Colors;
   anchorRef: RefObject<View | null>;
+  size: number;
   iconSize: number;
   disabled: boolean;
   onPress(): void;
@@ -914,9 +933,9 @@ function AttachButton({
       onPress={onPress}
       {...hoverProps}
       style={{
-        width: 28,
-        height: 28,
-        borderRadius: 14,
+        width: size,
+        height: size,
+        borderRadius: size / 2,
         alignItems: "center",
         justifyContent: "center",
         backgroundColor: hovered ? colors.surface2 : "transparent",
@@ -926,7 +945,7 @@ function AttachButton({
       <View
         ref={anchorRef}
         collapsable={false}
-        style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center" }}
+        style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}
       >
         <Icon
           name="Plus"
@@ -938,14 +957,16 @@ function AttachButton({
   );
 }
 
-/** Paseo's 28pt round send / stop button. */
+/** 工具栏末尾的圆形发送或停止按钮。 */
 function RoundButton({
+  size,
   label,
   background,
   disabled,
   onPress,
   children,
 }: {
+  size: number;
   label: string;
   background: string;
   disabled: boolean;
@@ -960,9 +981,9 @@ function RoundButton({
       disabled={disabled}
       onPress={onPress}
       style={{
-        width: 28,
-        height: 28,
-        borderRadius: 14,
+        width: size,
+        height: size,
+        borderRadius: size / 2,
         marginLeft: 4,
         alignItems: "center",
         justifyContent: "center",

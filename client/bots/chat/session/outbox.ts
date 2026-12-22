@@ -23,9 +23,42 @@ interface Sent {
   messageId: string;
   text: string;
   attachments: ComposerAttachment[];
+  sessionKey: string;
+  bytes: number;
 }
 
 const sent = new Map<string, Sent[]>();
+/** All remembered sends, oldest first, for the global budget. */
+const sentOrder = new Set<Sent>();
+let sentBytes = 0;
+/**
+ * Attachment payloads stay in memory only for rendering this app's own rows; a long session
+ * of screenshots would otherwise grow without bound. The oldest sends lose their previews first.
+ */
+const SENT_MAX_BYTES = 48 * 1024 * 1024;
+const SENT_MAX_PER_CHAT = 40;
+
+function attachmentBytes(attachments: ComposerAttachment[]): number {
+  let total = 0;
+  for (const attachment of attachments)
+    total +=
+      attachment.kind === "image"
+        ? attachment.data.length
+        : attachment.kind === "text"
+          ? attachment.text.length
+          : attachment.path.length;
+  return total;
+}
+
+function forgetSent(entry: Sent): void {
+  if (!sentOrder.delete(entry)) return;
+  sentBytes -= entry.bytes;
+  const entries = sent.get(entry.sessionKey);
+  if (!entries) return;
+  const index = entries.indexOf(entry);
+  if (index !== -1) entries.splice(index, 1);
+  if (entries.length === 0) sent.delete(entry.sessionKey);
+}
 
 export function rememberSent(
   sessionKey: string,
@@ -35,8 +68,23 @@ export function rememberSent(
 ): void {
   if (attachments.length === 0) return;
   const entries = sent.get(sessionKey) ?? [];
-  entries.push({ messageId, text, attachments });
+  const entry: Sent = {
+    messageId,
+    text,
+    attachments,
+    sessionKey,
+    bytes: attachmentBytes(attachments),
+  };
+  entries.push(entry);
   sent.set(sessionKey, entries);
+  sentOrder.add(entry);
+  sentBytes += entry.bytes;
+  while (entries.length > SENT_MAX_PER_CHAT) forgetSent(entries[0]!);
+  for (const oldest of sentOrder) {
+    // The newest send always stays, even alone over budget, so its own row can show it.
+    if (sentBytes <= SENT_MAX_BYTES || oldest === entry) break;
+    forgetSent(oldest);
+  }
 }
 
 /** Matches by message id, then by text for providers that assign their own ids. */
@@ -60,7 +108,10 @@ export function moveSentAttachments(from: string, to: string): void {
   const entries = sent.get(from);
   if (!entries?.length) return;
   sent.delete(from);
-  sent.set(to, [...(sent.get(to) ?? []), ...entries]);
+  for (const entry of entries) entry.sessionKey = to;
+  const merged = [...(sent.get(to) ?? []), ...entries];
+  sent.set(to, merged);
+  while (merged.length > SENT_MAX_PER_CHAT) forgetSent(merged[0]!);
 }
 
 export function newMessageId(): string {
@@ -70,6 +121,8 @@ export function newMessageId(): string {
 /** Test hook: forgets every remembered send. */
 export function clearSentAttachments(): void {
   sent.clear();
+  sentOrder.clear();
+  sentBytes = 0;
 }
 
 // ---------------------------------------------------------------- send queue
