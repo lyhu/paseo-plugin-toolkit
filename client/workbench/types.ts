@@ -2,7 +2,7 @@ import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import type { NativeProjectGroup } from "../project-tree/native-groups";
 import type { PersonalAIState } from "../../shared/workbench/ai";
 
-export type WorkbenchLayout = "A" | "B" | "C";
+export type WorkbenchLayout = "A" | "B";
 export type WorkbenchPage = "home" | "ai" | "hosts" | "memory" | "skills";
 export type SearchScope = "all" | "project" | "workspace" | "session" | "host" | "memory";
 export interface WorkbenchHost {
