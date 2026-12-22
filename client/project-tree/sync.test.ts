@@ -249,3 +249,31 @@ it("drops late responses across host disconnect and reconnect", async () => {
   expect(catalog.read().catalogs.pro?.projects).toEqual([]);
   release();
 });
+
+it("pauses polling while the page is hidden and refreshes once it is visible again", async () => {
+  const listeners = new Set<() => void>();
+  const page = {
+    visibilityState: "visible",
+    addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
+  };
+  vi.stubGlobal("document", page);
+  cleanups.push(() => vi.unstubAllGlobals());
+  const { adapter, sync } = fixture();
+  const release = sync.acquire();
+  await flush();
+  expect(adapter.readHost).toHaveBeenCalledTimes(1);
+  page.visibilityState = "hidden";
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(adapter.readHost).toHaveBeenCalledTimes(2);
+  // Hidden: no timer is scheduled any more, only a visibility listener.
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(adapter.readHost).toHaveBeenCalledTimes(2);
+  expect(listeners.size).toBe(1);
+  page.visibilityState = "visible";
+  for (const listener of listeners) listener();
+  await flush();
+  expect(adapter.readHost).toHaveBeenCalledTimes(3);
+  expect(listeners.size).toBe(0);
+  release();
+});
