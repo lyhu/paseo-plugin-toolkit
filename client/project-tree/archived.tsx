@@ -122,6 +122,7 @@ export interface ArchivedSectionProps {
   hostIds: readonly string[];
   lookup(hostId: string, workspaceId: string): CatalogWorkspace | undefined;
   projectName(ws: CatalogWorkspace): string;
+  isWorkspaceHidden?(hostId: string, workspaceId: string): boolean;
   /** 「搜索包含已归档」开启且正在搜索时传入搜索词：自动展开并只显示标题匹配的会话。 */
   searchText?: string;
 }
@@ -150,6 +151,7 @@ export function ArchivedSection({
   hostIds,
   lookup,
   projectName,
+  isWorkspaceHidden,
   searchText,
 }: ArchivedSectionProps) {
   const colors = theme.colors;
@@ -198,10 +200,13 @@ export function ArchivedSection({
 
   const visible = useMemo(() => {
     if (!sessions) return [];
-    if (!searching) return sessions;
-    const needle = foldText(searchText!);
-    return sessions.filter((session) => foldText(session.title).includes(needle));
-  }, [sessions, searching, searchText]);
+    const needle = searching ? foldText(searchText!) : "";
+    return sessions.filter(
+      (session) =>
+        !isWorkspaceHidden?.(session.hostId, session.workspaceId) &&
+        foldText(session.title).includes(needle),
+    );
+  }, [sessions, searching, searchText, isWorkspaceHidden]);
   const groups = useMemo(
     () => groupArchived(visible, lookup, projectName),
     [visible, lookup, projectName],

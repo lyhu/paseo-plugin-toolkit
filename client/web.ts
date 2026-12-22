@@ -1278,11 +1278,14 @@ export function sidebarListSlots(): Array<{ native: Element; parent: Element }> 
 }
 
 /** Only this adapter knows Paseo's DOM boundary; the tree itself never owns host React nodes. */
-export function mountProjectSidebar(initialRender: (container: Element) => void) {
+export function mountProjectSidebar(
+  initialRender: (container: Element) => void,
+  activity?: () => { shell: unknown; slot: unknown },
+) {
   let render = initialRender;
   let enabled = true;
   let stopped = false;
-  const mounts = new Map<Element, { panel: Element; display: string }>();
+  const mounts = new Map<Element, { panel: Element; display: string; detach?: () => void }>();
   const restore = (native: Element) => {
     const mounted = mounts.get(native);
     if (!mounted) return;
@@ -1294,6 +1297,7 @@ export function mountProjectSidebar(initialRender: (container: Element) => void)
     sidebarRenderStates.delete(mounted.panel);
     menuCleanups.get(mounted.panel)?.();
     mounted.panel.remove();
+    mounted.detach?.();
     mounts.delete(native);
   };
   function paint(native: Element, panel: Element) {
@@ -1329,9 +1333,19 @@ export function mountProjectSidebar(initialRender: (container: Element) => void)
         minHeight: "0",
         overflow: "hidden",
       });
-      mounts.set(native, { panel, display: native.style.display });
+      // 旧版 Web 由宿主头部提供 React 上下文，项目树继续使用原来的 DOM 容器。
+      const target = activity?.();
+      const shell = target?.shell as Element | null;
+      const slot = target?.slot as Element | null;
+      const holder = shell?.parentElement;
+      let detach: (() => void) | undefined;
+      if (shell && slot && holder && !mounts.size) {
+        parent.insertBefore(shell, native);
+        slot.appendChild(panel);
+        detach = () => holder.appendChild(shell);
+      } else parent.insertBefore(panel, native);
+      mounts.set(native, { panel, display: native.style.display, detach });
       workspaceRowIndexes.set(panel, originals);
-      parent.insertBefore(panel, native);
       paint(native, panel);
       if (!enabled) break;
     }

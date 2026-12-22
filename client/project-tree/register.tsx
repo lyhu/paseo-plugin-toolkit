@@ -30,6 +30,7 @@ import type { WorkbenchProject } from "../workbench/types";
 import { allSidebarSnapshot, groupSidebarSnapshot } from "./group-projection";
 import { mountSidebarViewSwitcher } from "./view-switcher";
 import { useKnowledgeSpaceHeader } from "../workbench/knowledge-space";
+import { ActivitySidebar } from "./activity-sidebar";
 import { NavigationView } from "./navigation-view";
 import { FOCUS_SEARCH_ACTION } from "./navigation-controls";
 import {
@@ -169,6 +170,8 @@ export function registerProjectTree(client: PluginClientContext) {
       () => mode,
       () => mode,
     );
+    const shell = useRef<View>(null);
+    const projectSlot = useRef<View>(null);
     const nonSystemProjects = model.projects.filter((project) => !project.system);
     const projected =
       sidebarScope === "all"
@@ -296,7 +299,10 @@ export function registerProjectTree(client: PluginClientContext) {
       });
     useEffect(() => {
       if (props.layout.platform !== "web" || !snapshot.initialized) return;
-      const mount = mountProjectSidebar(render),
+      const mount = mountProjectSidebar(render, () => ({
+          shell: shell.current,
+          slot: projectSlot.current,
+        })),
         bar = mountSidebarViewSwitcher(selectorOptions);
       mounted.current = mount;
       selector.current = bar;
@@ -330,7 +336,23 @@ export function registerProjectTree(client: PluginClientContext) {
       model.preferences,
       viewName,
     ]);
-    if (props.layout.platform === "web") return null;
+    if (props.layout.platform === "web") {
+      if (!snapshot.initialized || selectedMode !== "custom") return null;
+      return (
+        <View style={{ display: "none" }}>
+          <View ref={shell} collapsable={false} style={{ flex: 1, minHeight: 0 }}>
+            <ActivitySidebar
+              local={props.host}
+              theme={props.theme}
+              layout={props.layout}
+              open={props.openScreen}
+            >
+              <View ref={projectSlot} collapsable={false} style={{ flex: 1, minHeight: 0 }} />
+            </ActivitySidebar>
+          </View>
+        </View>
+      );
+    }
     return (
       <SidebarRow
         icon="FolderTree"
@@ -500,7 +522,7 @@ export function registerProjectTree(client: PluginClientContext) {
         {!closed.has(key) && renderWorkspaces(project, key)}
       </View>
     );
-    return (
+    const projects = (
       <ScrollView
         style={{ flex: 1, backgroundColor: colors.surface0 }}
         contentContainerStyle={{ padding: 16, gap: 12 }}
@@ -694,6 +716,18 @@ export function registerProjectTree(client: PluginClientContext) {
                 })}
       </ScrollView>
     );
+    if (selectedMode === "native") return projects;
+    return (
+      <ActivitySidebar
+        layout={props.layout}
+        local={props.host}
+        navigation={props.navigation}
+        theme={props.theme}
+        open={(input) => void client.openScreen(input)}
+      >
+        {projects}
+      </ActivitySidebar>
+    );
   }
   let configurationHost: string | null = null;
   let configurationLabel = "";
@@ -747,13 +781,23 @@ export function registerProjectTree(client: PluginClientContext) {
     );
     useKnowledgeSpaceHeader(client, model.ai);
     return (
-      <NavigationView
-        {...props}
-        configurationHost={hostId}
-        model={model}
-        snapshot={snapshot}
-        client={client}
-      />
+      <ActivitySidebar
+        layout={props.layout}
+        local={{ id: hostId, label: configurationLabel || hostId }}
+        theme={props.theme}
+        open={(input) => {
+          void client.openScreen(input);
+          props.dismiss();
+        }}
+      >
+        <NavigationView
+          {...props}
+          configurationHost={hostId}
+          model={model}
+          snapshot={snapshot}
+          client={client}
+        />
+      </ActivitySidebar>
     );
   }
 
