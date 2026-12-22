@@ -113,3 +113,20 @@ export function getHostSettingsSnapshot(): string | null {
 export function useHostSettingsRaw(): string | null {
   return useSyncExternalStore(subscribe, getHostSettingsSnapshot, getHostSettingsSnapshot);
 }
+
+/** 读取 Paseo 的正文宽度预设，兼容早期保留的自定义数值。 */
+export function readHostContentWidth(raw: string | null, defaultWidth: number): number | undefined {
+  if (!raw) return defaultWidth;
+  try {
+    const settings = JSON.parse(raw);
+    const width = settings?.contentWidth ?? settings?.contentMaxWidth;
+    if (width === "full") return undefined;
+    if (width === "wide") return 1200;
+    const numeric = typeof width === "string" && width.trim() ? Number(width) : width;
+    if (typeof numeric === "number" && Number.isFinite(numeric))
+      return Math.min(4000, Math.max(600, Math.floor(numeric)));
+  } catch {
+    // 宿主偏好不可读时使用默认宽度。
+  }
+  return defaultWidth;
+}

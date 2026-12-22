@@ -262,9 +262,7 @@ it("loads sticky questions and sent-message protection while preserving native u
   expect(remove).toHaveBeenCalledOnce();
   page.props.onSettingsChange(enabledValues);
   expect(addComposerPill).toHaveBeenCalledTimes(2);
-  const flushAsync = async () => {
-    for (let i = 0; i < 6; i += 1) await Promise.resolve();
-  };
+  const flushAsync = () => new Promise<void>((resolve) => setImmediate(resolve));
   page.props.onSettingsChange({ ...enabledValues, enhanceEnabled: true });
   await flushAsync();
   expect(addComposerPill).toHaveBeenCalledTimes(2);
@@ -279,9 +277,14 @@ it("loads sticky questions and sent-message protection while preserving native u
   expect(addSlashCommand).toHaveBeenCalledTimes(3);
   expect(addSlashCommand).toHaveBeenCalledWith(expect.objectContaining({ name: "learn" }));
   expect(addSlashCommand).toHaveBeenCalledWith(expect.objectContaining({ name: "session-title" }));
+  const removedItemsBefore = removeComposerItem.mock.calls.length;
   page.props.onSettingsChange({ ...enabledValues, enhanceEnabled: false });
   await flushAsync();
-  expect(removeComposerItem).toHaveBeenCalledOnce();
+  expect(removeComposerItem).toHaveBeenCalledTimes(removedItemsBefore);
+  expect(addComposerItem).toHaveBeenLastCalledWith({
+    id: "enhance-prompt",
+    Component: expect.any(Function),
+  });
   expect(addComposerPill).toHaveBeenCalledTimes(2);
   // Everything registered in the old language is registered again in the new one: the settings
   // screen's title, the composer pill and the slash command.
