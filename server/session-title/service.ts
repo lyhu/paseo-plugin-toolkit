@@ -752,21 +752,21 @@ export function createTitleService(options: {
     },
     read,
     list(workspaceId: string) {
-      return options.store
-        .list()
-        .filter(
-          (state) =>
-            (state.workspaceId ?? state.result?.workspaceId) === workspaceId &&
-            (state.agentId || state.result?.agentId),
-        )
+      const result = [];
+      for (const state of options.store.summaries()) {
+        if (state.workspaceId !== workspaceId || !state.agentId) continue;
+        result.push(state);
+      }
+      return result
         .map((state) => {
-          const job = jobs.get(state.agentId ?? state.result!.agentId) ?? state.jobs.at(-1);
+          const agentId = state.agentId!;
+          const job = jobs.get(agentId) ?? state.lastJob;
           return {
-            agentId: state.agentId ?? state.result!.agentId,
+            agentId,
             title: state.title,
-            archived: Boolean(state.archivedAt),
-            runs: state.jobs.length,
-            at: job?.at ?? state.result?.at ?? null,
+            archived: state.archived,
+            runs: state.runs,
+            at: job?.at ?? state.resultAt ?? null,
             phase: job?.phase ?? null,
             jobId: job?.id,
             feedback: job?.feedback,

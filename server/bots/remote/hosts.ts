@@ -34,6 +34,17 @@ export class RemoteError extends Error {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+function release(entry: Promise<PaseoApi>): void {
+  void entry
+    .then((client) => {
+      const closable = client as unknown as { close?: () => unknown; dispose?: () => unknown };
+      if (typeof closable.close === "function") return closable.close();
+      if (typeof closable.dispose === "function") return closable.dispose();
+      return undefined;
+    })
+    .catch(() => {});
+}
+
 export function isTransientRemoteError(kind: RemoteErrorKind): boolean {
   return (
     kind === "outcome_unknown" ||
@@ -95,20 +106,15 @@ export class RemoteHosts {
     const pending = [...this.clients.values()];
     this.clients.clear();
     this.self = null;
-    for (const entry of pending) {
-      void entry
-        .then((client) => {
-          const closable = client as unknown as { close?: () => unknown; dispose?: () => unknown };
-          if (typeof closable.close === "function") return closable.close();
-          if (typeof closable.dispose === "function") return closable.dispose();
-          return undefined;
-        })
-        .catch(() => {});
-    }
+    for (const entry of pending) release(entry);
   }
 
-  drop(serverId: string): void {
+  /** Forgets a host's cached client and releases it: a dropped client would otherwise keep its route and reconnect timer. */
+  drop(serverId: string, stale?: Promise<PaseoApi>): void {
+    const entry = this.clients.get(serverId);
+    if (!entry || (stale && entry !== stale)) return;
     this.clients.delete(serverId);
+    release(entry);
   }
 
   async selfInfo(): Promise<{ serverId: string; label: string }> {
@@ -188,11 +194,13 @@ export class RemoteHosts {
           `Host ${entry.label} is ${entry.status}${entry.error ? ` (${entry.error})` : ""}.`,
         );
     }
+    const client = this.api(serverId);
     try {
-      return await work(await this.api(serverId));
+      return await work(await client);
     } catch (error) {
       const kind = classifyRemoteError(error);
-      if (kind === "transport" || kind === "host_offline") this.drop(serverId);
+      // Only drop the client this call used, not a fresh one another call already reconnected.
+      if (kind === "transport" || kind === "host_offline") this.drop(serverId, client);
       throw error;
     }
   }
