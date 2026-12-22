@@ -73,7 +73,6 @@ export function WorkbenchScreen(
   const stacked = props.layout.compact || contentWidth < 760;
   const columns = stacked ? 1 : contentWidth < 1000 ? 2 : 3;
   const cardWidth = `${(100 - (columns - 1) * 1.4) / columns}%` as `${number}%`;
-  const [focusPickerOpen, setFocusPickerOpen] = useState(false);
   const [projectSettings, setProjectSettings] = useState<string | null>(null);
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const [{ tab, host, scenario, query, scope, filtersOpen, hostView }, updateView, viewReady] =
@@ -94,9 +93,6 @@ export function WorkbenchScreen(
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const pendingRef = useRef(false);
-  const [focusProject, setFocusProject] = useState("");
-  const [taskTitle, setTaskTitle] = useState("");
-  const [editingTask, setEditingTask] = useState<{ id: string; title: string } | null>(null);
   const hostListRef = useRef<View>(null);
   const [hostProjectLimits, setHostProjectLimits] = useState<Record<string, number>>({});
   const hosts = orderedHosts(model.hosts, model.preferences.hostOrder);
@@ -269,26 +265,6 @@ export function WorkbenchScreen(
   );
   const openSession = (s: WorkbenchSession) =>
     props.navigation?.openAgent({ serverId: s.serverId, agentId: s.id });
-  const workspaceButtons = (project: WorkbenchProject | undefined) =>
-    model.workspaces
-      .filter((w) =>
-        project?.workspaceRefs
-          ? project.workspaceRefs.some((ref) => ref.serverId === w.serverId && ref.id === w.id)
-          : project?.instances.some(
-              (i) => i.serverId === w.serverId && i.projectId === w.projectId,
-            ),
-      )
-      .map((w) => (
-        <Action
-          key={JSON.stringify([w.serverId, w.id])}
-          disabled={!props.navigation}
-          onPress={() =>
-            props.navigation?.openWorkspace({ serverId: w.serverId, workspaceId: w.id })
-          }
-        >
-          {w.name} · {model.hosts.find((host) => host.id === w.serverId)?.name ?? w.serverId}
-        </Action>
-      ));
   const projectWorkspaces = (project: WorkbenchProject) =>
     model.workspaces.filter((w) =>
       project.workspaceRefs
@@ -958,8 +934,9 @@ export function WorkbenchScreen(
                       setQuery("");
                       setTab("all");
                       setHost(result.serverId ?? "all");
-                      setFocusProject(result.kind === "project" ? result.id : "");
-                      run(() => model.savePreferences({ layout: "C" }));
+                      setScenario("all");
+                      if (model.preferences.layout === "B")
+                        run(() => model.savePreferences({ layout: "A" }));
                     }
                   }}
                 >
@@ -990,13 +967,7 @@ export function WorkbenchScreen(
       )}
     </View>
   );
-  const searchPanel = (
-    <View style={{ gap: 10 }}>
-      {searchControls}
-      {searchResults}
-    </View>
-  );
-  const stickySearch = page === "home" && model.preferences.layout !== "C";
+  const stickySearch = page === "home";
   const notices = (
     <>
       {themeHelp && (
@@ -1137,26 +1108,20 @@ export function WorkbenchScreen(
                 <Copy muted size={12} strong>
                   {model.preferences.layout === "A"
                     ? "YOUR PERSONAL COMMAND CENTER"
-                    : model.preferences.layout === "B"
-                      ? "GLOBAL / OVERVIEW"
-                      : "FOCUS / THINK / BUILD"}
+                    : "GLOBAL / OVERVIEW"}
                 </Copy>
                 <Copy size={props.layout.compact ? 27 : 32} strong>
                   {tr(
                     model.preferences.layout === "A"
                       ? "所有工作，在这里继续。"
-                      : model.preferences.layout === "B"
-                        ? "一眼，看见全局。"
-                        : "专注于眼前，连接所有上下文。",
+                      : "一眼，看见全局。",
                   )}
                 </Copy>
                 <Copy muted>
                   {tr(
                     model.preferences.layout === "A"
                       ? "找到项目，连接不同 Host，也让 AI 帮你开始下一步。"
-                      : model.preferences.layout === "B"
-                        ? "按真实执行环境检查资源，保留跨 Host 的项目关联。"
-                        : "保持项目在手边，让对话直接推动下一步。",
+                      : "按真实执行环境检查资源，保留跨 Host 的项目关联。",
                   )}
                 </Copy>
               </View>
@@ -1380,7 +1345,7 @@ export function WorkbenchScreen(
           )}
           {page === "home" && (
             <View style={{ gap: 20 }}>
-              {stickySearch && searchResults && (
+              {searchResults && (
                 <View
                   style={{
                     width: "100%",
@@ -1393,219 +1358,6 @@ export function WorkbenchScreen(
               )}
               {model.preferences.layout === "B" ? (
                 hostsView
-              ) : model.preferences.layout === "C" ? (
-                <View
-                  style={{
-                    flexDirection: stacked ? "column" : "row",
-                    alignItems: "flex-start",
-                    gap: 24,
-                  }}
-                >
-                  <View
-                    style={{
-                      flex: stacked ? undefined : 1,
-                      minWidth: 0,
-                      width: stacked ? "100%" : undefined,
-                    }}
-                  >
-                    <View style={{ gap: 18 }}>
-                      {searchPanel}
-                      <Card>
-                        <Row between>
-                          <Copy size={21} strong>
-                            {model.projects.find((p) => p.id === focusProject)?.name ??
-                              tr("知行空间")}
-                          </Copy>
-                          <Badge>{tr("参考项目")}</Badge>
-                        </Row>
-                        <Copy muted>{tr("你的常驻助手 · 技能、记忆与工作入口")}</Copy>
-                        <Copy muted size={12}>
-                          {model.projects.find((p) => p.id === focusProject)?.instances[0]?.path ??
-                            model.ai.root}
-                        </Copy>
-                        <Action
-                          quiet
-                          icon="ArrowLeftRight"
-                          onPress={() => setFocusPickerOpen(!focusPickerOpen)}
-                        >
-                          {tr("切换引用项目")}
-                        </Action>
-                        {focusPickerOpen && (
-                          <Row>
-                            <Action
-                              selected={!focusProject}
-                              onPress={() => {
-                                setFocusProject("");
-                                setFocusPickerOpen(false);
-                              }}
-                            >
-                              {tr("个人")}
-                            </Action>
-                            {model.projects
-                              .filter((p) => !p.system)
-                              .map((p) => (
-                                <Action
-                                  key={p.id}
-                                  selected={focusProject === p.id}
-                                  onPress={() => {
-                                    setFocusProject(p.id);
-                                    setFocusPickerOpen(false);
-                                  }}
-                                >
-                                  {p.name}
-                                </Action>
-                              ))}
-                          </Row>
-                        )}
-                        {focusProject && (
-                          <Row>
-                            {workspaceButtons(model.projects.find((p) => p.id === focusProject)!)}
-                          </Row>
-                        )}
-                      </Card>
-                      <Section title="这次想完成的事" />
-                      <View style={{ gap: 12 }}>
-                        <View style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
-                          <View style={{ flex: 1, minWidth: 0 }}>
-                            <Field
-                              accessibilityLabel={tr("添加待办")}
-                              placeholder={tr("添加这次想完成的事…")}
-                              value={taskTitle}
-                              onChangeText={setTaskTitle}
-                            />
-                          </View>
-                          <Action
-                            disabled={!taskTitle.trim() || !model.editable}
-                            onPress={() =>
-                              run(async () => {
-                                await model.savePreferences({
-                                  focusTasks: [
-                                    ...model.preferences.focusTasks,
-                                    {
-                                      id: `task-${Date.now()}`,
-                                      title: taskTitle.trim(),
-                                      done: false,
-                                    },
-                                  ],
-                                });
-                                setTaskTitle("");
-                              })
-                            }
-                          >
-                            {tr("添加")}
-                          </Action>
-                        </View>
-                        {editingTask && (
-                          <Card accent>
-                            <Field
-                              label={tr("编辑待办")}
-                              value={editingTask.title}
-                              onChangeText={(title) => setEditingTask({ ...editingTask, title })}
-                            />
-                            <Row>
-                              <Action
-                                primary
-                                disabled={!editingTask.title.trim() || !model.editable}
-                                onPress={() =>
-                                  run(async () => {
-                                    await model.savePreferences({
-                                      focusTasks: model.preferences.focusTasks.map((task) =>
-                                        task.id === editingTask.id
-                                          ? { ...task, title: editingTask.title.trim() }
-                                          : task,
-                                      ),
-                                    });
-                                    setEditingTask(null);
-                                  })
-                                }
-                              >
-                                {tr("保存")}
-                              </Action>
-                              <Action onPress={() => setEditingTask(null)}>{tr("取消")}</Action>
-                            </Row>
-                          </Card>
-                        )}
-                        {model.preferences.focusTasks.map((task) => (
-                          <View
-                            key={task.id}
-                            style={{
-                              flexDirection: "row",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              gap: 8,
-                              paddingVertical: 9,
-                              borderBottomWidth: 1,
-                              borderColor: theme.colors.border,
-                            }}
-                          >
-                            <Action
-                              quiet
-                              selected={task.done}
-                              disabled={!model.editable}
-                              onPress={() =>
-                                run(() =>
-                                  model.savePreferences({
-                                    focusTasks: model.preferences.focusTasks.map((t) =>
-                                      t.id === task.id ? { ...t, done: !t.done } : t,
-                                    ),
-                                  }),
-                                )
-                              }
-                            >
-                              {task.done ? "✓ " : "○ "}
-                              {task.title}
-                            </Action>
-                            <Action
-                              quiet
-                              disabled={!model.editable}
-                              onPress={() => setEditingTask({ id: task.id, title: task.title })}
-                            >
-                              {tr("编辑")}
-                            </Action>
-                            <Action
-                              quiet
-                              disabled={!model.editable}
-                              onPress={() =>
-                                run(() =>
-                                  model.savePreferences({
-                                    focusTasks: model.preferences.focusTasks.filter(
-                                      (t) => t.id !== task.id,
-                                    ),
-                                  }),
-                                )
-                              }
-                            >
-                              {tr("移除")}
-                            </Action>
-                          </View>
-                        ))}
-                      </View>
-                      <Section title="可用技能">
-                        <Action quiet onPress={() => setPage("skills")}>
-                          {tr("全部技能")} →
-                        </Action>
-                      </Section>
-                      <Row>
-                        {model.skills
-                          .filter((skill) => skill.enabled)
-                          .map((skill) => (
-                            <Badge key={skill.id} icon="Blocks">
-                              {skill.name}
-                            </Badge>
-                          ))}
-                      </Row>
-                    </View>
-                  </View>
-                  <View
-                    style={{
-                      flex: stacked ? undefined : 1.35,
-                      minWidth: 0,
-                      width: stacked ? "100%" : undefined,
-                    }}
-                  >
-                    {chat}
-                  </View>
-                </View>
               ) : (
                 <>
                   {tabDraft && (
@@ -1764,85 +1516,79 @@ export function WorkbenchScreen(
                   )}
                 </>
               )}
-              {model.preferences.layout !== "C" && (
-                <View
-                  style={{
-                    flexDirection: props.layout.compact ? "column" : "row",
-                    gap: 24,
-                    marginTop: 4,
-                  }}
-                >
-                  <View style={{ flex: 1.5, gap: 12, minWidth: 0 }}>
-                    <Section title="接着上次的思路" />
-                    {model.sessions.slice(0, 4).map((s) => (
-                      <View
-                        key={JSON.stringify([s.serverId, s.id])}
-                        style={{
-                          paddingVertical: 10,
-                          borderBottomWidth: 1,
-                          borderColor: theme.colors.border,
-                        }}
-                      >
-                        <Row between>
-                          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                            <Copy strong size={14} lines={1}>
-                              {s.title}
-                            </Copy>
-                            <Copy muted size={12}>
-                              {model.hosts.find((h) => h.id === s.serverId)?.name ?? s.serverId}
-                            </Copy>
-                          </View>
-                          <Row>
+              <View
+                style={{
+                  flexDirection: props.layout.compact ? "column" : "row",
+                  gap: 24,
+                  marginTop: 4,
+                }}
+              >
+                <View style={{ flex: 1.5, gap: 12, minWidth: 0 }}>
+                  <Section title="接着上次的思路" />
+                  {model.sessions.slice(0, 4).map((s) => (
+                    <View
+                      key={JSON.stringify([s.serverId, s.id])}
+                      style={{
+                        paddingVertical: 10,
+                        borderBottomWidth: 1,
+                        borderColor: theme.colors.border,
+                      }}
+                    >
+                      <Row between>
+                        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                          <Copy strong size={14} lines={1}>
+                            {s.title}
+                          </Copy>
+                          <Copy muted size={12}>
+                            {model.hosts.find((h) => h.id === s.serverId)?.name ?? s.serverId}
+                          </Copy>
+                        </View>
+                        <Row>
+                          <Action quiet disabled={!props.navigation} onPress={() => openSession(s)}>
+                            {tr("继续")} →
+                          </Action>
+                          {model.indexSession && (
                             <Action
                               quiet
-                              disabled={!props.navigation}
-                              onPress={() => openSession(s)}
+                              disabled={pending || !model.editable}
+                              onPress={() => run(() => model.indexSession!(s))}
                             >
-                              {tr("继续")} →
+                              {tr("索引正文")}
                             </Action>
-                            {model.indexSession && (
-                              <Action
-                                quiet
-                                disabled={pending || !model.editable}
-                                onPress={() => run(() => model.indexSession!(s))}
-                              >
-                                {tr("索引正文")}
-                              </Action>
-                            )}
-                          </Row>
+                          )}
                         </Row>
-                      </View>
-                    ))}
-                    {!model.sessions.length && <Copy muted>{tr("还没有最近会话")}</Copy>}
-                  </View>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Card>
-                      <Row between>
-                        <Copy strong size={18}>
-                          {tr(model.ai.initialized ? "AI 已经准备好" : "知行空间")}
-                        </Copy>
-                        <Badge>{tr("系统工作空间")}</Badge>
                       </Row>
-                      <Copy muted>{tr("技能、记忆和一个想法，开始下一步。")}</Copy>
-                      <Copy muted size={12}>
-                        {model.ai.root ?? tr("初始化后显示实际工作区路径")}
-                      </Copy>
-                      <Row>
-                        <Badge>
-                          {model.skills.filter((skill) => skill.enabled).length} {tr("个启用技能")}
-                        </Badge>
-                        <Badge>
-                          {model.memories.filter((m) => m.enabled && m.confirmed).length}{" "}
-                          {tr("条已确认记忆")}
-                        </Badge>
-                      </Row>
-                      <Action quiet selected onPress={() => setPage("ai")}>
-                        {tr("打开知行空间")} →
-                      </Action>
-                    </Card>
-                  </View>
+                    </View>
+                  ))}
+                  {!model.sessions.length && <Copy muted>{tr("还没有最近会话")}</Copy>}
                 </View>
-              )}
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Card>
+                    <Row between>
+                      <Copy strong size={18}>
+                        {tr(model.ai.initialized ? "AI 已经准备好" : "知行空间")}
+                      </Copy>
+                      <Badge>{tr("系统工作空间")}</Badge>
+                    </Row>
+                    <Copy muted>{tr("技能、记忆和一个想法，开始下一步。")}</Copy>
+                    <Copy muted size={12}>
+                      {model.ai.root ?? tr("初始化后显示实际工作区路径")}
+                    </Copy>
+                    <Row>
+                      <Badge>
+                        {model.skills.filter((skill) => skill.enabled).length} {tr("个启用技能")}
+                      </Badge>
+                      <Badge>
+                        {model.memories.filter((m) => m.enabled && m.confirmed).length}{" "}
+                        {tr("条已确认记忆")}
+                      </Badge>
+                    </Row>
+                    <Action quiet selected onPress={() => setPage("ai")}>
+                      {tr("打开知行空间")} →
+                    </Action>
+                  </Card>
+                </View>
+              </View>
               {model.indexStatus && <Copy muted>{model.indexStatus}</Copy>}
               <Row>
                 {model.cancelIndex && (
@@ -1926,11 +1672,11 @@ export function WorkbenchScreen(
               maxWidth: "96%",
             }}
           >
-            {(["A", "B", "C"] as const).map((layout, index) => (
+            {(["A", "B"] as const).map((layout, index) => (
               <Pressable
                 key={layout}
                 accessibilityRole="button"
-                accessibilityLabel={[tr("项目视图"), tr("全域总览"), tr("专注视图")][index]}
+                accessibilityLabel={[tr("项目视图"), tr("全域总览")][index]}
                 accessibilityState={{ selected: model.preferences.layout === layout }}
                 onPress={() => run(() => model.savePreferences({ layout }))}
                 style={{
@@ -1945,7 +1691,7 @@ export function WorkbenchScreen(
                 }}
               >
                 <Icon
-                  name={["Search", "PanelsTopLeft", "Sparkles"][index]}
+                  name={["Search", "PanelsTopLeft"][index]}
                   size={16}
                   color={
                     model.preferences.layout === layout
@@ -1955,7 +1701,7 @@ export function WorkbenchScreen(
                 />
                 <DockLabel
                   selected={model.preferences.layout === layout}
-                  text={`${layout} · ${tr((props.layout.compact ? ["搜索", "全域总览", "专注"] : ["搜索工作台", "全域总览", "专注空间"])[index])}`}
+                  text={`${layout} · ${tr((props.layout.compact ? ["搜索", "全域总览"] : ["搜索工作台", "全域总览"])[index])}`}
                   theme={theme}
                 />
               </Pressable>
