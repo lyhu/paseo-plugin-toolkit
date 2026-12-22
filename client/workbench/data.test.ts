@@ -168,17 +168,18 @@ async function setup(emptyProject = false) {
     },
   };
 }
-it("未置顶的空项目移除后刷新仍隐藏，其他项目可单独重命名", async () => {
+it("带旧隐藏记录的空项目刷新后可见，其他项目仍可单独重命名", async () => {
   const h = await setup(true);
   const branches = () =>
     browse(h.catalog.read(), h.model.projects, h.model.preferences, "project").branches;
   const key = branches().find((branch) => branch.label === "rd-team")!.key;
   await act(async () => h.model.savePreferences({ hiddenProjects: [key] }));
   await act(async () => h.model.refresh());
-  expect(branches().map((branch) => branch.label)).toEqual(["Project mini"]);
+  expect(branches().map((branch) => branch.label)).toEqual(["Project mini", "rd-team"]);
   const other = branches()[0]!.key;
   await act(async () => h.model.savePreferences({ projectNames: { [other]: "新名称" } }));
-  expect(branches().map((branch) => branch.label)).toEqual(["新名称"]);
+  expect(branches().find((branch) => branch.key === other)?.label).toBe("新名称");
+  expect(branches().find((branch) => branch.key === key)?.label).toBe("rd-team");
 });
 it("persists Host order through the preference RPC and retains other preferences", async () => {
   const h = await setup();

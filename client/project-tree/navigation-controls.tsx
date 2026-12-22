@@ -45,6 +45,7 @@ export interface NavigationControlsProps {
   onClearFiltersKeepMode(): void;
   onChangeOptions(next: NavigationOptions): void;
   onToggleAll(): void;
+  onSortBranches?(): void;
 }
 
 export const MODES: ReadonlyArray<{ id: Mode; label: string }> = [
@@ -272,6 +273,7 @@ export function NavigationControls({
   onClearFiltersKeepMode,
   onChangeOptions,
   onToggleAll,
+  onSortBranches,
 }: NavigationControlsProps) {
   const colors = theme.colors;
   const palette = navigationPalette(colors.surface0);
@@ -396,6 +398,24 @@ export function NavigationControls({
     })),
   });
   const sortSections: DropdownSection[] = [
+    ...(onSortBranches
+      ? [
+          {
+            key: "manual-order",
+            items: [
+              {
+                key: "sort-branches",
+                label: tr(options.mode === "host" ? "排序 Host" : "排序项目"),
+                onPress: () => {
+                  setMenu(null);
+                  onSortBranches();
+                },
+              },
+            ],
+          },
+        ]
+      : []),
+
     sortSection("workspace"),
     sortSection("session"),
     {
