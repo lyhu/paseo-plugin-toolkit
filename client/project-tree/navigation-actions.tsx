@@ -11,6 +11,7 @@ import {
 import type { PluginClientContext, PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { tr } from "../i18n";
+import { sidebarMenuIconSize, sidebarMenuStyles } from "../ui/sidebar-menu";
 import { groupLabel, manualGroupsOf, updateGroupMembershipTabs } from "../workbench/groups";
 import type { WorkbenchModel } from "../workbench/types";
 import {
@@ -284,7 +285,7 @@ export function NavigationActionMenu({
         {options.separatorBefore ? (
           <View
             role="separator"
-            style={{ height: 1, backgroundColor: colors.border, marginVertical: 4 }}
+            style={[sidebarMenuStyles.separator, { backgroundColor: colors.border }]}
           />
         ) : null}
         <Pressable
@@ -294,12 +295,7 @@ export function NavigationActionMenu({
           disabled={itemDisabled}
           onPress={onPress}
           style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            minHeight: 32,
-            paddingHorizontal: 8,
-            borderRadius: 6,
+            ...sidebarMenuStyles.row,
             opacity: itemDisabled ? 0.45 : 1,
             backgroundColor: pressed || hovered ? colors.surface2 : "transparent",
           })}
@@ -307,9 +303,18 @@ export function NavigationActionMenu({
           {icon === "Pin" ? (
             <WorkspacePin color={colors.foregroundMuted} />
           ) : (
-            <Icon name={icon} size={15} color={options.danger ? danger : colors.foregroundMuted} />
+            <Icon
+              name={icon}
+              size={sidebarMenuIconSize}
+              color={options.danger ? danger : colors.foregroundMuted}
+            />
           )}
-          <Text style={{ color: options.danger ? danger : colors.foreground, fontSize: 13 }}>
+          <Text
+            style={[
+              sidebarMenuStyles.label,
+              { color: options.danger ? danger : colors.foreground },
+            ]}
+          >
             {tr(labelText)}
           </Text>
         </Pressable>
@@ -537,20 +542,14 @@ export function NavigationActionMenu({
   } else {
     const pluginActionDisabled = blocked || Boolean(pluginSessionReason);
     content = (
-      <View style={{ gap: 1 }}>
+      <View style={sidebarMenuStyles.list}>
         <Text
           numberOfLines={1}
-          style={{
-            color: colors.foregroundMuted,
-            fontSize: 12,
-            paddingHorizontal: 8,
-            paddingTop: 4,
-            paddingBottom: 5,
-          }}
+          style={[sidebarMenuStyles.heading, { color: colors.foregroundMuted }]}
         >
           {label}
         </Text>
-        <View style={{ height: 1, backgroundColor: colors.border, marginBottom: 4 }} />
+        <View style={[sidebarMenuStyles.headingSeparator, { backgroundColor: colors.border }]} />
         {target.kind === "project" ? (
           <>
             {menuItem("重命名项目", "Pencil", openRename)}
@@ -711,13 +710,9 @@ export function NavigationActionMenu({
             top,
             width: popupWidth,
             maxHeight: height - 16,
-            padding: 6,
-            borderRadius: 10,
-            borderWidth: 1,
+            ...sidebarMenuStyles.panel,
             borderColor: colors.border,
             backgroundColor: colors.surface1,
-            elevation: 8,
-            boxShadow: "0 6px 24px rgba(0,0,0,0.22)",
           }}
         >
           <ScrollView style={{ maxHeight: Math.max(80, height - 28) }}>{content}</ScrollView>

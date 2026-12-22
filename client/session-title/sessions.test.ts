@@ -41,7 +41,11 @@ it("reads every page, includes unnamed and archived sessions, and sorts by conve
     new AbortController().signal,
   );
   expect(sessions.map((entry) => entry.id)).toEqual(["fresh", "old"]);
-  expect(list.mock.calls[0]![0].filter).toEqual({ includeArchived: true, includeInternal: false });
+  expect(list.mock.calls[0]![0].filter).toEqual({
+    workspaceId: "w",
+    includeArchived: true,
+    includeInternal: false,
+  });
   expect(list.mock.calls[1]![0].page.cursor).toBe("page2");
 });
 it("rejects a stuck pagination cursor rather than returning a partial list as complete", async () => {

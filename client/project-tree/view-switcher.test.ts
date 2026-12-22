@@ -220,3 +220,49 @@ it("places the switcher in a sidebar the host wrapped in view and toast layers",
   expect(document.querySelector('button[aria-label="原生视图"]')).not.toBeNull();
   expect(document.querySelectorAll("[data-toolkit-view-switcher]")).toHaveLength(1);
 });
+
+it("ignores unrelated DOM churn and does not rewrite its own buttons", async () => {
+  dom = new JSDOM(
+    '<aside><section id="native"><div data-testid="sidebar-project-workspace-list-scroll">Native</div></section><footer data-testid="sidebar-footer"></footer></aside><main id="chat"></main>',
+  );
+  vi.stubGlobal("document", dom.window.document);
+  vi.stubGlobal("window", dom.window);
+  let callbacks = 0;
+  class CountingObserver extends dom.window.MutationObserver {
+    constructor(callback: MutationCallback) {
+      super((records, observer) => {
+        callbacks++;
+        callback(records, observer);
+      });
+    }
+  }
+  vi.stubGlobal("MutationObserver", CountingObserver);
+  const options = {
+    view: "native" as "native" | "workbench",
+    theme: { colors: { surface1: "#111", surface2: "#222", foreground: "#fff" } } as never,
+    select() {},
+  };
+  const selector = mountSidebarViewSwitcher(options);
+  cleanup = () => selector.dispose();
+  const document = dom.window.document;
+  const button = document.querySelector('button[aria-label="工作台视图"]')!;
+  const label = button.firstChild;
+  // Simulates chat streaming elsewhere in the app.
+  for (let i = 0; i < 20; i++)
+    document.getElementById("chat")!.appendChild(document.createElement("p"));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(callbacks).toBeLessThan(5);
+  expect(button.firstChild).toBe(label);
+  selector.update(options);
+  expect(button.firstChild).toBe(label);
+  selector.update({ ...options, view: "workbench" });
+  expect(button.getAttribute("aria-selected")).toBe("true");
+  // A re-mounted sidebar list still gets its switcher.
+  document.querySelector("aside")!.remove();
+  document.body.insertAdjacentHTML(
+    "beforeend",
+    '<aside><section><div data-testid="sidebar-project-workspace-list-scroll">Native</div></section><footer data-testid="sidebar-footer"></footer></aside>',
+  );
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(document.querySelectorAll("[data-toolkit-view-switcher]")).toHaveLength(1);
+});
