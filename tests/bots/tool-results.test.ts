@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { extractToolSources, toolSource } from "../../shared/bots/tool-results";
 import {
-  groupToolRows,
+  groupActivityRows,
   layoutStream,
   type StreamRow,
   type ToolStreamRow,
@@ -115,29 +115,35 @@ describe("source cards", () => {
   });
 });
 
-describe("completed tool activity groups", () => {
-  it("groups three consecutive completed steps and keeps their original keys/details", () => {
-    const rows = [step("1"), step("2"), step("3")];
-    const grouped = groupToolRows(rows);
+describe("按轮折叠活动", () => {
+  it("同组折叠推理和工具调用，保留原始条目", () => {
+    const rows: StreamRow[] = [
+      { kind: "thought", key: "1", turnId: "turn-1", timestamp: 1, text: "思考", loading: false },
+      step("2"),
+      step("3"),
+    ];
+    const grouped = groupActivityRows(rows);
     expect(grouped).toEqual([
-      { kind: "tool-group", key: "steps:1", turnId: "turn-1", timestamp: 3, tools: rows },
+      {
+        kind: "activity-group",
+        key: "activity:1",
+        turnId: "turn-1",
+        timestamp: 3,
+        activities: rows,
+      },
     ]);
-    expect(groupToolRows(rows.slice(0, 2))).toEqual(rows.slice(0, 2));
     expect(rows.map((row) => row.key)).toEqual(["1", "2", "3"]);
   });
 
-  it("keeps running, failed and canceled steps visible and preserves group identity as it grows", () => {
-    const completed = [step("1"), step("2"), step("3")];
-    for (const status of ["running", "failed", "canceled"] as const) {
-      const pending = step("4", { status });
-      const grouped = groupToolRows([...completed, pending]);
-      expect(grouped.map((row) => row.kind)).toEqual(["tool-group", "tool"]);
-      expect(grouped[1]).toBe(pending);
+  it("流式更新及工具调用完成后保留分组标识", () => {
+    for (const status of ["running", "failed", "canceled", "completed"] as const) {
+      const row = step("1", { status });
+      expect(groupActivityRows([row])[0]).toMatchObject({
+        kind: "activity-group",
+        key: "activity:1",
+        activities: [row],
+      });
     }
-    expect(groupToolRows([...completed, step("4")])[0]!.key).toBe("steps:1");
-    expect(
-      groupToolRows([...completed, step("4", { error: "failed despite status" })])[1]!.kind,
-    ).toBe("tool");
   });
 
   it("never absorbs a plan, a proposal, sign-in request, or a source result", () => {
@@ -167,7 +173,7 @@ describe("completed tool activity groups", () => {
       }),
     ];
     for (const special of protectedRows) {
-      const grouped = groupToolRows([
+      const grouped = groupActivityRows([
         step("1"),
         step("2"),
         step("3"),
@@ -176,7 +182,7 @@ describe("completed tool activity groups", () => {
         step("6"),
         step("7"),
       ]);
-      expect(grouped.map((row) => row.kind)).toEqual(["tool-group", "tool", "tool-group"]);
+      expect(grouped.map((row) => row.kind)).toEqual(["activity-group", "tool", "activity-group"]);
       expect(grouped[1]).toBe(special);
     }
   });
@@ -190,7 +196,7 @@ describe("completed tool activity groups", () => {
       text: "Update",
       phase: "complete",
     };
-    const grouped = groupToolRows([
+    const grouped = groupActivityRows([
       step("1"),
       step("2"),
       message,
@@ -200,11 +206,10 @@ describe("completed tool activity groups", () => {
       step("6", { turnId: "turn-2" }),
     ]);
     expect(grouped.map((row) => row.kind)).toEqual([
-      "tool",
-      "tool",
+      "activity-group",
       "assistant",
-      "tool",
-      "tool-group",
+      "activity-group",
+      "activity-group",
     ]);
   });
 
@@ -223,7 +228,7 @@ describe("completed tool activity groups", () => {
         phase: "complete",
       },
     ];
-    expect(layoutStream(groupToolRows(rows), false).auxiliaryFooter).toEqual(
+    expect(layoutStream(groupActivityRows(rows), false).auxiliaryFooter).toEqual(
       layoutStream(rows, false).auxiliaryFooter,
     );
   });
