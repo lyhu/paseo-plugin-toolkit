@@ -1,9 +1,11 @@
 import type { PluginTheme } from "@getpaseo/plugin";
+import { useSettings } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View, type LayoutRectangle } from "react-native";
 import type { toWire } from "../../shared/bots/attachments";
 import type { Bot } from "../../shared/bots/bot";
+import { chatViewSettings } from "../../shared/settings/plugin";
 import { displayTitle } from "../../shared/bots/chat";
 import { quoteMessage, type MessageBookmark } from "../../shared/bots/bookmarks";
 import { Avatar } from "./Avatar";
@@ -80,6 +82,11 @@ export function ChatPane({
   onOpenModelSettings,
 }: ChatPaneProps) {
   const tr = useT();
+  const display = useSettings(chatViewSettings);
+  const foldActivity =
+    display.status === "ready" &&
+    display.values.compactEnabled &&
+    display.values.compactDisplayMode === "folded";
   const running = chat.agent?.status === "running" || chat.agent?.status === "initializing";
   const empty =
     chat.entries.length === 0 &&
@@ -165,6 +172,7 @@ export function ChatPane({
           agentId={chatId}
           sessionKey={composerDraftKey(host.key, bot.id, chatId)}
           compact={layout.compact}
+          foldActivity={foldActivity}
           platform={layout.platform}
           typeVersion={typeVersion}
           onOpenChat={onOpenChat}

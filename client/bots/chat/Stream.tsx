@@ -30,7 +30,7 @@ import {
   buildRows,
   chatKeyboardDismissMode,
   findRows,
-  groupToolRows,
+  groupActivityRows,
   layoutStream,
   retainLayout,
   type StreamEntry,
@@ -69,6 +69,7 @@ export interface ChatStreamProps {
   /** The chat whose sent attachments the timeline can show. */
   sessionKey: string;
   compact: boolean;
+  foldActivity?: boolean;
   platform: "ios" | "android" | "web";
   /** Bumps when Paseo's font sizes change, so rows re-render. */
   typeVersion: number;
@@ -101,6 +102,7 @@ export function ChatStream({
   agentId,
   sessionKey,
   compact,
+  foldActivity = false,
   platform,
   typeVersion,
   onOpenChat,
@@ -134,16 +136,14 @@ export function ChatStream({
   );
   const previousLayout = useRef<StreamLayout | null>(null);
   const layout = useMemo(() => {
+    const rows = buildRows(chat.entries as unknown as StreamEntry[], running);
     const next = retainLayout(
       previousLayout.current,
-      layoutStream(
-        groupToolRows(buildRows(chat.entries as unknown as StreamEntry[], running)),
-        running,
-      ),
+      layoutStream(foldActivity ? groupActivityRows(rows) : rows, running),
     );
     previousLayout.current = next;
     return next;
-  }, [chat.entries, running]);
+  }, [chat.entries, running, foldActivity]);
   const data = useMemo(
     () => (inverted ? [...layout.items].reverse() : layout.items),
     [layout.items, inverted],
