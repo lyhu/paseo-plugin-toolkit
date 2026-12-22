@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Modal, Pressable, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { Modal, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
 import {
   getPaseoClient,
   type PluginClientContext,
@@ -15,6 +15,7 @@ import {
 import { validManualTitle } from "../../shared/session-title/title";
 import { tr } from "../i18n";
 import { sessionActionError } from "../session-title/sessions";
+import { groupLabel } from "../workbench/groups";
 import type { WorkbenchModel } from "../workbench/types";
 import { workspaceKey, type LiveState } from "./agent-state";
 
@@ -23,7 +24,13 @@ export interface NavigationMenuAnchor {
   y: number;
 }
 
-export type NavigationMenuTarget =
+interface GroupMenuItem {
+  label: string;
+  icon: string;
+  run(): void | Promise<void>;
+}
+
+export type NavigationMenuTarget = { groupItems?: GroupMenuItem[]; projectIds?: string[]; fromGroup?: string } & (
   | {
       kind: "project";
       pinKey: string;
@@ -32,6 +39,12 @@ export type NavigationMenuTarget =
       name: string;
       /** Paseo 原生项目名；自定义名称清空或与它相同时移除覆盖记录。 */
       originalName?: string;
+      enabled: boolean;
+      anchor: NavigationMenuAnchor;
+    }
+  | {
+      kind: "group-tools";
+      name: string;
       enabled: boolean;
       anchor: NavigationMenuAnchor;
     }
@@ -64,12 +77,13 @@ export type NavigationMenuTarget =
       enabled: boolean;
       busy: boolean;
       anchor: NavigationMenuAnchor;
-    };
+    });
 
 type Step =
   | "menu"
   | "rename"
-  | "remove-project"
+  | "new-group"
+  | "membership"
   | "delete-group"
   | "archive-workspace"
   | "archive-session"
@@ -96,7 +110,7 @@ function targetLabel(target: NavigationMenuTarget) {
 
 function unavailableReason(target: NavigationMenuTarget) {
   if (!target.enabled) {
-    return target.kind === "group" || target.kind === "project"
+    return target.kind === "group" || target.kind === "project" || target.kind === "group-tools"
       ? tr("配置 Host 当前不可编辑，请等待恢复连接。")
       : tr("当前 Host 离线，暂不可操作");
   }
@@ -128,6 +142,7 @@ export function NavigationActionMenu({
   const [menuStep, setStep] = useState<Step>("menu");
   const step =
     target?.kind === "workspace" && target.confirmArchive ? "archive-workspace" : menuStep;
+  const [membership, setMembership] = useState<Record<string, boolean>>({});
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -137,6 +152,7 @@ export function NavigationActionMenu({
   useEffect(() => {
     setStep("menu");
     setDraft("");
+    setMembership({});
     setPending(false);
     setError("");
     setMeasured(null);
@@ -144,7 +160,7 @@ export function NavigationActionMenu({
 
   if (!target) return null;
 
-  const popupWidth = Math.min(step === "rename" ? 300 : step === "menu" ? 220 : 248, width - 16);
+  const popupWidth = Math.min(step === "rename" || step === "new-group" || step === "membership" ? 300 : step === "menu" ? 220 : 248, width - 16);
   const estimatedHeight = step === "rename" ? 220 : step === "menu" ? 250 : 190;
   const popupHeight = Math.min(
     measured?.step === step ? measured.height : estimatedHeight,
@@ -173,7 +189,7 @@ export function NavigationActionMenu({
       : draft.trim().length > 0 &&
         (target.kind === "session"
           ? validManualTitle(draft)
-          : draft.trim().length <= (target.kind === "group" ? 120 : 200));
+          : draft.trim().length <= (target.kind === "group" || step === "new-group" ? 120 : 200));
 
   const close = () => {
     if (pending) return;
@@ -199,7 +215,13 @@ export function NavigationActionMenu({
     setError("");
     try {
       const name = draft.trim();
-      if (target.kind === "project") {
+      if (step === "new-group") {
+        const tabs = model.preferences.tabs;
+        if (tabs.length >= 101) throw new Error(tr("已达到分组数量上限。"));
+        await model.savePreferences({
+          tabs: [...tabs, { id: `tab-${Date.now()}-${Math.random().toString(36).slice(2)}`, name, kind: "manual", projectIds }],
+        });
+      } else if (target.kind === "project") {
         const projectNames = Object.fromEntries(
           Object.entries(model.preferences.projectNames ?? {}).filter(
             ([entry]) => !aliases.includes(entry),
@@ -300,22 +322,7 @@ export function NavigationActionMenu({
     setPending(true);
     setError("");
     try {
-      if (step === "remove-project" && target.kind === "project") {
-        const hiddenProjects = model.preferences.hiddenProjects ?? [];
-        const nextHidden = hiddenProjects.includes(target.pinKey)
-          ? hiddenProjects
-          : [...hiddenProjects, target.pinKey];
-        await model.savePreferences({
-          hiddenProjects: nextHidden,
-          ...(pinned
-            ? {
-                pinnedWorkspaces: model.preferences.pinnedWorkspaces.filter(
-                  (entry) => !aliases.includes(entry),
-                ),
-              }
-            : {}),
-        });
-      } else if (step === "delete-group" && target.kind === "group") {
+      if (step === "delete-group" && target.kind === "group") {
         if (!model.preferences.tabs.some((tab) => tab.id === target.groupId))
           throw new Error(tr("分组已变化，请关闭后重试。"));
         await model.savePreferences({
@@ -349,15 +356,6 @@ export function NavigationActionMenu({
   };
 
   const confirmation = (() => {
-    if (step === "remove-project")
-      return {
-        title: tr("移除项目？"),
-        message: tr(
-          "仅从当前插件视图隐藏，不会删除 Paseo 原生项目或磁盘文件；可在侧栏底部「已隐藏的项目」中恢复。",
-        ),
-        confirm: tr("移除项目"),
-        danger: true,
-      };
     if (step === "delete-group")
       return {
         title: tr("删除分组？"),
@@ -477,14 +475,47 @@ export function NavigationActionMenu({
     </Pressable>
   );
 
+  const manualGroups = model.preferences.tabs.filter((tab) => tab.id !== "all" && tab.kind === "manual");
+  const projectIds = target.projectIds ?? [];
+  const updateMembership = async (changes: Record<string, boolean>) => {
+    await model.savePreferences({
+      tabs: model.preferences.tabs.map((tab) => {
+        const add = Object.hasOwn(changes, tab.id) ? changes[tab.id] : undefined;
+        if (tab.kind !== "manual" || tab.id === "all" || add === undefined) return tab;
+        return {
+          ...tab,
+          projectIds: add
+            ? [...new Set([...(tab.projectIds ?? []), ...projectIds])]
+            : (tab.projectIds ?? []).filter((id) => !projectIds.includes(id)),
+          projectOrder: add ? tab.projectOrder : tab.projectOrder?.filter((id) => !projectIds.includes(id)),
+        };
+      }),
+    });
+  };
+  const membershipItems = projectIds.length > 0 && (
+    <>
+      {menuItem("管理所属分组", "Layers", () => setStep("membership"))}
+      {target.fromGroup && manualGroups.some((tab) => tab.id === target.fromGroup)
+        ? menuItem("移出当前分组", "FolderMinus", () =>
+            void runCreate(() => updateMembership({ [target.fromGroup!]: false })),
+          )
+        : null}
+    </>
+  );
+  const newGroupItem = menuItem("新建分组", "Plus", () => {
+    setDraft("");
+    setStep("new-group");
+  });
   let content: ReactNode;
-  if (step === "rename") {
+  if (step === "rename" || step === "new-group") {
     content = (
       <View style={{ gap: 9 }}>
         <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "600" }}>
           {tr(
-            target.kind === "project"
-              ? "重命名项目"
+            step === "new-group"
+              ? "新建分组"
+              : target.kind === "project"
+                ? "重命名项目"
               : target.kind === "group"
                 ? "重命名分组"
                 : target.kind === "workspace"
@@ -494,8 +525,10 @@ export function NavigationActionMenu({
         </Text>
         <TextInput
           accessibilityLabel={tr(
-            target.kind === "project"
-              ? "项目名称"
+            step === "new-group"
+              ? "分组名称"
+              : target.kind === "project"
+                ? "项目名称"
               : target.kind === "group"
                 ? "分组名称"
                 : target.kind === "workspace"
@@ -506,7 +539,7 @@ export function NavigationActionMenu({
           onChangeText={setDraft}
           editable={!pending}
           autoFocus
-          maxLength={target.kind === "group" ? 120 : target.kind === "session" ? 400 : 200}
+          maxLength={target.kind === "group" || step === "new-group" ? 120 : target.kind === "session" ? 400 : 200}
           onSubmitEditing={() => {
             void submitRename();
           }}
@@ -532,6 +565,36 @@ export function NavigationActionMenu({
           {dialogButton("保存", () => void submitRename(), {
             primary: true,
             disabled: blocked || !renameValid,
+          })}
+        </View>
+      </View>
+    );
+  } else if (step === "membership") {
+    content = (
+      <View style={{ gap: 9 }}>
+        <Text style={{ color: colors.foreground, fontWeight: "600" }}>{tr("加入分组")}</Text>
+        <ScrollView style={{ maxHeight: Math.max(60, Math.min(280, height - 145)) }}>
+          {manualGroups.map((tab) => {
+            const checked = (Object.hasOwn(membership, tab.id) ? membership[tab.id] : undefined) ??
+              projectIds.every((id) => tab.projectIds?.includes(id));
+            return (
+              <Pressable key={tab.id} accessibilityRole="checkbox" accessibilityLabel={groupLabel(tab)}
+                accessibilityState={{ checked }} disabled={blocked}
+                onPress={() => setMembership({ ...membership, [tab.id]: !checked })}
+                style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 8 }}>
+                <Icon name={checked ? "SquareCheck" : "Square"} size={16} color={checked ? colors.accent : colors.foregroundMuted} />
+                <Text style={{ color: colors.foreground }}>{groupLabel(tab)}</Text>
+              </Pressable>
+            );
+          })}
+          {!manualGroups.length && newGroupItem}
+        </ScrollView>
+        {error ? <Text style={{ color: danger, fontSize: 12 }}>{error}</Text> : null}
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 6 }}>
+          {dialogButton("取消", close, { disabled: pending })}
+          {dialogButton("保存", () => void runCreate(() => updateMembership(membership)), {
+            primary: true,
+            disabled: blocked || !Object.keys(membership).length,
           })}
         </View>
       </View>
@@ -577,19 +640,15 @@ export function NavigationActionMenu({
         {target.kind === "project" ? (
           <>
             {menuItem("重命名项目", "Pencil", openRename)}
-            {menuItem(
-              "移除项目",
-              "Trash2",
-              () => {
-                setError("");
-                setStep("remove-project");
-              },
-              { danger: true, separatorBefore: true },
-            )}
+            {membershipItems}
           </>
+        ) : target.kind === "group-tools" ? (
+          newGroupItem
         ) : target.kind === "group" ? (
           <>
+            {newGroupItem}
             {menuItem("重命名分组", "Pencil", openRename)}
+            {target.groupItems?.map((item) => menuItem(item.label, item.icon, () => void runCreate(item.run)))}
             {menuItem(
               "删除分组",
               "Trash2",
@@ -617,6 +676,7 @@ export function NavigationActionMenu({
                 separatorBefore: Boolean(target.createItems?.length),
               },
             )}
+            {membershipItems}
             {menuItem("重命名 workspace", "Pencil", openRename)}
             {target.cwd
               ? menuItem("复制路径", "Copy", () => void copyPath(), { disabled: pending })
@@ -657,6 +717,9 @@ export function NavigationActionMenu({
               { danger: true, separatorBefore: true },
             )}
           </>
+        )}
+        {target.kind === "group-tools" && target.groupItems?.map((item) =>
+          menuItem(item.label, item.icon, () => void runCreate(item.run)),
         )}
         {error ? (
           <Text

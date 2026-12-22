@@ -3,11 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { type CatalogSnapshot } from "../project-tree/catalog";
 import { nativeWorkbenchProjects, nativeProjectPreferences } from "./native-projects";
 import {
-  loadDevicePreferences,
-  readDevicePreference,
-  writeDevicePreference,
-} from "../project-tree/device";
-import {
   defaultWorkbenchState,
   readWorkbenchState,
   saveWorkbenchPreferences,
@@ -37,7 +32,7 @@ import {
   clearWorkbenchIndex,
   type IndexStatus,
 } from "../../shared/workbench/search";
-import type { WorkbenchModel, WorkbenchLayout, WorkbenchSearchResult } from "./types";
+import type { WorkbenchModel, WorkbenchSearchResult } from "./types";
 
 export function useWorkbenchModel(
   client: PluginClientContext,
@@ -49,7 +44,6 @@ export function useWorkbenchModel(
   const [ai, setAI] = useState<PersonalAIState>({ root: "", initialized: false, skills: [] });
   const [plans, setPlans] = useState<CreationPlan[]>([]);
   const [status, setStatus] = useState<IndexStatus[]>([]);
-  const [layout, setLayout] = useState<WorkbenchLayout>("A");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const current = useRef(state);
@@ -65,7 +59,6 @@ export function useWorkbenchModel(
     return pinOps.current.reduce((next, op) => op(next), pins);
   };
   const alive = useRef(true);
-  const key = `${props.host.id}.workbench.layout`;
   const accept = (next: WorkbenchState) => {
     current.current = next;
     setState(next);
@@ -103,14 +96,6 @@ export function useWorkbenchModel(
       }
     };
     void poll();
-    void loadDevicePreferences([key])
-      .then(() => {
-        const saved = readDevicePreference(key);
-        if (!cancelled && (saved === "A" || saved === "B" || saved === "C")) setLayout(saved);
-      })
-      .catch((cause) => {
-        if (!cancelled) setError(String(cause));
-      });
     return () => {
       cancelled = true;
       alive.current = false;
@@ -162,7 +147,7 @@ export function useWorkbenchModel(
     nativeProjects: projects,
     workspaces,
     sessions,
-    preferences: { ...preferences, layout },
+    preferences,
     memories: state.memories,
     skills: ai.skills.map((s) => ({ ...s, id: s.slug, loaded: false })),
     plans: plans.map((p) => ({ ...p, ...p.payload, title: p.payload.name })),
@@ -177,20 +162,7 @@ export function useWorkbenchModel(
       await Promise.all([refresh(), refreshCatalog()]);
     },
     async savePreferences(update) {
-      if (update.layout) {
-        setLayout(update.layout);
-        writeDevicePreference(key, update.layout);
-      }
-      if (
-        update.tabs ||
-        update.pinnedWorkspaces ||
-        update.hiddenProjects ||
-        update.projectNames ||
-        update.focusTasks ||
-        update.scenarioProjects ||
-        update.hostOrder
-      )
-        await mutate(() =>
+      await mutate(() =>
           client.rpc(saveWorkbenchPreferences, {
             revision: current.current.revision,
             preferences: {

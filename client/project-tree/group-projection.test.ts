@@ -21,7 +21,6 @@ it("projects custom groups with independent repeated projects and native workspa
   const projects: WorkbenchProject[] = nativeWorkbenchProjects(original);
   const [aId, bId] = projects.map((project) => project.id);
   const preferences: WorkbenchPreferences = {
-    layout: "A",
     tabs: [
       {
         id: "fav",

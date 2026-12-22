@@ -12,7 +12,7 @@ import {
 } from "@getpaseo/plugin/client";
 import type { CatalogSnapshot, CatalogWorkspace } from "./catalog";
 import type { WorkbenchModel, WorkbenchProject } from "../workbench/types";
-import { browse, projectIdentityIndex, type Branch, type Mode, workspaceHints } from "./navigation";
+import { browse, type Branch, type Mode, workspaceHints } from "./navigation";
 import { createLiveAgentTracker, type LiveAgent, workspaceKey } from "./agent-state";
 import {
   clearFilters,
@@ -40,7 +40,7 @@ import {
   navMetrics,
   stateLabels,
 } from "./navigation-controls";
-import { groupLabel, reorderIds } from "../workbench/groups";
+import { groupLabel, projectsInGroup, reorderIds } from "../workbench/groups";
 import { mountGroupReorder } from "../workbench/reorder";
 import { tr } from "../i18n";
 import {
@@ -53,6 +53,9 @@ import { SessionStatusDot, topLiveState, type StatusColors } from "./tree-status
 import { sortSessions, sortWorkspaces, type NavigationOptions } from "./navigation-sort";
 import { LiveStrip, liveStripAgents } from "./live-strip";
 import { ArchivedSection } from "./archived";
+import { ProjectPickerDialog } from "../workbench/project-picker";
+import { WorkbenchTheme } from "../workbench/components";
+import { GroupSort } from "./group-sort";
 import { useWorkspaceCreate } from "./workspace-create";
 
 export interface NavigationViewProps extends PluginSidebarViewProps {
@@ -458,6 +461,8 @@ export function NavigationView({
   const [locateNotice, setLocateNotice] = useState<"filtered" | "missing" | null>(null);
   const [agentVersion, setAgentVersion] = useState(0);
   const [readyHosts, setReadyHosts] = useState<Set<string>>(new Set());
+  const [pickerGroup, setPickerGroup] = useState<string | null>(null);
+  const [sortGroup, setSortGroup] = useState<string | null>(null);
   const [actionMenu, setActionMenu] = useState<NavigationMenuTarget | null>(null);
   /** 打开操作菜单的那一行：同一工作区可能同时出现在「已置顶」与树中，只高亮被操作的那一行。 */
   const [menuRow, setMenuRow] = useState<string | null>(null);
@@ -704,42 +709,6 @@ export function NavigationView({
     updatePinned((list) => reorderIds(list, source, target, after));
   };
 
-  // 已隐藏项目：按当前目录解析名称，离线或已不存在的项目仍可清除记录。
-  const identityIndex = useMemo(
-    () => projectIdentityIndex(snapshot, model.projects),
-    [snapshot, model.projects],
-  );
-  const hiddenEntries = useMemo(() => {
-    const entries: Array<{ key: string; label?: string; aliases: string[] }> = [];
-    const seen = new Set<string>();
-    for (const key of model.preferences.hiddenProjects ?? []) {
-      const owner = model.projects.find((project) =>
-        identityIndex.get(project.id)?.aliases.includes(key),
-      );
-      const identity = owner ? identityIndex.get(owner.id) : undefined;
-      const entryKey = identity?.key ?? key;
-      if (seen.has(entryKey)) continue;
-      seen.add(entryKey);
-      entries.push({ key: entryKey, label: owner?.name, aliases: identity?.aliases ?? [key] });
-    }
-    return entries;
-  }, [model.preferences.hiddenProjects, model.projects, identityIndex]);
-  const [showHidden, setShowHidden] = useState(false);
-  const [hiddenError, setHiddenError] = useState(false);
-  const restoreHidden = (aliases: readonly string[]) => {
-    if (!model.editable) return;
-    setHiddenError(false);
-    const drop = new Set(aliases);
-    try {
-      void Promise.resolve(
-        model.savePreferences({
-          hiddenProjects: (model.preferences.hiddenProjects ?? []).filter((key) => !drop.has(key)),
-        }),
-      ).catch(() => setHiddenError(true));
-    } catch {
-      setHiddenError(true);
-    }
-  };
   useEffect(() => {
     if (Platform.OS !== "web" || !model.editable || pinsCollapsed || pinnedRows.length < 2) return;
     return mountGroupReorder(
@@ -807,6 +776,44 @@ export function NavigationView({
       setLocateNotice(null);
     }
   };
+
+  const groupInScope = (scope: string) =>
+    model.preferences.tabs.find((tab) => scope === JSON.stringify(["group", tab.id]));
+  const groups = model.preferences.tabs.filter((tab) => tab.id !== "all");
+  const pickerTab = groups.find((tab) => tab.id === pickerGroup && tab.kind === "manual");
+  const sortedTab = groups.find((tab) => tab.id === sortGroup);
+  const sortItems = sortedTab
+    ? projectsInGroup(directory.projects, sortedTab).map((project) => ({ id: project.id, name: project.name }))
+    : groups.map((tab) => ({ id: tab.id, name: groupLabel(tab) }));
+  const startSort = (id = "") => {
+    setSortGroup(id);
+    listRef.current?.scrollTo({ y: 0, animated: false });
+  };
+  const sortGroupsItem = { label: "排序分组", icon: "ArrowUpDown", run: () => startSort() };
+  const shiftGroupItems = (id: string) => {
+    const index = groups.findIndex((group) => group.id === id);
+    return ([-1, 1] as const).flatMap((direction) => {
+      const neighbor = groups[index + direction];
+      if (!neighbor) return [];
+      return [{
+        label: direction === -1 ? "上移" : "下移",
+        icon: direction === -1 ? "ArrowUp" : "ArrowDown",
+        run: () => {
+          const ids = reorderIds(groups.map((tab) => tab.id), id, neighbor.id, direction === 1);
+          return saveGroupOrder(ids);
+        },
+      }];
+    });
+  };
+  function saveGroupOrder(ids: string[]) {
+    const byId = new Map(groups.map((tab) => [tab.id, tab]));
+    const reordered = ids.flatMap((id) => byId.get(id) ?? []);
+    const ordered = [...reordered, ...groups.filter((tab) => !ids.includes(tab.id))];
+    let index = 0;
+    return model.savePreferences({
+      tabs: model.preferences.tabs.map((tab) => tab.id === "all" ? tab : ordered[index++]!),
+    });
+  }
 
   /** 筛选菜单中的 Provider 选项：来自当前在线 Host 上的会话。 */
   const providers = useMemo(() => {
@@ -932,6 +939,7 @@ export function NavigationView({
     originalName: nativeNames.get(project.ids[0]!) ?? project.label,
     pinKey: project.key,
     aliases: project.aliases ?? [project.key],
+    projectIds: project.ids,
     enabled: model.editable,
     anchor: { x: 0, y: 0 },
   });
@@ -988,7 +996,7 @@ export function NavigationView({
 
   const projectLabel = (project: WorkbenchProject, scope: string) => {
     const branch = projectBranches.byId.get(project.id)!;
-    const target = projectTarget(branch);
+    const target = { ...projectTarget(branch), projectIds: [project.id], fromGroup: groupInScope(scope)?.id };
     const row = JSON.stringify(["project", scope, project.id]);
     return (
       <ProjectLine
@@ -1232,6 +1240,10 @@ export function NavigationView({
       enabled,
       anchor: { x: 0, y: 0 },
       createItems: workspaceCreateItems(ref),
+      projectIds: projectLookup.has(JSON.stringify([ws.serverId, ws.projectId]))
+        ? [JSON.stringify([ws.serverId, ws.projectId])]
+        : [],
+      fromGroup: groupInScope(options.foldKey)?.id,
     };
     const rowKey = JSON.stringify([options.foldKey, wsKey]);
     const isCollapsed = sessions.length > 0 && workspaceCollapsed(wsKey);
@@ -1384,7 +1396,9 @@ export function NavigationView({
     const hostLabel = host?.label || instance?.serverId || "";
     const enabled = Boolean(projectRefFor(project));
     const emptyBranch = projectBranches.byId.get(project.id);
-    const emptyTarget = emptyBranch ? projectTarget(emptyBranch) : undefined;
+    const emptyTarget = emptyBranch
+      ? { ...projectTarget(emptyBranch), projectIds: [project.id], fromGroup: groupInScope(branchKey)?.id }
+      : undefined;
     const emptyRow = JSON.stringify(["empty", branchKey, project.id]);
     return (
       <View
@@ -1454,6 +1468,14 @@ export function NavigationView({
             kind: "group",
             groupId: branchGroup.id,
             name: groupLabel(branchGroup),
+            groupItems: [
+              ...(branchGroup.kind === "manual" ? [{
+                label: "添加项目", icon: "FolderPlus", run: () => setPickerGroup(branchGroup.id),
+              }] : []),
+              { label: "排序组内项目", icon: "ListOrdered", run: () => startSort(branchGroup.id) },
+              sortGroupsItem,
+              ...shiftGroupItems(branchGroup.id),
+            ],
             enabled: model.editable,
             anchor: { x: 0, y: 0 },
           }
@@ -1544,6 +1566,17 @@ export function NavigationView({
                   <Icon name="Plus" size={15} color={colors.foregroundMuted} />
                 </NavButton>
               ) : null}
+              {branchGroup && headerTarget ? (
+                <NavButton
+                  palette={palette}
+                  accessibilityRole="button"
+                  accessibilityLabel={tr("更多操作：{0}", { "0": label })}
+                  onPress={(event) => openMenu({ ...headerTarget, anchor: pointerAnchor(event) }, headerRow)}
+                  style={rowActionStyle}
+                >
+                  <Icon name="Ellipsis" size={15} color={colors.foregroundMuted} />
+                </NavButton>
+              ) : null}
             </>
           )}
         >
@@ -1554,19 +1587,26 @@ export function NavigationView({
             {projectMode || branch.workspacesOnly ? (
               <>
                 {/* 同一项目跨 Host 的工作区合并排序；无工作区的实例占位行放在最后。 */}
-                {sortWorkspaces(
-                  visibleIds.flatMap((id) =>
-                    projectLookup.has(id) ? (workspacesByProject.get(id) ?? []) : [],
-                  ),
-                  navOptions.workspaceSort,
-                ).map((ws) =>
-                  renderWorkspace(ws, { foldKey: branch.key, showHost: visibleIds.length > 1 }),
-                )}
-                {visibleIds.map((id) => {
-                  const project = projectLookup.get(id);
-                  if (!project || (workspacesByProject.get(id) ?? []).length > 0) return null;
-                  return renderEmptyProject(project, branch.key, projectMode);
-                })}
+                {branch.workspacesOnly && !projectMode
+                  ? visibleIds.flatMap((id) => {
+                      const project = projectLookup.get(id);
+                      if (!project) return [];
+                      const workspaces = sortWorkspaces(workspacesByProject.get(id) ?? [], navOptions.workspaceSort);
+                      return workspaces.length
+                        ? workspaces.map((ws) => renderWorkspace(ws, { foldKey: branch.key, showHost: true }))
+                        : renderEmptyProject(project, branch.key, false);
+                    })
+                  : <>
+                      {sortWorkspaces(
+                        visibleIds.flatMap((id) => projectLookup.has(id) ? (workspacesByProject.get(id) ?? []) : []),
+                        navOptions.workspaceSort,
+                      ).map((ws) => renderWorkspace(ws, { foldKey: branch.key, showHost: visibleIds.length > 1 }))}
+                      {visibleIds.map((id) => {
+                        const project = projectLookup.get(id);
+                        if (!project || (workspacesByProject.get(id) ?? []).length > 0) return null;
+                        return renderEmptyProject(project, branch.key, projectMode);
+                      })}
+                    </>}
               </>
             ) : null}
             {visibleIds.map((id) => {
@@ -1634,6 +1674,19 @@ export function NavigationView({
           changeOptions({ ...navOptions, mode: "project" });
           listRef.current?.scrollTo({ y: 0, animated: false });
           setLocateNotice(null);
+        }}
+        onManageGroups={(event) => {
+          if (mode !== "group") {
+            setFilters(clearFilters());
+            changeOptions({ ...navOptions, mode: "group" });
+          }
+          openMenu({
+            kind: "group-tools",
+            name: tr("管理分组"),
+            enabled: model.editable,
+            anchor: pointerAnchor(event),
+            groupItems: [sortGroupsItem],
+          }, "group-tools");
         }}
         onLocateActive={() => handleLocateActive()}
         onChangeFilters={(next) => {
@@ -1830,112 +1883,28 @@ export function NavigationView({
                 ) : null}
               </View>
             ) : null}
-            {directory.branches.map(renderBranch)}
+            {sortGroup === null && directory.branches.map(renderBranch)}
           </>
         )}
-        {!filtering && hiddenEntries.length > 0 ? (
-          <View
-            testID="nav-hidden-projects"
-            style={{
-              gap: 2,
-              marginTop: navMetrics.space.sm,
+        {sortGroup !== null && (
+          <GroupSort
+            key={sortGroup}
+            theme={theme}
+            items={sortItems}
+            title={sortGroup ? "排序组内项目" : "排序分组"}
+            editable={model.editable && (!sortGroup || !!sortedTab)}
+            onClose={() => setSortGroup(null)}
+            onSave={async (ids) => {
+              if (!sortGroup) return saveGroupOrder(ids);
+              if (!sortedTab) throw new Error(tr("分组已变化，请关闭后重试。"));
+              await model.savePreferences({
+                tabs: model.preferences.tabs.map((tab) => tab.id === sortGroup
+                  ? { ...tab, projectOrder: [...ids, ...(tab.projectOrder ?? []).filter((id) => !ids.includes(id))] }
+                  : tab),
+              });
             }}
-          >
-            <NavButton
-              palette={palette}
-              accessibilityRole="button"
-              accessibilityLabel={tr("已隐藏的项目（{0}）", { "0": hiddenEntries.length })}
-              accessibilityState={{ expanded: showHidden }}
-              onPress={() => setShowHidden((value) => !value)}
-              style={{
-                minHeight: navMetrics.height.header,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 6,
-                paddingLeft: 5,
-                paddingRight: navMetrics.space.sm,
-              }}
-            >
-              <Icon
-                name={showHidden ? "ChevronDown" : "ChevronRight"}
-                color={colors.foregroundMuted}
-                size={14}
-              />
-              <Icon name="EyeOff" size={16} color={colors.foregroundMuted} />
-              <Text
-                style={{ flex: 1, color: colors.foregroundMuted, fontSize: navMetrics.font.meta }}
-              >
-                {tr("已隐藏的项目（{0}）", { "0": hiddenEntries.length })}
-              </Text>
-            </NavButton>
-            {showHidden
-              ? hiddenEntries.map((entry) => {
-                  const label = entry.label ?? tr("暂不可用的项目");
-                  return (
-                    <View
-                      key={entry.key}
-                      style={{
-                        marginLeft: navMetrics.indent,
-                        minHeight: navMetrics.height.header,
-                        paddingLeft: navMetrics.space.md,
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 6,
-                      }}
-                    >
-                      <Text
-                        numberOfLines={1}
-                        style={{
-                          flex: 1,
-                          color: entry.label ? colors.foreground : colors.foregroundMuted,
-                          fontSize: navMetrics.font.meta,
-                        }}
-                      >
-                        {label}
-                      </Text>
-                      <NavButton
-                        palette={palette}
-                        accessibilityRole="button"
-                        accessibilityLabel={tr(entry.label ? "恢复显示：{0}" : "清除记录：{0}", {
-                          "0": label,
-                        })}
-                        disabled={!model.editable}
-                        onPress={() => restoreHidden(entry.aliases)}
-                        style={{
-                          minHeight: navMetrics.height.action - 4,
-                          justifyContent: "center",
-                          paddingHorizontal: navMetrics.space.sm,
-                        }}
-                      >
-                        <Text
-                          style={{
-                            color: palette.blue,
-                            fontSize: navMetrics.font.meta,
-                            fontWeight: "500",
-                            opacity: model.editable ? 1 : 0.45,
-                          }}
-                        >
-                          {tr(entry.label ? "恢复" : "清除")}
-                        </Text>
-                      </NavButton>
-                    </View>
-                  );
-                })
-              : null}
-            {hiddenError ? (
-              <Text
-                accessibilityRole="alert"
-                style={{
-                  color: palette.error,
-                  fontSize: navMetrics.font.meta,
-                  paddingHorizontal: navMetrics.space.xs,
-                }}
-              >
-                {tr("恢复项目失败，请稍后重试。")}
-              </Text>
-            ) : null}
-          </View>
-        ) : null}
+          />
+        )}
         {!filtering || (navOptions.includeArchived && filters.text.trim()) ? (
           <ArchivedSection
             theme={theme}
@@ -1948,6 +1917,29 @@ export function NavigationView({
         ) : null}
       </ScrollView>
 
+      {pickerTab && (
+        <WorkbenchTheme.Provider value={theme}>
+          <ProjectPickerDialog
+            key={pickerTab.id}
+            title={tr("添加项目")}
+            detail={groupLabel(pickerTab)}
+            projects={directory.projects}
+            hosts={model.hosts}
+            initialSelected={pickerTab.projectIds ?? []}
+            editable={model.editable}
+            confirmLabel={tr("保存")}
+            onClose={() => setPickerGroup(null)}
+            onSave={async (ids) => {
+              const retained = new Set(ids);
+              await model.savePreferences({
+                tabs: model.preferences.tabs.map((tab) => tab.id === pickerTab.id
+                  ? { ...tab, projectIds: ids, projectOrder: tab.projectOrder?.filter((id) => retained.has(id)) }
+                  : tab),
+              });
+            }}
+          />
+        </WorkbenchTheme.Provider>
+      )}
       <NavigationActionMenu
         target={actionMenu}
         setPinned={setPinned}
@@ -1962,64 +1954,6 @@ export function NavigationView({
           if (filters.groupId === groupId) setFilters({ ...filters, groupId: null });
         }}
       />
-
-      {/* 底部快捷入口：管理分组 & 知行空间 */}
-      <View
-        style={{
-          flexDirection: "row",
-          gap: navMetrics.space.xs,
-          borderTopWidth: 1,
-          borderTopColor: colors.border,
-          paddingTop: navMetrics.space.sm,
-        }}
-      >
-        <NavButton
-          palette={palette}
-          accessibilityRole="button"
-          accessibilityLabel={tr("管理分组")}
-          onPress={() => {
-            client.openScreen({ screenId: "workbench", params: { page: "home" } });
-            dismiss?.();
-          }}
-          style={{
-            flex: 1,
-            minHeight: navMetrics.height.control,
-            justifyContent: "center",
-            alignItems: "center",
-            flexDirection: "row",
-            gap: 6,
-            backgroundColor: colors.surface1,
-          }}
-        >
-          <Icon name="Layers" size={14} color={colors.foregroundMuted} />
-          <Text style={{ color: colors.foregroundMuted, fontSize: navMetrics.font.meta }}>
-            {tr("管理分组")}
-          </Text>
-        </NavButton>
-        <NavButton
-          palette={palette}
-          accessibilityRole="button"
-          accessibilityLabel={tr("知行空间")}
-          onPress={() => {
-            client.openScreen({ screenId: "workbench", params: { page: "ai" } });
-            dismiss?.();
-          }}
-          style={{
-            flex: 1,
-            minHeight: navMetrics.height.control,
-            justifyContent: "center",
-            alignItems: "center",
-            flexDirection: "row",
-            gap: 6,
-            backgroundColor: colors.surface1,
-          }}
-        >
-          <Icon name="Brain" size={14} color={colors.foregroundMuted} />
-          <Text style={{ color: colors.foregroundMuted, fontSize: navMetrics.font.meta }}>
-            {tr("知行空间")}
-          </Text>
-        </NavButton>
-      </View>
     </View>
   );
 }

@@ -1,23 +1,16 @@
 import type { PluginClientContext, PluginScreenProps } from "@getpaseo/plugin/client";
-import { WorkbenchScreen } from "./screen";
+import { useEffect } from "react";
 import { workbenchThemes } from "./themes";
 import type { WorkbenchModelHook } from "./types";
 import { tr } from "../i18n";
 import { KnowledgeSpaceEntry, KnowledgeContextPanel } from "./knowledge-space";
 export function registerWorkbench(client: PluginClientContext, useModel: WorkbenchModelHook) {
-  function BoundScreen(props: PluginScreenProps) {
-    const model = useModel(props);
-    if (props.params.page === "ai") return <KnowledgeSpaceEntry {...props} client={client} />;
-    return (
-      <WorkbenchScreen
-        {...props}
-        model={model}
-        onPageChange={(page) => client.openScreen({ screenId: "workbench", params: { page } })}
-      />
-    );
-  }
   function Screen(props: PluginScreenProps) {
-    return <BoundScreen key={props.host.id} {...props} />;
+    const openNavigation = props.params.page !== "ai";
+    useEffect(() => {
+      if (openNavigation) client.openScreen({ screenId: "project-tree" });
+    }, [openNavigation]);
+    return openNavigation ? null : <KnowledgeSpaceEntry key={props.host.id} {...props} client={client} />;
   }
   const cleanups = [
     client.addWorkspacePanel({

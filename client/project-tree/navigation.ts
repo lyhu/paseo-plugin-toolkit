@@ -172,17 +172,14 @@ export function matchProjectKey(
 export const browse: Browse = (snapshot, projects, preferences, mode) => {
   const nonSystemProjects = projects.filter((project) => !project.system);
   const identities = projectIdentities(nonSystemProjects, collectCatalogProjects(snapshot));
-  const hidden = new Set(preferences.hiddenProjects ?? []);
   const customNames = preferences.projectNames ?? {};
-  const visibleProjects = nonSystemProjects
-    .filter((project) => !matchProjectKey(identities.get(project.id)!, (key) => hidden.has(key)))
-    .map((project) => {
-      const match = matchProjectKey(identities.get(project.id)!, (key) =>
-        Boolean(customNames[key]?.trim()),
-      );
-      const custom = match ? customNames[match]!.trim() : "";
-      return custom ? { ...project, name: custom } : project;
-    });
+  const visibleProjects = nonSystemProjects.map((project) => {
+    const match = matchProjectKey(identities.get(project.id)!, (key) =>
+      Boolean(customNames[key]?.trim()),
+    );
+    const custom = match ? customNames[match]!.trim() : "";
+    return custom ? { ...project, name: custom } : project;
+  });
   const hostRank = buildHostRank(snapshot, preferences);
 
   if (mode === "project") {

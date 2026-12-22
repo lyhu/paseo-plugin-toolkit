@@ -95,7 +95,6 @@ function renderMenu(
   pinnedWorkspaces?: string[],
 ) {
   const preferences = {
-    layout: "A",
     pinnedWorkspaces: pinnedWorkspaces ?? (pinned ? [JSON.stringify(["host-a", "ws-1"])] : []),
     focusTasks: [],
     tabs: [
@@ -213,26 +212,39 @@ describe("NavigationActionMenu", () => {
     expect(view.onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("confirms and hides a project while clearing its pin", async () => {
-    const view = renderMenu(projectTarget);
-    view.model.preferences.pinnedWorkspaces = [
-      projectTarget.pinKey,
-      JSON.stringify(["host-a", "ws-1"]),
-    ];
-    await view.click("移除项目");
-    expect(view.container.textContent).toContain("仅从当前插件视图隐藏，不会删除 Paseo 原生项目");
-    await view.click("移除项目");
+  it("在项目菜单中同步修改手动分组归属", async () => {
+    const view = renderMenu({ ...projectTarget, projectIds: ["p"], fromGroup: "g" });
+    view.model.preferences.tabs[1].projectIds = ["p", "keep"];
+    view.model.preferences.tabs[1].projectOrder = ["p", "keep"];
+    await view.click("管理所属分组");
+    await view.click("Other");
+    await view.click("旧分组");
+    await view.click("保存");
     expect(view.model.savePreferences).toHaveBeenCalledWith({
-      hiddenProjects: [projectTarget.pinKey],
-      pinnedWorkspaces: [JSON.stringify(["host-a", "ws-1"])],
+      tabs: [
+        expect.objectContaining({ id: "other", projectIds: ["p"] }),
+        expect.objectContaining({ id: "g", projectIds: ["keep"], projectOrder: ["keep"] }),
+      ],
     });
-    expect(view.onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("disables project actions when config host is readonly", () => {
-    const view = renderMenu({ ...projectTarget, enabled: false }, false);
+  it("直接在菜单中创建空分组", async () => {
+    const view = renderMenu({ kind: "group-tools", name: "管理分组", enabled: true, anchor: { x: 0, y: 0 } });
+    await view.click("新建分组");
+    await view.change("  新分组  ");
+    await view.click("保存");
+    expect(view.model.savePreferences).toHaveBeenCalledWith({
+      tabs: [
+        ...view.model.preferences.tabs,
+        { id: expect.stringMatching(/^tab-/), kind: "manual", name: "新分组", projectIds: [] },
+      ],
+    });
+  });
+
+  it("配置 Host 只读时禁用项目分组菜单", () => {
+    const view = renderMenu({ ...projectTarget, enabled: false, projectIds: ["p"] }, false);
     expect(view.button("重命名项目")?.disabled).toBe(true);
-    expect(view.button("移除项目")?.disabled).toBe(true);
+    expect(view.button("管理所属分组")?.disabled).toBe(true);
     expect(view.container.textContent).toContain("配置 Host 当前不可编辑");
   });
 
@@ -480,25 +492,6 @@ describe("NavigationActionMenu", () => {
       expect(view.model.savePreferences).toHaveBeenCalledWith({ projectNames: { other: "保留" } });
       document.body.innerHTML = "";
     }
-  });
-
-  it("按别名识别项目置顶并在移除项目时一并清理", async () => {
-    const single = JSON.stringify(["project", "single", '["a","p"]']);
-    const target: NavigationMenuTarget = {
-      ...projectTarget,
-      aliases: [projectTarget.pinKey, single],
-    };
-    const view = renderMenu(target, true, false, [single, "ws"]);
-    // 项目不再提供置顶入口，但移除项目时仍清理旧版项目置顶记录。
-    expect(view.button("取消置顶项目")).toBeNull();
-    expect(view.button("置顶项目")).toBeNull();
-    await view.click("移除项目");
-    expect(view.container.textContent).toContain("已隐藏的项目");
-    await view.click("移除项目");
-    expect(view.model.savePreferences).toHaveBeenCalledWith({
-      hiddenProjects: [projectTarget.pinKey],
-      pinnedWorkspaces: ["ws"],
-    });
   });
 
   it("配置只读时工作区菜单仍显示置顶项但不可用", () => {

@@ -21,7 +21,6 @@ export function navigationFixture() {
   const snapshot = catalog.read();
   const prefs: WorkbenchPreferences = {
     ...nativeProjectPreferences(snapshot, preferencesSchema.parse(sample.preferences)),
-    layout: "A",
   };
   return {
     catalog,

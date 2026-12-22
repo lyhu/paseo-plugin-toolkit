@@ -297,6 +297,35 @@ describe("NavigationView", () => {
 
   const projectKey = JSON.stringify(["project", "linked", "repo-tom"]);
 
+  it("从标题栏原地新建分组，无需打开工作台页面", async () => {
+    const { button, clickButton, client, model, dispose } = await renderView();
+    expect(button("管理分组")?.nextElementSibling).toBe(button("定位当前"));
+    await clickButton("管理分组");
+    expect(button("新建分组")).not.toBeNull();
+    expect(button("排序分组")).not.toBeNull();
+    expect(client.openScreen).not.toHaveBeenCalled();
+    await clickButton("排序分组");
+    expect(button("完成")).not.toBeNull();
+    await clickButton("取消");
+    expect(model.savePreferences).not.toHaveBeenCalled();
+    await dispose();
+  });
+
+  it("分组排序先更新草稿，再于完成时保存", async () => {
+    const tabs = [
+      { id: "first", name: "第一组", kind: "manual", projectIds: [] },
+      { id: "second", name: "第二组", kind: "manual", projectIds: [] },
+    ];
+    const { clickButton, model, dispose } = await renderView([], { tabs });
+    await clickButton("管理分组");
+    await clickButton("排序分组");
+    await clickButton("上移 · 第二组");
+    expect(model.savePreferences).not.toHaveBeenCalled();
+    await clickButton("完成");
+    expect(model.savePreferences).toHaveBeenCalledWith({ tabs: [tabs[1], tabs[0]] });
+    await dispose();
+  });
+
   it("默认展开项目 → 工作区 → 会话三级树，会话行显示 Provider 图标与状态点", async () => {
     const { container, button, dispose } = await renderView();
     const branch = byTestId(container, "nav-branch-" + projectKey)!;
@@ -344,7 +373,8 @@ describe("NavigationView", () => {
     await rightClick("tom-product");
     const modal = container.querySelector("[data-modal]")!;
     expect(modal.textContent).toContain("重命名项目");
-    expect(modal.textContent).toContain("移除项目");
+    expect(modal.textContent).toContain("管理所属分组");
+    expect(modal.textContent).not.toContain("移除项目");
     expect(modal.textContent).not.toContain("置顶");
     expect(modal.textContent).not.toContain("归档");
     await dispose();
@@ -563,22 +593,12 @@ describe("NavigationView", () => {
     await dispose();
   });
 
-  it("隐藏的项目可在侧栏底部恢复，离线项目的记录可清除", async () => {
+  it("升级后显示曾隐藏的项目，侧栏无需手动恢复", async () => {
     const single = JSON.stringify(["project", "single", '["a","p"]']);
-    const orphan = JSON.stringify(["project", "single", '["gone","x"]']);
-    const { container, clickButton, model, dispose } = await renderView([], {
-      hiddenProjects: [single, orphan],
-    });
-    const branch = () =>
-      [...container.querySelectorAll("[data-testid]")].find(
-        (el) => el.getAttribute("data-testid") === "nav-branch-" + projectKey,
-      );
-    expect(branch()).toBeUndefined();
-    await clickButton("已隐藏的项目（2）");
-    await clickButton("恢复显示：tom-product");
-    expect(model.savePreferences).toHaveBeenLastCalledWith({ hiddenProjects: [orphan] });
-    await clickButton("清除记录：暂不可用的项目");
-    expect(model.savePreferences).toHaveBeenLastCalledWith({ hiddenProjects: [single] });
+    const { container, button, model, dispose } = await renderView([], { hiddenProjects: [single] });
+    expect(byTestId(container, "nav-branch-" + projectKey)).toBeDefined();
+    expect(button("已隐藏的项目（1）")).toBeNull();
+    expect(model.savePreferences).not.toHaveBeenCalled();
     await dispose();
   });
 
@@ -700,7 +720,7 @@ describe("NavigationView", () => {
     await rightClick(emptyLabel);
     expect(button("置顶项目")).toBeNull();
     expect(button("重命名项目")).not.toBeNull();
-    expect(button("移除项目")).not.toBeNull();
+    expect(button("管理所属分组")).not.toBeNull();
     await clickButton("关闭导航操作菜单");
     await selectMode("Host");
     expect(button(emptyLabel)).not.toBeNull();

@@ -74,7 +74,6 @@ async function setup(emptyProject = false) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
   mocks.load.mockResolvedValue(undefined);
-  mocks.read.mockReturnValue("B");
   const catalog = createCatalog();
   catalog.hosts([
     { serverId: "pro", label: "Pro", status: "online" },
@@ -235,7 +234,6 @@ it("uses native projects for search groups and saves expanded legacy membership 
 it("hydrates host catalog and device layout, and saves with the latest accepted revision", async () => {
   const h = await setup();
   expect(h.model.loading).toBe(false);
-  expect(h.model.preferences.layout).toBe("B");
   expect(
     h.model.nativeProjects.map((p) => ({
       id: p.id,
@@ -266,8 +264,6 @@ it("hydrates host catalog and device layout, and saves with the latest accepted 
     saveWorkbenchPreferences,
     expect.objectContaining({ revision: 5 }),
   );
-  await act(async () => h.model.savePreferences({ layout: "C" }));
-  expect(mocks.write).toHaveBeenCalledWith("pro.workbench.layout", "C");
   await act(async () =>
     h.model.saveMemory({
       title: "Remember",

@@ -2,8 +2,6 @@ import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import type { NativeProjectGroup } from "../project-tree/native-groups";
 import type { PersonalAIState } from "../../shared/workbench/ai";
 
-export type WorkbenchLayout = "A" | "B" | "C";
-export type WorkbenchPage = "home" | "ai" | "hosts" | "memory" | "skills";
 export type SearchScope = "all" | "project" | "workspace" | "session" | "host" | "memory";
 export interface WorkbenchHost {
   id: string;
@@ -59,7 +57,6 @@ export interface FocusTask {
 export interface WorkbenchPreferences {
   hostOrder?: string[];
   scenarioProjects?: Record<string, string[]>;
-  layout: WorkbenchLayout;
   tabs: WorkbenchTab[];
   pinnedWorkspaces: string[];
   projectNames?: Record<string, string>;

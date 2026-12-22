@@ -91,6 +91,7 @@ async function renderControls(overrides: Partial<NavigationControlsProps> = {}) 
     hasActiveTarget: true,
     allCollapsed: false,
     onResetAll: vi.fn(),
+    onManageGroups: vi.fn(),
     onLocateActive: vi.fn(),
     onChangeFilters: vi.fn(),
     onClearFiltersKeepMode: vi.fn(),
