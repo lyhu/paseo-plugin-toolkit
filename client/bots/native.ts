@@ -111,6 +111,7 @@ export interface NativeTokens {
   surface3: string;
   surface4: string;
   borderAccent: string;
+  borderFocus: string;
   foregroundExtraMuted: string;
   accentBright: string;
   interactionHighlight: string;
@@ -136,6 +137,7 @@ export function nativeTokens(colors: Colors): NativeTokens {
     borderAccent: dark
       ? mix(colors.border, colors.foreground, 0.95)
       : mix(colors.border, colors.surface0, 0.7),
+    borderFocus: mix(colors.border, colors.foreground, dark ? 0.93 : 0.86),
     foregroundExtraMuted: mix(colors.foregroundMuted, colors.surface0, 0.65),
     accentBright: mix(colors.accent, "#ffffff", dark ? 0.37 : 0.75),
     interactionHighlight: dark ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 0, 0, 0.06)",

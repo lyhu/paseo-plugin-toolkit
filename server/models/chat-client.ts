@@ -33,6 +33,42 @@ export interface JsonChatClient extends ChatClient {
 }
 
 const DEFAULT_TIMEOUT_MS = 20_000;
+/** 模型响应体上限：正常补全远小于此值；超大响应不整体读入内存。 */
+const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+
+async function readJson(response: Response): Promise<unknown> {
+  const tooLarge = () => new ProviderFailure("invalidResponse", "json");
+  const declared = Number(response.headers?.get?.("content-length") ?? NaN);
+  if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) {
+    await response.body?.cancel().catch(() => {});
+    throw tooLarge();
+  }
+  const reader = response.body?.getReader?.();
+  if (!reader) {
+    try {
+      return await response.json();
+    } catch {
+      throw new ProviderFailure("invalidResponse", "json");
+    }
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_RESPONSE_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw tooLarge();
+    }
+    chunks.push(value);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks, total).toString("utf8"));
+  } catch {
+    throw new ProviderFailure("invalidResponse", "json");
+  }
+}
 const completionSchema = z.object({
   choices: z
     .array(
@@ -110,13 +146,12 @@ export function createChatClient(config: ModelConnection): JsonChatClient {
         signal: controller.signal,
       });
       // Provider error bodies can echo credentials or prompts; never return them through RPC.
-      if (!response.ok)
+      if (!response.ok) {
+        // 不读的响应体会占住 keep-alive 连接直到被 GC；显式丢弃。
+        await response.body?.cancel().catch(() => {});
         throw new ProviderFailure("http", "Model service request failed", response.status);
-      try {
-        return await response.json();
-      } catch {
-        throw new ProviderFailure("invalidResponse", "json");
       }
+      return await readJson(response);
     } catch (error) {
       if (controller.signal.aborted)
         throw new ProviderFailure(signal?.aborted ? "aborted" : "timeout", String(timeoutMs));

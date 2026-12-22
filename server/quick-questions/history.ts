@@ -24,9 +24,15 @@ export async function readHistory(
   timeline: Pick<PaseoAgentTimelineHandle, "refetch">,
   agentId: string,
   signal: AbortSignal,
-  options: { limit?: number; onRead?: (count: number) => void } = {},
+  options: {
+    limit?: number;
+    onRead?: (count: number) => void;
+    /** 全局已选问题中最旧的时间；更早的提问不可能入选，读到这里就可以停止。 */
+    floor?: string;
+  } = {},
 ): Promise<HistoryQuestion[]> {
   const limit = options.limit ?? Infinity;
+  const floor = options.floor ? Date.parse(options.floor) : -Infinity;
   const selected: HistoryQuestion[] = [];
   const unresolved = new Set<HistoryQuestion>();
   const identities = new Set<string>();
@@ -34,6 +40,7 @@ export async function readHistory(
   try {
     await walkTimelineBackwards(timeline, { signal, limit: 100, freezeTail: false }, (page) => {
       const seen = new Set<number>();
+      let oldest = Infinity;
       for (const entry of [...page.entries].sort((a, b) => b.seqStart - a.seqStart)) {
         const item = entry.item;
         if (item.type === "assistant_message") {
@@ -45,6 +52,10 @@ export async function readHistory(
         if (item.type !== "user_message" || !item.text.trim() || seen.has(entry.seqStart)) continue;
         seen.add(entry.seqStart);
         count++;
+        const time = Date.parse(entry.timestamp);
+        if (time < oldest) oldest = time;
+        // 早于全局下限的提问排不进全局 Top-N，不必保留。
+        if (time < floor) continue;
         const id = `${agentId}:${entry.seqStart}`;
         if (identities.has(id)) continue;
         const question: HistoryQuestion = {
@@ -72,6 +83,13 @@ export async function readHistory(
           identities.delete(removed.id);
           unresolved.delete(removed);
         }
+      }
+      // 时间线按 seq 追加，更早的页只会更旧：已选问题都拿到上文后，若本页最旧的提问
+      // 已早于全局下限，或本会话 Top-N 已满且更旧于其中最旧的一条，就停止翻页。
+      if (unresolved.size === 0 && oldest !== Infinity) {
+        if (oldest < floor) return false;
+        const worst = selected.length >= limit ? selected[selected.length - 1] : undefined;
+        if (worst && oldest < Date.parse(worst.timestamp)) return false;
       }
     });
   } catch (error) {

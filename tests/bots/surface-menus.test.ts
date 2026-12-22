@@ -114,7 +114,12 @@ describe("Bots surface menus", () => {
     menus.openBotMenu(bot, { x: 10, y: 20, width: 4, height: 4 }, "kebab");
 
     const spec = opened[0]!;
-    expect(spec).toMatchObject({ title: "Bot actions", width: 220, align: "end" });
+    expect(spec).toMatchObject({
+      title: "Bot actions",
+      heading: bot.name,
+      width: 220,
+      align: "end",
+    });
     expect(labels(spec.entries)).toEqual([
       "Open bot settings",
       "Pin to top",
@@ -125,6 +130,7 @@ describe("Bots surface menus", () => {
       "Copy bot ID",
       "---",
       "Archive bot",
+      "---",
       "Delete bot",
     ]);
     // 没有可移动邻居时不显示 Move up / Move down。

@@ -28,6 +28,7 @@ export interface AgentControlsProps {
   canSwitch: boolean;
   disabledReason: string | null;
   busyKind: AgentControlKind | null;
+  modelIcon?: ReactNode;
   /** Width available to the controls; falls back to the window width when absent. */
   availableWidth?: number;
   onSelect(kind: AgentControlKind, id: string): void | Promise<void>;
@@ -61,6 +62,7 @@ export function AgentControls(props: AgentControlsProps): ReactNode {
     canSwitch,
     disabledReason,
     busyKind,
+    modelIcon,
     availableWidth,
     onSelect,
     onOpenModelSettings,
@@ -93,6 +95,7 @@ export function AgentControls(props: AgentControlsProps): ReactNode {
         <Pill
           colors={colors}
           modelPicker
+          icon={modelIcon}
           label={collapsed}
           accessibilityLabel={translate(locale, "Model, reasoning and approval mode: {{value}}", {
             value: collapsed,
@@ -127,6 +130,7 @@ export function AgentControls(props: AgentControlsProps): ReactNode {
       <Pill
         colors={colors}
         modelPicker
+        icon={modelIcon}
         label={translate(locale, view.model.label)}
         accessibilityLabel={translate(locale, "Model: {{label}}", { label: view.model.label })}
         title={translate(locale, KIND_TITLES.model)}
@@ -139,6 +143,7 @@ export function AgentControls(props: AgentControlsProps): ReactNode {
       {view.thinking ? (
         <Pill
           colors={colors}
+          icon={modelIcon && <Icon name="Brain" size={16} color={colors.foregroundMuted} />}
           label={translate(locale, view.thinking.label)}
           accessibilityLabel={translate(locale, "Reasoning: {{label}}", {
             label: view.thinking.label,
@@ -162,6 +167,7 @@ export function AgentControls(props: AgentControlsProps): ReactNode {
       {view.mode ? (
         <Pill
           colors={colors}
+          icon={modelIcon && <Icon name="ShieldCheck" size={16} color={colors.foregroundMuted} />}
           label={translate(locale, view.mode.label)}
           accessibilityLabel={translate(locale, "Approval mode: {{label}}", {
             label: view.mode.label,
@@ -189,6 +195,7 @@ export function AgentControls(props: AgentControlsProps): ReactNode {
 /** One 28pt pill: a muted single line that opens the shared menu anchored to itself. */
 function Pill({
   modelPicker = false,
+  icon,
   colors,
   label,
   accessibilityLabel,
@@ -200,6 +207,7 @@ function Pill({
   busy,
 }: {
   modelPicker?: boolean;
+  icon?: ReactNode;
   colors: Colors;
   label: string;
   accessibilityLabel: string;
@@ -249,11 +257,12 @@ function Pill({
         opacity: canOpen ? 1 : 0.5,
       }}
     >
+      {icon}
       <Text
         numberOfLines={1}
         style={{
           flexShrink: 1,
-          fontSize: ui(modelPicker ? 14 : 12),
+          fontSize: ui(modelPicker || icon ? 14 : 12),
           color: colors.foregroundMuted,
         }}
       >
