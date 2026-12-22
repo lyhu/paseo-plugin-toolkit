@@ -1,5 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Modal, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import {
   getPaseoClient,
   type PluginClientContext,
@@ -30,7 +38,11 @@ interface GroupMenuItem {
   run(): void | Promise<void>;
 }
 
-export type NavigationMenuTarget = { groupItems?: GroupMenuItem[]; projectIds?: string[]; fromGroup?: string } & (
+export type NavigationMenuTarget = {
+  groupItems?: GroupMenuItem[];
+  projectIds?: string[];
+  fromGroup?: string;
+} & (
   | {
       kind: "project";
       pinKey: string;
@@ -77,7 +89,8 @@ export type NavigationMenuTarget = { groupItems?: GroupMenuItem[]; projectIds?: 
       enabled: boolean;
       busy: boolean;
       anchor: NavigationMenuAnchor;
-    });
+    }
+);
 
 type Step =
   | "menu"
@@ -160,8 +173,22 @@ export function NavigationActionMenu({
 
   if (!target) return null;
 
-  const popupWidth = Math.min(step === "rename" || step === "new-group" || step === "membership" ? 300 : step === "menu" ? 220 : 248, width - 16);
-  const estimatedHeight = step === "rename" ? 220 : step === "menu" ? 250 : 190;
+  const popupWidth = Math.min(
+    step === "rename" || step === "new-group" || step === "membership"
+      ? 300
+      : step === "menu"
+        ? 220
+        : 248,
+    width - 16,
+  );
+  const estimatedHeight =
+    step === "membership"
+      ? 320
+      : step === "rename" || step === "new-group"
+        ? 220
+        : step === "menu"
+          ? 250
+          : 190;
   const popupHeight = Math.min(
     measured?.step === step ? measured.height : estimatedHeight,
     height - 16,
@@ -177,8 +204,13 @@ export function NavigationActionMenu({
         : "";
   const aliases = target.kind === "project" ? (target.aliases ?? [key]) : [key];
   const pinned = aliases.some((alias) => model.preferences.pinnedWorkspaces.includes(alias));
-  const reason =
-    step === "archive-workspace" && pinned && !model.editable
+  const groupEditing = step === "membership" || step === "new-group";
+  const groupBlocked = pending || !model.editable;
+  const reason = groupEditing
+    ? model.editable
+      ? ""
+      : tr("配置 Host 当前不可编辑，请等待恢复连接。")
+    : step === "archive-workspace" && pinned && !model.editable
       ? tr("配置 Host 当前不可编辑，请等待恢复连接。")
       : unavailableReason(target);
   const blocked = pending || Boolean(reason);
@@ -219,7 +251,15 @@ export function NavigationActionMenu({
         const tabs = model.preferences.tabs;
         if (tabs.length >= 101) throw new Error(tr("已达到分组数量上限。"));
         await model.savePreferences({
-          tabs: [...tabs, { id: `tab-${Date.now()}-${Math.random().toString(36).slice(2)}`, name, kind: "manual", projectIds }],
+          tabs: [
+            ...tabs,
+            {
+              id: `tab-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+              name,
+              kind: "manual",
+              projectIds,
+            },
+          ],
         });
       } else if (target.kind === "project") {
         const projectNames = Object.fromEntries(
@@ -302,8 +342,8 @@ export function NavigationActionMenu({
       setError(tr("复制失败"));
     }
   };
-  const runCreate = async (run: () => void | Promise<void>) => {
-    if (blocked) return;
+  const runCreate = async (run: () => void | Promise<void>, disabled = blocked) => {
+    if (disabled) return;
     setPending(true);
     setError("");
     try {
@@ -475,7 +515,9 @@ export function NavigationActionMenu({
     </Pressable>
   );
 
-  const manualGroups = model.preferences.tabs.filter((tab) => tab.id !== "all" && tab.kind === "manual");
+  const manualGroups = model.preferences.tabs.filter(
+    (tab) => tab.id !== "all" && tab.kind === "manual",
+  );
   const projectIds = target.projectIds ?? [];
   const updateMembership = async (changes: Record<string, boolean>) => {
     await model.savePreferences({
@@ -487,19 +529,31 @@ export function NavigationActionMenu({
           projectIds: add
             ? [...new Set([...(tab.projectIds ?? []), ...projectIds])]
             : (tab.projectIds ?? []).filter((id) => !projectIds.includes(id)),
-          projectOrder: add ? tab.projectOrder : tab.projectOrder?.filter((id) => !projectIds.includes(id)),
+          projectOrder: add
+            ? tab.projectOrder
+            : tab.projectOrder?.filter((id) => !projectIds.includes(id)),
         };
       }),
     });
   };
+  const groupItems = target.groupItems?.map((item) =>
+    menuItem(item.label, item.icon, () => void runCreate(item.run, groupBlocked), {
+      disabled: groupBlocked,
+    }),
+  );
   const membershipItems = projectIds.length > 0 && (
     <>
-      {menuItem("管理所属分组", "Layers", () => setStep("membership"))}
+      {menuItem("管理所属分组", "Layers", () => setStep("membership"), { disabled: groupBlocked })}
       {target.fromGroup && manualGroups.some((tab) => tab.id === target.fromGroup)
-        ? menuItem("移出当前分组", "FolderMinus", () =>
-            void runCreate(() => updateMembership({ [target.fromGroup!]: false })),
+        ? menuItem(
+            "移出当前分组",
+            "FolderMinus",
+            () =>
+              void runCreate(() => updateMembership({ [target.fromGroup!]: false }), groupBlocked),
+            { disabled: groupBlocked },
           )
         : null}
+      {groupItems}
     </>
   );
   const newGroupItem = menuItem("新建分组", "Plus", () => {
@@ -516,11 +570,11 @@ export function NavigationActionMenu({
               ? "新建分组"
               : target.kind === "project"
                 ? "重命名项目"
-              : target.kind === "group"
-                ? "重命名分组"
-                : target.kind === "workspace"
-                  ? "重命名 workspace"
-                  : "重命名会话",
+                : target.kind === "group"
+                  ? "重命名分组"
+                  : target.kind === "workspace"
+                    ? "重命名 workspace"
+                    : "重命名会话",
           )}
         </Text>
         <TextInput
@@ -529,17 +583,23 @@ export function NavigationActionMenu({
               ? "分组名称"
               : target.kind === "project"
                 ? "项目名称"
-              : target.kind === "group"
-                ? "分组名称"
-                : target.kind === "workspace"
-                  ? "工作区名称"
-                  : "会话标题",
+                : target.kind === "group"
+                  ? "分组名称"
+                  : target.kind === "workspace"
+                    ? "工作区名称"
+                    : "会话标题",
           )}
           value={draft}
           onChangeText={setDraft}
           editable={!pending}
           autoFocus
-          maxLength={target.kind === "group" || step === "new-group" ? 120 : target.kind === "session" ? 400 : 200}
+          maxLength={
+            target.kind === "group" || step === "new-group"
+              ? 120
+              : target.kind === "session"
+                ? 400
+                : 200
+          }
           onSubmitEditing={() => {
             void submitRename();
           }}
@@ -575,14 +635,24 @@ export function NavigationActionMenu({
         <Text style={{ color: colors.foreground, fontWeight: "600" }}>{tr("加入分组")}</Text>
         <ScrollView style={{ maxHeight: Math.max(60, Math.min(280, height - 145)) }}>
           {manualGroups.map((tab) => {
-            const checked = (Object.hasOwn(membership, tab.id) ? membership[tab.id] : undefined) ??
+            const checked =
+              (Object.hasOwn(membership, tab.id) ? membership[tab.id] : undefined) ??
               projectIds.every((id) => tab.projectIds?.includes(id));
             return (
-              <Pressable key={tab.id} accessibilityRole="checkbox" accessibilityLabel={groupLabel(tab)}
-                accessibilityState={{ checked }} disabled={blocked}
+              <Pressable
+                key={tab.id}
+                accessibilityRole="checkbox"
+                accessibilityLabel={groupLabel(tab)}
+                accessibilityState={{ checked }}
+                disabled={blocked}
                 onPress={() => setMembership({ ...membership, [tab.id]: !checked })}
-                style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 8 }}>
-                <Icon name={checked ? "SquareCheck" : "Square"} size={16} color={checked ? colors.accent : colors.foregroundMuted} />
+                style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 8 }}
+              >
+                <Icon
+                  name={checked ? "SquareCheck" : "Square"}
+                  size={16}
+                  color={checked ? colors.accent : colors.foregroundMuted}
+                />
                 <Text style={{ color: colors.foreground }}>{groupLabel(tab)}</Text>
               </Pressable>
             );
@@ -648,7 +718,7 @@ export function NavigationActionMenu({
           <>
             {newGroupItem}
             {menuItem("重命名分组", "Pencil", openRename)}
-            {target.groupItems?.map((item) => menuItem(item.label, item.icon, () => void runCreate(item.run)))}
+            {groupItems}
             {menuItem(
               "删除分组",
               "Trash2",
@@ -718,9 +788,7 @@ export function NavigationActionMenu({
             )}
           </>
         )}
-        {target.kind === "group-tools" && target.groupItems?.map((item) =>
-          menuItem(item.label, item.icon, () => void runCreate(item.run)),
-        )}
+        {target.kind === "group-tools" && groupItems}
         {error ? (
           <Text
             style={{
@@ -763,8 +831,10 @@ export function NavigationActionMenu({
           style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
         />
         <View
-          accessibilityRole={step === "rename" ? undefined : step === "menu" ? "menu" : "alert"}
-          role={step === "rename" ? "dialog" : undefined}
+          accessibilityRole={
+            step === "rename" || groupEditing ? undefined : step === "menu" ? "menu" : "alert"
+          }
+          role={step === "rename" || groupEditing ? "dialog" : undefined}
           onLayout={(event) => {
             const next = Math.ceil(event.nativeEvent.layout.height);
             if (next > 0 && (measured?.step !== step || measured.height !== next))
@@ -773,7 +843,7 @@ export function NavigationActionMenu({
           accessibilityLabel={`${tr(
             target.kind === "project"
               ? "项目操作"
-              : target.kind === "group"
+              : target.kind === "group" || target.kind === "group-tools"
                 ? "分组操作"
                 : target.kind === "workspace"
                   ? "工作区操作"
