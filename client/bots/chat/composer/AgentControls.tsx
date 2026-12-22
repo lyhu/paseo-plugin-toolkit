@@ -6,7 +6,7 @@ import { useHover } from "../../native";
 import { translate, useI18n } from "../../i18n";
 import { ui } from "../../typography";
 import { measureAnchor, useMenu, type MenuEntry } from "../../ui/Menu";
-import { tooltip } from "../../ui/Tooltip";
+import { tooltip } from "../../../ui/tooltip";
 import type {
   AgentControlKind,
   AgentControlOption,

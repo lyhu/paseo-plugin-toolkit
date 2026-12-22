@@ -52,7 +52,7 @@ import {
 } from "./composer/logic";
 import { useSendBehavior } from "./composer/storage";
 import { deliverOutgoing } from "./session/outbox";
-import { tooltip } from "../ui/Tooltip";
+import { tooltip } from "../../ui/tooltip";
 
 type Colors = PluginTheme["colors"];
 type Permission = PaseoAgent["pendingPermissions"][number];

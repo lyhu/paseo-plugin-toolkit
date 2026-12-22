@@ -11,7 +11,7 @@ import { translate, useI18n, useT } from "../i18n";
 import { CONTENT_MAX_WIDTH, nativeTokens, useHover } from "../native";
 import { Button } from "../panel/controls";
 import { ui } from "../typography";
-import { tooltip } from "../ui/Tooltip";
+import { tooltip } from "../../ui/tooltip";
 
 type Colors = PluginTheme["colors"];
 

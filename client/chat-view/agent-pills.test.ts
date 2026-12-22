@@ -33,3 +33,18 @@ it("reconciles one changed agent without scanning the other 1999 agents", () => 
   pills.dispose();
   expect(pills.liveAgents()).toEqual([]);
 });
+
+it("invokes the optional update hook when an existing live agent changes without moving workspace", () => {
+  const registration = { remove: vi.fn(), update: vi.fn() };
+  const build = vi.fn(() => registration);
+  const onUpdate = vi.fn();
+  const pills = createAgentPills(build, { update: onUpdate });
+  const agent = { id: "a", workspaceId: "ws", archivedAt: null, title: "one" } as PaseoAgent;
+  pills.setEnabled(true);
+  pills.registerAgent(agent);
+  expect(onUpdate).not.toHaveBeenCalled();
+  const renamed = { ...agent, title: "two" };
+  pills.registerAgent(renamed);
+  expect(build).toHaveBeenCalledTimes(1);
+  expect(onUpdate).toHaveBeenCalledWith(registration, renamed);
+});

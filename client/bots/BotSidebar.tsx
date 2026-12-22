@@ -17,7 +17,7 @@ import { ui } from "./typography";
 import { SidebarHeader, NavButton, headerButtonStyle, navigationPalette, navMetrics } from "../project-tree/navigation-controls";
 import { SearchField } from "./panel/controls";
 import { contextMenuProps, measureAnchor } from "./ui/Menu";
-import { tooltip } from "./ui/Tooltip";
+import { tooltip } from "../ui/tooltip";
 import { trackSidebarPosition } from "./web";
 import { useT, useI18n, translate } from "./i18n";
 

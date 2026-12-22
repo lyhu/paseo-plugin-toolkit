@@ -21,6 +21,7 @@ export function CreationPlans({
     title: string;
     serverId: string;
     path: string;
+    workspaceId?: string;
   } | null>(null);
   return (
     <View style={{ gap: 12 }}>
@@ -92,24 +93,33 @@ export function CreationPlans({
                 value={planEdit.title}
                 onChangeText={(title) => setPlanEdit({ ...planEdit, title })}
               />
-              <Field
-                label={tr("路径")}
-                value={planEdit.path}
-                onChangeText={(path) => setPlanEdit({ ...planEdit, path })}
-              />
+              {plan.kind !== "session" && (
+                <Field
+                  label={tr("路径")}
+                  value={planEdit.path}
+                  onChangeText={(path) => setPlanEdit({ ...planEdit, path })}
+                />
+              )}
               <Row>
                 {model.hosts.map((h) => (
                   <Action
                     key={h.id}
                     selected={planEdit.serverId === h.id}
-                    onPress={() => setPlanEdit({ ...planEdit, serverId: h.id })}
+                    onPress={() =>
+                      setPlanEdit({
+                        ...planEdit,
+                        serverId: h.id,
+                        // 切换目标 Host 时清空跨 Host 不再有效的 workspaceId
+                        workspaceId: h.id === planEdit.serverId ? planEdit.workspaceId : undefined,
+                      })
+                    }
                   >
                     {h.name}
                   </Action>
                 ))}
               </Row>
               <Action
-                disabled={pending}
+                disabled={pending || (plan.kind === "session" && !planEdit.workspaceId)}
                 onPress={() =>
                   run(async () => {
                     await model.editPlan?.(plan, planEdit);
@@ -140,6 +150,7 @@ export function CreationPlans({
                       title: plan.title,
                       path: plan.path ?? "",
                       serverId: plan.serverId,
+                      workspaceId: plan.workspaceId,
                     })
                   }
                 >

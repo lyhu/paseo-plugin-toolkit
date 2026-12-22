@@ -4,7 +4,7 @@ import { Pressable, Text, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { summaryPromptSchema } from "../../shared/quick-questions/contracts";
 import { DEFAULT_SUMMARY_PROMPT } from "../../shared/quick-questions/summary-prompt";
-import { Button, Card, Field, Label, Row, useColors } from "./ui";
+import { Button, Card, Field, Label, Row, useColors } from "../ui/primitives";
 
 export function PromptSettings({
   value,

@@ -9,6 +9,7 @@ export function parseSkillSource(input: string): SkillSource {
   const source = input.trim();
   if (/^https?:\/\//i.test(source)) {
     const url = new URL(source);
+    if (url.username || url.password || url.href.includes("#")) throw new Error("Skill URLs cannot contain credentials or fragments.");
     if (url.hostname === "github.com") {
       const [owner, repo, mode, ref, ...rest] = trimSlashes(url.pathname).split("/");
       if (!owner || !repo) throw new Error("That GitHub URL doesn't name a repository.");
@@ -19,7 +20,10 @@ export function parseSkillSource(input: string): SkillSource {
       }
       return { kind: "github", owner, repo: repo.replace(/\.git$/, ""), ref: null, path: "" };
     }
-    if (/SKILL\.md$/i.test(url.pathname)) return { kind: "raw", url: source };
+    if (/SKILL\.md$/i.test(url.pathname)) {
+      if (url.protocol !== "https:") throw new Error("Direct SKILL.md links must use HTTPS.");
+      return { kind: "raw", url: source };
+    }
     throw new Error("Use a GitHub repository, a GitHub folder, or a link to a SKILL.md file.");
   }
   const parts = trimSlashes(source).split("/");

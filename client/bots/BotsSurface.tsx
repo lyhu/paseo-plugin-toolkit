@@ -31,7 +31,7 @@ import { hasTouchScreen } from "./web";
 import { fitColumns, isTouchLayout } from "../../shared/bots/layout";
 import { confirmDialog, errorText, nativeTokens } from "./native";
 import { MenuProvider, useMenu } from "./ui/Menu";
-import { useTooltipTheme } from "./ui/Tooltip";
+import { useTooltipTheme } from "../ui/tooltip";
 import { homeIndicatorInset, useKeyboardHeight } from "./keyboard";
 import { newMessageId } from "./chat/session/outbox";
 import { BotPanel, botSectionTitle, type SectionId } from "./panel/BotPanel";

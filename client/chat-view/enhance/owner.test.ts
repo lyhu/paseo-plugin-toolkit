@@ -22,14 +22,23 @@ it("finds the owning agent only through object identity returned by the selector
   expect(lookup.ownerOf(fakeComposer(""))).toBeUndefined();
 });
 
-it("reuses the previous answer for the same composer snapshot", () => {
-  const composer = fakeComposer("p");
-  const source = { composers: vi.fn(() => [composer]) };
+it("reuses cached answers across multiple composers until agents change", () => {
+  const first = fakeComposer("p1");
+  const second = fakeComposer("p2");
+  const source = {
+    composers: vi.fn(({ agentId }: { agentId: string }) =>
+      agentId === "a" ? [first] : agentId === "b" ? [second] : [],
+    ),
+  };
   const lookup = createComposerOwnerLookup(source);
-  lookup.register({ id: "a" });
-  lookup.ownerOf(composer);
-  lookup.ownerOf(composer);
-  expect(source.composers).toHaveBeenCalledTimes(1);
+  lookup.register({ id: "a", workspaceId: "ws-a" });
+  lookup.register({ id: "b", workspaceId: "ws-b" });
+  expect(lookup.ownerOf(first)).toEqual({ agentId: "a", workspaceId: "ws-a" });
+  expect(lookup.ownerOf(second)).toEqual({ agentId: "b", workspaceId: "ws-b" });
+  const callsAfterWarmup = source.composers.mock.calls.length;
+  expect(lookup.ownerOf(first)).toEqual({ agentId: "a", workspaceId: "ws-a" });
+  expect(lookup.ownerOf(second)).toEqual({ agentId: "b", workspaceId: "ws-b" });
+  expect(source.composers).toHaveBeenCalledTimes(callsAfterWarmup);
 });
 
 it("reacts only when an agent's identity or workspace changes", () => {

@@ -451,7 +451,7 @@ function RoutineForm({ colors, bot, host, hostTimeZone, routine, onCancel, onSub
 }
 
 /** The routine's webhook URL with Copy, and New URL to stop the old one working. */
-function WebhookRows({ colors, routineId }: { colors: Colors; routineId: string }) {
+function WebhookRows({ colors: _colors, routineId }: { colors: Colors; routineId: string }) {
   const webhook = useRpc(routineWebhookRpc);
   const toast = useToast();
   const tr = useT();

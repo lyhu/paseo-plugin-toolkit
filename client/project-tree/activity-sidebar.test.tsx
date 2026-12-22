@@ -13,7 +13,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
 }));
 vi.mock("@getpaseo/plugin/client/ui", () => ({ Icon: "Icon" }));
 vi.mock("../bots/BotsSurface", () => ({ BotsSurface: () => "Bots 列表" }));
-vi.mock("../bots/ui/Tooltip", () => ({ tooltip: () => ({}) }));
+vi.mock("../ui/tooltip", () => ({ tooltip: () => ({}) }));
 vi.mock("./device", () => ({
   readDevicePreference: () => state.saved,
   writeDevicePreference: (_: string, value: string) => {

@@ -1,12 +1,13 @@
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
   readFileSync,
   realpathSync,
   renameSync,
+  rmSync,
   statSync,
-  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join, sep } from "node:path";
@@ -14,7 +15,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { HighlightState } from "../../shared/editor-highlight/contracts";
 import { paseoHome } from "../models/storage";
-import { writePrivateJsonFile } from "../storage/revisioned-json";
+import { readFileNoFollow, writePrivateFile, writePrivateJsonFile } from "../storage/revisioned-json";
 import { patchBundle, patchStart, patchEnd } from "./patch";
 
 const backupSchema = z.object({
@@ -40,15 +41,21 @@ function hash(value: string) {
   return createHash("sha256").update(value).digest("hex");
 }
 function replaceFile(filename: string, expected: string, next: string) {
+  const mode = statSync(filename).mode & 0o777;
   const temporary = `${filename}.toolkit-${randomUUID()}.tmp`;
   try {
-    writeFileSync(temporary, next, { flag: "wx", mode: statSync(filename).mode & 0o777 });
+    writeFileSync(temporary, next, { flag: "wx", mode });
+    try {
+      chmodSync(temporary, mode);
+    } catch {
+      // Windows 等平台可能不支持 chmod。
+    }
     if (readFileSync(filename, "utf8") !== expected)
       throw new Error("Paseo 文件已变化，已取消修改，请重新检测。");
     renameSync(temporary, filename);
   } finally {
     try {
-      if (existsSync(temporary)) unlinkSync(temporary);
+      rmSync(temporary, { force: true });
     } catch {
       // 清理临时文件失败时不掩盖原始异常。
     }
@@ -106,14 +113,22 @@ export function createHighlightService({
     const source = readFileSync(filename, "utf8");
     const digest = hash(source);
     const recordPath = join(stateDirectory, `${digest}.json`);
-    if (source.includes(patchStart) && source.includes(patchEnd)) {
+    const hasStart = source.includes(patchStart);
+    const hasEnd = source.includes(patchEnd);
+    if (hasStart !== hasEnd || (!hasStart && source.includes("toolkit-editor-highlight:"))) {
+      throw new Error("检测到不完整或其他版本的高亮补丁，请先恢复原始安装包。");
+    }
+    if (hasStart && hasEnd) {
       state.status = "applied";
       if (!existsSync(recordPath))
         throw new Error("当前高亮补丁无法匹配备份，请先恢复原始安装包。");
-      const record = backupSchema.parse(JSON.parse(readFileSync(recordPath, "utf8")));
+      const record = backupSchema.parse(JSON.parse(readFileNoFollow(recordPath)));
       if (record.bundle !== filename || record.patchedHash !== digest)
         throw new Error("安装包与高亮备份不匹配，已取消恢复。");
-      state.backupPath = join(stateDirectory, `${record.originalHash}.js`);
+      const backupPath = join(stateDirectory, `${record.originalHash}.js`);
+      if (!existsSync(backupPath))
+        throw new Error("高亮备份文件缺失，请先恢复原始安装包。");
+      state.backupPath = backupPath;
     }
     return { state, bundle: { filename, source, digest, recordPath } };
   }
@@ -122,9 +137,10 @@ export function createHighlightService({
     return { ...base("error"), version: lastVersion, error: lastError };
   }
   function read(): HighlightState {
+    const previousVersion = lastVersion;
     try {
       const { state } = inspect();
-      if (lastVersion && state.version && state.version !== lastVersion) {
+      if (previousVersion && state.version && state.version !== previousVersion) {
         lastError = null;
       }
       return lastError ? { ...state, status: "error", error: lastError } : state;
@@ -141,16 +157,25 @@ export function createHighlightService({
       const patchedHash = hash(next);
       mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
       const backupPath = join(stateDirectory, `${bundle.digest}.js`);
-      if (!existsSync(backupPath))
-        writeFileSync(backupPath, bundle.source, { mode: 0o600, flag: "wx" });
-      if (hash(readFileSync(backupPath, "utf8")) !== bundle.digest)
+      writePrivateFile(backupPath, bundle.source, { exclusive: true });
+      if (hash(readFileNoFollow(backupPath)) !== bundle.digest)
         throw new Error("高亮备份校验失败，未修改任何文件。");
-      writePrivateJsonFile(join(stateDirectory, `${patchedHash}.json`), {
-        bundle: bundle.filename,
-        originalHash: bundle.digest,
-        patchedHash,
-      });
       replaceFile(bundle.filename, bundle.source, next);
+      try {
+        writePrivateJsonFile(join(stateDirectory, `${patchedHash}.json`), {
+          bundle: bundle.filename,
+          originalHash: bundle.digest,
+          patchedHash,
+        });
+      } catch (metadataError) {
+        // 元数据写入失败时立即尝试回滚目标文件，避免孤立补丁无法被后续识别或恢复。
+        try {
+          replaceFile(bundle.filename, next, bundle.source);
+        } catch {
+          // 回滚失败保留原始元数据异常。
+        }
+        throw metadataError;
+      }
       return { ...state, status: "applied", backupPath };
     } catch (error) {
       return failure(error);
@@ -162,11 +187,11 @@ export function createHighlightService({
       const { state, bundle } = inspect();
       if (!bundle || state.status !== "applied")
         throw new Error("当前安装包没有可恢复的高亮补丁。");
-      const record = backupSchema.parse(JSON.parse(readFileSync(bundle.recordPath, "utf8")));
+      const record = backupSchema.parse(JSON.parse(readFileNoFollow(bundle.recordPath)));
       if (record.bundle !== bundle.filename || record.patchedHash !== bundle.digest)
         throw new Error("安装包与高亮备份不匹配，已取消恢复。");
       const backupPath = join(stateDirectory, `${record.originalHash}.js`);
-      const original = readFileSync(backupPath, "utf8");
+      const original = readFileNoFollow(backupPath);
       if (hash(original) !== record.originalHash) throw new Error("高亮备份校验失败，已取消恢复。");
       replaceFile(bundle.filename, bundle.source, original);
       return { ...state, status: "restored", backupPath: null };

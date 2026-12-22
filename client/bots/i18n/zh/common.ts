@@ -63,4 +63,5 @@ export const common: Record<string, string> = {
   "Added {{count}} bots": "已添加 {{count}} 个 Bot",
   "{{count}} routine": "{{count}} 个例程",
   "{{count}} routines": "{{count}} 个例程",
+  "Couldn't save bots. Try again.": "无法保存 Bot 设置，请重试。",
 };

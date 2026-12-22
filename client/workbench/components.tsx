@@ -259,30 +259,3 @@ export function Badge({ children, icon }: { children: ReactNode; icon?: string }
     </View>
   );
 }
-export function Section({
-  title,
-  detail,
-  children,
-}: {
-  title: string;
-  detail?: string;
-  children?: ReactNode;
-}) {
-  return (
-    <View style={{ gap: 14 }}>
-      <Row between>
-        <View style={{ gap: 3 }}>
-          <Copy size={19} strong>
-            {tr(title)}
-          </Copy>
-          {detail && (
-            <Copy muted size={12}>
-              {detail}
-            </Copy>
-          )}
-        </View>
-        {children}
-      </Row>
-    </View>
-  );
-}

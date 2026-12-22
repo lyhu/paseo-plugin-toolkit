@@ -79,13 +79,13 @@ export function dropTimeline(hostKey: string, agentId: string): void {
 /** Drops every chat of a host, for a host that went away. */
 export function dropHostTimelines(hostKey: string): void {
   const prefix = `${hostKey}\u0000`;
-  for (const key of [...chats.keys()]) if (key.startsWith(prefix)) chats.delete(key);
+  for (const key of chats.keys()) if (key.startsWith(prefix)) chats.delete(key);
 }
 
 /** Drops a chat on every host; a removal carries no host. */
 export function dropAgentTimelines(agentId: string): void {
   const suffix = `\u0000${agentId}`;
-  for (const key of [...chats.keys()]) if (key.endsWith(suffix)) chats.delete(key);
+  for (const key of chats.keys()) if (key.endsWith(suffix)) chats.delete(key);
 }
 
 /** Test and diagnostics hooks. */

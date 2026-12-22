@@ -1,6 +1,6 @@
 import { isBotPlugin } from "../../shared/bots/version";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { BOT_LABEL, isBotActive } from "../../shared/bots/bot";
@@ -15,7 +15,8 @@ import { inspectBotChat } from "./chat-inspection";
 import type { BotsHost } from "./host";
 import type { PaseoApi } from "./paseo";
 import { taskStore, tasksEnabled } from "./tasks";
-import { ensureRealDirectory, readRegularText } from "./files";
+import { atomicWrite, ensureRealDirectory, readRegularText } from "./files";
+import { TimelineWalkError, walkTimelineBackwards } from "../paseo/timeline";
 
 /** Durable card state is separate from the timeline, which is a projection that can be republished. */
 export class InteractionStore {
@@ -48,15 +49,8 @@ export class InteractionStore {
 
   private async write(card: Interaction): Promise<void> {
     InteractionSchema.parse(card);
-    const target = this.path(card.id);
-    const temporary = `${target}.${randomBytes(6).toString("hex")}.write`;
     await this.ensureDirectory();
-    try {
-      await writeFile(temporary, JSON.stringify(card), { encoding: "utf8", mode: 0o600, flag: "wx" });
-      await rename(temporary, target);
-    } finally {
-      await rm(temporary, { force: true }).catch(() => {});
-    }
+    await atomicWrite(this.path(card.id), JSON.stringify(card));
   }
 
   /** A damaged record must not prevent unrelated chats from presenting new cards. */
@@ -152,22 +146,35 @@ export class InteractionStore {
       const wanted = new Set(candidates.map((card) => card.id));
       const projected = new Map<string, string>();
       const timeline = paseo.agents.ref(agentId).timeline;
-      let page = await timeline.refetch({ direction: "tail", projection: "projected", limit: 200 });
-      const cursors = new Set<string>();
-      for (let pages = 0; ; pages++) {
-        if (page.error) throw new Error(page.error);
-        for (const { item } of page.entries) {
-          if (item.type !== "plugin" || !isBotPlugin(item.pluginId) || item.kind !== INTERACTION_CARD.kind || item.version !== INTERACTION_CARD.version) continue;
-          const parsed = InteractionSchema.safeParse(item.data);
-          if (parsed.success && wanted.has(parsed.data.id)) projected.set(parsed.data.id, JSON.stringify(parsed.data));
+      let pages = 0;
+      try {
+        await walkTimelineBackwards(
+          timeline,
+          { signal: new AbortController().signal, limit: 200, projection: "projected", maxPages: 100 },
+          (page) => {
+            pages += 1;
+            for (const { item } of page.entries) {
+              if (item.type !== "plugin" || !isBotPlugin(item.pluginId) || item.kind !== INTERACTION_CARD.kind || item.version !== INTERACTION_CARD.version) continue;
+              const parsed = InteractionSchema.safeParse(item.data);
+              if (parsed.success && wanted.has(parsed.data.id)) projected.set(parsed.data.id, JSON.stringify(parsed.data));
+            }
+            if (projected.size === wanted.size) return false;
+          },
+        );
+      } catch (error) {
+        if (error instanceof TimelineWalkError) {
+          if (error.code === "readFailed") throw error.cause ?? error;
+          if (error.code === "noProgress") throw new Error("Could not verify the saved card history. Reopen this chat to retry.", { cause: error });
+          if (error.code === "incomplete") {
+            const cause = error.cause as { pageError?: string | null; reset?: boolean; staleCursor?: boolean } | undefined;
+            if (cause?.pageError) throw new Error(cause.pageError, { cause: error });
+            if (cause?.reset || cause?.staleCursor) throw new Error("The chat changed while restoring its cards. Retry the chat.", { cause: error });
+          }
         }
-        if (!page.hasOlder || projected.size === wanted.size) break;
-        const cursor = page.startCursor;
-        const key = JSON.stringify(cursor);
-        if (!cursor || cursors.has(key) || pages >= 99) throw new Error("Could not verify the saved card history. Reopen this chat to retry.");
-        cursors.add(key);
-        page = await timeline.refetch({ direction: "before", cursor, projection: "projected", limit: 200 });
-        if (page.reset || page.staleCursor) throw new Error("The chat changed while restoring its cards. Retry the chat.");
+        throw error;
+      }
+      if (pages >= 100 && projected.size < wanted.size) {
+        throw new Error("Could not verify the saved card history. Reopen this chat to retry.");
       }
       let restored = 0;
       for (const candidate of candidates) {

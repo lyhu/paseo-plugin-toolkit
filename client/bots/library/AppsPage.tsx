@@ -44,7 +44,7 @@ export function AppsPage({ colors, showTitle, pending, onConnect }: AppsPageProp
   );
 }
 
-function Setup({ colors, legacy = false }: { colors: Colors; legacy?: boolean }) {
+function Setup({ colors: _colors, legacy = false }: { colors: Colors; legacy?: boolean }) {
   const tr = useT();
   const { locale } = useI18n();
   const startLogin = useRpc(appsLoginRpc);

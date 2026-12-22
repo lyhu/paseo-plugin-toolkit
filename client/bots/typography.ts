@@ -1,13 +1,11 @@
-import { useEffect, useState } from "react";
-import { AppState, NativeModules, Platform, TurboModuleRegistry } from "react-native";
-import { readWebStorage } from "./web";
+import { useMemo } from "react";
+import { Platform } from "react-native";
+import { getHostSettingsSnapshot, useHostSettingsRaw } from "./host-prefs";
 
 // Paseo scales its UI from the user's Appearance settings (interface, content and
-// code sizes), but the plugin theme only carries colours. This reads the same
-// persisted settings the app does: `@paseo:app-settings` in localStorage on web and
-// desktop, AsyncStorage on phones. Everything falls back to Paseo's own defaults.
+// code sizes), but the plugin theme only carries colours. This reads from the
+// shared `host-prefs` store so every surface stays in sync with one poll.
 
-const SETTINGS_KEY = "@paseo:app-settings";
 const native = Platform.OS !== "web";
 /** Paseo's authored UI base size; every UI size scales from it (appearance/apply.ts). */
 const AUTHORED_UI_BASE = 14;
@@ -19,6 +17,7 @@ export interface TypeScale {
 }
 
 const DEFAULTS: TypeScale = { ui: native ? 15 : 14, content: native ? 16 : 15, code: 12 };
+let lastRaw: string | null = null;
 let current: TypeScale = DEFAULTS;
 
 /** Paseo's numeric parsing (hooks/use-settings/storage.ts): numbers or numeric strings, floored, clamped. */
@@ -47,24 +46,16 @@ function parse(raw: string | null | undefined): TypeScale {
   }
 }
 
-type AsyncStorageModule = { multiGet(keys: string[], callback: (errors: unknown, result: [string, string | null][] | null) => void): void };
-
-function readNative(): Promise<string | null> {
-  return new Promise((resolve) => {
-    try {
-      const storage =
-        (TurboModuleRegistry.get("RNCAsyncStorage") as AsyncStorageModule | null) ?? (NativeModules.RNCAsyncStorage as AsyncStorageModule | undefined);
-      if (!storage?.multiGet) return resolve(null);
-      storage.multiGet([SETTINGS_KEY], (_errors, result) => resolve(result?.[0]?.[1] ?? null));
-    } catch {
-      resolve(null);
-    }
-  });
+function syncCurrent(raw: string | null): TypeScale {
+  if (raw !== lastRaw) {
+    lastRaw = raw;
+    current = parse(raw);
+  }
+  return current;
 }
 
-async function readScale(): Promise<TypeScale> {
-  return parse(native ? await readNative() : readWebStorage(SETTINGS_KEY));
-}
+// 初始化时先与当前已知快照对齐。
+syncCurrent(getHostSettingsSnapshot());
 
 /** Interface text scaled like Paseo's ramp: `ui(14)` is the base size. */
 export function ui(size: number): number {
@@ -89,28 +80,11 @@ export function codeLine(): number {
 }
 
 /**
- * Loads the user's sizes and re-reads them when they may have changed (every few
- * seconds on web, on foreground on phones). Returns a version that bumps on change,
- * so the surface re-renders its tree with the new sizes.
+ * 订阅宿主字号设置；多实例共享单一轮询，任一字段变化时返回新的版本号触发重渲染。
  */
 export function useTypeScale(): number {
-  const [version, setVersion] = useState(0);
-  useEffect(() => {
-    let alive = true;
-    const refresh = () =>
-      void readScale().then((next) => {
-        if (!alive || (next.ui === current.ui && next.content === current.content && next.code === current.code)) return;
-        current = next;
-        setVersion((value) => value + 1);
-      });
-    refresh();
-    const timer = native ? null : setInterval(refresh, 2000);
-    const subscription = AppState.addEventListener("change", (state) => state === "active" && refresh());
-    return () => {
-      alive = false;
-      if (timer) clearInterval(timer);
-      subscription.remove();
-    };
-  }, []);
-  return version;
+  const raw = useHostSettingsRaw();
+  const scale = useMemo(() => syncCurrent(raw), [raw]);
+  // 编码为稳定数字签名：只要 ui/content/code 任一变化即触发依赖更新。
+  return scale.ui * 10_000 + scale.content * 100 + scale.code;
 }

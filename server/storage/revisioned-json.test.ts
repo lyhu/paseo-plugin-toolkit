@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { createRevisionedJsonStore } from "./revisioned-json";
+import {
+  createRevisionedJsonStore,
+  readFileNoFollow,
+  writePrivateFile,
+} from "./revisioned-json";
 
 const roots: string[] = [];
 const schema = z.object({
@@ -86,5 +90,36 @@ describe("revisioned JSON store", () => {
     const second = store.read();
     expect(second).toEqual({ revision: 0, value: "default" });
     expect(first).not.toBe(second);
+  });
+  it("preserves cause on readError and validates incremented revision against schema", () => {
+    const { filename } = fixture();
+    const store = createRevisionedJsonStore({
+      filename,
+      schema: z.object({ revision: z.number().int().max(0), value: z.string() }),
+      create: () => ({ revision: 0, value: "default" }),
+      concurrencyError: "stale",
+      readError: "unreadable",
+      seed: true,
+    });
+    expect(() => store.update(0, (current) => ({ ...current, value: "next" }))).toThrow();
+    writeFileSync(filename, "{bad");
+    try {
+      store.read();
+      expect.unreachable();
+    } catch (error) {
+      expect((error as Error).message).toBe("unreadable");
+      expect((error as Error).cause).toBeInstanceOf(SyntaxError);
+    }
+  });
+  it("supports exclusive writePrivateFile and readFileNoFollow safety checks", () => {
+    const { home, filename } = fixture();
+    expect(writePrivateFile(filename, "first", { exclusive: true })).toBe(true);
+    expect(writePrivateFile(filename, "second", { exclusive: true })).toBe(false);
+    expect(readFileNoFollow(filename)).toBe("first");
+    expect(statSync(filename).mode & 0o777).toBe(0o600);
+    expect(() => readFileNoFollow(filename, 3)).toThrow("上限");
+    const link = join(home, "link.json");
+    symlinkSync(filename, link);
+    expect(() => readFileNoFollow(link)).toThrow();
   });
 });

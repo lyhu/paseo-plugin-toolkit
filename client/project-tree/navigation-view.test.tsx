@@ -8,6 +8,7 @@ import { NavigationView } from "./navigation-view";
 import { navigationFixture } from "./navigation-fixture";
 import { clearNavigationMemoryContext } from "./navigation-device";
 
+const localAgentRef = { hostId: "a", id: "2", title: "接口文档" };
 const miniAgentRef = { hostId: "b", id: "1", title: "验证发布包" };
 const aWsRef = { hostId: "a", id: "w1" };
 const bWsRef = { hostId: "b", id: "w1" };
@@ -116,7 +117,7 @@ vi.mock("react-native", async () => {
 vi.mock("@getpaseo/plugin/client", () => ({
   useProjects: () => [bEmptyProjectRef],
   useWorkspaces: () => [aWsRef, bWsRef],
-  useAgents: () => [miniAgentRef],
+  useAgents: () => [localAgentRef, miniAgentRef],
   useTerminals: () => [],
   useActionHandler: (action: string, handler: () => void) => {
     mocks.actionHandlers.set(action, handler);
@@ -556,9 +557,9 @@ describe("NavigationView", () => {
     await dispose();
   });
 
-  it("right-clicks a session to rename it through the session-title RPC", async () => {
+  it("right-clicks a session on the configuration host to rename it through the session-title RPC", async () => {
     const { container, button, client, dispose } = await renderView();
-    const session = button("验证发布包 · 运行中");
+    const session = button("接口文档 · 空闲");
     expect(session).not.toBeNull();
 
     const contextEvent = new MouseEvent("contextmenu", {
@@ -582,7 +583,7 @@ describe("NavigationView", () => {
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
         input,
-        "验证发布包 v2",
+        "接口文档 v2",
       );
       input!.dispatchEvent(new Event("input", { bubbles: true }));
     });
@@ -594,12 +595,51 @@ describe("NavigationView", () => {
     expect(client.rpc).toHaveBeenCalledTimes(1);
     expect(client.rpc.mock.calls[0]![0]).toMatchObject({ name: "session-title.rename" });
     expect(client.rpc.mock.calls[0]![1]).toEqual({
-      agentId: "1",
+      agentId: "2",
       workspaceId: "w1",
-      previousTitle: "验证发布包",
-      title: "验证发布包 v2",
+      previousTitle: "接口文档",
+      title: "接口文档 v2",
     });
     expect(button("重命名会话")).toBeNull();
+    await dispose();
+  });
+
+  it("blocks plugin-only session actions on non-configuration hosts", async () => {
+    const { container, button, client, dispose } = await renderView();
+    const remoteSession = button("验证发布包 · 运行中");
+    expect(remoteSession).not.toBeNull();
+    await act(async () => {
+      remoteSession!.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 80, clientY: 80 }),
+      );
+    });
+    expect(button("重命名会话")?.disabled).toBe(true);
+    expect(button("生成标题")?.disabled).toBe(true);
+    expect(button("删除会话")?.disabled).toBe(true);
+    expect(button("归档会话")?.disabled).toBe(false);
+    expect(button("复制 agentId")?.disabled).toBe(false);
+    expect(container.textContent).toContain("仅配置 Host 支持此会话操作");
+    expect(client.rpc).not.toHaveBeenCalled();
+    await dispose();
+  });
+
+  it("lists and clears stale hidden project IDs while ignoring legacy branch keys", async () => {
+    const staleId = JSON.stringify(["gone-host", "gone-project"]);
+    const legacyKey = JSON.stringify(["project", "single", '["a","p"]']);
+    const { container, clickButton, model, dispose } = await renderView([], {
+      hiddenProjects: [staleId, legacyKey],
+    });
+    await clickButton("已隐藏的项目（1）");
+    const clearBtn = [...container.querySelectorAll("button")].find(
+      (el) => el.getAttribute("aria-label") === `清除失效记录：${staleId}`,
+    );
+    expect(clearBtn).toBeDefined();
+    await act(async () => {
+      clearBtn!.click();
+    });
+    expect(model.savePreferences).toHaveBeenCalledWith({
+      hiddenProjects: [legacyKey],
+    });
     await dispose();
   });
 

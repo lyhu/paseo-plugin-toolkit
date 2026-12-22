@@ -4,7 +4,7 @@ import { Pressable, View } from "react-native";
 import { nativeTokens } from "../../native";
 import { translate, useI18n, useT } from "../../i18n";
 import { measureAnchor, useMenu } from "../../ui/Menu";
-import { tooltip, tooltipsShown } from "../../ui/Tooltip";
+import { tooltip, tooltipsShown } from "../../../ui/tooltip";
 import { formatSessionCost, formatTokenCount, meterTone, ringRotations, type ContextUsage } from "./logic";
 
 type Colors = PluginTheme["colors"];

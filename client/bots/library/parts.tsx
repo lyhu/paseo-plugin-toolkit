@@ -9,7 +9,7 @@ import { translate, useI18n } from "../i18n";
 import { confirmDialog, nativeTokens, useHover } from "../native";
 import { CardNote, RowText, Switch } from "../panel/controls";
 import { ui } from "../typography";
-import { tooltip } from "../ui/Tooltip";
+import { tooltip } from "../../ui/tooltip";
 
 type Colors = PluginTheme["colors"];
 

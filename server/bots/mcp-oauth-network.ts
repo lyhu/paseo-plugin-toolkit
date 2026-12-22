@@ -102,6 +102,60 @@ async function deadline<T>(signal: AbortSignal | null | undefined, milliseconds:
   finally { clearTimeout(timer); signal?.removeEventListener("abort", cancel); }
 }
 
+/** 校验外部 URL 的 DNS 解析结果：仅允许公网 IP，禁止凭据、fragment 与非 http(s) 协议。 */
+export async function validatePublicUrl(input: string | URL, signal?: AbortSignal): Promise<URL> {
+  return deadline(signal, DEADLINE_MS, async (active) => {
+    const url = new URL(String(input));
+    if (url.username || url.password || url.href.includes("#")) throw new Error("URLs cannot contain credentials or fragments.");
+    if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("URLs must use HTTP or HTTPS.");
+    const name = hostname(url);
+    const family = isIP(name);
+    const addresses = family ? [{ address: name, family }] : await awaitSignal(lookup(name, { all: true }), active);
+    if (!addresses.length || addresses.some((entry) => !isIP(entry.address) || isIP(entry.address) !== entry.family)) {
+      throw new Error("Host did not resolve to a valid address.");
+    }
+    if (addresses.some(({ address }) => !publicAddress(address))) {
+      throw new Error("Refusing to connect to a private or reserved host.");
+    }
+    return url;
+  });
+}
+
+/**
+ * 校验用户显式配置的 MCP 探测目标 URL：允许配置主机本身的 loopback/LAN 地址，
+ * 但拒绝云元数据/链路本地/未指定/CGNAT 等保留地址，以及跨主机的私网目标。
+ */
+export async function validateProbeUrl(input: string | URL, serverUrl: string | URL, signal?: AbortSignal): Promise<URL> {
+  return deadline(signal, DEADLINE_MS, async (active) => {
+    const parseProbe = (value: string | URL): URL => {
+      const url = new URL(String(value));
+      if (url.username || url.password || url.href.includes("#")) throw new Error("MCP URLs cannot contain credentials or fragments.");
+      if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("MCP URLs must use HTTP or HTTPS.");
+      return url;
+    };
+    const configured = parseProbe(serverUrl);
+    const target = parseProbe(input);
+    const configuredHost = hostname(configured);
+    const targetHost = hostname(target);
+    const localConfigured = localName(configuredHost);
+    const resolve = async (name: string): Promise<Address[]> => {
+      const family = isIP(name);
+      const addresses = family ? [{ address: name, family }] : await lookup(name, { all: true });
+      if (!addresses.length || addresses.some((entry) => !isIP(entry.address) || isIP(entry.address) !== entry.family)) {
+        throw new Error("MCP host did not resolve to a valid address.");
+      }
+      return addresses;
+    };
+    const addresses = await awaitSignal(resolve(targetHost), active);
+    if (addresses.some(({ address }) => !publicAddress(address)
+      && !(targetHost === configuredHost && within(lan, address))
+      && !(localConfigured && localName(targetHost) && within(loopback, address)))) {
+      throw new Error("Refusing to connect to a private or reserved host.");
+    }
+    return target;
+  });
+}
+
 /** Validate a metadata/browser endpoint, including its current DNS answers. */
 export async function validateOAuthUrl(input: string | URL, serverUrl: string | URL, signal?: AbortSignal): Promise<URL> {
   return deadline(signal, DEADLINE_MS, async (active) => (await awaitSignal(policy(serverUrl)(input), active)).url);

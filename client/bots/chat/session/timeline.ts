@@ -1,6 +1,6 @@
 import type { PaseoAgent, PaseoApi } from "../../paseo";
 import { mergeEntries } from "../stream/model";
-import { dropTimeline, recallTimeline, rememberTimeline, type TimelineCursor } from "../timeline-cache";
+import { dropTimeline, recallTimeline, rememberTimeline } from "../timeline-cache";
 
 type AgentHandle = ReturnType<PaseoApi["agents"]["ref"]>;
 type TimelinePage = Awaited<ReturnType<AgentHandle["timeline"]["refetch"]>>;

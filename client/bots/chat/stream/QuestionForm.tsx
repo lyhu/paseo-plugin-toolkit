@@ -79,7 +79,7 @@ export function QuestionFormCard({ colors, input, compact, isResponding, onRespo
     if (!question.multiSelect && text.length > 0 && selected.size > 0) setSelections((previous) => ({ ...previous, [index]: new Set<number>() }));
   };
 
-  const answers = () => ({ ...(input ?? {}), answers: buildQuestionFormAnswers(questions, selections, otherTexts) });
+  const answers = () => ({ ...input, answers: buildQuestionFormAnswers(questions, selections, otherTexts) });
 
   const submit = () => {
     if (!allAnswered || isResponding) return;

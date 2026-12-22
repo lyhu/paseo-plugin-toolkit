@@ -23,6 +23,12 @@ function storePath(): string {
 
 const stores = new Map<string, DocumentStore<{ proposals: Proposal[] }>>();
 
+/** 重置提案存储与投递队列的模块级缓存。 */
+export function resetProposalStores(): void {
+  stores.clear();
+  deliveries.clear();
+}
+
 function proposalStore(): DocumentStore<{ proposals: Proposal[] }> {
   const path = storePath();
   let store = stores.get(path);
@@ -211,5 +217,5 @@ export function registerProposalNotifications(server: PluginServerContext, host:
     void retry({ waitingOnly: true }).finally(() => { polling = false; });
   }, 5000);
   timer.unref();
-  return async () => { stopped = true; clearInterval(timer); detach(); await Promise.allSettled([...tasks]); };
+  return async () => { stopped = true; clearInterval(timer); detach(); await Promise.allSettled(tasks); };
 }

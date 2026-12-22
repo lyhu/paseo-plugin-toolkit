@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createCatalog } from "./catalog";
-import { browse, projectIdentityIndex, workspaceHints } from "./navigation";
+import { browse, workspaceHints } from "./navigation";
 import { navigationFixture } from "./navigation-fixture";
 import { nativeWorkbenchProjects } from "../workbench/native-projects";
 import type { WorkbenchPreferences } from "../workbench/types";
@@ -49,11 +49,10 @@ describe("navigation projections", () => {
     const { snapshot, projects, prefs } = navigationFixture();
     const single = JSON.stringify(["project", "single", '["a","p"]']);
     const linked = JSON.stringify(["project", "linked", "repo-tom"]);
-    const identities = projectIdentityIndex(snapshot, projects);
-    expect(identities.get('["a","p"]')).toEqual({
-      key: linked,
-      aliases: expect.arrayContaining([linked, single]),
-    });
+    const baseBranch = browse(snapshot, projects, prefs, "project").branches.find(
+      (row) => row.key === linked,
+    );
+    expect(baseBranch?.aliases).toEqual(expect.arrayContaining([linked, single]));
 
     const renamed = browse(
       snapshot,
@@ -81,9 +80,8 @@ describe("navigation projections", () => {
     const snapshot = catalog.read();
     const projects = nativeWorkbenchProjects(snapshot);
     const linked = JSON.stringify(["project", "linked", "repo-tom"]);
-    for (const identity of projectIdentityIndex(snapshot, projects).values())
-      expect(identity.aliases).not.toContain(linked);
     const view = browse(snapshot, projects, { ...prefs, hiddenProjects: [linked] }, "project");
+    for (const branch of view.branches) expect(branch.aliases ?? []).not.toContain(linked);
     expect(view.projects.some((project) => project.id === '["a","p"]')).toBe(true);
   });
 

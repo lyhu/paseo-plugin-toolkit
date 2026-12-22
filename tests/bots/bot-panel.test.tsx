@@ -16,7 +16,7 @@ vi.mock("../../client/bots/native", () => ({
   nativeTokens: () => ({ foregroundExtraMuted: "#999", interactionHighlight: "#eee", surfaceSidebar: "#fafafa" }),
 }));
 vi.mock("../../client/bots/typography", () => ({ ui: (size: number) => size }));
-vi.mock("../../client/bots/ui/Tooltip", () => ({ tooltip: () => ({}) }));
+vi.mock("../../client/ui/tooltip", () => ({ tooltip: () => ({}) }));
 vi.mock("../../client/bots/ui/Columns", () => ({ ResizeHandle: "ResizeHandle" }));
 vi.mock("../../client/bots/panel/controls", () => ({ SearchField: "SearchField", Alert: "Alert", useCompact: (compact?: boolean) => compact ?? false }));
 vi.mock("../../client/bots/ui/settings-page", () => ({ PAGE_STYLE: {}, PageTitle: "PageTitle" }));

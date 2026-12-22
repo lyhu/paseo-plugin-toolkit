@@ -16,16 +16,53 @@ export class FleetCliError extends Error {
   }
 }
 
-/** Runs one command without a shell, capturing stdout/stderr and killing it on timeout. */
+const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
+
+/** Runs one command without a shell, capturing bounded stdout/stderr and killing it on timeout. */
 export const nodeRunner: CommandRunner = (argv, { timeoutMs }) => new Promise((resolve, reject) => {
   const child = spawn(argv[0]!, argv.slice(1), { stdio: ["ignore", "pipe", "pipe"], shell: false });
   let stdout = "";
   let stderr = "";
-  const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
-  child.stdout.setEncoding("utf8").on("data", (chunk: string) => { stdout += chunk; });
-  child.stderr.setEncoding("utf8").on("data", (chunk: string) => { stderr += chunk; });
-  child.on("error", (error) => { clearTimeout(timer); reject(error); });
-  child.on("close", (code) => { clearTimeout(timer); resolve({ code: code ?? -1, stdout, stderr }); });
+  let stdoutBytes = 0;
+  let stderrBytes = 0;
+  let settled = false;
+  const finish = (err: Error | null, result?: CommandResult) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    if (err) reject(err);
+    else resolve(result!);
+  };
+  const timer = setTimeout(() => {
+    child.kill("SIGKILL");
+    finish(new Error(`Command timed out after ${timeoutMs}ms: ${argv[0]}`));
+  }, timeoutMs);
+  timer.unref?.();
+  const append = (which: "stdout" | "stderr", chunk: string) => {
+    if (settled) return;
+    const size = Buffer.byteLength(chunk, "utf8");
+    if (which === "stdout") {
+      stdoutBytes += size;
+      if (stdoutBytes > MAX_OUTPUT_BYTES) {
+        child.kill("SIGKILL");
+        finish(new Error(`Command stdout exceeded ${MAX_OUTPUT_BYTES} bytes: ${argv[0]}`));
+        return;
+      }
+      stdout += chunk;
+    } else {
+      stderrBytes += size;
+      if (stderrBytes > MAX_OUTPUT_BYTES) {
+        child.kill("SIGKILL");
+        finish(new Error(`Command stderr exceeded ${MAX_OUTPUT_BYTES} bytes: ${argv[0]}`));
+        return;
+      }
+      stderr += chunk;
+    }
+  };
+  child.stdout.setEncoding("utf8").on("data", (chunk: string) => append("stdout", chunk));
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => append("stderr", chunk));
+  child.on("error", (error) => finish(error));
+  child.on("close", (code) => finish(null, { code: code ?? -1, stdout, stderr }));
 });
 
 function record(value: unknown): Record<string, unknown> {
@@ -237,7 +274,7 @@ export class PaseoCli implements FleetTarget {
     if (input.provider) args.push("--provider", input.provider);
     if (input.title) args.push("--title", input.title);
     for (const [key, value] of Object.entries(input.labels ?? {})) args.push("--label", `${key}=${value}`);
-    args.push("--host", endpoint, input.prompt);
+    args.push("--host", this.host(endpoint), "--", input.prompt);
     const result = await this.runner([this.binary, ...args], { timeoutMs: this.timeoutMs });
     if (result.code !== 0) throw new FleetCliError("paseo run", result.code, result.stderr);
     let json: unknown = null;

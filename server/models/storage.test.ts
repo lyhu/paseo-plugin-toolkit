@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -61,20 +61,10 @@ describe("shared host models", () => {
     const models = createModelStore(root);
     expect(models.resolve()).toEqual(model);
     expect(models.resolve("a").model).toBe("summary-only");
-    const raw = readFileSync(
-      join(root, "plugin-settings", "toolkit", "chat-view-display.json"),
-      "utf8",
+    // 不越权写入宿主插件设置文件
+    expect(existsSync(join(root, "plugin-settings", "toolkit", "chat-view-display.json"))).toBe(
+      false,
     );
-    const migrated = JSON.parse(raw).values;
-    expect(migrated).toMatchObject({
-      enhanceEnabled: true,
-      stickyEnabled: false,
-    });
-    // v6 dropped the removed Mermaid and compact-activity keys instead of carrying them forward.
-    expect(migrated).not.toHaveProperty("palette");
-    expect(migrated).not.toHaveProperty("mermaidEnabled");
-    expect(raw).not.toContain("private-key");
-    expect(raw).not.toContain("enhanceBaseUrl");
   });
   it("shares host changes, isolates overrides, and can restore inheritance", () => {
     const models = createModelStore(fixture());

@@ -32,7 +32,10 @@ export function useQuestions(hostId: string, workspaceId: string) {
         known: previous ? workspaceVersion(previous) : undefined,
       });
       const current = cache.getQueryData<Workspace>(key);
-      return current && current !== previous ? current : (next ?? previous!);
+      if (current && current !== previous) return current;
+      const resolved = next ?? previous;
+      if (!resolved) throw new Error("Missing quick questions workspace data");
+      return resolved;
     },
     staleTime: 10000,
     gcTime: 60000,
@@ -53,7 +56,11 @@ export function useSummary(hostId: string, workspaceId: string, expanded: boolea
       });
       const current = cache.getQueryData<Job | null>(key);
       if (current !== undefined && current !== previous) return current;
-      return next.unchanged ? previous! : next.job;
+      if (next.unchanged) {
+        if (previous === undefined) throw new Error("Missing quick questions summary data");
+        return previous;
+      }
+      return next.job;
     },
     gcTime: 60000,
     refetchInterval: (query) => summaryInterval(query.state.data, expanded),

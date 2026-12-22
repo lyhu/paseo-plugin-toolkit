@@ -42,7 +42,7 @@ function harness(options: { failures?: number; retryMinMs?: number; retryMaxMs?:
     registerTimes,
     get registerCalls() { return registerCalls; },
     get releases() { return releases; },
-    emit: (change: ChatSubscriptionChange) => { for (const listener of [...listeners]) listener(change); },
+    emit: (change: ChatSubscriptionChange) => { for (const listener of listeners) listener(change); },
     get listening() { return listeners.length; },
   };
 }

@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import type { McpServerConfig, McpTool } from "../../shared/bots/bot";
 import { PLUGIN_VERSION } from "../../shared/bots/version";
+import { validateProbeUrl } from "./mcp-oauth-network";
 
 // Connects to an MCP server the way an agent would, lists its tools and
 // disconnects. Nothing is kept running; the result only tells the user whether
@@ -67,6 +68,7 @@ function probeStdio(config: Extract<McpServerConfig, { type: "stdio" }>, signal:
     let stdout = "";
     let stderr = "";
     let settled = false;
+    let forceKill: ReturnType<typeof setTimeout> | null = null;
     const decoder = new StringDecoder("utf8");
     const kill = (signal: NodeJS.Signals) => {
       try {
@@ -74,6 +76,13 @@ function probeStdio(config: Extract<McpServerConfig, { type: "stdio" }>, signal:
         else child.kill(signal);
       } catch { /* The process may already have exited. */ }
     };
+    const clearForceKill = () => {
+      if (forceKill) {
+        clearTimeout(forceKill);
+        forceKill = null;
+      }
+    };
+    child.once("exit", clearForceKill);
 
     const finish = (error: Error | null, tools?: McpTool[]) => {
       if (settled) return;
@@ -82,9 +91,13 @@ function probeStdio(config: Extract<McpServerConfig, { type: "stdio" }>, signal:
       for (const waiter of pending.values()) waiter.reject(error ?? new Error("The test connection closed."));
       pending.clear();
       child.stdin.destroy();
-      kill("SIGTERM");
-      const forceKill = setTimeout(() => kill("SIGKILL"), 1000);
-      forceKill.unref();
+      if (child.exitCode === null && child.signalCode === null) {
+        kill("SIGTERM");
+        forceKill = setTimeout(() => { forceKill = null; kill("SIGKILL"); }, 1000);
+        forceKill.unref();
+      } else {
+        clearForceKill();
+      }
       if (error) reject(error);
       else resolve(tools ?? []);
     };
@@ -200,11 +213,13 @@ async function httpFailure(response: Response): Promise<Error> {
 
 /** Streamable HTTP: every message is a POST; answers come back as JSON or as a short event stream. */
 async function probeHttp(config: Extract<McpServerConfig, { type: "http" }>, signal: AbortSignal): Promise<McpTool[]> {
+  await validateProbeUrl(config.url, config.url, signal);
   let sessionId: string | null = null;
   let nextId = 1;
   const post = (payload: object) =>
     fetch(config.url, {
       method: "POST",
+      redirect: "error",
       signal,
       headers: {
         ...config.headers,
@@ -248,14 +263,15 @@ async function probeHttp(config: Extract<McpServerConfig, { type: "http" }>, sig
       const cleanup = new AbortController();
       const timeout = setTimeout(() => cleanup.abort(), 3000);
       timeout.unref();
-      void fetch(config.url, { method: "DELETE", signal: cleanup.signal, headers: { ...config.headers, "Mcp-Session-Id": sessionId, "MCP-Protocol-Version": PROTOCOL_VERSION } }).then((response) => response.body?.cancel()).catch(() => {}).finally(() => clearTimeout(timeout));
+      void fetch(config.url, { method: "DELETE", redirect: "error", signal: cleanup.signal, headers: { ...config.headers, "Mcp-Session-Id": sessionId, "MCP-Protocol-Version": PROTOCOL_VERSION } }).then((response) => response.body?.cancel()).catch(() => {}).finally(() => clearTimeout(timeout));
     }
   }
 }
 
 /** The older HTTP+SSE transport: an event stream names a URL to POST to, and answers arrive on the stream. */
 async function probeSse(config: Extract<McpServerConfig, { type: "sse" }>, signal: AbortSignal): Promise<McpTool[]> {
-  const stream = await fetch(config.url, { signal, headers: { ...config.headers, Accept: "text/event-stream" } });
+  await validateProbeUrl(config.url, config.url, signal);
+  const stream = await fetch(config.url, { redirect: "error", signal, headers: { ...config.headers, Accept: "text/event-stream" } });
   if (!stream.ok || !stream.body) throw await httpFailure(stream);
   const events = serverEvents(stream.body);
   try {
@@ -271,10 +287,11 @@ async function probeSse(config: Extract<McpServerConfig, { type: "sse" }>, signa
     }
     if (!endpoint) throw new Error("The server's event stream didn't say where to send messages.");
     if (new URL(endpoint).origin !== new URL(config.url).origin) throw new Error("The server named an endpoint on another origin. Use its direct HTTP address to keep your credentials on the configured server.");
+    await validateProbeUrl(endpoint, config.url, signal);
     const target = endpoint;
     let nextId = 1;
     const send = async (payload: object) => {
-      const response = await fetch(target, { method: "POST", signal, headers: { ...config.headers, "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const response = await fetch(target, { method: "POST", redirect: "error", signal, headers: { ...config.headers, "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       if (!response.ok) throw await httpFailure(response);
       await response.body?.cancel().catch(() => {});
     };

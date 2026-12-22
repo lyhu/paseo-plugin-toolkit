@@ -25,9 +25,13 @@ import {
   type ViewStyle,
 } from "react-native";
 import type { z } from "zod";
-import { useHighlightTokens, type HighlightToken } from "./highlight";
+import { useHighlightTokens } from "./highlight";
+import { ExaToolDetail } from "./exa";
 import { GithubToolDetail } from "./github";
-import { ExaToolDetail, PaseoToolDetail } from "./paseo";
+import { PaseoToolDetail } from "./paseo";
+import { TokenizedLines } from "./primitives";
+import { useActivityStyles, type ActivityStyles } from "./styles";
+import { tr } from "../i18n";
 import {
   diffLinesForDetail,
   extractCodeInput,
@@ -65,8 +69,8 @@ import {
 } from "./group-store";
 import { getDisplayMode } from "./transform";
 
-const MAX_DETAIL_HEIGHT = 420;
 const MAX_VISIBLE_SUBAGENT_ACTIONS = 5;
+const MAX_TRACKED_AGENTS = 200;
 
 type Theme = PluginTimelineItemProps["theme"];
 type ReasoningData = z.output<typeof reasoningItemDataSchema>;
@@ -74,29 +78,66 @@ type ToolCallData = z.output<typeof toolCallItemDataSchema>;
 
 function createLatestTimestampHook() {
   const timestamps = new Map<string, number>();
-  const listeners = new Set<() => void>();
+  const listenersByAgent = new Map<string, Set<() => void>>();
+
+  const pruneInactiveAgents = (): void => {
+    if (timestamps.size <= MAX_TRACKED_AGENTS) return;
+    for (const id of Array.from(timestamps.keys())) {
+      if (timestamps.size <= MAX_TRACKED_AGENTS) break;
+      if (!listenersByAgent.has(id)) timestamps.delete(id);
+    }
+    while (timestamps.size > MAX_TRACKED_AGENTS) {
+      const oldest = timestamps.keys().next().value;
+      if (oldest === undefined) break;
+      timestamps.delete(oldest);
+    }
+  };
+
   const update = (agentId: string, timestamp: number): void => {
+    if (!Number.isFinite(timestamp)) return;
     const current = timestamps.get(agentId) ?? 0;
     if (timestamp <= current) return;
+    timestamps.delete(agentId);
     timestamps.set(agentId, timestamp);
+    pruneInactiveAgents();
+    const listeners = listenersByAgent.get(agentId);
+    if (!listeners) return;
     for (const listener of listeners) listener();
   };
-  const subscribe = (listener: () => void): (() => void) => {
+
+  const subscribeAgent = (agentId: string, listener: () => void): (() => void) => {
+    let listeners = listenersByAgent.get(agentId);
+    if (!listeners) {
+      listeners = new Set();
+      listenersByAgent.set(agentId, listeners);
+    }
     listeners.add(listener);
-    return () => listeners.delete(listener);
+    return () => {
+      listeners?.delete(listener);
+      if (listeners && listeners.size === 0) {
+        listenersByAgent.delete(agentId);
+        // 无活跃订阅者时若已超阈值立即释放对应记录，避免多会话切换堆积。
+        if (timestamps.size > MAX_TRACKED_AGENTS) {
+          timestamps.delete(agentId);
+        }
+      }
+    };
   };
+
   return function useIsLatest(agentId: string, timestamp: Date, isActive: boolean): boolean {
-    const itemTime = timestamp.getTime();
+    const rawTime = timestamp.getTime();
+    const itemTime = Number.isFinite(rawTime) ? rawTime : 0;
     useEffect(() => {
       if (isActive || itemTime > (timestamps.get(agentId) ?? 0)) {
         update(agentId, itemTime);
       }
     }, [agentId, itemTime, isActive]);
-    const latestTime = useSyncExternalStore(
-      subscribe,
-      () => timestamps.get(agentId) ?? 0,
-      () => 0,
+    const subscribe = useCallback(
+      (listener: () => void) => subscribeAgent(agentId, listener),
+      [agentId],
     );
+    const getSnapshot = useCallback(() => timestamps.get(agentId) ?? 0, [agentId]);
+    const latestTime = useSyncExternalStore(subscribe, getSnapshot, () => 0);
     return isActive || (latestTime > 0 && itemTime >= latestTime);
   };
 }
@@ -113,504 +154,7 @@ function usePalette(theme: Theme): ActivityPalette {
   );
 }
 
-function useActivityStyles(theme: Theme, palette: ActivityPalette) {
-  return useMemo(
-    () => ({
-      card: {
-        marginHorizontal: 0,
-        marginVertical: -3,
-      } satisfies ViewStyle,
-      headerButton: {
-        alignItems: "center",
-        borderRadius: 2,
-        flexDirection: "row",
-        gap: 5,
-        minWidth: 0,
-        outlineColor: "transparent",
-        outlineStyle: "none" as unknown as ViewStyle["outlineStyle"],
-        outlineWidth: 0,
-        overflow: "hidden",
-        paddingHorizontal: 5,
-        paddingVertical: 2,
-      } satisfies ViewStyle,
-      iconBadge: {
-        alignItems: "center",
-        height: 16,
-        justifyContent: "center",
-        width: 16,
-      } satisfies ViewStyle,
-      title: {
-        color: theme.colors.foreground,
-        flexShrink: 0,
-        fontFamily: "monospace",
-        fontSize: 12,
-        fontWeight: "600",
-        lineHeight: 17,
-      } satisfies TextStyle,
-      summary: {
-        color: theme.colors.foregroundMuted,
-        flex: 1,
-        flexShrink: 1,
-        fontFamily: "monospace",
-        fontSize: 12,
-        lineHeight: 17,
-        minWidth: 0,
-      } satisfies TextStyle,
-      status: {
-        alignItems: "center",
-        flexDirection: "row",
-        marginLeft: 2,
-      } satisfies ViewStyle,
-      stats: {
-        alignItems: "center",
-        flexDirection: "row",
-        gap: 3,
-        marginLeft: 2,
-      } satisfies ViewStyle,
-      additions: {
-        color: theme.colors.statusSuccess,
-        fontFamily: "monospace",
-        fontSize: 10,
-        lineHeight: 15,
-      } satisfies TextStyle,
-      deletions: {
-        color: theme.colors.statusDanger,
-        fontFamily: "monospace",
-        fontSize: 10,
-        lineHeight: 15,
-      } satisfies TextStyle,
-      details: {
-        borderLeftColor: theme.colors.border,
-        borderLeftWidth: 1,
-        flexShrink: 1,
-        marginLeft: 12,
-        minWidth: 0,
-        overflow: "hidden",
-      } satisfies ViewStyle,
-      detailsScroll: {
-        maxHeight: MAX_DETAIL_HEIGHT,
-      } satisfies ViewStyle,
-      detailsContent: {
-        gap: 6,
-        paddingHorizontal: 7,
-        paddingVertical: 5,
-      } satisfies ViewStyle,
-      detailLabel: {
-        color: theme.colors.foregroundMuted,
-        fontFamily: "monospace",
-        fontSize: 10,
-        fontWeight: "500",
-        letterSpacing: 0.35,
-        lineHeight: 14,
-        textTransform: "uppercase",
-      } satisfies TextStyle,
-      detailText: {
-        color: theme.colors.foreground,
-        fontFamily: "monospace",
-        fontSize: 11,
-        lineHeight: 16,
-      } satisfies TextStyle,
-      mutedText: {
-        color: theme.colors.foregroundMuted,
-        fontFamily: "monospace",
-        fontSize: 11,
-        lineHeight: 16,
-      } satisfies TextStyle,
-      pathRow: {
-        alignItems: "center",
-        flexDirection: "row",
-        gap: 5,
-        minWidth: 0,
-      } satisfies ViewStyle,
-      pathText: {
-        color: theme.colors.foreground,
-        flex: 1,
-        fontFamily: "monospace",
-        fontSize: 11,
-        lineHeight: 16,
-      } satisfies TextStyle,
-      section: {
-        gap: 3,
-      } satisfies ViewStyle,
-      showMoreButton: {
-        alignSelf: "flex-start",
-        paddingHorizontal: 6,
-        paddingVertical: 3,
-        borderRadius: 2,
-        marginTop: 3,
-      } satisfies ViewStyle,
-      showMoreText: {
-        color: palette.categoryColors.agent,
-        fontFamily: "monospace",
-        fontSize: 10,
-        fontWeight: "600",
-        lineHeight: 14,
-      } satisfies TextStyle,
-      codeSurface: {
-        backgroundColor: theme.colors.surface0,
-        borderColor: theme.colors.border,
-        borderRadius: 2,
-        borderWidth: 1,
-        minWidth: "100%",
-        paddingHorizontal: 6,
-        paddingVertical: 4,
-      } satisfies ViewStyle,
-      codeScroll: {
-        maxWidth: "100%",
-      } satisfies ViewStyle,
-      codeLine: {
-        color: theme.colors.foreground,
-        fontFamily: "monospace",
-        fontSize: 11,
-        lineHeight: 16,
-        minHeight: 16,
-      } satisfies TextStyle,
-      diffSurface: {
-        backgroundColor: theme.colors.surface0,
-        borderColor: theme.colors.border,
-        borderRadius: 2,
-        borderWidth: 1,
-        minWidth: "100%",
-        overflow: "hidden",
-        paddingVertical: 2,
-      } satisfies ViewStyle,
-      diffLine: {
-        flexDirection: "row",
-        minHeight: 16,
-        paddingHorizontal: 5,
-      } satisfies ViewStyle,
-      diffMarker: {
-        fontFamily: "monospace",
-        fontSize: 11,
-        lineHeight: 16,
-        width: 12,
-      } satisfies TextStyle,
-      diffText: {
-        flexShrink: 0,
-        fontFamily: "monospace",
-        fontSize: 11,
-        lineHeight: 16,
-      } satisfies TextStyle,
-      diffAdded: {
-        backgroundColor: palette.categoryBackgrounds.agent,
-      } satisfies ViewStyle,
-      diffRemoved: {
-        backgroundColor: palette.statusBackgrounds.failed,
-      } satisfies ViewStyle,
-      diffMeta: {
-        backgroundColor: palette.categoryBackgrounds.search,
-      } satisfies ViewStyle,
-      reasoningBody: {
-        gap: 3,
-        paddingHorizontal: 7,
-        paddingVertical: 5,
-      } satisfies ViewStyle,
-      reasoningLine: {
-        color: theme.colors.foreground,
-        fontFamily: "monospace",
-        fontSize: 12,
-        lineHeight: 17,
-      } satisfies TextStyle,
-      reasoningHeading: {
-        color: theme.colors.foreground,
-        fontFamily: "monospace",
-        fontSize: 12,
-        fontWeight: "600",
-        lineHeight: 17,
-      } satisfies TextStyle,
-      reasoningBullet: {
-        color: theme.colors.foregroundMuted,
-        fontFamily: "monospace",
-        fontSize: 12,
-        lineHeight: 17,
-        width: 14,
-      } satisfies TextStyle,
-      reasoningBulletRow: {
-        alignItems: "flex-start",
-        flexDirection: "row",
-        gap: 4,
-      } satisfies ViewStyle,
-      reasoningQuote: {
-        borderLeftColor: theme.colors.border,
-        borderLeftWidth: 1,
-        color: theme.colors.foregroundMuted,
-        fontFamily: "monospace",
-        fontSize: 12,
-        lineHeight: 17,
-        paddingLeft: 6,
-      } satisfies TextStyle,
-      reasoningInlineCode: {
-        backgroundColor: theme.colors.surface2,
-        color: theme.colors.foreground,
-        fontFamily: "monospace",
-        fontSize: 11,
-        paddingHorizontal: 2,
-      } satisfies TextStyle,
-      reasoningSpacer: {
-        height: 2,
-      } satisfies ViewStyle,
-      subAgentProgress: {
-        borderLeftColor: theme.colors.border,
-        borderLeftWidth: 1,
-        gap: 1,
-        marginLeft: 12,
-        paddingBottom: 2,
-        paddingLeft: 7,
-        paddingTop: 1,
-      } satisfies ViewStyle,
-      subAgentLine: {
-        alignItems: "center",
-        flexDirection: "row",
-        gap: 5,
-        minWidth: 0,
-      } satisfies ViewStyle,
-      subAgentLineIcon: {
-        alignItems: "center",
-        justifyContent: "center",
-        width: 14,
-      } satisfies ViewStyle,
-      subAgentLineLabel: {
-        color: theme.colors.foreground,
-        flexShrink: 0,
-        fontFamily: "monospace",
-        fontSize: 11,
-        fontWeight: "600",
-        lineHeight: 16,
-      } satisfies TextStyle,
-      subAgentLineSummary: {
-        color: theme.colors.foregroundMuted,
-        flex: 1,
-        flexShrink: 1,
-        fontFamily: "monospace",
-        fontSize: 11,
-        lineHeight: 16,
-        minWidth: 0,
-      } satisfies TextStyle,
-      subAgentMore: {
-        color: theme.colors.foregroundMuted,
-        fontFamily: "monospace",
-        fontSize: 11,
-        lineHeight: 16,
-        paddingLeft: 19,
-      } satisfies TextStyle,
-      subAgentAction: {
-        alignItems: "center",
-        flexDirection: "row",
-        gap: 5,
-        minWidth: 0,
-        paddingLeft: 19,
-      } satisfies ViewStyle,
-      subAgentActionIcon: {
-        alignItems: "center",
-        justifyContent: "center",
-        width: 14,
-      } satisfies ViewStyle,
-      subAgentActionLabel: {
-        color: theme.colors.foreground,
-        flexShrink: 0,
-        fontFamily: "monospace",
-        fontSize: 11,
-        lineHeight: 16,
-      } satisfies TextStyle,
-      subAgentActionSummary: {
-        color: theme.colors.foregroundMuted,
-        flex: 1,
-        flexShrink: 1,
-        fontFamily: "monospace",
-        fontSize: 11,
-        lineHeight: 16,
-        minWidth: 0,
-      } satisfies TextStyle,
-      childTimelineSection: {
-        gap: 2,
-      } satisfies ViewStyle,
-      childTimelineHeader: {
-        alignItems: "center",
-        flexDirection: "row",
-        gap: 5,
-      } satisfies ViewStyle,
-      childTimelineList: {
-        borderLeftColor: theme.colors.border,
-        borderLeftWidth: 1,
-        gap: 1,
-        marginLeft: 7,
-        paddingLeft: 7,
-      } satisfies ViewStyle,
-      childTimelineItem: {
-        alignItems: "center",
-        flexDirection: "row",
-        gap: 5,
-        minWidth: 0,
-        paddingVertical: 1,
-      } satisfies ViewStyle,
-      childTimelineItemTitle: {
-        color: theme.colors.foreground,
-        flexShrink: 0,
-        fontFamily: "monospace",
-        fontSize: 11,
-        fontWeight: "500",
-        lineHeight: 15,
-      } satisfies TextStyle,
-      childTimelineItemSummary: {
-        color: theme.colors.foregroundMuted,
-        flex: 1,
-        flexShrink: 1,
-        fontFamily: "monospace",
-        fontSize: 10,
-        lineHeight: 14,
-        minWidth: 0,
-      } satisfies TextStyle,
-      childTimelineItemMeta: {
-        color: theme.colors.foregroundMuted,
-        flexShrink: 0,
-        fontFamily: "monospace",
-        fontSize: 10,
-        lineHeight: 14,
-      } satisfies TextStyle,
-      empty: {
-        color: theme.colors.foregroundMuted,
-        fontFamily: "monospace",
-        fontSize: 11,
-        lineHeight: 16,
-      } satisfies TextStyle,
-      paseoStack: {
-        gap: 6,
-      } satisfies ViewStyle,
-      paseoHero: {
-        borderLeftColor: theme.colors.border,
-        borderLeftWidth: 2,
-        paddingHorizontal: 6,
-        paddingVertical: 2,
-      } satisfies ViewStyle,
-      paseoHeroRow: {
-        alignItems: "center",
-        flexDirection: "row",
-        gap: 6,
-      } satisfies ViewStyle,
-      paseoHeroIcon: {
-        alignItems: "center",
-        height: 16,
-        justifyContent: "center",
-        width: 16,
-      } satisfies ViewStyle,
-      paseoHeroTitle: {
-        color: theme.colors.foreground,
-        flexShrink: 1,
-        fontFamily: "monospace",
-        fontSize: 11,
-        fontWeight: "600",
-        lineHeight: 16,
-      } satisfies TextStyle,
-      paseoHeroSubtitle: {
-        color: theme.colors.foregroundMuted,
-        flexShrink: 1,
-        fontFamily: "monospace",
-        fontSize: 10,
-        lineHeight: 14,
-      } satisfies TextStyle,
-      paseoRows: {
-        gap: 2,
-      } satisfies ViewStyle,
-      paseoRow: {
-        alignItems: "flex-start",
-        flexDirection: "row",
-        gap: 8,
-        minWidth: 0,
-      } satisfies ViewStyle,
-      paseoKey: {
-        color: theme.colors.foregroundMuted,
-        flexShrink: 0,
-        fontFamily: "monospace",
-        fontSize: 10,
-        lineHeight: 15,
-        minWidth: 90,
-      } satisfies TextStyle,
-      paseoValue: {
-        color: theme.colors.foreground,
-        flex: 1,
-        flexShrink: 1,
-        fontFamily: "monospace",
-        fontSize: 11,
-        lineHeight: 15,
-        minWidth: 0,
-      } satisfies TextStyle,
-      paseoPrompt: {
-        backgroundColor: theme.colors.surface0,
-        borderLeftColor: theme.colors.border,
-        borderLeftWidth: 1,
-        color: theme.colors.foreground,
-        fontFamily: "monospace",
-        fontSize: 11,
-        lineHeight: 16,
-        paddingHorizontal: 6,
-        paddingVertical: 4,
-      } satisfies TextStyle,
-      paseoList: {
-        gap: 0,
-      } satisfies ViewStyle,
-      paseoListItem: {
-        borderTopColor: theme.colors.border,
-        borderTopWidth: 1,
-        gap: 1,
-        paddingHorizontal: 5,
-        paddingVertical: 3,
-      } satisfies ViewStyle,
-      paseoListItemHeader: {
-        alignItems: "center",
-        flexDirection: "row",
-        gap: 7,
-        minWidth: 0,
-      } satisfies ViewStyle,
-      paseoListItemTitle: {
-        color: theme.colors.foreground,
-        flex: 1,
-        flexShrink: 1,
-        fontFamily: "monospace",
-        fontSize: 11,
-        fontWeight: "500",
-        lineHeight: 15,
-        minWidth: 0,
-      } satisfies TextStyle,
-      paseoListItemMeta: {
-        color: theme.colors.foregroundMuted,
-        fontFamily: "monospace",
-        fontSize: 10,
-        lineHeight: 14,
-      } satisfies TextStyle,
-      paseoChips: {
-        flexDirection: "row",
-        flexWrap: "wrap",
-        gap: 5,
-      } satisfies ViewStyle,
-      paseoChip: {
-        borderColor: theme.colors.border,
-        borderRadius: 2,
-        borderWidth: 1,
-        paddingHorizontal: 4,
-        paddingVertical: 1,
-      } satisfies ViewStyle,
-      paseoChipText: {
-        color: theme.colors.foregroundMuted,
-        fontFamily: "monospace",
-        fontSize: 10,
-        lineHeight: 14,
-      } satisfies TextStyle,
-      paseoStatus: {
-        alignSelf: "flex-start",
-      } satisfies ViewStyle,
-      paseoStatusText: {
-        color: theme.colors.foreground,
-        fontFamily: "monospace",
-        fontSize: 10,
-        fontWeight: "500",
-        lineHeight: 14,
-      } satisfies TextStyle,
-    }),
-    [palette, theme],
-  );
-}
-
-export type ActivityStyles = ReturnType<typeof useActivityStyles>;
+export type { ActivityStyles };
 
 function statusIcon(status: ToolCallData["status"]): string {
   switch (status) {
@@ -655,40 +199,6 @@ function PathRow({
   );
 }
 
-function TokenizedLines({
-  lines,
-  styles,
-}: {
-  lines: HighlightToken[][];
-  styles: ReturnType<typeof useActivityStyles>;
-}) {
-  return (
-    <View>
-      {lines.map((line, lineIndex) => (
-        <Text key={`line-${lineIndex}`} selectable style={styles.codeLine}>
-          {line.length === 0
-            ? " "
-            : line.map((token, tokenIndex) => {
-                const tokenStyle: TextStyle = {
-                  color: token.color ?? styles.codeLine.color,
-                  ...(token.fontStyle && token.fontStyle & 1 ? { fontStyle: "italic" } : {}),
-                  ...(token.fontStyle && token.fontStyle & 2 ? { fontWeight: "700" } : {}),
-                  ...(token.fontStyle && token.fontStyle & 4
-                    ? { textDecorationLine: "underline" }
-                    : {}),
-                };
-                return (
-                  <Text key={`${lineIndex}-${tokenIndex}`} style={tokenStyle}>
-                    {token.content}
-                  </Text>
-                );
-              })}
-        </Text>
-      ))}
-    </View>
-  );
-}
-
 function HighlightedCodeBlock({
   code,
   language,
@@ -729,8 +239,11 @@ function HighlightedCodeBlock({
         >
           <Text style={styles.showMoreText}>
             {showAll
-              ? "Show less"
-              : `Show all (${preview.totalLines} lines, ${preview.totalChars.toLocaleString()} chars)`}
+              ? tr("Show less")
+              : tr("Show all ({0} lines, {1} chars)", {
+                  0: preview.totalLines,
+                  1: preview.totalChars.toLocaleString(),
+                })}
           </Text>
         </Pressable>
       ) : null}
@@ -754,11 +267,11 @@ function DiffBlock({
 
   return (
     <View style={styles.section}>
-      <DetailLabel style={styles.detailLabel}>Diff</DetailLabel>
+      <DetailLabel style={styles.detailLabel}>{tr("Diff")}</DetailLabel>
       <ScrollView horizontal nestedScrollEnabled style={styles.codeScroll}>
         <View style={styles.diffSurface}>
           {displayLines.length === 0 ? (
-            <Text style={styles.empty}>No changed lines.</Text>
+            <Text style={styles.empty}>{tr("No changed lines.")}</Text>
           ) : (
             displayLines.map((line, index) => (
               <DiffRow
@@ -778,7 +291,7 @@ function DiffBlock({
           style={styles.showMoreButton}
         >
           <Text style={styles.showMoreText}>
-            {showAll ? "Show less" : `Show all (${lines.length} lines)`}
+            {showAll ? tr("Show less") : tr("Show all ({0} lines)", { 0: lines.length })}
           </Text>
         </Pressable>
       ) : null}
@@ -841,7 +354,7 @@ function DetailBody({
   styles: ReturnType<typeof useActivityStyles>;
 }) {
   const detail = asToolCallDetail(data.detail);
-  if (!detail) return <Text style={styles.empty}>Tool details unavailable.</Text>;
+  if (!detail) return <Text style={styles.empty}>{tr("Tool details unavailable.")}</Text>;
 
   switch (detail.type) {
     case "shell":
@@ -864,7 +377,7 @@ function DetailBody({
             />
           ) : null}
           {detail.exitCode !== undefined && detail.exitCode !== null ? (
-            <Text style={styles.mutedText}>Exit code {detail.exitCode}</Text>
+            <Text style={styles.mutedText}>{tr("Exit code {0}", { 0: detail.exitCode })}</Text>
           ) : null}
         </>
       );
@@ -885,7 +398,7 @@ function DetailBody({
               theme={theme}
             />
           ) : (
-            <Text style={styles.empty}>No file contents returned.</Text>
+            <Text style={styles.empty}>{tr("No file contents returned.")}</Text>
           )}
         </>
       );
@@ -1345,8 +858,11 @@ function ReasoningText({
         >
           <Text style={styles.showMoreText}>
             {showAll
-              ? "Show less"
-              : `Show all (${preview.totalLines} lines, ${preview.totalChars.toLocaleString()} chars)`}
+              ? tr("Show less")
+              : tr("Show all ({0} lines, {1} chars)", {
+                  0: preview.totalLines,
+                  1: preview.totalChars.toLocaleString(),
+                })}
           </Text>
         </Pressable>
       ) : null}
@@ -1379,7 +895,7 @@ function ActivityHeader({
 }) {
   return (
     <Pressable
-      accessibilityLabel={`${expanded ? "Collapse" : "Expand"} ${title}`}
+      accessibilityLabel={`${tr(expanded ? "Collapse" : "Expand")} ${title}`}
       accessibilityRole="button"
       onPress={onPress}
       style={styles.headerButton}
@@ -1486,7 +1002,7 @@ function GroupSubItem({
               <DetailBody data={data} theme={theme} palette={palette} styles={styles} />
               {data.errorText ? (
                 <View style={styles.section}>
-                  <DetailLabel style={styles.detailLabel}>Error</DetailLabel>
+                  <DetailLabel style={styles.detailLabel}>{tr("Error")}</DetailLabel>
                   <Text
                     selectable
                     style={{ ...styles.detailText, color: theme.colors.statusDanger }}
@@ -1505,6 +1021,32 @@ function GroupSubItem({
   return null;
 }
 
+function updateFoldedTopMargin(el: HTMLElement): Element | null {
+  let prevIsFold = false;
+  let observeRoot: Element | null = null;
+  let node: Element | null = el;
+  for (let i = 0; i < 50 && node; i++) {
+    const sibling: Element | null = node.previousElementSibling;
+    if (sibling) {
+      observeRoot = node.parentElement;
+      let deepest: Element = sibling;
+      while (deepest.lastElementChild) deepest = deepest.lastElementChild;
+      prevIsFold = deepest.closest?.('[data-testid="folded-activity-group"]') != null;
+      break;
+    }
+    node = node.parentElement;
+  }
+  if (!observeRoot) {
+    observeRoot = el.parentElement;
+  }
+  if (prevIsFold) {
+    el.style.setProperty("margin-top", "-16px", "important");
+  } else {
+    el.style.removeProperty("margin-top");
+  }
+  return observeRoot;
+}
+
 function FoldedActivityGroup({
   turnKey,
   theme,
@@ -1516,10 +1058,9 @@ function FoldedActivityGroup({
   palette: ActivityPalette;
   styles: ReturnType<typeof useActivityStyles>;
 }) {
-  const group = useSyncExternalStore(
-    useCallback((notify) => subscribeGroup(turnKey, notify), [turnKey]),
-    useCallback(() => getTurnGroup(turnKey), [turnKey]),
-  );
+  const subscribe = useCallback((notify: () => void) => subscribeGroup(turnKey, notify), [turnKey]);
+  const getSnapshot = useCallback(() => getTurnGroup(turnKey), [turnKey]);
+  const group = useSyncExternalStore(subscribe, getSnapshot, () => undefined);
 
   const [expanded, setExpanded] = useState(false);
   const headerRef = useRef<View>(null);
@@ -1531,34 +1072,18 @@ function FoldedActivityGroup({
     if (!el || typeof el.setAttribute !== "function") return;
     el.setAttribute("data-expanded", expanded ? "true" : "false");
 
-    // This row's real DOM parent is frequently a `display: contents`
-    // wrapper (no generated box, so margin on it is a silent no-op) sitting
-    // atop a chain of single-child ancestors before reaching the shared
-    // list. Walk document order directly from this row instead of relying
-    // on a CSS sibling/`:has()` selector, which can't see past that shape.
-    // Two folded rows back to back (nothing else rendered between them)
-    // pull in a bit; anything preceded by real content (text, images,
-    // other turns) keeps the host's own rhythm untouched.
-    let prevIsFold = false;
-    let node: Element | null = el;
-    for (let i = 0; i < 50 && node; i++) {
-      const sibling: Element | null = node.previousElementSibling;
-      if (sibling) {
-        let deepest: Element = sibling;
-        while (deepest.lastElementChild) deepest = deepest.lastElementChild;
-        prevIsFold = deepest.closest?.('[data-testid="folded-activity-group"]') != null;
-        break;
-      }
-      node = node.parentElement;
-    }
-    if (prevIsFold) {
-      el.style.setProperty("margin-top", "-16px", "important");
-    } else {
-      el.style.removeProperty("margin-top");
-    }
+    const observeRoot = updateFoldedTopMargin(el);
+    if (typeof MutationObserver !== "function" || !observeRoot) return;
+
+    // 相邻兄弟节点动态增删/重排时重新校准折叠行顶部负边距，避免间距错位。
+    const observer = new MutationObserver(() => {
+      updateFoldedTopMargin(el);
+    });
+    observer.observe(observeRoot, { childList: true });
+    return () => observer.disconnect();
   }, [expanded]);
 
-  const summaryText = group ? formatGroupSummary(group) : "Activity";
+  const summaryText = group ? formatGroupSummary(group) : tr("Activity");
 
   const toggle = useCallback(() => {
     const collapsing = expanded;
@@ -1627,7 +1152,7 @@ function FoldedActivityGroup({
       <Pressable
         ref={headerRef}
         accessibilityRole="button"
-        accessibilityLabel={`${expanded ? "Collapse" : "Expand"} ${summaryText}`}
+        accessibilityLabel={`${tr(expanded ? "Collapse" : "Expand")} ${summaryText}`}
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         onPress={toggle}
         style={groupHeaderStyle}
@@ -1782,7 +1307,7 @@ function ExpandedToolCall({
             <DetailBody data={item.data} theme={theme} palette={palette} styles={styles} />
             {item.data.errorText ? (
               <View style={styles.section}>
-                <DetailLabel style={styles.detailLabel}>Error</DetailLabel>
+                <DetailLabel style={styles.detailLabel}>{tr("Error")}</DetailLabel>
                 <Text selectable style={{ ...styles.detailText, color: theme.colors.statusDanger }}>
                   {item.data.errorText}
                 </Text>

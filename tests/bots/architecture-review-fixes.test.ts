@@ -31,7 +31,8 @@ describe("architecture review & spec fixes", () => {
       updatedAt: NOW,
     });
     const text = reportText(row);
-    expect(text).not.toMatch(/[\u202a-\u202e\u2066-\u2069\x00\x07\x1b]/);
+    expect(text).not.toMatch(/[\u202a-\u202e\u2066-\u2069]/);
+    expect([...text].some((char) => { const code = char.charCodeAt(0); return code === 0 || code === 7 || code === 27; })).toBe(false);
     expect(text).toContain("line1 \nline2 ok");
   });
 

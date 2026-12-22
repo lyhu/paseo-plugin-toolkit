@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createHighlightService } from "./service";
@@ -137,5 +137,35 @@ describe("editor highlight patch lifecycle", () => {
     const result = service.apply();
     expect(result.error).toContain("版本尚未验证");
     expect(readFileSync(bundle, "utf8")).toBe(fixtureBundle);
+  });
+
+  it("clears previous lastError when the detected Paseo version changes", () => {
+    const { service, contents } = setup();
+    writeFileSync(
+      join(contents, "Info.plist"),
+      "<key>CFBundleShortVersionString</key><string>0.17.5</string>",
+    );
+    expect(service.read().status).toBe("error");
+    writeFileSync(
+      join(contents, "Info.plist"),
+      "<key>CFBundleShortVersionString</key><string>0.18.0</string>",
+    );
+    const next = service.read();
+    expect(next.status).toBe("ready");
+    expect(next.error).toBeNull();
+  });
+
+  it("detects half-applied patch markers and missing backup files", () => {
+    const { service, bundle } = setup();
+    writeFileSync(bundle, fixtureBundle + "\n/* toolkit-editor-highlight:v2:start */");
+    expect(service.read().status).toBe("error");
+    expect(service.read().error).toContain("不完整");
+
+    const second = setup();
+    const applied = second.service.apply();
+    expect(applied.status).toBe("applied");
+    unlinkSync(applied.backupPath!);
+    expect(second.service.read().status).toBe("error");
+    expect(second.service.read().error).toContain("缺失");
   });
 });

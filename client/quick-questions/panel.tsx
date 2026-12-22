@@ -15,7 +15,7 @@ import { Summary } from "./summary";
 import { QuestionActions } from "./question-actions";
 import { PromptSettings } from "./prompt-settings";
 import { ModelConfiguration } from "../models/settings";
-import { Button, Card, Field, Label, Row, Surface } from "./ui";
+import { Button, Card, Field, Label, Row, Surface } from "../ui/primitives";
 
 interface EditorState {
   revision: number;

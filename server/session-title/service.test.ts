@@ -1052,3 +1052,56 @@ it("skips corrupted session title JSON files in store.list", async () => {
   warn.mockRestore();
   expect(listed.some((state) => state.agentId === "healthy")).toBe(true);
 });
+
+it("does not overwrite a finished archive job when a late archive hook arrives", async () => {
+  const f = fixture();
+  f.round();
+  await f.service.archive(f.paseo, "a");
+  await f.service.settled("a");
+  expect(f.service.read("a").job?.phase).toBe("done");
+  f.service.archived("a", f.agent.archivedAt ?? "2026-10-26T10:00:00Z", f.paseo);
+  await f.service.settled("a");
+  expect(f.service.read("a").job?.phase).toBe("done");
+  expect(f.complete).toHaveBeenCalledTimes(1);
+});
+
+it("rejects queued rename when invalidated or disposed instead of claiming success", async () => {
+  const f = fixture();
+  f.round();
+  let release!: () => void;
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  f.complete.mockImplementationOnce(
+    () =>
+      new Promise((_resolve, reject) => {
+        entered();
+        release = () => reject(new Error("done"));
+      }),
+  );
+  await f.service.start(f.paseo, "a");
+  await started;
+  const pendingRename = f.service.rename(f.paseo, "a", "w", null, "人工标题");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  f.service.invalidate("a");
+  release();
+  await expect(pendingRename).rejects.toThrow("已取消");
+  expect(f.rename).not.toHaveBeenCalled();
+});
+
+it("persists failure, updates jobs map, and reports onFailure when apply fails", async () => {
+  const f = fixture();
+  f.round();
+  f.rename.mockRejectedValueOnce(new Error("write failed"));
+  await f.service.start(f.paseo, "a");
+  await f.service.settled("a");
+  const result = f.store.read("a").result!;
+  expect(result.retryable).toBe(true);
+
+  f.rename.mockRejectedValueOnce(new Error("still failing"));
+  await expect(f.service.apply(f.paseo, "a", result.id)).rejects.toThrow();
+  expect(f.service.read("a").job?.phase).toBe("error");
+  expect(f.service.read("a").error).toBeTruthy();
+  expect(f.failures.some((event) => event.stage === "applying")).toBe(true);
+});

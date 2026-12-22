@@ -2,7 +2,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { Pressable } from "react-native";
 import { nativeTokens, useHover } from "../native";
-import { tooltip } from "./Tooltip";
+import { tooltip } from "../../ui/tooltip";
 
 type Colors = PluginTheme["colors"];
 

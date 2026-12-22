@@ -29,15 +29,14 @@ export function createComposerOwnerLookup(
 ): ComposerOwnerLookup {
   const agents = new Map<string, string | undefined>();
   const listeners = new Set<() => void>();
+  const cache = new Map<PluginComposer, ComposerOwner | undefined>();
+  const MAX_CACHE_SIZE = 32;
   let version = 0;
-  let lastComposer: PluginComposer | undefined;
-  let lastOwner: ComposerOwner | undefined;
 
   const bump = () => {
     version++;
-    // agent 或 workspace 变了，上一份缓存不能再用。
-    lastComposer = undefined;
-    lastOwner = undefined;
+    // agent 或 workspace 变了，缓存失效。
+    cache.clear();
     for (const listener of listeners) listener();
   };
 
@@ -60,23 +59,27 @@ export function createComposerOwnerLookup(
       bump();
     },
     ownerOf(composer) {
-      if (composer === lastComposer) return lastOwner;
-      lastComposer = composer;
-      lastOwner = undefined;
-      if (composer.context !== "agent") return undefined;
-      for (const [agentId, workspaceId] of agents) {
-        if (source.composers({ agentId })[0] === composer) {
-          lastOwner = { agentId, workspaceId };
-          break;
+      if (cache.has(composer)) return cache.get(composer);
+      let owner: ComposerOwner | undefined;
+      if (composer.context === "agent") {
+        for (const [agentId, workspaceId] of agents) {
+          if (source.composers({ agentId })[0] === composer) {
+            owner = { agentId, workspaceId };
+            break;
+          }
         }
       }
-      return lastOwner;
+      if (cache.size >= MAX_CACHE_SIZE) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== undefined) cache.delete(oldest);
+      }
+      cache.set(composer, owner);
+      return owner;
     },
     dispose() {
       agents.clear();
       listeners.clear();
-      lastComposer = undefined;
-      lastOwner = undefined;
+      cache.clear();
       version++;
     },
   };

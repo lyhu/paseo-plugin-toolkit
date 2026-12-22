@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { cancelRoutineRun, listRoutines, runRoutine } from "../../server/bots/tools/routines";
-import type { RoutineService } from "../../server/bots/routine-service";
+import type { RoutineService } from "../../server/bots/host";
 import type { Routine } from "../../shared/bots/bot";
 import { QUIET_TOOLS } from "../../shared/bots/bot-tools";
 import type { RoutineRun } from "../../shared/bots/rpc";

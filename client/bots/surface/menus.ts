@@ -117,7 +117,7 @@ export interface SurfaceMenus {
 export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
   const {
     menu, queryClient, dispatch, resolveHost, navigation, listUi, archivedCount, openScreen,
-    toast, updateUi, updateBot, flush, commit, select, openPanel, duplicate, removeBot,
+    toast, updateUi, updateBot, flush, commit, openPanel, duplicate, removeBot,
     deleteTeam, moveBot, copy, paneRef, selectionRef, selectionKey, selection, tr = identity,
   } = deps;
 

@@ -44,3 +44,39 @@ it("prepares a manual clear without archiving the conversation", async () => {
   pills.dispose();
   expect(stop).toHaveBeenCalledOnce();
 });
+
+it("blocks duplicate presses while prepareClear is in flight", async () => {
+  let listener!: { upsert(agent: PaseoAgent): void };
+  let finish!: () => void;
+  state.prepare.mockReset();
+  state.prepare.mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  state.observe.mockImplementation((_paseo, value) => {
+    listener = value;
+    return vi.fn();
+  });
+  const update = vi.fn();
+  let contribution!: PluginComposerPillContribution;
+  const client = {
+    paseo: {},
+    rpc: vi.fn(),
+    addComposerPill: (entry: PluginComposerPillContribution) => {
+      contribution = entry;
+      return { remove: vi.fn(), update };
+    },
+  } as unknown as PluginClientContext;
+  registerTitlePills(client);
+  listener.upsert({ id: "a", workspaceId: "w", archivedAt: null, status: "idle" } as PaseoAgent);
+  if (contribution.button.behavior.kind !== "action") throw new Error("expected action");
+  const first = contribution.button.behavior.onPress();
+  const second = contribution.button.behavior.onPress();
+  expect(state.prepare).toHaveBeenCalledTimes(1);
+  expect(update).toHaveBeenCalledWith({ disabled: true });
+  finish();
+  await Promise.all([first, second]);
+  expect(update).toHaveBeenLastCalledWith({ disabled: false });
+});

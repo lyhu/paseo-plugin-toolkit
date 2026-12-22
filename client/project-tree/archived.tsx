@@ -13,6 +13,7 @@ import { sessionActionError } from "../session-title/sessions";
 import type { CatalogWorkspace } from "./catalog";
 import { NavButton, navigationPalette, navMetrics } from "./navigation-controls";
 import { NavigationDropdown, type DropdownAnchor } from "./navigation-dropdown";
+import { eventMenuAnchor } from "./menu-anchor";
 import { foldText } from "./navigation-search";
 
 /** 每个工作区默认显示的已归档会话数，其余折叠到「显示更多」。 */
@@ -119,26 +120,14 @@ type Menu = { session: ArchivedSession; anchor: DropdownAnchor; confirm: boolean
 export interface ArchivedSectionProps {
   theme: PluginSurfaceProps["theme"];
   client: PluginClientContext;
+  /** 插件配置 Host ID；永久删除仅支持配置 Host 本地守护进程。 */
+  configurationHost?: string;
   hostIds: readonly string[];
   lookup(hostId: string, workspaceId: string): CatalogWorkspace | undefined;
   projectName(ws: CatalogWorkspace): string;
   isWorkspaceHidden?(hostId: string, workspaceId: string): boolean;
   /** 「搜索包含已归档」开启且正在搜索时传入搜索词：自动展开并只显示标题匹配的会话。 */
   searchText?: string;
-}
-
-function anchorOf(event: unknown): DropdownAnchor {
-  const source = (event ?? {}) as {
-    nativeEvent?: { pageX?: number; pageY?: number };
-    pageX?: number;
-    pageY?: number;
-    clientX?: number;
-    clientY?: number;
-  };
-  const pointer = source.nativeEvent ?? source;
-  const x = Number(pointer.pageX ?? source.clientX ?? 0) || 0;
-  const y = Number(pointer.pageY ?? source.clientY ?? 0) || 0;
-  return x || y ? { x, y } : { x: 320, y: 320 };
 }
 
 /**
@@ -148,6 +137,7 @@ function anchorOf(event: unknown): DropdownAnchor {
 export function ArchivedSection({
   theme,
   client,
+  configurationHost,
   hostIds,
   lookup,
   projectName,
@@ -164,17 +154,35 @@ export function ArchivedSection({
   const [more, setMore] = useState<Set<string>>(new Set());
   const [menu, setMenu] = useState<Menu | null>(null);
   const [pending, setPending] = useState(false);
+  const pendingRef = useRef(false);
+  const aliveRef = useRef(true);
+  const abortRef = useRef<AbortController | null>(null);
   const generation = useRef(0);
   const searching = searchText !== undefined && searchText.trim() !== "";
   const open = expanded || searching;
   const hostKey = JSON.stringify(hostIds);
 
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+      generation.current += 1;
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
+  }, []);
+
   const load = async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     const current = ++generation.current;
     setLoading(true);
     setError(null);
-    const settled = await Promise.allSettled(hostIds.map((id) => readArchivedSessions(id)));
-    if (current !== generation.current) return;
+    const settled = await Promise.allSettled(
+      hostIds.map((id) => readArchivedSessions(id, controller.signal)),
+    );
+    if (!aliveRef.current || current !== generation.current || controller.signal.aborted) return;
     const ok = settled.flatMap((entry) => (entry.status === "fulfilled" ? entry.value : []));
     const failed = settled.find((entry) => entry.status === "rejected");
     setSessions(
@@ -195,6 +203,11 @@ export function ArchivedSection({
   useEffect(() => {
     if (!open) return;
     void load();
+    return () => {
+      generation.current += 1;
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, hostKey]);
 
@@ -214,29 +227,41 @@ export function ArchivedSection({
 
   if (searching && sessions && visible.length === 0 && !loading && !error) return null;
 
+  const canDeleteSession = (session: ArchivedSession) =>
+    !configurationHost || session.hostId === configurationHost;
+
   const run = async (action: () => Promise<void>, success: string) => {
+    if (pendingRef.current) return;
+    pendingRef.current = true;
     setPending(true);
     try {
       await action();
-      toast.show(success, { variant: "success" });
-      setMenu(null);
+      if (aliveRef.current) {
+        toast.show(success, { variant: "success" });
+        setMenu(null);
+      }
     } catch (cause) {
-      toast.show(
-        tr("操作失败：{0}", {
-          "0": sessionActionError(cause instanceof Error ? cause.message : String(cause)),
-        }),
-        { variant: "error" },
-      );
+      if (aliveRef.current) {
+        toast.show(
+          tr("操作失败：{0}", {
+            "0": sessionActionError(cause instanceof Error ? cause.message : String(cause)),
+          }),
+          { variant: "error" },
+        );
+      }
     } finally {
-      setPending(false);
+      pendingRef.current = false;
+      if (aliveRef.current) setPending(false);
     }
   };
-  const drop = (session: ArchivedSession) =>
+  const drop = (session: ArchivedSession) => {
+    if (!aliveRef.current) return;
     setSessions(
       (list) =>
         list?.filter((entry) => !(entry.hostId === session.hostId && entry.id === session.id)) ??
         null,
     );
+  };
 
   const restore = (session: ArchivedSession) =>
     run(async () => {
@@ -245,6 +270,9 @@ export function ArchivedSection({
     }, tr("已恢复会话"));
   const remove = (session: ArchivedSession) =>
     run(async () => {
+      if (!canDeleteSession(session)) {
+        throw new Error(tr("仅配置 Host 支持永久删除会话。"));
+      }
       const result = await client.rpc(deleteSession, {
         agentId: session.id,
         workspaceId: session.workspaceId,
@@ -255,35 +283,45 @@ export function ArchivedSection({
       drop(session);
     }, tr("已永久删除"));
 
-  const count = sessions ? (searching ? visible.length : sessions.length) : undefined;
+  const count = sessions ? visible.length : undefined;
   const header = count === undefined ? tr("已归档") : tr("已归档（{0}）", { "0": count });
 
   return (
     <View testID="nav-archived" style={{ gap: 2, marginTop: navMetrics.space.sm }}>
-      <NavButton
-        palette={palette}
-        accessibilityRole="button"
-        accessibilityLabel={header}
-        accessibilityState={{ expanded: open }}
-        onPress={() => setExpanded((value) => !value)}
+      <View
         style={{
           minHeight: navMetrics.height.header,
           flexDirection: "row",
           alignItems: "center",
-          gap: 6,
-          paddingLeft: 5,
-          paddingRight: navMetrics.space.sm,
+          paddingRight: navMetrics.space.xs,
         }}
       >
-        <Icon
-          name={open ? "ChevronDown" : "ChevronRight"}
-          color={colors.foregroundMuted}
-          size={14}
-        />
-        <Icon name="Archive" size={16} color={colors.foregroundMuted} />
-        <Text style={{ flex: 1, color: colors.foregroundMuted, fontSize: navMetrics.font.meta }}>
-          {header}
-        </Text>
+        <NavButton
+          palette={palette}
+          accessibilityRole="button"
+          accessibilityLabel={header}
+          accessibilityState={{ expanded: open }}
+          onPress={() => setExpanded((value) => !value)}
+          style={{
+            flex: 1,
+            minHeight: navMetrics.height.header,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            paddingLeft: 5,
+            paddingRight: navMetrics.space.xs,
+          }}
+        >
+          <Icon
+            name={open ? "ChevronDown" : "ChevronRight"}
+            color={colors.foregroundMuted}
+            size={14}
+          />
+          <Icon name="Archive" size={16} color={colors.foregroundMuted} />
+          <Text style={{ flex: 1, color: colors.foregroundMuted, fontSize: navMetrics.font.meta }}>
+            {header}
+          </Text>
+        </NavButton>
         {open && !loading ? (
           <NavButton
             palette={palette}
@@ -300,7 +338,7 @@ export function ArchivedSection({
             <Icon name="RefreshCw" size={13} color={colors.foregroundMuted} />
           </NavButton>
         ) : null}
-      </NavButton>
+      </View>
 
       {open ? (
         <View style={{ marginLeft: navMetrics.indent, gap: 2 }}>
@@ -327,7 +365,7 @@ export function ArchivedSection({
               {error}
             </Text>
           ) : null}
-          {sessions && sessions.length === 0 && !error ? (
+          {sessions && visible.length === 0 && !error ? (
             <Text
               style={{
                 color: colors.foregroundMuted,
@@ -413,7 +451,11 @@ export function ArchivedSection({
                           accessibilityRole="button"
                           accessibilityLabel={tr("更多：{0}", { "0": session.title })}
                           onPress={(event) =>
-                            setMenu({ session, anchor: anchorOf(event), confirm: false })
+                            setMenu({
+                              session,
+                              anchor: eventMenuAnchor(event, { x: 320, y: 320 }),
+                              confirm: false,
+                            })
                           }
                           style={{
                             width: navMetrics.height.action,
@@ -497,8 +539,10 @@ export function ArchivedSection({
                       },
                       {
                         key: "delete",
-                        label: tr("永久删除"),
-                        disabled: pending,
+                        label: canDeleteSession(menu.session)
+                          ? tr("永久删除")
+                          : tr("永久删除（仅配置 Host）"),
+                        disabled: pending || !canDeleteSession(menu.session),
                         onPress: () => setMenu({ ...menu, confirm: true }),
                       },
                     ],

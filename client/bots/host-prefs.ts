@@ -1,0 +1,111 @@
+import { useSyncExternalStore } from "react";
+import { AppState, NativeModules, Platform, TurboModuleRegistry } from "react-native";
+import { readWebStorage } from "./web";
+
+// 统一读取并订阅 Paseo 的 `@paseo:app-settings` 宿主偏好：
+// web/desktop 读 localStorage，移动端读 AsyncStorage（带超时保护），
+// 通过引用计数 + useSyncExternalStore 保证多组件实例共享一份轮询与快照。
+
+const APP_SETTINGS_KEY = "@paseo:app-settings";
+const POLL_MS = 2_000;
+const NATIVE_READ_TIMEOUT_MS = 1_000;
+const native = Platform.OS !== "web";
+
+type AsyncStorageModule = {
+  multiGet(keys: string[], callback: (errors: unknown, result: [string, string | null][] | null) => void): void;
+};
+
+function readNativeSettings(): Promise<string | null> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const timeout = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      resolve(null);
+    }, NATIVE_READ_TIMEOUT_MS);
+    const finish = (value: string | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      resolve(value);
+    };
+    try {
+      const storage =
+        (TurboModuleRegistry.get("RNCAsyncStorage") as AsyncStorageModule | null) ??
+        (NativeModules.RNCAsyncStorage as AsyncStorageModule | undefined);
+      if (!storage?.multiGet) finish(null);
+      else storage.multiGet([APP_SETTINGS_KEY], (_errors, result) => finish(result?.[0]?.[1] ?? null));
+    } catch {
+      finish(null);
+    }
+  });
+}
+
+function readRawHostSettings(): Promise<string | null> {
+  if (!native) return Promise.resolve(readWebStorage(APP_SETTINGS_KEY));
+  return readNativeSettings();
+}
+
+let snapshot: string | null = native ? null : readWebStorage(APP_SETTINGS_KEY);
+const listeners = new Set<() => void>();
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+let appStateSub: { remove(): void } | null = null;
+let inFlight = false;
+
+function emit() {
+  for (const listener of listeners) listener();
+}
+
+function refresh() {
+  if (inFlight) return;
+  inFlight = true;
+  void readRawHostSettings()
+    .then((next) => {
+      if (next === snapshot) return;
+      snapshot = next;
+      emit();
+    })
+    .finally(() => {
+      inFlight = false;
+    });
+}
+
+function startWatching() {
+  if (pollTimer || appStateSub) return;
+  refresh();
+  if (!native) {
+    pollTimer = setInterval(refresh, POLL_MS);
+  }
+  appStateSub = AppState.addEventListener("change", (state) => {
+    if (state === "active") refresh();
+  });
+}
+
+function stopWatching() {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+  if (appStateSub) {
+    appStateSub.remove();
+    appStateSub = null;
+  }
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  if (listeners.size === 1) startWatching();
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) stopWatching();
+  };
+}
+
+export function getHostSettingsSnapshot(): string | null {
+  return snapshot;
+}
+
+/** 订阅宿主 `@paseo:app-settings` 原始 JSON 字符串，多实例共享单一轮询。 */
+export function useHostSettingsRaw(): string | null {
+  return useSyncExternalStore(subscribe, getHostSettingsSnapshot, getHostSettingsSnapshot);
+}

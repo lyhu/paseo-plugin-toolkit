@@ -40,6 +40,7 @@ vi.mock("react-native", async () => {
       children,
     );
   const View = ({ children }: any) => React.createElement("div", null, children);
+  const ScrollView = ({ children }: any) => React.createElement("div", null, children);
   const Text = ({ children }: any) => React.createElement("span", null, children);
   const Modal = ({ visible, children }: any) =>
     visible ? React.createElement("div", { "data-modal": "true" }, children) : null;
@@ -55,6 +56,7 @@ vi.mock("react-native", async () => {
     Platform: { OS: "web" },
     Pressable,
     View,
+    ScrollView,
     Text,
     TextInput,
     Modal,

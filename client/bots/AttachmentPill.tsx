@@ -6,7 +6,7 @@ import { getFileTypeLabel, type ComposerAttachment } from "../../shared/bots/att
 import { MONO_FONT, MONO_PROPS, nativeTokens } from "./native";
 import { translate, useI18n, useT } from "./i18n";
 import { code, codeLine, ui } from "./typography";
-import { tooltip } from "./ui/Tooltip";
+import { tooltip } from "../ui/tooltip";
 
 type Colors = PluginTheme["colors"];
 

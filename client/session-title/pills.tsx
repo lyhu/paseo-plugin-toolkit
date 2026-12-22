@@ -1,12 +1,12 @@
 import type {
   PluginButtonIconProps,
-  PluginButtonRegistration,
   PluginClientContext,
 } from "@getpaseo/plugin/client";
 import type { PaseoAgent } from "@getpaseo/client";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { View } from "react-native";
 import { observeAgents } from "../agent-directory";
+import { createAgentPills } from "../chat-view/agent-pills";
 import { tr } from "../i18n";
 import { prepareClear } from "./prepare-clear";
 
@@ -17,59 +17,92 @@ function ArchiveIcon(props: PluginButtonIconProps) {
     </View>
   );
 }
+
+interface PillState {
+  controller: AbortController;
+  inFlight: boolean;
+  status: PaseoAgent["status"];
+}
+
 export function registerTitlePills(client: PluginClientContext) {
-  const pills = new Map<
-    string,
-    { workspaceId: string; registration: PluginButtonRegistration; controller: AbortController }
-  >();
-  const remove = (id: string) => {
-    pills.get(id)?.controller.abort();
-    pills.get(id)?.registration.remove();
-    pills.delete(id);
+  const states = new Map<string, PillState>();
+  const abortState = (id: string) => {
+    const state = states.get(id);
+    if (!state) return;
+    state.controller.abort();
+    states.delete(id);
   };
-  const upsert = (agent: PaseoAgent) => {
-    if (!agent.workspaceId || agent.archivedAt) {
-      remove(agent.id);
-      return;
-    }
-    if (pills.get(agent.id)?.workspaceId !== agent.workspaceId) remove(agent.id);
-    const existing = pills.get(agent.id);
-    if (existing) {
-      existing.registration.update({ disabled: agent.status !== "idle" });
-      return;
-    }
-    const controller = new AbortController();
-    const registration = client.addComposerPill({
-      id: `session-archive-${agent.id}`,
-      workspaceId: agent.workspaceId!,
-      agentId: agent.id,
-      button: {
-        title: tr("归档新建"),
-        label: tr("归档新建"),
-        icon: ArchiveIcon,
-        disabled: agent.status !== "idle",
-        behavior: {
-          kind: "action",
-          onPress: async () => {
-            await prepareClear(client, agent.id, controller.signal);
+
+  const pills = createAgentPills(
+    (agent) => {
+      abortState(agent.id);
+      const controller = new AbortController();
+      const state: PillState = {
+        controller,
+        inFlight: false,
+        status: agent.status,
+      };
+      states.set(agent.id, state);
+      const registration = client.addComposerPill({
+        id: `session-archive-${agent.id}`,
+        workspaceId: agent.workspaceId!,
+        agentId: agent.id,
+        button: {
+          title: tr("归档新建"),
+          label: tr("归档新建"),
+          icon: ArchiveIcon,
+          disabled: agent.status !== "idle",
+          behavior: {
+            kind: "action",
+            onPress: async () => {
+              // 并发锁防止双击或慢响应期间重复触发 prepareClear。
+              if (state.inFlight || controller.signal.aborted) return;
+              state.inFlight = true;
+              registration.update({ disabled: true });
+              try {
+                await prepareClear(client, agent.id, controller.signal);
+              } finally {
+                state.inFlight = false;
+                if (!controller.signal.aborted && states.get(agent.id) === state) {
+                  registration.update({ disabled: state.status !== "idle" });
+                }
+              }
+            },
           },
         },
+      });
+      return registration;
+    },
+    {
+      update(registration, agent) {
+        const state = states.get(agent.id);
+        if (!state) return;
+        state.status = agent.status;
+        registration.update({ disabled: agent.status !== "idle" || state.inFlight });
       },
-    });
-    pills.set(agent.id, { workspaceId: agent.workspaceId, registration, controller });
-  };
+    },
+  );
+  pills.setEnabled(true);
+
   const unobserve = observeAgents(client.paseo, {
-    upsert,
-    remove,
+    upsert(agent) {
+      if (!agent.workspaceId || agent.archivedAt) abortState(agent.id);
+      pills.registerAgent(agent);
+    },
+    remove(id) {
+      abortState(id);
+      pills.unregisterAgent(id);
+    },
   });
+
   return {
     refresh: () => {
-      for (const pill of pills.values())
-        pill.registration.update({ title: tr("归档新建"), label: tr("归档新建") });
+      pills.update({ title: tr("归档新建"), label: tr("归档新建") });
     },
     dispose() {
       unobserve();
-      for (const id of pills.keys()) remove(id);
+      for (const id of states.keys()) abortState(id);
+      pills.dispose();
     },
   };
 }

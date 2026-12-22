@@ -134,6 +134,9 @@ export async function readLogDay(botId: string, day: string) {
 }
 
 export async function deleteLogDay(botId: string, day: string) {
+  const folder = logFolder(botId);
+  const info = await lstat(folder).catch((error: unknown) => { if (missingFile(error)) return null; throw error; });
+  if (info && (!info.isDirectory() || info.isSymbolicLink())) throw new Error("The log folder must be a real directory.");
   await rm(logPath(botId, day), { force: true });
   return { ok: true };
 }

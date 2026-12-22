@@ -1,8 +1,15 @@
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import React, { type ReactNode } from "react";
 import { Text, View } from "react-native";
-import type { ActivityStyles } from "./activity";
-import { PaseoCodeBlock, PaseoFields, PaseoHero, Section, StatusPill } from "./paseo";
+import type { ActivityStyles } from "./styles";
+import {
+  formatScalar,
+  PaseoCodeBlock,
+  PaseoFields,
+  PaseoHero,
+  Section,
+  StatusPill,
+} from "./primitives";
 import {
   githubOutputText,
   githubOutputValue,
@@ -12,14 +19,20 @@ import {
   type GithubToolKind,
 } from "../../shared/compact/github";
 import {
-  formatUnknownValue,
+  asRecord,
+  fieldArray,
+  fieldString,
+  fieldValue,
+  stableKey,
+  type JsonRecord,
+} from "../../shared/compact/json-helpers";
+import {
   languageForFilePath,
   type ActivityPalette,
 } from "../../shared/compact/presentation";
 import type { PluginTimelineItemProps } from "@getpaseo/plugin/client";
 
 type Theme = PluginTimelineItemProps["theme"];
-type JsonRecord = Record<string, unknown>;
 
 type GithubToolProps = {
   toolName: string;
@@ -30,48 +43,7 @@ type GithubToolProps = {
   styles: ActivityStyles;
 };
 
-function asRecord(value: unknown): JsonRecord | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as JsonRecord)
-    : null;
-}
-
-function fieldValue(record: JsonRecord | null, ...keys: string[]): unknown {
-  for (const key of keys) {
-    if (record?.[key] !== undefined && record[key] !== null) return record[key];
-  }
-  return undefined;
-}
-
-function fieldString(record: JsonRecord | null, ...keys: string[]): string | undefined {
-  const value = fieldValue(record, ...keys);
-  return typeof value === "string" && value.trim() ? value : undefined;
-}
-
-function fieldArray(record: JsonRecord | null, ...keys: string[]): unknown[] {
-  const value = fieldValue(record, ...keys);
-  return Array.isArray(value) ? value : [];
-}
-
-function scalarText(value: unknown): string {
-  if (value === undefined || value === null || value === "") return "—";
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (typeof value === "string" || typeof value === "number") return String(value);
-  return formatUnknownValue(value);
-}
-
-function stableKey(value: unknown, prefix: string): string {
-  const record = asRecord(value);
-  const identity = fieldValue(record, "id", "node_id", "number", "name", "path", "url");
-  if (typeof identity === "string" || typeof identity === "number") {
-    return `${prefix}-${identity}`;
-  }
-  try {
-    return `${prefix}-${JSON.stringify(value)}`;
-  } catch {
-    return prefix;
-  }
-}
+const GITHUB_KEY_FIELDS = ["id", "node_id", "number", "name", "path", "url"] as const;
 
 function RecordFields({
   record,
@@ -111,7 +83,7 @@ function GithubList({
       ) : (
         <View style={styles.paseoList}>
           {items.map((item) => (
-            <View key={stableKey(item, title)} style={styles.paseoListItem}>
+            <View key={stableKey(item, title, GITHUB_KEY_FIELDS)} style={styles.paseoListItem}>
               {renderItem(asRecord(item))}
             </View>
           ))}
@@ -191,7 +163,7 @@ function CodeResultList({ items, styles }: { items: unknown[]; styles: ActivityS
             ) : null}
             {fieldValue(result, "text_matches", "textMatches") !== undefined ? (
               <Text selectable numberOfLines={3} style={styles.paseoListItemMeta}>
-                {scalarText(fieldValue(result, "text_matches", "textMatches"))}
+                {formatScalar(fieldValue(result, "text_matches", "textMatches"))}
               </Text>
             ) : null}
           </>

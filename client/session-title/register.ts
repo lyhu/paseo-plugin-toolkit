@@ -47,14 +47,32 @@ export function registerSessionTitle(client: PluginClientContext) {
     }),
   ];
   let removals = register();
+  let disposed = false;
+  let queue: Promise<void> = Promise.resolve();
+  const clearRemovals = async () => {
+    const current = removals;
+    removals = [];
+    for (const remove of current) {
+      await remove();
+    }
+  };
   const unsubscribe = subscribeLocale(() => {
-    pills.refresh();
-    for (const remove of removals) void remove();
-    removals = register();
+    // 串行化异步注销再重注册，避免语言快速切换或卸载期间并发冲突。
+    queue = queue
+      .catch(() => {})
+      .then(async () => {
+        if (disposed) return;
+        pills.refresh();
+        await clearRemovals();
+        if (disposed) return;
+        removals = register();
+      });
   });
   return async () => {
+    disposed = true;
     unsubscribe();
     pills.dispose();
-    for (const remove of removals) await remove();
+    await queue.catch(() => {});
+    await clearRemovals();
   };
 }

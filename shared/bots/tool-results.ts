@@ -34,7 +34,7 @@ export function extractToolSources(detail: ToolCallDetail, toolName = ""): ToolS
     const visit = (value: unknown, depth: number) => {
       if (depth > 8 || ++visited > 200 || sources.length >= 20) return;
       if (typeof value === "string") {
-        if (value.length <= 200_000 && /^[\s]*[\[{]/.test(value)) {
+        if (value.length <= 200_000 && /^[\s]*[[{]/.test(value)) {
           try { visit(JSON.parse(value), depth + 1); } catch { /* Plain output stays in tool details. */ }
         }
         return;

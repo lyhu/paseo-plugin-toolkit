@@ -47,12 +47,16 @@ export async function waitForTurn(api: PaseoApi, agentId: string, waitMs: number
 
 export class RemoteWatcher {
   private readonly steering = new Map<string, Promise<void>>();
-  private readonly loops = new Map<string, Promise<void>>();
+  private readonly loops = new Map<string, { promise: Promise<void>; active: boolean }>();
+  private readonly loopRuns = new Set<Promise<void>>();
   /** Dispatches whose create call is still in flight in this process: their tool call owns them. */
   private readonly creating = new Set<string>();
   private timer: ReturnType<typeof setInterval> | null = null;
+  private readonly kicks = new Set<ReturnType<typeof setTimeout>>();
   private detach: (() => void) | null = null;
   private stopped = false;
+  private stopPromise: Promise<"stopped"> | null = null;
+  private releaseStop: (() => void) | null = null;
   private nextLostScan = 0;
   private ticking: Promise<void> | null = null;
   private readonly reconcileMs: number;
@@ -67,21 +71,33 @@ export class RemoteWatcher {
 
   start(): void {
     this.stopped = false;
+    this.stopPromise = new Promise<"stopped">((resolve) => { this.releaseStop = () => resolve("stopped"); });
     this.timer = setInterval(() => void this.tick(), this.reconcileMs);
     this.timer.unref?.();
     // A new API (fallback → borrowed) restarts the loops on the new connection.
     this.detach = this.deps.host.onAttach(() => {
-      const kick = setTimeout(() => void this.resume(), 500);
+      if (this.stopped) return;
+      const kick = setTimeout(() => {
+        this.kicks.delete(kick);
+        if (!this.stopped) void this.resume();
+      }, 500);
       kick.unref?.();
+      this.kicks.add(kick);
     });
   }
 
   async stop(): Promise<void> {
     this.stopped = true;
+    this.releaseStop?.();
+    this.releaseStop = null;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    for (const kick of this.kicks) clearTimeout(kick);
+    this.kicks.clear();
     this.detach?.();
     this.detach = null;
+    await this.ticking?.catch(() => {});
+    await Promise.allSettled(this.loopRuns);
   }
 
   /** Starts loops for every running dispatch, then reconciles once. */
@@ -91,15 +107,28 @@ export class RemoteWatcher {
     await this.tick();
   }
 
-  /** Watches one dispatch until its turn finishes. One loop per dispatch. */
+  /** Watches one dispatch until its turn finishes. One active loop per dispatch. */
   track(id: string): void {
-    if (this.stopped || this.creating.has(id) || this.loops.has(id)) return;
-    const run = this.loop(id).catch((error: unknown) => console.error(`paseo-bots: watching dispatch ${id} failed`, error)).finally(() => this.loops.delete(id));
-    this.loops.set(id, run);
+    if (this.stopped || this.creating.has(id) || this.loops.get(id)?.active) return;
+    if (!this.stopPromise) {
+      this.stopPromise = new Promise<"stopped">((resolve) => { this.releaseStop = () => resolve("stopped"); });
+    }
+    const entry = { promise: Promise.resolve(), active: true };
+    entry.promise = this.loop(id, entry)
+      .catch((error: unknown) => console.error(`paseo-bots: watching dispatch ${id} failed`, error))
+      .finally(() => {
+        entry.active = false;
+        if (this.loops.get(id) === entry) this.loops.delete(id);
+        this.loopRuns.delete(entry.promise);
+      });
+    this.loops.set(id, entry);
+    this.loopRuns.add(entry.promise);
   }
 
   get watching(): number {
-    return this.loops.size;
+    let count = 0;
+    for (const entry of this.loops.values()) if (entry.active) count++;
+    return count;
   }
 
   /** Marks a create call in flight, so a reconcile pass doesn't count the not-yet-created agent as missing. */
@@ -126,16 +155,16 @@ export class RemoteWatcher {
     }
   }
 
-  private async loop(id: string): Promise<void> {
+  private async loop(id: string, entry: { promise: Promise<void>; active: boolean }): Promise<void> {
     for (let round = 0; !this.stopped; round++) {
       await this.steering.get(id);
       const row = await this.deps.dispatches.get(id);
       if (!row?.agentId) return;
       if (!row.wake && !["dispatched", "running"].includes(row.state)) return;
       const agentId = row.agentId;
-      let observation: Observation | null;
+      let observation: Observation | null | "stopped";
       try {
-        observation = await this.deps.hosts.use(row.serverId, async (api): Promise<Observation | null> => {
+        const work = this.deps.hosts.use(row.serverId, async (api): Promise<Observation | null> => {
           if (row.wake) {
             const agent = (await api.agents.ref(agentId).refresh())?.agent as AgentView | undefined;
             if (!agent) return { kind: "missing" };
@@ -144,20 +173,25 @@ export class RemoteWatcher {
           }
           return waitForTurn(api, agentId, this.waitMs);
         }, { checkOnline: false });
+        observation = this.stopPromise
+          ? await Promise.race([work, this.stopPromise.then((flag) => { void work.catch(() => {}); return flag; })])
+          : await work;
       } catch (error) {
+        if (this.stopped) return;
         const kind = classifyRemoteError(error);
-        if (kind === "host_offline") await this.apply(id, { kind: "host_offline", reason: message(error) });
+        if (kind === "host_offline") await this.apply(id, { kind: "host_offline", reason: message(error) }, { loopEntry: entry });
         // Our own connection closing changes nothing; the next attach resumes the loops (K9).
         return;
       }
+      if (observation === "stopped" || this.stopped) return;
       if (!observation) continue;
-      const updated = await this.apply(id, observation, { followUps: row.followUps });
+      const updated = await this.apply(id, observation, { followUps: row.followUps, loopEntry: entry });
       if (updated?.wake) return; // No new turn yet. Let periodic reconciliation retry.
     }
   }
 
   /** Applies an observation to a row, queues a report when it matters, records activity, and delivers. */
-  async apply(id: string, observation: Observation, options: { inline?: boolean; followUps?: number } = {}): Promise<Dispatch | null> {
+  async apply(id: string, observation: Observation, options: { inline?: boolean; followUps?: number; loopEntry?: { active: boolean } } = {}): Promise<Dispatch | null> {
     let before: Dispatch | null = null;
     const now = new Date().toISOString();
     const after = await this.deps.dispatches.patch(id, (row) => {
@@ -205,7 +239,12 @@ export class RemoteWatcher {
         at: now,
       }]).catch((error: unknown) => console.error("paseo-bots: couldn't record dispatch activity", error));
     }
-    if (["dispatched", "running"].includes(after.state)) this.track(id);
+    if (["dispatched", "running"].includes(after.state)) {
+      this.track(id);
+    } else if (options.loopEntry) {
+      // 仅释放当前调用 loop 的活跃标记，绝不误删并发启动的新 loop。
+      options.loopEntry.active = false;
+    }
     await this.deliver(after);
     return after;
   }
@@ -291,7 +330,7 @@ export class RemoteWatcher {
       // before its turn ended would be stale.
       if (this.creating.has(row.id)) continue;
       if (row.state === "pending" && Date.now() - Date.parse(row.createdAt) < 60_000) continue;
-      if (this.loops.has(row.id)) continue;
+      if (this.loops.get(row.id)?.active) continue;
       try {
         await this.deps.hosts.use(serverId, async (api) => {
           // An uncertain create may be older than the first page of the host's agents.

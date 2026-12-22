@@ -210,9 +210,9 @@ export class RoutineScheduler {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     await this.activeTick;
-    await Promise.allSettled([...this.starts]);
-    await Promise.allSettled([...this.cancellations.values()]);
-    await Promise.allSettled([...this.projections.values()]);
+    await Promise.allSettled(this.starts);
+    await Promise.allSettled(this.cancellations.values());
+    await Promise.allSettled(this.projections.values());
     await this.recordStore.readQueued(() => undefined).catch(() => {});
     await this.hooksStore.readQueued(() => undefined).catch(() => {});
     this.hookCalls.clear();
@@ -258,7 +258,7 @@ export class RoutineScheduler {
     if (run.status !== "running") return { run, sessionReopened: false };
     // A run id is reserved before agent creation. Wait for in-flight creation,
     // so it cannot start after a successful cancellation response.
-    if (this.launching.has(run.id)) await Promise.allSettled([...this.starts]);
+    if (this.launching.has(run.id)) await Promise.allSettled(this.starts);
     run = await read();
     if (run.status !== "running") return { run, sessionReopened: false };
     if (this.stopped) throw new Error("The routine scheduler has stopped.");
@@ -437,7 +437,9 @@ export class RoutineScheduler {
       }
       // A repeated tick must not dispatch the same scheduled occurrence twice.
       if (trigger === "schedule" && record.lastRunAt && Date.parse(record.lastRunAt) >= due.getTime()) {
-        return record.runs.at(-1)!;
+        const last = record.runs.at(-1);
+        if (last) return last;
+        return { id: `skipped-${randomBytes(4).toString("hex")}`, trigger, scheduledFor: due.toISOString(), startedAt: new Date().toISOString(), endedAt: new Date().toISOString(), status: "skipped-missed" as const, agentId: null, output: null, error: null };
       }
       const now = new Date().toISOString();
       const run: RoutineRun = { id: `run-${randomBytes(12).toString("hex")}`, trigger, scheduledFor: due.toISOString(), startedAt: now, endedAt: null, status: "running", agentId: newUuid(), output: null, error: null };
@@ -654,7 +656,9 @@ export class RoutineScheduler {
     try {
       body = await readBody(request, WEBHOOK_BODY_MAX, false);
     } catch {
-      return reply(413, { error: `Send at most ${WEBHOOK_BODY_MAX / 1024} KB.` }), true;
+      response.writeHead(413, { "content-type": "application/json", connection: "close" }).end(JSON.stringify({ error: `Send at most ${WEBHOOK_BODY_MAX / 1024} KB.` }));
+      response.once("finish", () => request.destroy());
+      return true;
     }
     const event: WebhookEvent = { body, contentType: request.headers["content-type"] ?? null, receivedAt: new Date(now).toISOString() };
     const idempotency = webhookIdentity(request, body);

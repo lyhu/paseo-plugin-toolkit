@@ -20,7 +20,7 @@ vi.mock("../../client/bots/ui/Menu", () => ({
   useMenu: () => ({ open: mocked.open, close: mocked.close }),
   measureAnchor: mocked.measureAnchor,
 }));
-vi.mock("../../client/bots/ui/Tooltip", () => ({ tooltip: (label: string) => ({ "data-tooltip": label }) }));
+vi.mock("../../client/ui/tooltip", () => ({ tooltip: (label: string) => ({ "data-tooltip": label }) }));
 vi.mock("../../client/bots/native", () => ({ useHover: () => ({ hovered: false, hoverProps: {} }) }));
 vi.mock("../../client/bots/typography", () => ({ ui: (size: number) => size }));
 

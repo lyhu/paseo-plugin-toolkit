@@ -1,9 +1,10 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { z } from "zod";
 import { appDomain, appStatus, canonicalSlug, isComposioUrl, type AppAccount, type AppCard, type AppTool } from "../../shared/bots/apps";
 import { pluginDataPath } from "./bot-home";
+import { atomicWrite, missingFile } from "./files";
 
 // Browser sign-in uses Composio's CLI approval flow and personal project.
 // Older installations can keep using their project key and host-specific user.
@@ -52,20 +53,35 @@ let stateWrites: Promise<unknown> = Promise.resolve();
 
 export async function readState(): Promise<State> {
   if (cached) return cached;
+  let raw: string;
   try {
-    cached = JSON.parse(await readFile(statePath(), "utf8")) as State;
-  } catch {
+    raw = await readFile(statePath(), "utf8");
+  } catch (error) {
+    if (!missingFile(error)) throw error;
     cached = { apiKey: null, userId: `paseo_bots_${randomUUID()}`, sessionId: null, mcpUrl: null, secret: randomBytes(32).toString("hex"), port: null };
+    return cached;
   }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("Composio state file is corrupted and was kept intact. Fix or remove composio.json before retrying.");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("Composio state file is corrupted and was kept intact. Fix or remove composio.json before retrying.");
+  }
+  const state = parsed as Partial<State>;
+  if (typeof state.userId !== "string" || typeof state.secret !== "string") {
+    throw new Error("Composio state file is corrupted and was kept intact. Fix or remove composio.json before retrying.");
+  }
+  cached = state as State;
   return cached;
 }
 
 export function writeState(patch: Partial<State>): Promise<State> {
   const write = stateWrites.then(async () => {
     const next = { ...(await readState()), ...patch };
-    await mkdir(dirname(statePath()), { recursive: true });
-    await writeFile(statePath(), JSON.stringify(next, null, 2), { encoding: "utf8", mode: 0o600 });
-    await chmod(statePath(), 0o600);
+    await atomicWrite(statePath(), JSON.stringify(next, null, 2));
     cached = next;
     return next;
   });
@@ -73,11 +89,27 @@ export function writeState(patch: Partial<State>): Promise<State> {
   return write;
 }
 
+/** 创建带自动清理能力的超时信号，避免请求完成后泄漏定时器。 */
+export function createDeadline(ms: number): { signal: AbortSignal; clear(): void } {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  timer.unref?.();
+  return { signal: controller.signal, clear: () => clearTimeout(timer) };
+}
+
+/** 在限定超时内执行异步操作，并在结束时清理定时器。 */
+export async function withDeadline<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const timer = createDeadline(ms);
+  try {
+    return await run(timer.signal);
+  } finally {
+    timer.clear();
+  }
+}
+
 /** An abort signal that fires after `ms` (AbortSignal.timeout isn't in this project's Node types). */
 export function deadline(ms: number): AbortSignal {
-  const controller = new AbortController();
-  setTimeout(() => controller.abort(), ms).unref?.();
-  return controller.signal;
+  return createDeadline(ms).signal;
 }
 
 function trusted(url: string): boolean {
@@ -112,22 +144,24 @@ interface SessionResponse {
 }
 
 async function createSession(apiKey: string, userId: string, account?: Account | null): Promise<SessionResponse> {
-  const response = await fetch(`${API()}/tool_router/session`, {
-    method: "POST",
-    headers: headers(apiKey, true, account),
-    redirect: "error",
-    body: JSON.stringify({
-      user_id: userId,
-      manage_connections: { enable: true, enable_wait_for_connections: true, enable_connection_removal: false },
-      // Several accounts per app (work and personal Gmail); bots pick one by its alias.
-      multi_account: { enable: true, max_accounts_per_toolkit: MAX_ACCOUNTS_PER_APP },
-    }),
-    signal: deadline(30_000),
+  return withDeadline(30_000, async (signal) => {
+    const response = await fetch(`${API()}/tool_router/session`, {
+      method: "POST",
+      headers: headers(apiKey, true, account),
+      redirect: "error",
+      body: JSON.stringify({
+        user_id: userId,
+        manage_connections: { enable: true, enable_wait_for_connections: true, enable_connection_removal: false },
+        // Several accounts per app (work and personal Gmail); bots pick one by its alias.
+        multi_account: { enable: true, max_accounts_per_toolkit: MAX_ACCOUNTS_PER_APP },
+      }),
+      signal,
+    });
+    if (!response.ok) throw await failure(response, `Composio rejected the key (HTTP ${response.status})`);
+    const session = (await response.json()) as SessionResponse;
+    if (!session.session_id || !session.mcp?.url || !trusted(session.mcp.url)) throw new Error("Composio returned an unexpected session.");
+    return session;
   });
-  if (!response.ok) throw await failure(response, `Composio rejected the key (HTTP ${response.status})`);
-  const session = (await response.json()) as SessionResponse;
-  if (!session.session_id || !session.mcp?.url || !trusted(session.mcp.url)) throw new Error("Composio returned an unexpected session.");
-  return session;
 }
 
 /** Saves a project key after proving it works by opening a session with it. */
@@ -175,10 +209,12 @@ const loginView = ({ code, url, expiresAt }: PendingLogin) => ({ code, url, expi
 
 /** Login session IDs and credentials never leave the daemon except in the approval URL. */
 async function loginRequest(path: string, options: RequestInit = {}): Promise<unknown> {
-  const response = await fetch(`${API()}${path}`, { ...options, redirect: "error", signal: deadline(15_000) });
-  // These endpoints can return credentials, so don't echo response bodies in errors.
-  if (!response.ok) throw new Error(`Composio sign-in failed (HTTP ${response.status}). Please try again.`);
-  return response.json();
+  return withDeadline(15_000, async (signal) => {
+    const response = await fetch(`${API()}${path}`, { ...options, redirect: "error", signal });
+    // These endpoints can return credentials, so don't echo response bodies in errors.
+    if (!response.ok) throw new Error(`Composio sign-in failed (HTTP ${response.status}). Please try again.`);
+    return response.json();
+  });
 }
 
 export function cancelLogin() {
@@ -289,6 +325,13 @@ function forgetCaches() {
   toolsCache.clear();
 }
 
+/** 重置 Composio 模块级状态缓存、接口缓存与进行中的登录轮询。 */
+export function resetComposioCache(): void {
+  cancelLogin();
+  cached = null;
+  forgetCaches();
+}
+
 function fingerprint(apiKey: string, account?: Account | null): string {
   return createHash("sha256").update(JSON.stringify([apiKey, account?.orgId, account?.projectId, account?.userId])).digest("hex");
 }
@@ -314,7 +357,9 @@ export async function catalog(): Promise<{ apps: AppCard[] }> {
   for (let page = 0; page < MAX_PAGES; page++) {
     const params = new URLSearchParams({ limit: "500", sort_by: "usage" });
     if (cursor) params.set("cursor", cursor);
-    const response = await fetch(`${account ? API() : CATALOG_API()}/toolkits?${params}`, { headers: headers(apiKey, false, account), redirect: "error", signal: deadline(20_000) });
+    const response = await withDeadline(20_000, (signal) =>
+      fetch(`${account ? API() : CATALOG_API()}/toolkits?${params}`, { headers: headers(apiKey, false, account), redirect: "error", signal }),
+    );
     if (!response.ok) {
       // Keep what earlier pages returned; only the first page failing is an error.
       if (apps.length) break;
@@ -364,7 +409,9 @@ export async function appTools({ slug }: { slug: string }): Promise<{ tools: App
   for (let page = 0; page < MAX_PAGES; page++) {
     const params = new URLSearchParams({ toolkit_slug: app, limit: "200" });
     if (cursor) params.set("cursor", cursor);
-    const response = await fetch(`${account ? API() : CATALOG_API()}/tools?${params}`, { headers: headers(apiKey, false, account), redirect: "error", signal: deadline(20_000) });
+    const response = await withDeadline(20_000, (signal) =>
+      fetch(`${account ? API() : CATALOG_API()}/tools?${params}`, { headers: headers(apiKey, false, account), redirect: "error", signal }),
+    );
     if (!response.ok) throw await failure(response, `Composio tools: HTTP ${response.status}`);
     const body = (await response.json()) as { items?: ToolItem[]; next_cursor?: string | null };
     for (const item of body.items ?? []) {
@@ -402,7 +449,9 @@ export async function accounts({ fresh }: { fresh?: boolean } = {}): Promise<{ a
   for (let page = 0; page < MAX_PAGES; page++) {
     const params = new URLSearchParams({ limit: "50", user_ids: account?.userId ?? userId, order_by: "updated_at", order_direction: "desc" });
     if (cursor) params.set("cursor", cursor);
-    const response = await fetch(`${API()}/connected_accounts?${params}`, { headers: headers(apiKey, false, account), redirect: "error", signal: deadline(15_000) });
+    const response = await withDeadline(15_000, (signal) =>
+      fetch(`${API()}/connected_accounts?${params}`, { headers: headers(apiKey, false, account), redirect: "error", signal }),
+    );
     if (!response.ok) throw await failure(response, `Composio accounts: HTTP ${response.status}`);
     const body = (await response.json()) as { items?: AccountItem[]; next_cursor?: string | null };
     for (const item of body.items ?? []) {
@@ -428,13 +477,15 @@ export async function connectedSlugs(): Promise<string[]> {
 export async function connect({ slug, alias }: { slug: string; alias?: string }) {
   const name = alias?.trim();
   const link = async (current: Awaited<ReturnType<typeof session>>) =>
-    fetch(`${API()}/tool_router/session/${encodeURIComponent(current.sessionId)}/link`, {
-      method: "POST",
-      headers: { ...current.headers, "content-type": "application/json" },
-      redirect: "error",
-      body: JSON.stringify({ toolkit: canonicalSlug(slug), ...(name ? { alias: name } : {}) }),
-      signal: deadline(30_000),
-    });
+    withDeadline(30_000, (signal) =>
+      fetch(`${API()}/tool_router/session/${encodeURIComponent(current.sessionId)}/link`, {
+        method: "POST",
+        headers: { ...current.headers, "content-type": "application/json" },
+        redirect: "error",
+        body: JSON.stringify({ toolkit: canonicalSlug(slug), ...(name ? { alias: name } : {}) }),
+        signal,
+      }),
+    );
   let current = await session();
   let response = await link(current);
   if (response.status === 404) {
@@ -454,13 +505,15 @@ export async function renameAccount({ accountId, alias }: { accountId: string; a
   if (!apiKey) throw new Error("Connected apps aren't set up.");
   const { accounts: mine } = await accounts({ fresh: true });
   if (!mine.some((account) => account.id === accountId)) throw new Error("That account isn't connected on this host.");
-  const response = await fetch(`${account ? API() : CATALOG_API()}/connected_accounts/${encodeURIComponent(accountId)}`, {
-    method: "PATCH",
-    headers: headers(apiKey, true, account),
-    redirect: "error",
-    body: JSON.stringify({ alias: alias.trim() }),
-    signal: deadline(15_000),
-  });
+  const response = await withDeadline(15_000, (signal) =>
+    fetch(`${account ? API() : CATALOG_API()}/connected_accounts/${encodeURIComponent(accountId)}`, {
+      method: "PATCH",
+      headers: headers(apiKey, true, account),
+      redirect: "error",
+      body: JSON.stringify({ alias: alias.trim() }),
+      signal,
+    }),
+  );
   if (!response.ok) throw await failure(response, `Composio rename: HTTP ${response.status}`);
   connectedCache = null;
   return { ok: true };
@@ -472,12 +525,14 @@ export async function disconnect({ accountId }: { accountId: string }) {
   if (!apiKey) throw new Error("Connected apps aren't set up.");
   const { accounts: mine } = await accounts({ fresh: true });
   if (!mine.some((account) => account.id === accountId)) throw new Error("That account isn't connected on this host.");
-  const response = await fetch(`${API()}/connected_accounts/${encodeURIComponent(accountId)}?revoke_on_delete=true`, {
-    method: "DELETE",
-    headers: headers(apiKey, false, account),
-    redirect: "error",
-    signal: deadline(15_000),
-  });
+  const response = await withDeadline(15_000, (signal) =>
+    fetch(`${API()}/connected_accounts/${encodeURIComponent(accountId)}?revoke_on_delete=true`, {
+      method: "DELETE",
+      headers: headers(apiKey, false, account),
+      redirect: "error",
+      signal,
+    }),
+  );
   if (!response.ok && response.status !== 404) throw await failure(response, `Composio disconnect: HTTP ${response.status}`);
   connectedCache = null;
   return { ok: true };

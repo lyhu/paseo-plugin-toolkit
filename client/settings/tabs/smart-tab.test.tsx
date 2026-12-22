@@ -21,23 +21,26 @@ vi.mock("react-native", () => ({
   Pressable: () => null,
   TextInput: ({
     editable,
+    value,
     defaultValue,
     onChangeText,
     onBlur,
   }: {
     editable: boolean;
-    defaultValue: string;
+    value?: string;
+    defaultValue?: string;
     onChangeText: (v: string) => void;
     onBlur: () => void;
   }) =>
     createElement("input", {
       disabled: !editable,
-      defaultValue,
+      value: value ?? defaultValue ?? "",
+      onChange: (e) => onChangeText(e.currentTarget.value),
       onInput: (e) => onChangeText(e.currentTarget.value),
       onBlur,
     }),
 }));
-it("keeps the shared length editable when automatic naming is off", async () => {
+it("keeps the shared length editable when automatic naming is off and rejects non-digits", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const node = document.createElement("main"),
     root = createRoot(node),
@@ -57,9 +60,20 @@ it("keeps the shared length editable when automatic naming is off", async () => 
   const [rounds, length] = node.querySelectorAll("input");
   expect(rounds!.disabled).toBe(true);
   expect(length!.disabled).toBe(false);
+  const setInputValue = (input: HTMLInputElement, next: string) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, next);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  };
   await act(async () => {
-    length!.value = "20";
-    length!.dispatchEvent(new Event("input", { bubbles: true }));
+    setInputValue(length!, "12abc");
+    length!.dispatchEvent(new Event("focusout", { bubbles: true }));
+  });
+  expect(update).not.toHaveBeenCalled();
+  expect(length!.value).toBe("30");
+  await act(async () => {
+    setInputValue(length!, "20");
     length!.dispatchEvent(new Event("focusout", { bubbles: true }));
   });
   expect(update).toHaveBeenCalledWith({ maxLength: 20 });

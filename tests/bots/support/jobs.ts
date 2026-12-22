@@ -1,6 +1,27 @@
 import { z } from "zod";
 import { parseManifestYaml } from "../../../shared/bots/fleet-yaml";
-import type { AlertInput, ProbeSample } from "../../../shared/bots/incident";
+
+export interface ProbeSample {
+  state: "ok" | "degraded" | "down" | "no-data" | "maintenance";
+  latencyP95Ms: number | null;
+  errorRate: number | null;
+  detail: string | null;
+  sampledAt: string;
+}
+
+export interface AlertInput {
+  source: string;
+  projectKey: string;
+  environment: string;
+  symptom: string;
+  service?: string;
+  severity: "notice" | "warning" | "critical";
+  region?: string;
+  productionRevision?: string;
+  deliveryId?: string;
+  at?: string;
+  payload?: Record<string, unknown>;
+}
 
 // 仅供测试的 job catalog 规格：检测逻辑尚未接入 fleet 生产链路。
 // 不要从 client/、server/ 或 shared/ 的生产代码 import 本文件。

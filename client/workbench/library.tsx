@@ -4,6 +4,7 @@ import { Action, Badge, Card, Copy, Empty, Field, Row, useWorkbenchTheme } from 
 import type { WorkbenchMemory, WorkbenchModel, WorkbenchSkill } from "./types";
 import { tr } from "../i18n";
 import { Icon } from "@getpaseo/plugin/client/ui";
+import { isValidSkillSlug } from "../../shared/workbench/ai";
 type Props = {
   model: WorkbenchModel;
   run(task: () => Promise<unknown>): void;
@@ -247,10 +248,7 @@ export function SkillsLibrary({
             <Action
               primary
               disabled={
-                !name.trim() ||
-                !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) ||
-                !content.trim() ||
-                !model.editable
+                !name.trim() || !isValidSkillSlug(slug) || !content.trim() || !model.editable
               }
               onPress={() =>
                 run(async () => {

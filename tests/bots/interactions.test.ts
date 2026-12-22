@@ -120,7 +120,13 @@ describe("interactive card delivery", () => {
     const sent: { text: string; options: { messageId: string } }[] = [];
     const projected = new Map<string, unknown>();
     const append = vi.fn(async (item: unknown) => { const row = item as { id: string }; projected.set(row.id, { ...row, pluginId: "paseo-bots" }); });
-    const refetch = vi.fn(async () => ({ entries: [...projected.values()].map((item) => ({ item })), hasOlder: false, error: null, startCursor: null }));
+    const refetch = vi.fn(async () => ({
+      epoch: "e1",
+      entries: [...projected.values()].map((item, index) => ({ item, seqStart: index + 1, seqEnd: index + 1 })),
+      hasOlder: false,
+      error: null,
+      startCursor: null,
+    }));
     const send = vi.fn(async (text: string, options: { messageId: string }) => { sent.push({ text, options }); });
     const refresh = vi.fn(async () => ({ agent: { labels: { [BOT_LABEL]: "bot-1" }, archivedAt: null as string | null } }));
     const ref = vi.fn((_id: string) => ({ send, refresh, timeline: { append, refetch } }));

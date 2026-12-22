@@ -34,10 +34,19 @@ export interface StickyColors {
   muted: string;
   border: string;
 }
-const installations = new Map<
-  Element,
-  { count: number; cleanup: () => void; checkDetached: () => void }
->();
+interface InstallationEntry {
+  count: number;
+  cleanup: () => void;
+  checkDetached: () => void;
+  updateHandlers: (handlers: {
+    resolvePrompt: ResolveStickyPrompt;
+    colors: StickyColors;
+    subscribeChanges?: (listener: () => void) => () => void;
+    onDetached?: () => void;
+    getLatestPrompt?: () => StickyPrompt | undefined;
+  }) => void;
+}
+const installations = new Map<Element, InstallationEntry>();
 let bodyDetachObserver: MutationObserverApi | null = null;
 let detachCheckQueued = false;
 
@@ -91,8 +100,19 @@ export function installStickyMessages(
   const existing = installations.get(scroller);
   if (existing) {
     existing.count += 1;
+    existing.updateHandlers({
+      resolvePrompt,
+      colors,
+      subscribeChanges,
+      onDetached,
+      getLatestPrompt,
+    });
     return () => release(scroller);
   }
+  let currentResolvePrompt = resolvePrompt;
+  let currentColors = colors;
+  let currentOnDetached = onDetached;
+  let currentGetLatestPrompt = getLatestPrompt;
 
   let overlay:
     | { bar: Element; text: Element; ellipsis: Element; resetCopy: () => void }
@@ -114,7 +134,7 @@ export function installStickyMessages(
   // The strip is exactly as tall as three text lines plus a small breathing space, so the bubble's
   // padding is trimmed to 4px vertically; the label and the old action row are gone entirely.
   let userAppearance: Record<string, string> = {
-    backgroundColor: colors.background,
+    backgroundColor: currentColors.background,
     border: "0",
     borderRadius: "16px",
     borderTopRightRadius: "2px",
@@ -244,7 +264,7 @@ export function installStickyMessages(
   function resolveRow(row: Element): StickyPrompt | undefined {
     return (
       nativePrompt(row) ??
-      resolvePrompt(
+      currentResolvePrompt(
         row.getAttribute("data-history-row-id") ?? "",
         row.getAttribute("data-message-id"),
       )
@@ -256,7 +276,7 @@ export function installStickyMessages(
       (row) => row.getBoundingClientRect().bottom > viewportTop + 1,
     );
     const index = atBottom || firstIndex < 0 ? rows.length - 1 : firstIndex;
-    let prompt = atBottom ? getLatestPrompt?.() : undefined;
+    let prompt = atBottom ? currentGetLatestPrompt?.() : undefined;
     for (let previous = index; !prompt && previous >= 0; previous -= 1) {
       prompt = resolveRow(rows[previous]!);
     }
@@ -364,7 +384,7 @@ export function installStickyMessages(
       border: "0",
       borderRadius: "4px",
       background: "transparent",
-      color: colors.muted,
+      color: currentColors.muted,
       cursor: "pointer",
       transition: "background-color 150ms ease",
     });
@@ -454,7 +474,8 @@ export function installStickyMessages(
     if (!scroller.isConnected) {
       installations.get(scroller)?.cleanup();
       installations.delete(scroller);
-      onDetached?.();
+      syncBodyDetachObserver();
+      currentOnDetached?.();
       return;
     }
     overlay ??= createOverlay();
@@ -500,9 +521,9 @@ export function installStickyMessages(
       top: `${Math.abs(topOffset) <= 1 ? 0 : topOffset}px`,
       left: `${bounds.left - parentRect.left - parent.clientLeft}px`,
       width: `${bounds.width}px`,
-      color: colors.foreground,
-      backgroundColor: colors.background,
-      borderColor: colors.border,
+      color: currentColors.foreground,
+      backgroundColor: currentColors.background,
+      borderColor: currentColors.border,
       ...matchUserAppearance(rows),
     };
     // Avoid writing identical inline styles on every stream/scroll frame.
@@ -546,7 +567,7 @@ export function installStickyMessages(
   // plugin's own nested scroll panels, each forcing a full-viewport layout pass.
   scroller.addEventListener("scroll", schedule);
   window.addEventListener("resize", onResize);
-  const unsubscribe = subscribeChanges?.(schedule);
+  let unsubscribe = subscribeChanges?.(schedule);
   const unsubscribeLocale = subscribeLocale(() => {
     relabelOverlay();
     schedule();
@@ -559,6 +580,7 @@ export function installStickyMessages(
     detachObserver?.disconnect();
     resizeObserver.disconnect();
     unsubscribe?.();
+    unsubscribe = undefined;
     unsubscribeLocale();
     scroller.removeEventListener("scroll", schedule);
     window.removeEventListener("resize", onResize);
@@ -570,7 +592,19 @@ export function installStickyMessages(
   const checkDetached = () => {
     if (!scroller.isConnected) schedule();
   };
-  installations.set(scroller, { count: 1, cleanup, checkDetached });
+  const updateHandlers: InstallationEntry["updateHandlers"] = (handlers) => {
+    currentResolvePrompt = handlers.resolvePrompt;
+    currentColors = handlers.colors;
+    currentOnDetached = handlers.onDetached;
+    currentGetLatestPrompt = handlers.getLatestPrompt;
+    if (!userAppearanceMatched) {
+      userAppearance.backgroundColor = currentColors.background;
+    }
+    unsubscribe?.();
+    unsubscribe = handlers.subscribeChanges?.(schedule);
+    schedule();
+  };
+  installations.set(scroller, { count: 1, cleanup, checkDetached, updateHandlers });
   syncBodyDetachObserver();
   return () => release(scroller);
 }

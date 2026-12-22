@@ -7,8 +7,11 @@ export const providerModelSchema = z
   .max(500)
   .regex(/^[^/\s]+\/.+$/, "请选择 Provider 和模型（provider/model）");
 
+export const SKILL_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const isValidSkillSlug = (value: string) => SKILL_SLUG_PATTERN.test(value);
+
 export const skillInputSchema = z.object({
-  slug: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
+  slug: z.string().regex(SKILL_SLUG_PATTERN),
   name: z.string().trim().min(1).max(120),
   description: z.string().trim().min(1).max(1000),
   content: z.string().trim().min(1).max(64_000),

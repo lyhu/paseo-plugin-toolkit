@@ -28,7 +28,7 @@ vi.mock("../../client/bots/native", () => ({ CONTENT_MAX_WIDTH: 800, nativeToken
 vi.mock("../../client/bots/typography", () => ({ ui: (size: number) => size }));
 vi.mock("../../client/bots/speech", () => ({ canSpeak: false, speak: vi.fn(), stopSpeaking: vi.fn() }));
 vi.mock("../../client/bots/chat/session/outbox", () => ({ sentAttachments: () => [] }));
-vi.mock("../../client/bots/ui/Tooltip", () => ({ tooltip: () => ({}) }));
+vi.mock("../../client/ui/tooltip", () => ({ tooltip: () => ({}) }));
 vi.mock("../../client/bots/web", () => ({
   scrollWebListToEnd: mocked.measuredEnd,
   watchWebListSize: (_list: unknown, changed: () => void) => { mocked.resize = changed; changed(); return mocked.disconnect; },

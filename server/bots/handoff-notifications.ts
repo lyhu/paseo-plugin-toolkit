@@ -169,6 +169,6 @@ export class HandoffNotifications {
   async stop(): Promise<void> {
     this.stopped = true;
     await this.replay?.catch(() => {});
-    await Promise.allSettled([...this.locks.values()]);
+    await Promise.allSettled(this.locks.values());
   }
 }

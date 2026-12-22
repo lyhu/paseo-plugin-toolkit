@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto";
 import {
   appendFileSync,
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   renameSync,
   rmSync,
@@ -96,7 +98,7 @@ export function redactSecrets(value: string): string {
     .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, "$1[redacted]")
     .replace(/\b(sk-[A-Za-z0-9_-]{8,})\b/gi, "[redacted]")
     .replace(
-      /((?:x-api-key|api[-_]?key|authorization|access[-_]?token|refresh[-_]?token|token|secret)\s*[:=]\s*)[^\s,;"']+/gi,
+      /(["']?(?:x-api-key|api[-_]?key|authorization|access[-_]?token|refresh[-_]?token|token|secret)["']?\s*[:=]\s*["']?)[^\s,;"'}\]]+/gi,
       "$1[redacted]",
     );
 }
@@ -218,9 +220,17 @@ export function createTitleFailureLog(
     }
     fallback = join(
       dirname(filename),
-      `failures-${new Date().toISOString().replace(/[:.]/g, "-")}.jsonl`,
+      `failures-${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID().slice(0, 8)}.jsonl`,
     );
     return fallback;
+  }
+
+  function safeDurationMs(explicit?: number, at?: string | null): number | undefined {
+    if (explicit !== undefined && Number.isFinite(explicit)) return Math.max(0, explicit);
+    if (!at) return undefined;
+    const parsed = Date.parse(at);
+    if (!Number.isFinite(parsed)) return undefined;
+    return Math.max(0, Date.now() - parsed);
   }
 
   return {
@@ -229,9 +239,7 @@ export function createTitleFailureLog(
       try {
         const reason = event.reason ?? titleFailureReason(event.error);
         const causeReasons = titleFailureReasons(event.error).filter((entry) => entry !== reason);
-        const durationMs =
-          event.durationMs ??
-          (event.job?.at ? Math.max(0, Date.now() - Date.parse(event.job.at)) : undefined);
+        const durationMs = safeDurationMs(event.durationMs, event.job?.at);
         const record = {
           version: 2,
           kind: "session-title.failure",
@@ -288,6 +296,13 @@ export function createTitleFailureLog(
           // Windows 等平台可能不支持目录权限，忽略即可。
         }
         const file = target();
+        try {
+          if (lstatSync(file).isSymbolicLink()) {
+            throw new Error("失败日志文件是符号链接，已拒绝追加。");
+          }
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") throw error;
+        }
         appendFileSync(file, line + "\n", { mode: 0o600 });
         chmodSync(file, 0o600);
       } catch (error) {

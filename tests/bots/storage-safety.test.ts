@@ -2,7 +2,13 @@ import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as dns from "node:dns/promises";
 import { EMPTY_LIBRARY, type Library } from "../../shared/bots/bot";
+
+vi.mock("node:dns/promises", async () => {
+  const actual = await vi.importActual<typeof import("node:dns/promises")>("node:dns/promises");
+  return { ...actual, lookup: vi.fn(actual.lookup) };
+});
 import { botDataPath, pluginDataPath } from "../../server/bots/bot-home";
 import { CommandAllowlist } from "../../server/bots/commands";
 import { deleteSkill, importSkills, librarySkillPath, readSkill, writeSkill } from "../../server/bots/library";
@@ -104,9 +110,19 @@ describe("durable user data", () => {
 
   it("keeps an existing skill intact when a refresh cannot download a bounded file", async () => {
     await writeSkill({ id: "keep", text: "original" });
+    vi.mocked(dns.lookup).mockResolvedValue([{ address: "93.184.216.34", family: 4 }] as never);
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("x".repeat(512 * 1024 + 1)));
     await expect(importSkills({ source: "https://example.test/keep/SKILL.md" })).rejects.toThrow("512 KB");
     expect((await readSkill({ id: "keep" })).text).toBe("original");
+  });
+
+  it("blocks SSRF targets when importing skills", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    await expect(importSkills({ source: "https://127.0.0.1/SKILL.md" })).rejects.toThrow("private or reserved");
+    await expect(importSkills({ source: "https://169.254.169.254/latest/SKILL.md" })).rejects.toThrow("private or reserved");
+    vi.mocked(dns.lookup).mockResolvedValue([{ address: "10.0.0.5", family: 4 }] as never);
+    await expect(importSkills({ source: "https://internal.test/SKILL.md" })).rejects.toThrow("private or reserved");
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it("preserves corrupted command and proposal stores instead of erasing them", async () => {

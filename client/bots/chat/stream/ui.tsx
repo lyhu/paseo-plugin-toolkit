@@ -6,7 +6,7 @@ import { nativeTokens, useHover } from "../../native";
 import { useT } from "../../i18n";
 import { speak, stopSpeaking, useSpeaking } from "../../speech";
 import { ui } from "../../typography";
-import { tooltip } from "../../ui/Tooltip";
+import { tooltip } from "../../../ui/tooltip";
 import { ensureStyle } from "../../web";
 
 type Colors = PluginTheme["colors"];

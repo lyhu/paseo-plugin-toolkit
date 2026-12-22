@@ -68,7 +68,17 @@ export class RemoteHosts {
   }
 
   reset(): void {
+    const pending = [...this.clients.values()];
     this.clients.clear();
+    this.self = null;
+    for (const entry of pending) {
+      void entry.then((client) => {
+        const closable = client as unknown as { close?: () => unknown; dispose?: () => unknown };
+        if (typeof closable.close === "function") return closable.close();
+        if (typeof closable.dispose === "function") return closable.dispose();
+        return undefined;
+      }).catch(() => {});
+    }
   }
 
   drop(serverId: string): void {

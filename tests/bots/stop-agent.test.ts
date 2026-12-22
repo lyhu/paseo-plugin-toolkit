@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { stopAgent } from "../../client/bots/stop-agent";
 import { queueDrainAfterRunning, shouldDrainQueue } from "../../client/bots/chat/composer/logic";
-import { isQueuePaused, setQueuePaused, subscribeQueuePause } from "../../client/bots/chat/composer/queue-pause";
+import { isQueuePaused, setQueuePaused, subscribeQueuePause } from "../../client/bots/chat/session/outbox";
 
 describe("stopping a bot through public Paseo APIs", () => {
   it("keeps Stop's queue pause when the composer unmounts and another surface opens it", () => {

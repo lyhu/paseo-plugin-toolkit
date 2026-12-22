@@ -16,7 +16,6 @@ import {
 } from "../../../../shared/bots/tools";
 import { ROUTINE_RUN_CARD, RoutineRunCardSchema, type RoutineRunCard } from "../../../../shared/bots/rpc";
 import { isBotPlugin } from "../../../../shared/bots/version";
-import { botToolName } from "../../../../shared/bots/bot-tools";
 import { INTERACTION_CARD, InteractionSchema, interactionIdOf, interactionReplySummary, interactionSearchText, type Interaction } from "../../../../shared/bots/interaction";
 import { HANDOFF_CARD, HandoffCardSchema, handoffSearchText, type HandoffCard } from "../../../../shared/bots/handoff";
 import { appSignIns } from "../../../../shared/bots/apps";

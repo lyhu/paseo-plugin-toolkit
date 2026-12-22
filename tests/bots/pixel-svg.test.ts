@@ -25,7 +25,7 @@ describe("pixel avatar image rendering", () => {
   });
 
   it("does not interpolate SVG markup or non-finite geometry", () => {
-    const sprite = { background: '\"><script>alert(1)</script>', rows: [[{ x: 0, width: 1, color: 'url(https://example.com)' }, { x: NaN, width: 1, color: "#123456" }, { x: 1, width: Infinity, color: "#ffffff" }]] };
+    const sprite = { background: '"><script>alert(1)</script>', rows: [[{ x: 0, width: 1, color: 'url(https://example.com)' }, { x: NaN, width: 1, color: "#123456" }, { x: 1, width: Infinity, color: "#ffffff" }]] };
     const svg = svgOf(pixelSpriteDataUri(sprite, 48, 24, 24, true));
     expect(svg).not.toContain("script");
     expect(svg).not.toContain("example.com");

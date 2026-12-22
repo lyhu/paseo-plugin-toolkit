@@ -1,9 +1,9 @@
-import { statSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { createRevisionedJsonStore } from "../storage/revisioned-json";
+import { createKeyedJsonStore } from "../storage/keyed-json";
+import { fileStatStamp } from "../storage/revisioned-json";
 import { LocalizedError } from "../../shared/chat-view/i18n";
 import {
   DEFAULT_HISTORY_LIMIT,
@@ -13,7 +13,6 @@ import {
   questionSchema,
   type Workspace,
 } from "../../shared/quick-questions/contracts";
-
 import { DEFAULT_SUMMARY_PROMPT } from "../../shared/quick-questions/summary-prompt";
 
 const documentSchema = z.object({
@@ -26,6 +25,9 @@ const documentSchema = z.object({
 export type Document = z.infer<typeof documentSchema>;
 export type WorkspaceDocument = Omit<Workspace, "featureEnabled" | "model">;
 
+const MAX_CACHED_WORKSPACES = 32;
+const MAX_DOCUMENT_BYTES = 4 * 1024 * 1024;
+
 function validateQuestions(document: Document) {
   const seen = new Set<string>();
   for (const question of document.questions) {
@@ -37,76 +39,58 @@ function validateQuestions(document: Document) {
     throw new LocalizedError("quickQuestions.error.duplicateIds");
 }
 
+function hashFilename(workspaceId: string) {
+  return `${createHash("sha256").update(workspaceId).digest("hex")}.json`;
+}
+
 export function createStorage(
   root = join(process.env.PASEO_HOME || join(homedir(), ".paseo"), "toolkit", "quick-questions"),
 ) {
-  function path(workspaceId: string) {
-    return join(root, `${createHash("sha256").update(workspaceId).digest("hex")}.json`);
-  }
-  function store(workspaceId: string) {
-    return createRevisionedJsonStore({
-      filename: path(workspaceId),
-      schema: documentSchema,
-      create: () => documentSchema.parse({}),
-      concurrencyError: new LocalizedError("quickQuestions.error.stale").message,
-      readError: new LocalizedError("quickQuestions.error.read").message,
-    });
-  }
-  const cached = new Map<string, { version: string; bytes: number; document: Document }>();
-  let cachedBytes = 0;
-  function metadata(workspaceId: string) {
+  const store = createKeyedJsonStore<Document>({
+    directory: root,
+    schema: documentSchema,
+    create: () => documentSchema.parse({}),
+    concurrencyError: new LocalizedError("quickQuestions.error.stale").message,
+    maxEntries: MAX_CACHED_WORKSPACES,
+    maxBytes: MAX_DOCUMENT_BYTES,
+    filename: hashFilename,
+  });
+
+  function version(workspaceId: string): string {
     try {
-      const stat = statSync(path(workspaceId), { bigint: true });
-      return {
-        version: `${stat.ino}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.size}`,
-        bytes: Number(stat.size),
-      };
+      return fileStatStamp(join(root, hashFilename(workspaceId)));
     } catch {
-      return { version: "missing", bytes: 0 };
+      return "missing";
     }
   }
-  function version(workspaceId: string) {
-    return metadata(workspaceId).version;
-  }
+
   function read(workspaceId: string): Document {
-    const stamp = metadata(workspaceId);
-    const previous = cached.get(workspaceId);
-    if (previous) {
-      cached.delete(workspaceId);
-      cachedBytes -= previous.bytes;
-      if (previous.version === stamp.version) {
-        cached.set(workspaceId, previous);
-        cachedBytes += previous.bytes;
-        return previous.document;
-      }
+    try {
+      return store.read(workspaceId);
+    } catch (error) {
+      const localized = new LocalizedError("quickQuestions.error.read");
+      localized.cause = error;
+      throw localized;
     }
-    const document = store(workspaceId).read();
-    if (stamp.bytes <= 4 * 1024 * 1024) {
-      cached.set(workspaceId, { ...stamp, document });
-      cachedBytes += stamp.bytes;
-      while (cached.size > 32 || cachedBytes > 4 * 1024 * 1024) {
-        const oldest = cached.keys().next().value!;
-        cachedBytes -= cached.get(oldest)!.bytes;
-        cached.delete(oldest);
-      }
-    }
-    return document;
   }
+
   function save(
     workspaceId: string,
     revision: number,
     update: (current: Document) => Document,
   ): WorkspaceDocument {
-    const next = store(workspaceId).update(revision, (current) => {
+    const next = store.update(workspaceId, revision, (current) => {
       const document = update(current);
       validateQuestions(document);
       return document;
     });
     return publicWorkspace(next);
   }
+
   return { read, save, version };
 }
-/** Projects the document without the feature flag or credentials, which have other owners. */
+
+/** 投影出不包含功能开关与模型凭证的公开工作区文档。 */
 export function publicWorkspace(document: Document): WorkspaceDocument {
   return {
     revision: document.revision,

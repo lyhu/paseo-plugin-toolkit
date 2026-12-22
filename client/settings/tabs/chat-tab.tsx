@@ -55,9 +55,10 @@ export function ChatTab({ theme, settings, saving, saveError, onUpdate }: ChatTa
                   { value: "folded", label: tr("按轮折叠") },
                   { value: "detailed", label: tr("逐条展示") },
                 ]}
-                onValueChange={(value) =>
-                  onUpdate({ compactDisplayMode: displayModeSchema.parse(value) })
-                }
+                onValueChange={(value) => {
+                  const parsed = displayModeSchema.safeParse(value);
+                  if (parsed.success) onUpdate({ compactDisplayMode: parsed.data });
+                }}
               />
               <SettingsSelect
                 label={tr("活动配色")}
@@ -68,9 +69,10 @@ export function ChatTab({ theme, settings, saving, saveError, onUpdate }: ChatTa
                   { value: "soft", label: tr("柔和") },
                   { value: "high_contrast", label: tr("高对比度") },
                 ]}
-                onValueChange={(value) =>
-                  onUpdate({ compactPalette: paletteModeSchema.parse(value) })
-                }
+                onValueChange={(value) => {
+                  const parsed = paletteModeSchema.safeParse(value);
+                  if (parsed.success) onUpdate({ compactPalette: parsed.data });
+                }}
               />
             </>
           )}

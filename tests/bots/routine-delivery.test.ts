@@ -17,7 +17,7 @@ interface Append { agentId: string; item: { id: string; kind: string; data: { st
 function agentApi(appended: Append[], append: (item: never) => Promise<void> = async (item) => void appended.push({ agentId: "results-chat", item: item as never })) {
   return {
     agents: {
-      ref: (agentId: string) => ({
+      ref: (_agentId: string) => ({
         refresh: async () => ({ agent: { status: "idle", archivedAt: null } }),
         timeline: { append: async (item: never) => { await append(item); } },
       }),

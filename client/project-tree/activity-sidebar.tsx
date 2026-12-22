@@ -5,7 +5,7 @@ import { Pressable, ScrollView, View } from "react-native";
 import { chatViewSettings } from "../../shared/chat-view/settings";
 import { BotsSurface } from "../bots/BotsSurface";
 import { attachBotSidebar } from "../bots/sidebar-state";
-import { tooltip } from "../bots/ui/Tooltip";
+import { tooltip } from "../ui/tooltip";
 import { tr } from "../i18n";
 import { loadDevicePreferences, readDevicePreference, writeDevicePreference } from "./device";
 

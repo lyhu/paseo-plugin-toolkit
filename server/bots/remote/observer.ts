@@ -32,17 +32,21 @@ const BUSY = new Set(["running", "initializing"]);
 export class ActivityObserver {
   private timer: ReturnType<typeof setInterval> | null = null;
   private running: Promise<void> | null = null;
+  private stopped = false;
 
   constructor(private readonly deps: ObserverDeps, private readonly intervalMs = 60_000) {}
 
   start(): void {
+    this.stopped = false;
     this.timer = setInterval(() => void this.tick(), this.intervalMs);
     this.timer.unref?.();
   }
 
-  stop(): void {
+  async stop(): Promise<void> {
+    this.stopped = true;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    await this.running?.catch(() => {});
   }
 
   tick(): Promise<void> {
@@ -54,14 +58,17 @@ export class ActivityObserver {
   }
 
   private async scan(): Promise<void> {
-    if (!this.deps.host.paseo) return;
+    if (this.stopped || !this.deps.host.paseo) return;
     const links = await this.deps.links.all();
+    if (this.stopped) return;
     if (links.length === 0) return this.forgetRemoved();
     const entries = await this.deps.hosts.list();
+    if (this.stopped) return;
     const servers = new Map<string, ProjectLink[]>();
     for (const link of links) servers.set(link.serverId, [...(servers.get(link.serverId) ?? []), link]);
     const touched = new Set<string>();
     for (const [serverId, group] of servers) {
+      if (this.stopped) return;
       const entry = entries.find((candidate) => candidate.serverId === serverId);
       if (!entry || entry.status !== "online") {
         const reason = entry ? `host is ${entry.status}` : "host isn't registered";

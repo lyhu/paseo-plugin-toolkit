@@ -1,7 +1,7 @@
 import { constants } from "node:fs";
-import { randomUUID } from "node:crypto";
-import { lstat, mkdir, open, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join, relative, sep } from "node:path";
+import { lstat, mkdir, open } from "node:fs/promises";
+import { join, relative, sep } from "node:path";
+import { writePrivateFile } from "../storage/revisioned-json";
 
 export function missingFile(error: unknown): boolean {
   return (error as NodeJS.ErrnoException | null)?.code === "ENOENT";
@@ -35,16 +35,9 @@ export async function readRegularText(path: string, limit: number): Promise<stri
   }
 }
 
-/** Write alongside the destination and replace it only after the full write succeeds. */
+/** 原子写入：复用统一私有写入原语（目录 0o700、临时文件 0o600、O_NOFOLLOW、先 chmod 后 rename）。 */
 export async function atomicWrite(path: string, text: string): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
-  const temporary = join(dirname(path), `.${randomUUID()}.tmp`);
-  try {
-    await writeFile(temporary, text, { encoding: "utf8", mode: 0o600, flag: "wx" });
-    await rename(temporary, path);
-  } finally {
-    await rm(temporary, { force: true });
-  }
+  writePrivateFile(path, text, { mode: 0o600 });
 }
 
 /** Ensure imported paths cannot traverse a symlink already on the host. */

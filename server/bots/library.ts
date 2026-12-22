@@ -5,6 +5,7 @@ import type { LibrarySkill } from "../../shared/bots/bot";
 import { parseSkillFrontmatter, parseSkillSource, sanitizeSkillName } from "../../shared/bots/skills";
 import { botDataPath, botsHomePath, pluginDataPath } from "./bot-home";
 import { atomicWrite, ensureRealDirectory, missingFile, readRegularText, safeFileParts } from "./files";
+import { validatePublicUrl } from "./mcp-oauth-network";
 
 // The shared skill library: one folder per skill under plugin-data/library/skills.
 // Bots that use the managed folder get a link to each of their skills in
@@ -31,7 +32,8 @@ async function fetchText(url: string, limit = MAX_FILE_BYTES): Promise<string> {
   const timeout = setTimeout(() => controller.abort(), 20_000);
   timeout.unref();
   try {
-  const response = await fetch(url, { signal: controller.signal, headers: { "User-Agent": "paseo-bots", Accept: "application/vnd.github+json" } });
+  await validatePublicUrl(url, controller.signal);
+  const response = await fetch(url, { signal: controller.signal, redirect: "error", headers: { "User-Agent": "paseo-bots", Accept: "application/vnd.github+json" } });
   if (!response.ok) throw new Error(`${url} answered ${response.status}.`);
   if (!response.body) throw new Error(`${url} returned an empty response.`);
   const reader = response.body.getReader();
@@ -204,10 +206,14 @@ export async function migrateBotSkills(): Promise<void> {
     const skills = await readdir(skillsDir, { withFileTypes: true }).catch(() => []);
     for (const skill of skills) {
       if (!skill.isDirectory()) continue;
-      const target = librarySkillPath(skill.name);
-      if (await lstat(target).catch(() => null)) continue;
-      await mkdir(librarySkillsPath(), { recursive: true });
-      await rename(join(skillsDir, skill.name), target);
+      try {
+        const target = librarySkillPath(skill.name);
+        if (await lstat(target).catch(() => null)) continue;
+        await mkdir(librarySkillsPath(), { recursive: true });
+        await rename(join(skillsDir, skill.name), target);
+      } catch (error) {
+        console.error(`paseo-bots: skipped migrating skill ${bot.name}/${skill.name}`, error);
+      }
     }
   }
 }

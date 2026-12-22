@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { checkAppCall, type AppLimit } from "../../shared/bots/apps";
 import { isBotActive, isBotLocal, type Bot, type McpServerConfig } from "../../shared/bots/bot";
-import { accounts, appTools, connectedSlugs, deadline, readState, session, writeState } from "./composio";
+import { accounts, appTools, connectedSlugs, createDeadline, readState, session, writeState } from "./composio";
 import type { BotsHost } from "./host";
 import { answerMcp, type BotTool } from "./tools/mcp";
 
@@ -41,16 +41,41 @@ function tokenMatches(expected: string, header: string | undefined): boolean {
 export function readBody(request: IncomingMessage, limit = MAX_BODY, destroyOnOverflow = true): Promise<string> {
   return new Promise((resolve, reject) => {
     let size = 0;
+    let settled = false;
     const chunks: Buffer[] = [];
-    request.on("data", (chunk: Buffer) => {
+    const cleanup = () => {
+      request.off("data", onData);
+      request.off("end", onEnd);
+      request.off("error", onError);
+    };
+    const onData = (chunk: Buffer) => {
+      if (settled) return;
       size += chunk.length;
       if (size > limit) {
-        reject(new Error("Request too large"));
+        settled = true;
+        cleanup();
         if (destroyOnOverflow) request.destroy();
-      } else chunks.push(chunk);
-    });
-    request.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    request.on("error", reject);
+        else request.pause();
+        reject(new Error("Request too large"));
+      } else {
+        chunks.push(chunk);
+      }
+    };
+    const onEnd = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(Buffer.concat(chunks).toString("utf8"));
+    };
+    const onError = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    };
+    request.on("data", onData);
+    request.on("end", onEnd);
+    request.on("error", onError);
   });
 }
 
@@ -78,6 +103,7 @@ export class Relay {
   private server: Server | null = null;
   private listening: Promise<number> | null = null;
   private readonly routes: RelayRoute[] = [];
+  private readonly inFlight = new Set<AbortController>();
 
   constructor(
     private readonly host: BotsHost,
@@ -90,34 +116,52 @@ export class Relay {
 
   /** Starts listening, on the previous port when it's free so running chats keep their URLs. */
   start(): Promise<number> {
-    this.listening ??= (async () => {
-      const state = await readState();
-      const server = createServer((request, response) => void this.handle(request, response));
-      const listen = (port: number) =>
-        new Promise<number>((resolve, reject) => {
-          server.once("error", reject);
-          server.listen(port, "127.0.0.1", () => {
-            server.off("error", reject);
-            resolve((server.address() as { port: number }).port);
+    if (!this.listening) {
+      const attempt = (async () => {
+        const state = await readState();
+        const server = createServer((request, response) => void this.handle(request, response));
+        const listen = (port: number) =>
+          new Promise<number>((resolve, reject) => {
+            server.once("error", reject);
+            server.listen(port, "127.0.0.1", () => {
+              server.off("error", reject);
+              resolve((server.address() as { port: number }).port);
+            });
           });
-        });
-      let port: number;
-      try {
-        port = await listen(state.port ?? 0);
-      } catch {
-        port = await listen(0);
-      }
-      this.server = server;
-      if (port !== state.port) await writeState({ port });
-      return port;
-    })();
+        let port: number;
+        try {
+          port = await listen(state.port ?? 0);
+        } catch {
+          port = await listen(0);
+        }
+        this.server = server;
+        if (port !== state.port) await writeState({ port });
+        return port;
+      })();
+      this.listening = attempt.catch((error: unknown) => {
+        if (this.listening === attempt) this.listening = null;
+        throw error;
+      });
+    }
     return this.listening;
   }
 
-  stop() {
-    this.server?.close();
+  async stop(): Promise<void> {
+    for (const controller of this.inFlight) controller.abort();
+    this.inFlight.clear();
+    const server = this.server;
     this.server = null;
     this.listening = null;
+    if (!server) return;
+    server.closeIdleConnections?.();
+    await new Promise<void>((resolve) => {
+      const force = setTimeout(() => server.closeAllConnections?.(), 5_000);
+      force.unref?.();
+      server.close(() => {
+        clearTimeout(force);
+        resolve();
+      });
+    });
   }
 
   /** The connected-apps server for a bot's chats, or null when connected apps aren't set up. */
@@ -205,32 +249,61 @@ export class Relay {
 
   private async forward(request: IncomingMessage, response: ServerResponse, body: string) {
     const transport = request.headers["mcp-session-id"];
-    const send = async (recreate: boolean) => {
-      const upstream = await session({ recreate });
-      return fetch(upstream.mcpUrl, {
-        method: "POST",
-        headers: {
-          ...upstream.headers,
-          "content-type": "application/json",
-          accept: "application/json, text/event-stream",
-          ...(typeof transport === "string" ? { "mcp-session-id": transport } : {}),
-          ...(typeof request.headers["mcp-protocol-version"] === "string" ? { "mcp-protocol-version": request.headers["mcp-protocol-version"] } : {}),
-        },
-        body,
-        redirect: "error",
-        signal: deadline(10 * 60_000),
+    const controller = new AbortController();
+    const timer = createDeadline(10 * 60_000);
+    const abortFromTimer = () => controller.abort();
+    timer.signal.addEventListener("abort", abortFromTimer, { once: true });
+    this.inFlight.add(controller);
+    try {
+      const send = async (recreate: boolean) => {
+        const upstream = await session({ recreate });
+        return fetch(upstream.mcpUrl, {
+          method: "POST",
+          headers: {
+            ...upstream.headers,
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            ...(typeof transport === "string" ? { "mcp-session-id": transport } : {}),
+            ...(typeof request.headers["mcp-protocol-version"] === "string" ? { "mcp-protocol-version": request.headers["mcp-protocol-version"] } : {}),
+          },
+          body,
+          redirect: "error",
+          signal: controller.signal,
+        });
+      };
+      let upstream = await send(false);
+      // A Tool Router session Composio no longer knows: open a new one and let the client start over.
+      if (upstream.status === 404 && !transport) {
+        await upstream.body?.cancel().catch(() => {});
+        upstream = await send(true);
+      }
+      const chunks: Buffer[] = [];
+      let total = 0;
+      if (upstream.body) {
+        const reader = upstream.body.getReader();
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            total += value.byteLength;
+            if (total > MAX_RESPONSE) throw new Error("The connected app's answer is over 20 MB.");
+            chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+          }
+        } finally {
+          await reader.cancel().catch(() => {});
+        }
+      }
+      const bytes = Buffer.concat(chunks);
+      const next = upstream.headers.get("mcp-session-id");
+      response.writeHead(upstream.status, {
+        "content-type": upstream.headers.get("content-type") ?? "application/json",
+        ...(next ? { "mcp-session-id": next } : {}),
       });
-    };
-    let upstream = await send(false);
-    // A Tool Router session Composio no longer knows: open a new one and let the client start over.
-    if (upstream.status === 404 && !transport) upstream = await send(true);
-    const bytes = Buffer.from(await upstream.arrayBuffer());
-    if (bytes.length > MAX_RESPONSE) throw new Error("The connected app's answer is over 20 MB.");
-    const next = upstream.headers.get("mcp-session-id");
-    response.writeHead(upstream.status, {
-      "content-type": upstream.headers.get("content-type") ?? "application/json",
-      ...(next ? { "mcp-session-id": next } : {}),
-    });
-    response.end(bytes);
+      response.end(bytes);
+    } finally {
+      timer.signal.removeEventListener("abort", abortFromTimer);
+      timer.clear();
+      this.inFlight.delete(controller);
+    }
   }
 }

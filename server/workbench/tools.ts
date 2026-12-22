@@ -6,17 +6,45 @@ import { z } from "zod";
 import { creationPayloadSchema } from "../../shared/workbench/operations";
 import type { OperationStore } from "./operations";
 
-/** A capability token is issued only for a personal-AI session and lives until plugin unload. */
+/** 单个能力令牌最长保留时间（24 小时）与上限，避免长期运行后 sessions Map 无界增长。 */
+const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_SESSIONS = 256;
+
+interface ToolSession {
+  agentId: string;
+  readContext: () => Promise<unknown>;
+  lastUsedAt: number;
+}
+
+/** A capability token is issued only for a personal-AI session and lives until plugin unload or expiry. */
 export function createWorkbenchTools(operations: OperationStore) {
-  const sessions = new Map<string, { agentId: string; readContext: () => Promise<unknown> }>();
+  const sessions = new Map<string, ToolSession>();
   const active = new Set<McpServer>();
+  function pruneSessions(now = Date.now()) {
+    for (const [token, session] of sessions) {
+      if (now - session.lastUsedAt > SESSION_TTL_MS) sessions.delete(token);
+    }
+    while (sessions.size >= MAX_SESSIONS) {
+      const oldest = sessions.keys().next().value;
+      if (oldest === undefined) break;
+      sessions.delete(oldest);
+    }
+  }
   const http = createServer(async (request, response) => {
-    const token = request.headers.authorization?.replace(/^Bearer /, "");
-    const session = token && sessions.get(token);
+    const auth = request.headers.authorization;
+    const token = auth?.startsWith("Bearer ") ? auth.slice("Bearer ".length) : "";
+    const session = token ? sessions.get(token) : undefined;
     if (!session || request.url !== "/mcp") {
       response.writeHead(401).end();
       return;
     }
+    const now = Date.now();
+    if (now - session.lastUsedAt > SESSION_TTL_MS) {
+      sessions.delete(token);
+      response.writeHead(401).end();
+      return;
+    }
+    session.lastUsedAt = now;
     if (request.method !== "POST") {
       response.writeHead(405).end();
       return;
@@ -110,8 +138,10 @@ export function createWorkbenchTools(operations: OperationStore) {
     },
     async issue(agentId: string, readContext: () => Promise<unknown>) {
       const url = await listen();
+      const now = Date.now();
+      pruneSessions(now);
       const token = randomBytes(32).toString("hex");
-      sessions.set(token, { agentId, readContext });
+      sessions.set(token, { agentId, readContext, lastUsedAt: now });
       return {
         config: { type: "http" as const, url, headers: { Authorization: `Bearer ${token}` } },
         revoke: () => sessions.delete(token),

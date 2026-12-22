@@ -9,7 +9,7 @@ import { translate, useI18n, useT } from "../i18n";
 import { nativeTokens, useHover } from "../native";
 import { ui } from "../typography";
 import { contextMenuProps, measureAnchor, useMenu } from "../ui/Menu";
-import { tooltip } from "../ui/Tooltip";
+import { tooltip } from "../../ui/tooltip";
 
 // Team tabs as Paseo's workspace tabs: a row of tab chips over the screen on desktop
 // (workspace-desktop-tabs-row.tsx), and on phones a switcher row that opens the list

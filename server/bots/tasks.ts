@@ -52,6 +52,11 @@ export function taskStore(): Tasks {
   return sharedStore;
 }
 
+/** 重置任务存储进程级单例，供插件卸载或测试隔离时调用。 */
+export function resetTaskStore(): void {
+  sharedStore = null;
+}
+
 interface State {
   tasks: Task[];
   receipts: Receipt[];
@@ -172,7 +177,7 @@ function digestOfTask(task: Task): string {
 }
 
 function deliveryIdFor(input: DeliveryKeyInput): string {
-  return `dlv-${deliveryKey(input).replace(/\0/g, "~")}`;
+  return `dlv-${deliveryKey(input).replaceAll("\0", "~")}`;
 }
 
 export class Tasks {

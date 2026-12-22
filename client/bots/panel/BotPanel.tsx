@@ -16,7 +16,7 @@ import { RoutinesSection } from "./RoutinesSection";
 import { ProjectsSection } from "./ProjectsSection";
 import { PAGE_STYLE, PageTitle } from "../ui/settings-page";
 import { ResizeHandle } from "../ui/Columns";
-import { tooltip } from "../ui/Tooltip";
+import { tooltip } from "../../ui/tooltip";
 import { translate, useI18n, useT } from "../i18n";
 
 type Colors = PluginTheme["colors"];

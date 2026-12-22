@@ -7,7 +7,7 @@ import { fieldStateStyle, multilineStyle } from "../theme";
 import { code, ui } from "../typography";
 import { useT } from "../i18n";
 import { measureAnchor } from "../ui/Menu";
-import { tooltip } from "../ui/Tooltip";
+import { tooltip } from "../../ui/tooltip";
 
 // Paseo primitives the plugin SDK doesn't hand out, rebuilt from their source:
 // Button (components/ui/button.tsx), FormTextInput (form-field.tsx), SettingsTextArea

@@ -99,3 +99,72 @@ it("reports loading -> ready -> error phases and allows reconnect after error", 
   expect(phases2).toEqual(["loading"]);
   stop2();
 });
+
+it("releases subscription only once, isolates listener errors, and auto-reconnects with backoff", async () => {
+  vi.useFakeTimers();
+  try {
+    const observers: any[] = [];
+    const releases = [vi.fn(), vi.fn()];
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce({
+        subscription: {
+          release: releases[0],
+          subscribe(next: unknown) {
+            observers.push(next);
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        subscription: {
+          release: releases[1],
+          subscribe(next: unknown) {
+            observers.push(next);
+          },
+        },
+      });
+    const paseo = { agents: { list } } as never;
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken = {
+      upsert: vi.fn(() => {
+        throw new Error("listener boom");
+      }),
+      remove: vi.fn(),
+      phase: vi.fn(() => {
+        throw new Error("phase boom");
+      }),
+    };
+    const healthy = { upsert: vi.fn(), remove: vi.fn(), phase: vi.fn() };
+    const stopBroken = observeAgents(paseo, broken);
+    const stopHealthy = observeAgents(paseo, healthy);
+    await vi.advanceTimersByTimeAsync(0);
+    observers[0].snapshot({
+      entries: [{ agent: { id: "a", workspaceId: "w" } as PaseoAgent }],
+      pageInfo: { nextCursor: null },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    // listener 异常不应阻断其他 listener
+    expect(healthy.upsert).toHaveBeenCalledOnce();
+    expect(healthy.phase).toHaveBeenLastCalledWith("ready");
+
+    // 触发错误后应仅释放一次，并退避自动重连
+    observers[0].error(new Error("stream lost"));
+    expect(releases[0]).toHaveBeenCalledTimes(1);
+    expect(healthy.phase).toHaveBeenLastCalledWith("error");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(list).toHaveBeenCalledTimes(2);
+    observers[1].snapshot({ entries: [], pageInfo: { nextCursor: null } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(healthy.phase).toHaveBeenLastCalledWith("ready");
+
+    // 全部退订时旧订阅不会重复释放，新订阅只释放一次
+    stopBroken();
+    stopHealthy();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(releases[0]).toHaveBeenCalledTimes(1);
+    expect(releases[1]).toHaveBeenCalledTimes(1);
+    errorSpy.mockRestore();
+  } finally {
+    vi.useRealTimers();
+  }
+});

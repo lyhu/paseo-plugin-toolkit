@@ -124,7 +124,6 @@ export async function planFleet(manifest: FleetManifest, target: FleetTarget, st
         } else {
           actions.push({ op: "create", kind: "project", address: projectAddress, projectKey: project.projectKey, environment: environment.environment, serverId: instance.serverId, endpointRef: instance.endpointRef, key: "project", dependsOn: [], resourceId: null, reason: `no project is registered at ${desiredPath}`, desired: { path: desiredPath } });
         }
-        const projectId = projectMatch?.id ?? null;
 
         for (const workspace of instance.workspaces) {
           const workspaceAddress = address(project.projectKey, environment.environment, instance.serverId, workspace.key);

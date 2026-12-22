@@ -1,0 +1,215 @@
+import { Platform } from "react-native";
+import type { Element, WindowConstructors } from "../chat-view/dom";
+import { tr } from "../i18n";
+import { visibleNode, type WebDocument } from "./dom-types";
+
+declare const document: WebDocument;
+declare const window: WindowConstructors;
+declare const MouseEvent: new (
+  type: string,
+  options: {
+    bubbles: boolean;
+    cancelable: boolean;
+    clientX: number;
+    clientY: number;
+    button: number;
+  },
+) => unknown;
+
+const COMPOSER_INPUT_SELECTOR = "textarea[data-composer-input]";
+/**
+ * Paseo 会随 Agent 状态改变发送按钮文案：空闲时发送，运行中时引导/中断/排队。
+ * 当 `agent.status` 仍显示 idle 但存在后台任务时，若只匹配空闲文案会导致「归档新建」失败。
+ */
+const SEND_BUTTON_LABELS = [
+  "发送消息",
+  "发送并引导",
+  "发送并中断",
+  "消息排队",
+  "中断 Agent",
+  "Send message",
+  "Send and steer",
+  "Send and interrupt",
+  "Queue message",
+  "Interrupt agent",
+] as const;
+const SEND_BUTTON_SELECTOR = SEND_BUTTON_LABELS.map(
+  (label) => `[role="button"][aria-label="${label}"]`,
+).join(", ");
+const TITLE_MARKER_SELECTOR = '[data-testid^="session-title-composer-"]';
+/** 标题标记与输入框之间最多向上查找的层级上限，避免异常 DOM 结构下无限攀升。 */
+const PANE_SEARCH_DEPTH = 64;
+
+export interface ComposerAccess {
+  read(): string;
+  /** 若宿主在读写间隙重建了输入框则返回 false。 */
+  write(text: string): boolean;
+}
+
+export interface ComposerCandidate {
+  value?: string;
+  clientWidth: number;
+  clientHeight: number;
+}
+
+/** 支持读取、填充并提交 `/clear` 的输入框访问桥。 */
+export type TitleComposer = ComposerAccess & {
+  submitClear(signal: AbortSignal): Promise<boolean>;
+};
+
+/**
+ * 选出用户当前正在输入的输入框：优先已填写且可见的，否则退回首个可见输入框。
+ * 已归档会话仍会保留空输入框，忽略隐藏项可避免误读草稿。
+ */
+export function pickComposerInput<T extends ComposerCandidate>(
+  candidates: ArrayLike<T>,
+): T | undefined {
+  let empty: T | undefined;
+  for (let index = 0; index < candidates.length; index += 1) {
+    const candidate = candidates[index]!;
+    if (candidate.clientWidth <= 0 || candidate.clientHeight <= 0) continue;
+    if ((candidate.value ?? "").trim().length > 0) return candidate;
+    empty ??= candidate;
+  }
+  return empty;
+}
+
+function writeComposerValue(input: Element, text: string): boolean {
+  const descriptor =
+    window.HTMLTextAreaElement &&
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value");
+  // React 内部追踪节点上次的值，必须通过原生 setter 赋值并派发 input 事件才能触发状态更新。
+  if (!descriptor?.set || !window.Event) return false;
+  (descriptor.set as (value: string) => void).call(input, text);
+  input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  input.focus();
+  input.setSelectionRange(text.length, text.length);
+  return true;
+}
+
+/** 封装调用方已定位到的输入框节点。 */
+export function createComposerAccess(input: Element | undefined): ComposerAccess | undefined {
+  if (!input) return undefined;
+  return {
+    read: () => input.value ?? "",
+    write: (text: string) => writeComposerValue(input, text),
+  };
+}
+
+/** Web 端宿主输入框访问桥（基于稳定的 `data-composer-input` 属性）。 */
+export function getComposerAccess(): ComposerAccess | undefined {
+  if (Platform.OS !== "web" || typeof document === "undefined") return undefined;
+  return createComposerAccess(
+    pickComposerInput(document.body.querySelectorAll(COMPOSER_INPUT_SELECTOR)),
+  );
+}
+
+/**
+ * 查找标题标记所属的独立面板：即仅包含当前这一个可见标题标记的最宽祖先节点。
+ */
+function markerPane(marker: Element): Element {
+  let pane = marker;
+  let scope = marker.parentElement;
+  for (let depth = 0; scope && depth < PANE_SEARCH_DEPTH; depth += 1) {
+    const markers = Array.from(scope.querySelectorAll(TITLE_MARKER_SELECTOR)).filter(visibleNode);
+    if (markers.length !== 1) break;
+    pane = scope;
+    scope = scope.parentElement;
+  }
+  return pane;
+}
+
+/** 仅当面板内存在唯一可见输入框时返回，避免多输入框布局下误操作相邻面板。 */
+function paneComposer(marker: Element): { input: Element; owner: Element } | undefined {
+  const pane = markerPane(marker);
+  const inputs = Array.from(pane.querySelectorAll(COMPOSER_INPUT_SELECTOR)).filter(visibleNode);
+  return inputs.length === 1 ? { input: inputs[0]!, owner: pane } : undefined;
+}
+
+/** 向上查找同时承载附件托盘与发送按钮的输入框卡片容器。 */
+function composerCard(input: Element): Element | undefined {
+  let scope = input.parentElement;
+  for (let depth = 0; scope && depth < 8; depth += 1, scope = scope.parentElement) {
+    if (scope.querySelector(SEND_BUTTON_SELECTOR)) return scope;
+  }
+  return input.parentElement ?? undefined;
+}
+
+function titleComposerAccess(
+  input: Element,
+  owner: Element,
+  options: { markerId?: string; requireFocus?: boolean },
+): TitleComposer | undefined {
+  const access = createComposerAccess(input);
+  if (!access) return undefined;
+  const card = composerCard(input) ?? owner;
+  const current = () => {
+    if (!visibleNode(input)) return false;
+    if (options.requireFocus && document.activeElement !== input) return false;
+    if (options.markerId === undefined) return true;
+    const switched = Array.from(owner.querySelectorAll(TITLE_MARKER_SELECTOR)).some(
+      (node) => visibleNode(node) && node.getAttribute("data-testid") !== options.markerId,
+    );
+    return !switched;
+  };
+  const hasAttachments = () => !!card.querySelector('[data-testid="composer-attachment-tray"]');
+  return {
+    read: access.read,
+    write(text) {
+      if (!current() || hasAttachments()) return false;
+      return access.write(text);
+    },
+    async submitClear(signal) {
+      if (signal.aborted) return false;
+      if (!current()) throw new Error(tr("当前输入框已隐藏或会话已切换，请回到原会话后重试。"));
+      if (hasAttachments()) throw new Error(tr("当前输入框包含附件，请移除后重试归档新建。"));
+      if (!access.write("/clear"))
+        throw new Error(tr("无法写入 /clear，请确认当前输入框可编辑后重试。"));
+      // 等待宿主提交输入更新，再通过原生发送按钮触发。
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (signal.aborted || !current() || hasAttachments() || access.read() !== "/clear")
+        return false;
+      const send = card.querySelector(SEND_BUTTON_SELECTOR);
+      if (
+        !send ||
+        send.getAttribute("aria-disabled") === "true" ||
+        send.getAttribute("disabled") !== null
+      )
+        return false;
+      send.dispatchEvent(
+        new MouseEvent("click", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          clientX: 0,
+          clientY: 0,
+        }),
+      );
+      return true;
+    },
+  };
+}
+
+/** 在等待命名完成前捕获当前按钮所属面板的输入框，绝不越界回退到相邻面板。 */
+export function getTitleComposer(agentId: string): TitleComposer | undefined {
+  if (Platform.OS !== "web" || typeof document === "undefined") return undefined;
+  const markerId = `session-title-composer-${agentId}`;
+  const marker = Array.from(document.body.querySelectorAll(TITLE_MARKER_SELECTOR)).find(
+    (node) => node.getAttribute("data-testid") === markerId && visibleNode(node),
+  );
+  if (!marker) return undefined;
+  const pane = paneComposer(marker);
+  if (!pane) return undefined;
+  return titleComposerAccess(pane.input, pane.owner, { markerId });
+}
+
+/** 获取宿主当前聚焦的输入框，适用于按钮渲染在面板外部的布局。 */
+export function getFocusedComposer(): TitleComposer | undefined {
+  if (Platform.OS !== "web" || typeof document === "undefined") return undefined;
+  const focused = document.activeElement;
+  const input = focused?.closest(COMPOSER_INPUT_SELECTOR) ?? undefined;
+  if (!input || !visibleNode(input)) return undefined;
+  const card = composerCard(input);
+  if (!card) return undefined;
+  return titleComposerAccess(input, card, { requireFocus: true });
+}

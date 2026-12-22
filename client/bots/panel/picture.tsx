@@ -23,7 +23,7 @@ export async function pickPicture(locale = "en"): Promise<string | null> {
 }
 
 /** The generated picture's colour: automatic, or one of the palettes. */
-export function ColourRow({ colors, value, onChange }: { colors: Colors; value: number | null; onChange(palette: number | null): void }) {
+export function ColourRow({ colors: _colors, value, onChange }: { colors: Colors; value: number | null; onChange(palette: number | null): void }) {
   const tr = useT();
   return <SettingsSelect label={tr("Colour")} value={value === null ? "automatic" : String(value)} options={[
     { label: tr("Automatic"), value: "automatic" },
@@ -38,7 +38,7 @@ export function PictureSource(props: { colors: Colors; imageUrl: string | null; 
   return <ImageUrlField {...props} />;
 }
 
-function ImageUrlField({ colors, imageUrl, hint, placeholder, onChange }: { colors: Colors; imageUrl: string | null; hint: string; placeholder: string; onChange(imageUrl: string | null): void }) {
+function ImageUrlField({ colors: _colors, imageUrl, hint, placeholder, onChange }: { colors: Colors; imageUrl: string | null; hint: string; placeholder: string; onChange(imageUrl: string | null): void }) {
   const tr = useT();
   const [text, setText] = useState(imageUrl ?? "");
   const input = useRef<SettingsInputHandle>(null);

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { alertForJobFinding, alertForProbe, detectJobFindings, durationMs, parseJobCatalog, type JobDefinition } from "./support/jobs";
-import { downSample, okSample } from "../../server/bots/fleet/simulated";
+import { alertForJobFinding, alertForProbe, detectJobFindings, durationMs, parseJobCatalog, type JobDefinition, type ProbeSample } from "./support/jobs";
+
+const okSample = (at: string): ProbeSample => ({ state: "ok", latencyP95Ms: 120, errorRate: 0.001, detail: null, sampledAt: at });
+const downSample = (at: string): ProbeSample => ({ state: "down", latencyP95Ms: 2_000, errorRate: 0.4, detail: "模拟：5xx 上升", sampledAt: at });
 
 const NOW = "2026-01-01T12:00:00.000Z";
 const minutesAgo = (minutes: number) => new Date(Date.parse(NOW) - minutes * 60_000).toISOString();

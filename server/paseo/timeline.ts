@@ -19,6 +19,8 @@ export interface TimelineWalkOptions {
   projection?: PaseoAgentTimelineRefetchOptions["projection"];
   /** 是否在首次 tail 分页时冻结 maxSeq 上界，防止后续翻页混入新轮次。 */
   freezeTail?: boolean;
+  /** 可选最大翻页次数上限，用于 Bots 等有界读取场景。 */
+  maxPages?: number;
 }
 
 export interface TimelineWalkPage {
@@ -37,20 +39,30 @@ function checkCanceled(signal: AbortSignal) {
   if (signal.aborted) throw new TimelineWalkError("canceled", "timeline canceled");
 }
 
+function minSeqStart(entries: TimelineWalkPage["entries"], initial: number): number {
+  let min = initial;
+  for (let i = 0; i < entries.length; i++) {
+    const seq = entries[i]!.seqStart;
+    if (seq < min) min = seq;
+  }
+  return min;
+}
+
 /**
  * 统一的服务端 Paseo Timeline 倒序分页读取模块。
- * 封装游标推进、epoch 一致性、缺页/陈旧游标校验、防重叠边界与取消语义。
+ * 封装游标推进、epoch/reset 一致性、缺页/陈旧游标校验、防重叠边界、页数上限与取消语义。
  */
 export async function walkTimelineBackwards(
   timeline: Pick<PaseoAgentTimelineHandle, "refetch">,
   options: TimelineWalkOptions,
   onPage: (page: TimelineWalkPage) => boolean | void,
 ): Promise<TimelineWalkResult> {
-  const { signal, limit = 100, projection, freezeTail = false } = options;
+  const { signal, limit = 100, projection, freezeTail = false, maxPages } = options;
   let cursor: PaseoAgentTimelineRefetchOptions["cursor"];
   let epoch: string | undefined;
   let through = -1;
   let olderThan = Infinity;
+  let pages = 0;
 
   do {
     checkCanceled(signal);
@@ -66,12 +78,14 @@ export async function walkTimelineBackwards(
     });
     checkCanceled(signal);
     const epochChanged = epoch !== undefined && page.epoch !== epoch;
-    if (page.error || page.staleCursor || page.gap || epochChanged) {
+    const reset = Boolean((page as { reset?: boolean }).reset);
+    if (page.error || page.staleCursor || page.gap || reset || epochChanged) {
       throw new TimelineWalkError("incomplete", "timeline incomplete", {
         cause: {
           pageError: page.error ?? null,
           staleCursor: page.staleCursor,
           gap: page.gap,
+          reset,
           epochChanged,
           expectedEpoch: epoch ?? null,
           actualEpoch: page.epoch ?? null,
@@ -87,6 +101,7 @@ export async function walkTimelineBackwards(
         ? page.entries.filter((entry) => entry.seqStart <= through && entry.seqStart < olderThan)
         : page.entries.filter((entry) => entry.seqStart < olderThan);
 
+    pages += 1;
     const shouldContinue = onPage({
       epoch,
       through,
@@ -95,20 +110,22 @@ export async function walkTimelineBackwards(
     });
     if (shouldContinue === false) break;
 
-    const next = page.hasOlder ? page.startCursor : null;
+    if (!page.hasOlder) break;
+    const next = page.startCursor;
+    // 先计算本页最小 seqStart，再检查下页游标是否真正向前推进（修复首页 cursor 为 undefined 时漏判或误判）。
+    const pageMinSeq = page.entries.length > 0 ? minSeqStart(page.entries, Infinity) : Infinity;
     if (
-      page.hasOlder &&
-      (!next ||
-        next.seq >= olderThan ||
-        page.entries.length === 0 ||
-        (cursor && next.seq >= cursor.seq))
+      !next ||
+      page.entries.length === 0 ||
+      next.seq > pageMinSeq ||
+      next.seq >= olderThan ||
+      (cursor !== undefined && next.seq >= cursor.seq)
     ) {
       throw new TimelineWalkError("noProgress", "timeline pagination did not advance");
     }
-    if (page.entries.length > 0) {
-      olderThan = Math.min(olderThan, ...page.entries.map((entry) => entry.seqStart));
-    }
-    cursor = next ?? undefined;
+    if (maxPages !== undefined && pages >= maxPages) break;
+    olderThan = Math.min(olderThan, pageMinSeq);
+    cursor = next;
   } while (cursor);
 
   return { epoch: epoch ?? "", through };

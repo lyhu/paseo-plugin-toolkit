@@ -23,7 +23,7 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
 }));
 vi.mock("react-native", () => ({
   ActivityIndicator: "ActivityIndicator",
-  Pressable: ({ children, ...props }: { children: ReactNode | ((state: { pressed: boolean }) => ReactNode) }) => (typeof children === "function" ? children({ pressed: false }) : children),
+  Pressable: ({ children, ..._props }: { children: ReactNode | ((state: { pressed: boolean }) => ReactNode) }) => (typeof children === "function" ? children({ pressed: false }) : children),
   Text: "Text",
   View: "View",
 }));
@@ -34,7 +34,7 @@ vi.mock("../../client/bots/native", () => ({
   nativeTokens: () => ({ interactionHighlight: "highlight" }),
   useHover: () => ({ hovered: false, hoverProps: {} }),
 }));
-vi.mock("../../client/bots/ui/Tooltip", () => ({ tooltip: () => ({}) }));
+vi.mock("../../client/ui/tooltip", () => ({ tooltip: () => ({}) }));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

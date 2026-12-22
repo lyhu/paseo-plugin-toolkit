@@ -102,51 +102,50 @@ class FakeHost {
   }
 
   api(world?: FakeWorld): unknown {
-    const host = this;
     const api = {
       hosts: {
-        list: async () => ({ self: { serverId: host.serverId, label: host.label }, hosts: (world?.others ?? []).map((other) => ({ registrationId: other.serverId, serverId: other.online || other.everConnected ? other.serverId : null, label: other.label, status: other.online ? "online" : "offline", enabled: true, error: null, targetDescription: other.label })) }),
+        list: async () => ({ self: { serverId: this.serverId, label: this.label }, hosts: (world?.others ?? []).map((other) => ({ registrationId: other.serverId, serverId: other.online || other.everConnected ? other.serverId : null, label: other.label, status: other.online ? "online" : "offline", enabled: true, error: null, targetDescription: other.label })) }),
         client: async (serverId: string) => {
           const other = world?.others.find((entry) => entry.serverId === serverId);
           if (!other) throw new Error("host not found");
           return other.api();
         },
       },
-      projects: { list: async () => { host.check(); return { projects: host.projects }; } },
+      projects: { list: async () => { this.check(); return { projects: this.projects }; } },
       providers: { snapshot: async () => ({ entries: [{ provider: "mock", enabled: true, models: [{ id: "mock-1", isDefault: true, thinkingOptions: [{ id: "low" }, { id: "high" }] }, { id: "alternate" }] }] }) },
       workspaces: {
-        list: async ({ filter }: { filter?: { projectId?: string } } = {}) => { host.check(); return { entries: host.workspaces.filter((workspace) => !filter?.projectId || workspace.projectId === filter.projectId) }; },
+        list: async ({ filter }: { filter?: { projectId?: string } } = {}) => { this.check(); return { entries: this.workspaces.filter((workspace) => !filter?.projectId || workspace.projectId === filter.projectId) }; },
         create: async ({ title, source }: { title?: string; source: { kind: string; path?: string; projectId?: string; branchName?: string } }) => {
-          host.check();
-          if (source.kind === "directory" && !host.projects.some((project) => project.projectRootPath === source.path) && !source.path?.startsWith("/exists")) throw new Error(`directory_not_found: Directory not found: ${source.path}`);
-          const projectId = source.projectId ?? host.projects.find((project) => project.projectRootPath === source.path)?.projectId ?? host.addProject(source.path?.split("/").pop() ?? "managed", source.path ?? "/managed", null, []);
+          this.check();
+          if (source.kind === "directory" && !this.projects.some((project) => project.projectRootPath === source.path) && !source.path?.startsWith("/exists")) throw new Error(`directory_not_found: Directory not found: ${source.path}`);
+          const projectId = source.projectId ?? this.projects.find((project) => project.projectRootPath === source.path)?.projectId ?? this.addProject(source.path?.split("/").pop() ?? "managed", source.path ?? "/managed", null, []);
           let branch: string | null = null;
           if (source.kind === "worktree" && source.branchName) {
-            if (host.delayWorktree) await new Promise((resolve) => setTimeout(resolve, 30));
-            branch = host.gitBranches.has(source.branchName) ? `${source.branchName}-1` : source.branchName;
-            host.gitBranches.add(branch);
+            if (this.delayWorktree) await new Promise((resolve) => setTimeout(resolve, 30));
+            branch = this.gitBranches.has(source.branchName) ? `${source.branchName}-1` : source.branchName;
+            this.gitBranches.add(branch);
           }
-          const workspace = { id: `w-${host.serverId}-${++host.seq}`, projectId, name: title ?? branch ?? "ws", title: title ?? null, workspaceDirectory: branch ? `/wt/${branch}` : source.path ?? "/managed", branch };
-          host.workspaces.push(workspace);
+          const workspace = { id: `w-${this.serverId}-${++this.seq}`, projectId, name: title ?? branch ?? "ws", title: title ?? null, workspaceDirectory: branch ? `/wt/${branch}` : source.path ?? "/managed", branch };
+          this.workspaces.push(workspace);
           return { id: workspace.id, name: workspace.name, projectId, current: () => ({ ...workspace, projectDisplayName: title ?? null }), refresh: async () => workspace };
         },
         // Like Paseo: the folder's existing workspace, else a new one; a missing folder fails.
         open: async (path: string) => {
-          host.check();
-          const existing = host.workspaces.find((workspace) => workspace.workspaceDirectory === path && !workspace.archivedAt);
+          this.check();
+          const existing = this.workspaces.find((workspace) => workspace.workspaceDirectory === path && !workspace.archivedAt);
           if (existing) return { id: existing.id, name: existing.name, projectId: existing.projectId, current: () => ({ ...existing, projectDisplayName: null }), refresh: async () => existing };
           return api.workspaces.create({ source: { kind: "directory", path } });
         },
         ref: (workspaceId: string) => ({
           agents: {
             create: async (input: { idempotencyKey?: string; labels?: Record<string, string>; title?: string; parent?: unknown; prompt?: string; config?: unknown }) => {
-              host.check();
-              if (host.createError) throw host.createError;
-              if (host.createGate) await host.createGate;
-              host.creates.push(input);
-              const existing = [...host.agents.values()].find((agent) => input.idempotencyKey && agent.labels["idem"] === input.idempotencyKey);
+              this.check();
+              if (this.createError) throw this.createError;
+              if (this.createGate) await this.createGate;
+              this.creates.push(input);
+              const existing = [...this.agents.values()].find((agent) => input.idempotencyKey && agent.labels["idem"] === input.idempotencyKey);
               if (existing) return { id: existing.id };
-              const agent = host.addAgent({ workspaceId, status: "running", title: input.title ?? "agent", labels: { ...input.labels, ...(input.idempotencyKey ? { idem: input.idempotencyKey } : {}) }, parent: input.parent, lastUserMessageAt: new Date().toISOString() });
+              const agent = this.addAgent({ workspaceId, status: "running", title: input.title ?? "agent", labels: { ...input.labels, ...(input.idempotencyKey ? { idem: input.idempotencyKey } : {}) }, parent: input.parent, lastUserMessageAt: new Date().toISOString() });
               return { id: agent.id };
             },
           },
@@ -154,48 +153,48 @@ class FakeHost {
       },
       agents: {
         list: async ({ filter, page }: { filter?: { labels?: Record<string, string> }; page?: { limit?: number } } = {}) => {
-          host.check();
-          if (host.listGate) { host.listWaiting = true; await host.listGate; host.listWaiting = false; }
+          this.check();
+          if (this.listGate) { this.listWaiting = true; await this.listGate; this.listWaiting = false; }
           const wanted = Object.entries(filter?.labels ?? {});
-          return { entries: [...host.agents.values()].filter((agent) => wanted.every(([key, value]) => agent.labels[key] === value)).slice(0, page?.limit ?? 200).map((agent) => ({ agent: host.snapshot(agent), project: null })) };
+          return { entries: [...this.agents.values()].filter((agent) => wanted.every(([key, value]) => agent.labels[key] === value)).slice(0, page?.limit ?? 200).map((agent) => ({ agent: this.snapshot(agent), project: null })) };
         },
         ref: (agentId: string) => ({
-          refresh: async () => { host.check(); const agent = host.agents.get(agentId); return agent ? { agent: host.snapshot(agent) } : null; },
+          refresh: async () => { this.check(); const agent = this.agents.get(agentId); return agent ? { agent: this.snapshot(agent) } : null; },
           waitForFinish: (ms: number) => {
-            host.check();
-            const agent = host.agents.get(agentId);
+            this.check();
+            const agent = this.agents.get(agentId);
             if (!agent) return Promise.reject(new Error("unknown agent"));
-            if (agent.pendingPermissions.length) return Promise.resolve({ status: "permission", error: null, lastMessage: null, final: host.snapshot(agent) });
-            if (agent.status === "idle") return Promise.resolve({ status: "idle", error: null, lastMessage: agent.reply, final: host.snapshot(agent) });
+            if (agent.pendingPermissions.length) return Promise.resolve({ status: "permission", error: null, lastMessage: null, final: this.snapshot(agent) });
+            if (agent.status === "idle") return Promise.resolve({ status: "idle", error: null, lastMessage: agent.reply, final: this.snapshot(agent) });
             // Like Paseo, a turn that already ended in an error answers at once.
-            if (agent.status === "error") return Promise.resolve({ status: "error", error: "boom", lastMessage: null, final: host.snapshot(agent) });
+            if (agent.status === "error") return Promise.resolve({ status: "error", error: "boom", lastMessage: null, final: this.snapshot(agent) });
             return new Promise((resolve) => {
               const timer = setTimeout(() => resolve({ status: "timeout", error: null, lastMessage: null, final: null }), ms);
-              agent.waiters.push((result) => { clearTimeout(timer); resolve({ ...result, final: host.snapshot(agent) }); });
+              agent.waiters.push((result) => { clearTimeout(timer); resolve({ ...result, final: this.snapshot(agent) }); });
             });
           },
           send: async (text: string, options: unknown) => {
-            host.check();
-            if (host.timeoutBeforeSend) throw new Error("send timeout");
-            if (host.rejectSend) throw new Error("send refused");
-            host.sent.push({ agentId, text, options });
-            if (host.sendGate) await host.sendGate;
-            const agent = host.agents.get(agentId);
-            if (agent && !host.delayWake) { agent.status = "running"; agent.lastUserMessageAt = new Date(Date.now() + 1).toISOString(); }
-            if (host.loseSendAck) throw new Error("send timeout");
+            this.check();
+            if (this.timeoutBeforeSend) throw new Error("send timeout");
+            if (this.rejectSend) throw new Error("send refused");
+            this.sent.push({ agentId, text, options });
+            if (this.sendGate) await this.sendGate;
+            const agent = this.agents.get(agentId);
+            if (agent && !this.delayWake) { agent.status = "running"; agent.lastUserMessageAt = new Date(Date.now() + 1).toISOString(); }
+            if (this.loseSendAck) throw new Error("send timeout");
           },
-          respondToPermission: async () => { const agent = host.agents.get(agentId)!; agent.pendingPermissions = []; agent.status = "idle"; },
-          reload: async () => { if (!host.reloadIgnored) host.agents.get(agentId)!.status = "idle"; },
-          archive: async () => { host.agents.get(agentId)!.archivedAt = new Date().toISOString(); },
+          respondToPermission: async () => { const agent = this.agents.get(agentId)!; agent.pendingPermissions = []; agent.status = "idle"; },
+          reload: async () => { if (!this.reloadIgnored) this.agents.get(agentId)!.status = "idle"; },
+          archive: async () => { this.agents.get(agentId)!.archivedAt = new Date().toISOString(); },
           queue: {
-            list: async () => { if (host.queueBroken) throw new Error("queue offline"); return { held: false, items: host.queued.filter((item) => item.agentId === agentId).map((item) => ({ id: item.id, text: item.text, state: "queued" })) }; },
+            list: async () => { if (this.queueBroken) throw new Error("queue offline"); return { held: false, items: this.queued.filter((item) => item.agentId === agentId).map((item) => ({ id: item.id, text: item.text, state: "queued" })) }; },
             withdraw: async (id: string) => {
-              const index = host.queued.findIndex((item) => item.agentId === agentId && item.id === id);
-              if (host.refuseWithdraw || index < 0) return { withdrawn: false, reason: "not_found" };
-              return { withdrawn: true, item: host.queued.splice(index, 1)[0] };
+              const index = this.queued.findIndex((item) => item.agentId === agentId && item.id === id);
+              if (this.refuseWithdraw || index < 0) return { withdrawn: false, reason: "not_found" };
+              return { withdrawn: true, item: this.queued.splice(index, 1)[0] };
             },
           },
-          timeline: { refetch: async () => ({ entries: [{ item: { type: "user_message", text: "task" }, seqEnd: 1 }, { item: { type: "assistant_message", text: host.agents.get(agentId)?.reply ?? "" }, seqEnd: 2 }] }) },
+          timeline: { refetch: async () => ({ entries: [{ item: { type: "user_message", text: "task" }, seqEnd: 1 }, { item: { type: "assistant_message", text: this.agents.get(agentId)?.reply ?? "" }, seqEnd: 2 }] }) },
         }),
       },
     };

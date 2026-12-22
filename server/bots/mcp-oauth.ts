@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
 import { auth, extractWWWAuthenticateParams, type OAuthClientProvider, type OAuthDiscoveryState } from "@modelcontextprotocol/sdk/client/auth.js";
-import { OAuthClientInformationSchema, OAuthMetadataSchema, OAuthProtectedResourceMetadataSchema, OAuthTokensSchema, type OAuthClientInformationMixed, type OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
+import { OAuthClientInformationSchema, OAuthMetadataSchema, OAuthProtectedResourceMetadataSchema, OAuthTokensSchema } from "@modelcontextprotocol/sdk/shared/auth.js";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { z } from "zod";
 import type { LibraryMcpServer, McpServerConfig } from "../../shared/bots/bot";
@@ -397,7 +397,7 @@ export class McpOAuth {
   async stop(): Promise<void> {
     this.stopped = true; this.logins.clear();
     for (const controller of this.controllers.values()) controller.abort();
-    await Promise.allSettled([...this.operations.values()]);
+    await Promise.allSettled(this.operations.values());
     await this.storeQueue.catch(() => {});
     await this.pendingPort?.catch(() => {});
   }

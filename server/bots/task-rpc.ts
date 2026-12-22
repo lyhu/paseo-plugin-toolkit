@@ -29,6 +29,7 @@ export interface WatchTasksFilter {
   taskIds?: string[];
   kinds?: InboxDeliveryKind[];
   timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 function byCreatedAt(left: InboxDelivery, right: InboxDelivery): number {
@@ -61,6 +62,7 @@ export function watchTasksForStore(store: Tasks, filter: WatchTasksFilter = {}):
       if (done) return;
       done = true;
       if (timer !== null) clearTimeout(timer);
+      filter.signal?.removeEventListener("abort", finish);
       unsubscribe();
       resolve([...seen.values()].sort(byCreatedAt));
     };
@@ -86,7 +88,13 @@ export function watchTasksForStore(store: Tasks, filter: WatchTasksFilter = {}):
     unsubscribe = store.subscribe(() => {
       void refresh();
     });
+    if (filter.signal?.aborted) {
+      finish();
+      return;
+    }
+    filter.signal?.addEventListener("abort", finish, { once: true });
     timer = setTimeout(finish, timeoutMs);
+    timer.unref?.();
     void refresh();
   });
 }

@@ -18,7 +18,7 @@ import { RoutinesScreen } from "./RoutinesScreen";
 import { BackBar } from "./library/parts";
 import { useTypeScale } from "./typography";
 import { I18nProvider, MESSAGES, useI18n, translate } from "./i18n";
-import { installTooltips } from "./ui/Tooltip";
+import { installTooltips } from "../ui/tooltip";
 import { appSignIns } from "../../shared/bots/apps";
 import { BOT_LABEL } from "../../shared/bots/bot";
 import { proposalIdOf } from "../../shared/bots/proposals";

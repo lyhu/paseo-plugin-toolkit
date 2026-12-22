@@ -10,7 +10,7 @@ import { CONTENT_MAX_WIDTH, errorText, nativeTokens, useHover } from "./native";
 import { translate, useI18n, useT } from "./i18n";
 import { formatRelativeTime } from "./i18n/format";
 import { ui } from "./typography";
-import { tooltip } from "./ui/Tooltip";
+import { tooltip } from "../ui/tooltip";
 
 type Colors = PluginTheme["colors"];
 

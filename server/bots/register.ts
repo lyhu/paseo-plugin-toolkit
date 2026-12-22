@@ -22,23 +22,18 @@ import { startTaskRuntime } from "./task-runtime";
 import { registerHandoffs } from "./handoffs";
 import { connectSchedulerHost } from "./connection";
 import { Relay } from "./relay";
-import { cancelLogin } from "./composio";
-import { registerProposalNotifications } from "./proposals";
+import { resetComposioCache } from "./composio";
+import { registerProposalNotifications, resetProposalStores } from "./proposals";
+import { resetTaskStore } from "./tasks";
 import { BOT_TOOLS } from "./tools";
 import { botSettings } from "../../shared/bots/bot";
 import { registerApps } from "./registration/apps";
 import { registerCommands } from "./registration/commands";
 import { registerCore } from "./registration/core";
-import { registerFleet } from "./registration/fleet";
-import { registerInbox } from "./registration/inbox";
-import { registerLibrary } from "./registration/library";
 import { registerMcp } from "./registration/mcp";
 import { registerMemory } from "./registration/memory";
 import { registerProjects } from "./registration/projects";
-import { registerProposals } from "./registration/proposals";
-import { registerRoutines } from "./registration/routines";
-import { registerShare } from "./registration/share";
-import { registerTurnHooks } from "./registration/turns";
+import { registerSimpleRoutes } from "./registration/routes";
 
 type RpcHandler = (input: unknown, context: PluginHandlerContext) => unknown;
 
@@ -184,25 +179,16 @@ function startBots(
 
   registerCore(server, { host, scheduler, library, attach });
   registerMemory(server, { journal });
-  registerLibrary(server);
   registerMcp(server, { oauth, oauthProxy });
   registerApps(server, { host, relay });
-
-  registerInbox(server, { host, attach });
   registerTaskRpc(server, host, relay, attach);
-  registerProposals(server, { host, attach });
-  registerRoutines(server, { scheduler, attach });
   registerCommands(server, { commands, host });
-  registerFleet(server);
   registerProjects(server, { host, attach });
-  registerShare(server, { library });
-
-  registerTurnHooks(server, { host, journal, scheduler });
+  registerSimpleRoutes(server, { host, journal, scheduler, library, attach });
 
   return async () => {
     oauthProxy.stop();
     await oauth.stop();
-    cancelLogin();
     stopInteractions();
     await stopHandoffs();
     await stopProposalNotifications();
@@ -212,7 +198,10 @@ function startBots(
     await remote.stop();
     detachRemote();
     await startRelay;
-    relay.stop();
+    await relay.stop();
     await prepareHome;
+    resetComposioCache();
+    resetTaskStore();
+    resetProposalStores();
   };
 }

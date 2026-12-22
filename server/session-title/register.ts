@@ -18,7 +18,7 @@ import { createTitleStore } from "./storage";
 import { createTitleFailureLog } from "./failure-log";
 import { createTitleService } from "./service";
 import { createSessionTurnCounter } from "./turns";
-import { createSessionDeletion } from "./delete";
+import { createSessionDeletion } from "../session-delete/delete";
 import { TITLE_MESSAGES, TitleFailureError } from "./errors";
 
 export function registerSessionTitle(
@@ -27,7 +27,8 @@ export function registerSessionTitle(
   clearSearch: (agentId: string) => void = () => {},
 ) {
   const settings = server.registerSettings(sessionTitleSettings);
-  const countTurns = createSessionTurnCounter();
+  const turnsController = new AbortController();
+  const countTurns = createSessionTurnCounter({ signal: turnsController.signal });
   server.handle(countSessionTurns, ({ agentId, workspaceId }, { paseo }) =>
     countTurns(paseo, agentId, workspaceId),
   );
@@ -80,6 +81,7 @@ export function registerSessionTitle(
     service.apply(paseo, agentId, resultId),
   );
   return async () => {
+    turnsController.abort();
     removeCreated();
     removeStarted();
     removeEnded();

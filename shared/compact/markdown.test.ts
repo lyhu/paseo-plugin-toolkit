@@ -36,4 +36,10 @@ describe("reasoning markdown", () => {
       { type: "code", language: "json", text: '{\n  "ok": true\n' },
     ]);
   });
+
+  it("resets shared global regex state across repeated parseInlineMarkdown calls", () => {
+    expect(parseInlineMarkdown("**first**")).toEqual([{ type: "bold", text: "first" }]);
+    expect(parseInlineMarkdown("**second**")).toEqual([{ type: "bold", text: "second" }]);
+    expect(parseInlineMarkdown("`code`")).toEqual([{ type: "code", text: "code" }]);
+  });
 });

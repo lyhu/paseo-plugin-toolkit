@@ -33,21 +33,30 @@ it("shares Agent pill lifecycle while updating translated text without replacing
     registrations.push(registration);
     return registration;
   });
+  const addWorkspacePanel = vi.fn(() => vi.fn());
+  const addCommandCenterItem = vi.fn(() => vi.fn());
   const questions = registerQuickQuestions({
     paseo: {},
     addComposerPill,
-    addWorkspacePanel: () => () => {},
-    addCommandCenterItem: () => () => {},
+    addWorkspacePanel,
+    addCommandCenterItem,
   } as never);
   const agent = { id: "a", workspaceId: "w", archivedAt: null } as PaseoAgent;
   try {
     expect(state.observe).not.toHaveBeenCalled();
+    expect(addWorkspacePanel).not.toHaveBeenCalled();
+    expect(addCommandCenterItem).not.toHaveBeenCalled();
     questions.setEnabled(true);
+    await vi.waitFor(() => {
+      expect(addWorkspacePanel).toHaveBeenCalledOnce();
+      expect(addCommandCenterItem).toHaveBeenCalledOnce();
+    });
     expect(state.observe).toHaveBeenCalledOnce();
     listener.upsert(agent);
     listener.upsert(agent);
     expect(addComposerPill).toHaveBeenCalledOnce();
     setLocalePreference("en-US");
+    await Promise.resolve();
     expect(registrations[0]!.update).toHaveBeenCalledWith({
       title: "Quick questions",
       label: "Quick questions",

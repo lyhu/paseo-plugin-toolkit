@@ -113,7 +113,7 @@ export class RemoteServices {
     this.unsubscribe?.();
     this.unsubscribe = undefined;
     clearTimeout(this.first);
-    this.observer.stop();
+    await this.observer.stop();
     await this.watcher.stop();
     for (const timer of this.memoryTimers.values()) clearTimeout(timer);
     this.memoryTimers.clear();
@@ -131,6 +131,7 @@ export class RemoteServices {
 
   /** Rebuilds the bot's memory/projects.md shortly (bursts of changes coalesce). */
   touch(botId: string): void {
+    if (!this.started) return;
     const existing = this.memoryTimers.get(botId);
     if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {

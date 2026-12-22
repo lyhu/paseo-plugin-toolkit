@@ -12,7 +12,7 @@ import { connectedApps, useAppsAccounts, useAppsCatalog, useAppsStatus } from ".
 import { AppLogo } from "./parts";
 import { ui } from "../typography";
 import { measureAnchor } from "../ui/Menu";
-import { tooltip } from "../ui/Tooltip";
+import { tooltip } from "../../ui/tooltip";
 
 type Colors = PluginTheme["colors"];
 
