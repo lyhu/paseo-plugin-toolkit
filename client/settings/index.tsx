@@ -366,6 +366,7 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
                   theme={props.theme}
                   host={props.host}
                   chatSettings={{
+                    botsEnabled: chat.values.botsEnabled,
                     quickQuestionsEnabled: chat.values.quickQuestionsEnabled,
                     saving: chat.saving,
                   }}

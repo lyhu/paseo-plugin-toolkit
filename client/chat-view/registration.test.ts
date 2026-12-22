@@ -72,6 +72,7 @@ it("loads sticky questions and sent-message protection while preserving native u
     "react/jsx-runtime": JSX,
     "react-native": ReactNative,
     "@getpaseo/plugin/client": {
+      defineTranslations: () => ({ message: (key: string) => key }),
       useSettings: (definition: { id: string }) => {
         if (definition.id === projectTreeSettings.id) {
           return {
@@ -150,6 +151,8 @@ it("loads sticky questions and sent-message protection while preserving native u
   const removeComposerItem = vi.fn();
   const addComposerItem = vi.fn(() => removeComposerItem);
   const cleanup = exports.default({
+    addScreen: vi.fn(() => vi.fn()),
+    addSidebarHeaderItem: vi.fn(() => vi.fn()),
     addWorkspacePanel: vi.fn(() => vi.fn()),
     addHeaderButton: vi.fn(() => ({ remove: vi.fn(), update: vi.fn() })),
     addCommandCenterItem: vi.fn(() => vi.fn()),
@@ -201,9 +204,10 @@ it("loads sticky questions and sent-message protection while preserving native u
   );
   expect(addComposerPill).toHaveBeenCalledTimes(1);
   expect(addComposerPill.mock.calls[0]![0].agentId).toBe("active");
-  // Timeline rendering is native in Paseo 0.18: the plugin contributes no transformer or renderer.
-  expect(addTimelineTransformer).not.toHaveBeenCalled();
-  expect(addTimelineRenderer).not.toHaveBeenCalled();
+  expect(addTimelineTransformer).toHaveBeenCalledWith(expect.objectContaining({ id: "proposals" }));
+  expect(addTimelineRenderer).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "interaction-reference" }),
+  );
   expect(addSettingsScreen).toHaveBeenCalledTimes(1);
   expect(addSettingsScreen).toHaveBeenCalledWith(
     expect.objectContaining({ id: "toolkit-settings", title: "Toolkit 设置", icon: "Settings" }),
@@ -259,7 +263,8 @@ it("loads sticky questions and sent-message protection while preserving native u
   expect(addComposerItem).toHaveBeenCalledOnce();
   expect(addComposerItem.mock.calls[0]![0].id).toBe("enhance-prompt");
   expect(typeof addComposerItem.mock.calls[0]![0].Component).toBe("function");
-  expect(addSlashCommand).toHaveBeenCalledTimes(2);
+  expect(addSlashCommand).toHaveBeenCalledTimes(3);
+  expect(addSlashCommand).toHaveBeenCalledWith(expect.objectContaining({ name: "learn" }));
   expect(addSlashCommand).toHaveBeenCalledWith(expect.objectContaining({ name: "session-title" }));
   page.props.onSettingsChange({ ...enabledValues, enhanceEnabled: false });
   expect(removeComposerItem).toHaveBeenCalledOnce();
@@ -280,6 +285,12 @@ it("loads sticky questions and sent-message protection while preserving native u
   expect(
     addSlashCommand.mock.calls.slice(commandsBefore).map(([command]) => command.description),
   ).toEqual(["Generate a title from the conversation"]);
+  const removeBots = addTimelineRenderer.mock.results[0]!.value;
+  page.props.onSettingsChange({ ...enabledValues, botsEnabled: false });
+  await Promise.resolve();
+  expect(removeBots).toHaveBeenCalledOnce();
+  page.props.onSettingsChange({ ...enabledValues, botsEnabled: true });
+  expect(addTimelineRenderer.mock.results.length).toBeGreaterThan(6);
   await cleanup();
   // sticky removed on disable, sticky removed again for the new language, then removed once
   // more on cleanup. The composer item was already released when enhancement was disabled.

@@ -80,7 +80,7 @@ describe("SystemTab", () => {
               } as never
             }
             host={{ id: "h1", label: "Local" } as never}
-            chatSettings={{ quickQuestionsEnabled: true, saving: false }}
+            chatSettings={{ botsEnabled: true, quickQuestionsEnabled: true, saving: false }}
             highlightSettings={{ automatic: true, saving: false }}
             onUpdateChatSettings={vi.fn()}
             onUpdateHighlightSettings={vi.fn()}

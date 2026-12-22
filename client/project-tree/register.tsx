@@ -30,6 +30,7 @@ import type { WorkbenchProject } from "../workbench/types";
 import { allSidebarSnapshot, groupSidebarSnapshot } from "./group-projection";
 import { mountSidebarViewSwitcher } from "./view-switcher";
 import { useKnowledgeSpaceHeader } from "../workbench/knowledge-space";
+import { BotNavigation, useBotRows } from "./bot-navigation";
 import { NavigationView } from "./navigation-view";
 import { FOCUS_SEARCH_ACTION } from "./navigation-controls";
 import {
@@ -169,6 +170,11 @@ export function registerProjectTree(client: PluginClientContext) {
       () => mode,
       () => mode,
     );
+    const botRows = useBotRows(
+      props.host,
+      (input) => props.openScreen(input),
+      selectedMode === "custom",
+    );
     const nonSystemProjects = model.projects.filter((project) => !project.system);
     const projected =
       sidebarScope === "all"
@@ -212,6 +218,7 @@ export function registerProjectTree(client: PluginClientContext) {
     };
     const render = (container: Parameters<typeof renderProjectSidebar>[0]) =>
       renderProjectSidebar(container, {
+        botRows,
         snapshot: { ...projected, organizationError: displayError || projected.organizationError },
         theme: props.theme,
         readOnly: true,
@@ -320,6 +327,7 @@ export function registerProjectTree(client: PluginClientContext) {
       selector.current?.update(selectorRef.current);
     }, [
       selectedMode,
+      botRows,
       sidebarScope,
       projected,
       effectiveCollapsed,
@@ -500,7 +508,7 @@ export function registerProjectTree(client: PluginClientContext) {
         {!closed.has(key) && renderWorkspaces(project, key)}
       </View>
     );
-    return (
+    const projects = (
       <ScrollView
         style={{ flex: 1, backgroundColor: colors.surface0 }}
         contentContainerStyle={{ padding: 16, gap: 12 }}
@@ -694,6 +702,16 @@ export function registerProjectTree(client: PluginClientContext) {
                 })}
       </ScrollView>
     );
+    if (selectedMode === "native") return projects;
+    return (
+      <BotNavigation
+        local={props.host}
+        theme={props.theme}
+        open={(input) => void client.openScreen(input)}
+      >
+        {projects}
+      </BotNavigation>
+    );
   }
   let configurationHost: string | null = null;
   let configurationLabel = "";
@@ -747,13 +765,22 @@ export function registerProjectTree(client: PluginClientContext) {
     );
     useKnowledgeSpaceHeader(client, model.ai);
     return (
-      <NavigationView
-        {...props}
-        configurationHost={hostId}
-        model={model}
-        snapshot={snapshot}
-        client={client}
-      />
+      <BotNavigation
+        local={{ id: hostId, label: configurationLabel || hostId }}
+        theme={props.theme}
+        open={(input) => {
+          void client.openScreen(input);
+          props.dismiss();
+        }}
+      >
+        <NavigationView
+          {...props}
+          configurationHost={hostId}
+          model={model}
+          snapshot={snapshot}
+          client={client}
+        />
+      </BotNavigation>
     );
   }
 
