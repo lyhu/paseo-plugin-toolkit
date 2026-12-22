@@ -77,3 +77,59 @@ describe("keyed JSON store", () => {
     expect(readFileSync(real, "utf8")).toContain("secret");
   });
 });
+
+describe("keyed JSON store scans", () => {
+  it("list() does not evict hot entries from the LRU when there are more files than capacity", () => {
+    const directory = mkdtempSync(join(tmpdir(), "toolkit-keyed-json-"));
+    roots.push(directory);
+    let parsed = 0;
+    const store = createKeyedJsonStore({
+      directory,
+      schema,
+      create: () => ({ revision: 0, value: "init" }),
+      concurrencyError: "stale",
+      maxEntries: 2,
+      normalize: (value) => {
+        parsed++;
+        return value;
+      },
+    });
+    for (const key of ["a", "b", "c", "d"]) store.update(key, (cur) => ({ ...cur, value: key }));
+    expect(store.read("a").value).toBe("a");
+    parsed = 0;
+    // Sequential scans used to push every cached entry out of a 2-entry LRU.
+    expect(store.list().map((item) => item.value).sort()).toEqual(["a", "b", "c", "d"]);
+    store.list();
+    const scanned = parsed;
+    expect(store.read("a").value).toBe("a");
+    expect(parsed).toBe(scanned);
+  });
+
+  it("listProjected caches small projections and invalidates on writes, removals and external edits", () => {
+    const { store, directory } = setup(2);
+    let projected = 0;
+    const project = (value: { value: string }) => {
+      projected++;
+      return value.value;
+    };
+    store.update("a", (cur) => ({ ...cur, value: "A" }));
+    store.update("b", (cur) => ({ ...cur, value: "B" }));
+    expect(store.listProjected(project).sort()).toEqual(["A", "B"]);
+    expect(projected).toBe(2);
+    // Nothing changed: served from the projection cache without re-parsing.
+    expect(store.listProjected(project).sort()).toEqual(["A", "B"]);
+    expect(projected).toBe(2);
+    store.update("a", (cur) => ({ ...cur, value: "A2" }));
+    expect(store.listProjected(project).sort()).toEqual(["A2", "B"]);
+    expect(projected).toBe(3);
+    store.remove("b");
+    expect(store.listProjected(project)).toEqual(["A2"]);
+    // A file written by someone else changes the directory stamp and is picked up.
+    const external = join(directory, `${"e".repeat(64)}.json`);
+    writeFileSync(external, JSON.stringify({ revision: 1, value: "E" }));
+    expect(store.listProjected(project).sort()).toEqual(["A2", "E"]);
+    // Corrupt files are skipped, like list().
+    writeFileSync(join(directory, `${"0".repeat(64)}.json`), "{bad");
+    expect(store.listProjected(project).sort()).toEqual(["A2", "E"]);
+  });
+});

@@ -72,6 +72,32 @@ export async function readConversation(
   const fingerprint = historyFingerprint(result.epoch, messages);
   return { messages, fingerprint, epoch: result.epoch, through: result.through };
 }
+/**
+ * 只读一条 tail，判断时间线自 `through` 之后有没有任何追加或重置。
+ * 返回 true 时内容必然未变（同 epoch 且最大 seq 未增长）；返回 false 只表示需要完整比对。
+ */
+export async function unchangedSince(
+  timeline: Pick<PaseoAgentTimelineHandle, "refetch">,
+  epoch: string,
+  through: number,
+  signal: AbortSignal,
+): Promise<boolean> {
+  if (through < 0 || signal.aborted) return false;
+  try {
+    const page = await timeline.refetch({ direction: "tail", limit: 1, projection: "canonical" });
+    const reset = Boolean((page as { reset?: boolean }).reset);
+    return (
+      !page.error &&
+      !page.gap &&
+      !page.staleCursor &&
+      !reset &&
+      page.epoch === epoch &&
+      page.window?.maxSeq === through
+    );
+  } catch {
+    return false;
+  }
+}
 export function historyFingerprint(epoch: string, messages: HistoryMessage[]) {
   return createHash("sha256")
     .update(JSON.stringify([epoch, messages]))

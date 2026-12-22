@@ -7,6 +7,7 @@ import {
   closeSync,
   constants,
   existsSync,
+  fstatSync,
   lstatSync,
   openSync,
   readdirSync,
@@ -15,7 +16,7 @@ import {
   renameSync,
   rmSync,
   statSync,
-  writeFileSync,
+  writeSync,
 } from "node:fs";
 import { randomUUID } from "node:crypto";
 import type { PaseoAgent } from "@getpaseo/client";
@@ -28,6 +29,47 @@ const record = (value: unknown): Record<string, unknown> =>
     ? (value as Record<string, unknown>)
     : {};
 class MissingCodexHistory extends Error {}
+const LINE_CHUNK_BYTES = 1024 * 1024;
+/**
+ * 按字节逐行读取（每行保留末尾换行符），以 O_NOFOLLOW 打开并带字节上限。
+ * 内存只占一个读块加最长的一行，不再把最大 128MB 的历史整个读成字符串再 split。
+ */
+function forEachLine(file: string, maxBytes: number, visit: (line: Buffer) => void) {
+  const noFollow = constants.O_NOFOLLOW ?? 0;
+  const fd = openSync(file, constants.O_RDONLY | noFollow);
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) throw new Error(`目标不是普通文件：${file}`);
+    const tooLarge = () => new Error(`文件超过允许的大小上限（${maxBytes} 字节）：${file}`);
+    if (stat.size > maxBytes) throw tooLarge();
+    const chunk = Buffer.allocUnsafe(Math.min(Math.max(stat.size + 1, 1024), LINE_CHUNK_BYTES));
+    let pending: Buffer[] = [];
+    let total = 0;
+    for (;;) {
+      const read = readSync(fd, chunk, 0, chunk.length, null);
+      if (read === 0) break;
+      total += read;
+      if (total > maxBytes) throw tooLarge();
+      const data = chunk.subarray(0, read);
+      let start = 0;
+      for (let end = data.indexOf(10, start); end !== -1; end = data.indexOf(10, start)) {
+        const piece = data.subarray(start, end + 1);
+        visit(pending.length ? Buffer.concat([...pending, piece]) : piece);
+        pending = [];
+        start = end + 1;
+      }
+      // 读块会被复用，跨块的半行必须复制。
+      if (start < read) pending.push(Buffer.from(data.subarray(start)));
+    }
+    if (pending.length) visit(Buffer.concat(pending));
+  } finally {
+    closeSync(fd);
+  }
+}
+const isBlank = (line: Buffer) => {
+  for (const byte of line) if (byte !== 32 && byte !== 9 && byte !== 10 && byte !== 13) return false;
+  return true;
+};
 function sameDirectory(value: unknown, expected: string) {
   if (typeof value !== "string") return false;
   if (value === expected) return true;
@@ -126,19 +168,42 @@ export function removeHistoryLines(home: string, name: string, id: string, field
   safePath(home, file);
   for (let attempt = 0; attempt < 3; attempt++) {
     const before = statSync(file, { bigint: true });
-    const original = readFileNoFollow(file, MAX_HISTORY_BYTES);
-    const remaining = original
-      .split(/(?<=\n)/)
-      .filter((line) => {
-        if (!line.trim()) return true;
-        const value = record(JSON.parse(line));
-        return !fields.some((key) => value[key] === id);
-      })
-      .join("");
-    if (remaining === original) return;
     const temporary = join(home, `.${name}.${randomUUID()}.tmp`);
     try {
-      writeFileSync(temporary, remaining, { mode: 0o600, flag: "wx" });
+      // 流式过滤：每行仍完整校验 JSON（无法安全解析时拒绝删除），保留行按原字节写入临时文件。
+      const out = openSync(temporary, "wx", 0o600);
+      let removed = false;
+      // 合并小写入，避免百万行历史产生百万次 write 系统调用。
+      const buffer = Buffer.allocUnsafe(LINE_CHUNK_BYTES);
+      let used = 0;
+      const flush = () => {
+        let offset = 0;
+        while (offset < used) offset += writeSync(out, buffer, offset, used - offset);
+        used = 0;
+      };
+      try {
+        forEachLine(file, MAX_HISTORY_BYTES, (line) => {
+          if (!isBlank(line)) {
+            const value = record(JSON.parse(line.toString("utf8")));
+            if (fields.some((key) => value[key] === id)) {
+              removed = true;
+              return;
+            }
+          }
+          if (line.length > buffer.length - used) flush();
+          if (line.length > buffer.length) {
+            let offset = 0;
+            while (offset < line.length) offset += writeSync(out, line, offset);
+          } else {
+            line.copy(buffer, used);
+            used += line.length;
+          }
+        });
+        flush();
+      } finally {
+        closeSync(out);
+      }
+      if (!removed) return;
       try {
         chmodSync(temporary, 0o600);
       } catch {
@@ -346,16 +411,22 @@ export async function prepareProviderHistory(agent: PaseoAgent, providers: unkno
     const file = join(projects, entry.name, `${id}.jsonl`);
     if (!existsSync(file)) continue;
     safePath(location.home, file);
-    const messages = readFileNoFollow(file, MAX_HISTORY_BYTES)
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => record(JSON.parse(line)));
-    if (
-      !messages.some(
-        (message) => message.sessionId === id && sameDirectory(message.cwd, agent.cwd),
-      ) ||
-      messages.some((message) => typeof message.sessionId === "string" && message.sessionId !== id)
-    )
+    // 流式校验归属，不保留逐行对象；发现其他会话的行立即停止。
+    let owned = false;
+    let foreign = false;
+    forEachLine(file, MAX_HISTORY_BYTES, (line) => {
+      if (foreign) return;
+      const text = line.toString("utf8");
+      if (text === "\n" || text === "") return;
+      const message = record(JSON.parse(text));
+      if (typeof message.sessionId === "string" && message.sessionId !== id) {
+        foreign = true;
+        return;
+      }
+      if (!owned && message.sessionId === id && sameDirectory(message.cwd, agent.cwd))
+        owned = true;
+    });
+    if (!owned || foreign)
       throw new Error("Claude 原始会话归属不匹配，尚未删除会话。");
     targets.push(file);
     const sidecar = join(projects, entry.name, id);
