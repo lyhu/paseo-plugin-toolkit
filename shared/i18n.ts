@@ -306,6 +306,17 @@ const english: Record<string, string> = {
   清除条件并定位: "Clear filters and locate",
   当前目标已失效: "Current target is no longer available",
   暂无工作区: "No workspaces",
+  新建分组: "New group",
+  添加项目: "Add projects",
+  加入分组: "Add to groups",
+  管理所属分组: "Manage group membership",
+  移出当前分组: "Remove from this group",
+  排序项目: "Reorder projects",
+  "排序 Host": "Reorder Hosts",
+  排序分组: "Reorder groups",
+  排序组内项目: "Reorder projects",
+  完成: "Done",
+  "已达到分组数量上限。": "The group limit has been reached.",
   管理分组: "Manage groups",
   "永久删除未完成，请重试。": "Permanent deletion did not finish. Please retry.",
   已归档: "Archived",
@@ -748,8 +759,8 @@ const english: Record<string, string> = {
     "Hide edit/recall actions for sent messages in web interface to avoid misclicks.",
   "跨 Host 工作台总控": "Cross-Host Workbench Controls",
   启用工作台视图: "Enable Workbench View",
-  "提供跨 Host 工作台视图、多主机资源总览、技能与记忆知行空间。":
-    "Provide cross-host workbench view, multi-host resource overview, and knowledge space.",
+  "提供跨 Host 侧栏导航、项目分组以及知行空间的技能与记忆。":
+    "Provides cross-host sidebar navigation, project groups, and Knowledge & Action for skills and memory.",
   工作台视图外观与命名: "Workbench Appearance & Naming",
   左侧导航视图名称: "Sidebar Tree View Name",
   "左侧导航树显示的视图标题名称（留空恢复默认）。":
