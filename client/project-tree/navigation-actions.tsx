@@ -51,6 +51,7 @@ export type NavigationMenuTarget = {
       name: string;
       /** Paseo 原生项目名；自定义名称清空或与它相同时移除覆盖记录。 */
       originalName?: string;
+      removalScope?: string;
       enabled: boolean;
       anchor: NavigationMenuAnchor;
     }
@@ -97,6 +98,7 @@ type Step =
   | "rename"
   | "new-group"
   | "membership"
+  | "remove-project"
   | "delete-group"
   | "archive-workspace"
   | "archive-session"
@@ -362,7 +364,13 @@ export function NavigationActionMenu({
     setPending(true);
     setError("");
     try {
-      if (step === "delete-group" && target.kind === "group") {
+      if (step === "remove-project" && target.kind === "project") {
+        await model.savePreferences({
+          hiddenProjects: [
+            ...new Set([...(model.preferences.hiddenProjects ?? []), ...projectIds]),
+          ],
+        });
+      } else if (step === "delete-group" && target.kind === "group") {
         if (!model.preferences.tabs.some((tab) => tab.id === target.groupId))
           throw new Error(tr("分组已变化，请关闭后重试。"));
         await model.savePreferences({
@@ -396,6 +404,15 @@ export function NavigationActionMenu({
   };
 
   const confirmation = (() => {
+    if (step === "remove-project")
+      return {
+        title: tr("移除项目？"),
+        message: tr(
+          "仅从当前插件视图隐藏，不会删除 Paseo 原生项目或磁盘文件；可在侧栏底部「已隐藏的项目」中恢复。",
+        ),
+        confirm: tr("移除项目"),
+        danger: false,
+      };
     if (step === "delete-group")
       return {
         title: tr("删除分组？"),
@@ -676,7 +693,9 @@ export function NavigationActionMenu({
           {confirmation.title}
         </Text>
         <Text numberOfLines={2} style={{ color: colors.foreground, fontSize: 12 }}>
-          {label}
+          {step === "remove-project" && target.kind === "project" && target.removalScope
+            ? `${label} · ${target.removalScope}`
+            : label}
         </Text>
         <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 17 }}>
           {reason || confirmation.message}
@@ -711,6 +730,16 @@ export function NavigationActionMenu({
           <>
             {menuItem("重命名项目", "Pencil", openRename)}
             {membershipItems}
+            {projectIds.length > 0 &&
+              menuItem(
+                "移除项目",
+                "EyeOff",
+                () => {
+                  setError("");
+                  setStep("remove-project");
+                },
+                { separatorBefore: true },
+              )}
           </>
         ) : target.kind === "group-tools" ? (
           newGroupItem
