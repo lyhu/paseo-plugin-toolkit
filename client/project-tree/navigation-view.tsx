@@ -609,6 +609,29 @@ export function NavigationView({
     [directory.projects],
   );
 
+  const [showHidden, setShowHidden] = useState(false);
+  const [restoringProject, setRestoringProject] = useState(false);
+  const [restoreError, setRestoreError] = useState(false);
+  const hiddenKeys = useMemo(
+    () => new Set(model.preferences.hiddenProjects ?? []),
+    [model.preferences.hiddenProjects],
+  );
+  const hiddenProjects = model.projects.filter(
+    (project) => !project.system && hiddenKeys.has(project.id),
+  );
+  const restoreProject = async (id: string) => {
+    if (!model.editable || restoringProject) return;
+    setRestoringProject(true);
+    setRestoreError(false);
+    try {
+      await model.savePreferences({ hiddenProjects: [...hiddenKeys].filter((key) => key !== id) });
+    } catch {
+      setRestoreError(true);
+    } finally {
+      setRestoringProject(false);
+    }
+  };
+
   const { workspacesByProject, agentsByWorkspace, revealAgents } = searchResult;
   const filtering = hasActiveFilters(filters);
   // 查询期间的手动折叠只影响当前结果，不覆盖浏览偏好。
@@ -763,6 +786,13 @@ export function NavigationView({
     () => (hostId: string, workspaceId: string) =>
       workspaceLookup.get(workspaceKey(hostId, workspaceId)),
     [workspaceLookup],
+  );
+  const isWorkspaceHidden = useMemo(
+    () => (hostId: string, workspaceId: string) => {
+      const ws = workspaceLookup.get(workspaceKey(hostId, workspaceId));
+      return ws ? hiddenKeys.has(JSON.stringify([ws.serverId, ws.projectId])) : false;
+    },
+    [workspaceLookup, hiddenKeys],
   );
   const archivedProjectName = useMemo(
     () => (ws: CatalogWorkspace) =>
@@ -948,12 +978,13 @@ export function NavigationView({
   const stripAgents = useMemo(
     () =>
       liveStripAgents(
-        [...trackerRef.current.agents.values()].filter((agent) =>
-          workspaceLookup.has(workspaceKey(agent.hostId, agent.workspaceId)),
-        ),
+        [...trackerRef.current.agents.values()].filter((agent) => {
+          const ws = workspaceLookup.get(workspaceKey(agent.hostId, agent.workspaceId));
+          return ws && !isWorkspaceHidden(agent.hostId, agent.workspaceId);
+        }),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [agentVersion, workspaceLookup],
+    [agentVersion, workspaceLookup, isWorkspaceHidden],
   );
 
   // 全部折叠 / 全部展开：作用于项目（或 Host、分组）分区与「已置顶」区域；展开时同时展开所有工作区。
@@ -1052,7 +1083,7 @@ export function NavigationView({
     () => new Map(model.projects.map((project) => [project.id, project.name] as const)),
     [model.projects],
   );
-  const projectTarget = (project: Branch): NavigationMenuTarget => ({
+  const projectTarget = (project: Branch): Extract<NavigationMenuTarget, { kind: "project" }> => ({
     kind: "project",
     name: project.label,
     originalName: nativeNames.get(project.ids[0]!) ?? project.label,
@@ -1117,6 +1148,7 @@ export function NavigationView({
     const branch = projectBranches.byId.get(project.id)!;
     const target = {
       ...projectTarget(branch),
+      removalScope: hostPillLabel([project.id]),
       projectIds: [project.id],
       fromGroup: groupInScope(scope)?.id,
       groupItems: shiftProjectItems(scope, project.id),
@@ -1523,6 +1555,7 @@ export function NavigationView({
     const emptyTarget = emptyBranch
       ? {
           ...projectTarget(emptyBranch),
+          removalScope: hostLabel,
           projectIds: [project.id],
           fromGroup: groupInScope(branchKey)?.id,
           groupItems: shiftProjectItems(branchKey, project.id),
@@ -1567,6 +1600,17 @@ export function NavigationView({
             <Text style={{ color: colors.foregroundMuted }}>{" · " + tr("暂无工作区")}</Text>
           </Text>
         </NavButton>
+        {emptyTarget && (
+          <NavButton
+            palette={palette}
+            accessibilityRole="button"
+            accessibilityLabel={tr("更多操作：{0}", { "0": `${project.name} · ${hostLabel}` })}
+            onPress={(event) => openLongPressMenu(event, emptyTarget, emptyRow)}
+            style={rowActionStyle}
+          >
+            <Icon name="Ellipsis" size={15} color={colors.foregroundMuted} />
+          </NavButton>
+        )}
       </View>
     );
   };
@@ -1591,7 +1635,11 @@ export function NavigationView({
         ? model.preferences.tabs.find((tab) => branch.key === JSON.stringify(["group", tab.id]))
         : undefined;
     const headerTarget: NavigationMenuTarget | undefined = projectBranch
-      ? projectTarget(projectBranch)
+      ? {
+          ...projectTarget(projectBranch),
+          removalScope: hostPillLabel(branch.ids),
+          projectIds: branch.ids,
+        }
       : branchGroup
         ? {
             kind: "group",
@@ -1709,7 +1757,7 @@ export function NavigationView({
                   <Icon name="Plus" size={15} color={colors.foregroundMuted} />
                 </NavButton>
               ) : null}
-              {branchGroup && headerTarget ? (
+              {headerTarget ? (
                 <NavButton
                   palette={palette}
                   accessibilityRole="button"
@@ -2072,9 +2120,75 @@ export function NavigationView({
             hostIds={readyOnlineHosts}
             lookup={archivedLookup}
             projectName={archivedProjectName}
+            isWorkspaceHidden={isWorkspaceHidden}
             searchText={filtering ? filters.text : undefined}
           />
         ) : null}
+        {sortTarget === null && !filtering && hiddenProjects.length > 0 && (
+          <View>
+            <NavButton
+              palette={palette}
+              accessibilityRole="button"
+              accessibilityLabel={tr("已隐藏的项目（{0}）", { "0": hiddenProjects.length })}
+              accessibilityState={{ expanded: showHidden }}
+              onPress={() => setShowHidden((value) => !value)}
+              style={{
+                minHeight: navMetrics.height.header,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: navMetrics.space.sm,
+                paddingHorizontal: navMetrics.space.sm,
+              }}
+            >
+              <Icon
+                name={showHidden ? "ChevronDown" : "ChevronRight"}
+                size={14}
+                color={colors.foregroundMuted}
+              />
+              <Text style={{ color: colors.foregroundMuted }}>
+                {tr("已隐藏的项目（{0}）", { "0": hiddenProjects.length })}
+              </Text>
+            </NavButton>
+            {showHidden &&
+              hiddenProjects.map((project) => {
+                const hostId = project.instances[0]?.serverId ?? "";
+                const label = `${project.name} · ${hostMap.get(hostId)?.label || hostId}`;
+                return (
+                  <View
+                    key={project.id}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      paddingLeft: navMetrics.indent,
+                    }}
+                  >
+                    <Text numberOfLines={1} style={{ flex: 1, color: colors.foreground }}>
+                      {label}
+                    </Text>
+                    <NavButton
+                      palette={palette}
+                      accessibilityRole="button"
+                      accessibilityLabel={tr("恢复显示：{0}", { "0": label })}
+                      disabled={!model.editable || restoringProject}
+                      onPress={() => void restoreProject(project.id)}
+                      style={{
+                        minHeight: navMetrics.height.action,
+                        justifyContent: "center",
+                        paddingHorizontal: navMetrics.space.sm,
+                      }}
+                    >
+                      <Text style={{ color: palette.blue }}>{tr("恢复")}</Text>
+                    </NavButton>
+                  </View>
+                );
+              })}
+            {restoreError && (
+              <Text accessibilityRole="alert" style={{ color: palette.error }}>
+                {tr("恢复项目失败，请稍后重试。")}
+              </Text>
+            )}
+          </View>
+        )}
       </ScrollView>
 
       {pickerTab && (
