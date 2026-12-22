@@ -41,7 +41,10 @@ it("registers services together, limits personal context to confirmed enabled me
   const dispose = contribute({
     addHook: () => () => {},
     handle: (contract: unknown, handler: any) => handlers.set(contract, handler),
-    registerSettings: () => ({ read: async () => ({ status: "ready", values: {} }) }),
+    registerSettings: ({ schema }: any) => ({
+      subscribe: () => () => {},
+      read: async () => ({ status: "ready", values: schema.parse({}) }),
+    }),
   } as never);
   const client = new Client({ name: "registration-test", version: "1" });
   try {
