@@ -49,6 +49,7 @@ import { SearchField } from "./panel/controls";
 import { contextMenuProps, measureAnchor } from "./ui/Menu";
 import { tooltip } from "../ui/tooltip";
 import { trackSidebarPosition } from "./web";
+import { mountDragReorder } from "../workbench/reorder";
 import { useT, useI18n, translate } from "./i18n";
 
 // Paseo's sidebar, reproduced from components/left-sidebar.tsx, sidebar-workspace-list.tsx
@@ -95,6 +96,8 @@ interface BotSidebarProps {
   onTogglePinnedSection(): void;
   onShowArchived(): void;
   onSelect(selection: Selection): void;
+  /** 拖拽机器人行排序：把 botId 放到 targetId 之前或之后。 */
+  onReorderBot?(botId: string, targetId: string, after: boolean): void;
   onNewBot(): void;
   onBotMenu(bot: Bot, anchor: LayoutRectangle, source: MenuSource): void;
   onChatMenu(
@@ -187,6 +190,20 @@ export function BotSidebar(props: BotSidebarProps) {
   const pins = listUi.pinnedChats.filter(
     (pin) => listedBots.has(pin.botId) && (matchingChats.get(pin.botId)?.has(pin.chatId) ?? true),
   );
+  const reorder = useRef(props.onReorderBot);
+  reorder.current = props.onReorderBot;
+  const canReorder = !!props.onReorderBot && Platform.OS === "web";
+  useEffect(() => {
+    if (!canReorder) return;
+    return mountDragReorder(listRef.current, {
+      itemPrefix: "bot-row-",
+      horizontal: false,
+      color: colors.accent,
+      indicator: "edge",
+      onMove: (source, target, after) => reorder.current?.(source, target, after),
+    });
+    // 行集合变化时重新挂载以刷新 draggable 属性。
+  }, [canReorder, colors.accent, shown.map((bot) => bot.id).join("|")]);
   const leadId = openTab?.group?.leadId ?? null;
   if (
     props.splash &&
@@ -669,14 +686,6 @@ function BotGroup(props: GroupProps) {
     else if (ordered.length > 0 || draftSelected) {
       children = (
         <>
-          {draftSelected && ordered.length > 0 ? (
-            <NewChatGhostRow
-              colors={colors}
-              tokens={tokens}
-              selected
-              onPress={() => onSelect({ botId: bot.id, chatId: null })}
-            />
-          ) : null}
           {visible.map((chat) => (
             <ChatRow
               key={chat.id}
@@ -699,24 +708,7 @@ function BotGroup(props: GroupProps) {
               onPress={() => setExpanded(!expanded)}
             />
           ) : null}
-          {ordered.length === 0 ? (
-            <NewChatGhostRow
-              colors={colors}
-              tokens={tokens}
-              selected
-              onPress={() => onSelect({ botId: bot.id, chatId: null })}
-            />
-          ) : null}
         </>
-      );
-    } else if (host.api) {
-      children = (
-        <NewChatGhostRow
-          colors={colors}
-          tokens={tokens}
-          selected={false}
-          onPress={() => onSelect({ botId: bot.id, chatId: null })}
-        />
       );
     }
   }
@@ -763,6 +755,7 @@ function BotRow({
   // not children: nested pressables let a button press leak into the row on react-native-web.
   return (
     <View
+      testID={`bot-row-${bot.id}`}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
       style={[
@@ -785,8 +778,7 @@ function BotRow({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={bot.name}
-        accessibilityState={{ expanded: isOpen }}
-        onPress={() => onToggle(bot.id)}
+        onPress={() => onSelect({ botId: bot.id, chatId: null })}
         {...contextMenuProps((anchor) => onBotMenu(bot, anchor, "context"))}
         style={({ pressed }) => ({
           position: "absolute",
@@ -811,7 +803,7 @@ function BotRow({
             justifyContent: "center",
           }}
         >
-          {hovered ? (
+          {hovered || touch ? (
             <Icon name={isOpen ? "ChevronDown" : "ChevronRight"} size={14} color={CHEVRON_COLOR} />
           ) : (
             <View style={{ position: "relative", width: 16, height: 16 }}>
@@ -842,6 +834,13 @@ function BotRow({
         </Text>
         {lead ? <Icon name="Crown" size={12} color={colors.foregroundMuted} /> : null}
       </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={translate(locale, "Toggle chats for {{name}}", { name: bot.name })}
+        accessibilityState={{ expanded: isOpen }}
+        onPress={() => onToggle(bot.id)}
+        style={{ position: "absolute", left: 4, top: 0, bottom: 0, width: 24 }}
+      />
       <View
         style={{
           flexDirection: "row",
@@ -1075,83 +1074,6 @@ const ChatRow = memo(function ChatRow({
     </View>
   );
 });
-
-/** Paseo's NewWorkspaceGhostRow: the one row indented 16 so it reads as belonging to its bot. */
-function NewChatGhostRow({
-  colors,
-  tokens,
-  selected,
-  onPress,
-}: {
-  colors: Colors;
-  tokens: NativeTokens;
-  selected: boolean;
-  onPress(): void;
-}) {
-  const tr = useT();
-  const { hovered, hoverProps } = useHover();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={tr("New chat")}
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      {...hoverProps}
-      style={({ pressed }) => [
-        {
-          minHeight: 36,
-          marginBottom: 2,
-          paddingVertical: 8,
-          paddingLeft: 16,
-          paddingRight: 12,
-          borderRadius: 8,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 8,
-          backgroundColor: pressed
-            ? colors.surface2
-            : selected
-              ? tokens.surfaceSidebarSelected
-              : hovered
-                ? colors.surface1
-                : "transparent",
-        },
-        noSelect,
-      ]}
-    >
-      {({ pressed }) => (
-        <>
-          <View
-            style={{
-              width: 16,
-              height: 16,
-              alignItems: "center",
-              justifyContent: "center",
-              flexShrink: 0,
-            }}
-          >
-            <Icon
-              name="Plus"
-              size={14}
-              color={hovered || pressed || selected ? colors.foreground : colors.foregroundMuted}
-            />
-          </View>
-          <Text
-            numberOfLines={1}
-            style={{
-              minWidth: 0,
-              flexShrink: 1,
-              fontSize: ui(14),
-              color: hovered || pressed || selected ? colors.foreground : colors.foregroundMuted,
-            }}
-          >
-            {tr("New chat")}
-          </Text>
-        </>
-      )}
-    </Pressable>
-  );
-}
 
 /** Paseo's SidebarGroupToggleRow. */
 function ShowMoreRow({

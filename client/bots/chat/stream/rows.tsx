@@ -175,8 +175,8 @@ export function RowContent({
     }
     case "speak":
       return <SpeakMessage colors={colors} text={row.text} />;
-    case "tool-group":
-      return <ToolActivityGroup row={row} context={context} />;
+    case "activity-group":
+      return <ActivityGroup row={row} context={context} />;
     case "todo":
       return <TodoListCard colors={colors} items={row.items} activity={row.activity} />;
     case "notification":
@@ -656,30 +656,38 @@ const ToolCallRow = memo(function ToolCallRow({
   );
 });
 
-function ToolActivityGroup({
+function ActivityGroup({
   row,
   context,
 }: {
-  row: Extract<StreamRow, { kind: "tool-group" }>;
+  row: Extract<StreamRow, { kind: "activity-group" }>;
   context: RowContext;
 }) {
-  const { locale } = useI18n();
+  const tr = useT();
   const [expanded, setExpanded] = useState(false);
   const { colors } = context;
   const labels = [
     ...new Set(
-      row.tools.map((tool) => buildToolCallPresentation({ ...tool, cwd: context.cwd }).displayName),
+      row.activities.map((activity) =>
+        activity.kind === "thought"
+          ? tr("Thinking")
+          : buildToolCallPresentation({ ...activity, cwd: context.cwd }).displayName,
+      ),
     ),
   ].slice(0, 3);
+  const running = row.activities.some((activity) =>
+    activity.kind === "thought" ? activity.loading : activity.status === "running",
+  );
+  const failed = row.activities.some(
+    (activity) => activity.kind === "tool" && (activity.status === "failed" || activity.error),
+  );
+  const summary = tr("{{count}} activity steps", { count: row.activities.length });
   return (
     <View style={{ paddingVertical: 4, gap: expanded ? 6 : 0 }}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={translate(locale, "{{count}} completed steps: {{labels}}", {
-          count: row.tools.length,
-          labels: labels.join(", "),
-        })}
-        accessibilityState={{ expanded }}
+        accessibilityLabel={`${summary} · ${labels.join(" · ")}`}
+        accessibilityState={{ expanded, busy: running }}
         onPress={() => setExpanded((value) => !value)}
         style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 36 }}
       >
@@ -688,10 +696,16 @@ function ToolActivityGroup({
           size={14}
           color={colors.foregroundMuted}
         />
-        <Icon name="ListChecks" size={15} color={colors.foregroundMuted} />
-        <Text style={{ fontSize: ui(13), color: colors.foregroundMuted }}>
-          {translate(locale, "{{count}} completed steps", { count: row.tools.length })}
-        </Text>
+        {running ? (
+          <Spinner size={14} color={colors.foregroundMuted} />
+        ) : (
+          <Icon
+            name={failed ? "CircleAlert" : "ListChecks"}
+            size={15}
+            color={failed ? colors.statusDanger : colors.foregroundMuted}
+          />
+        )}
+        <Text style={{ fontSize: ui(13), color: colors.foregroundMuted }}>{summary}</Text>
         <Text
           numberOfLines={1}
           style={{ flex: 1, fontSize: ui(12), color: colors.foregroundMuted }}
@@ -708,8 +722,8 @@ function ToolActivityGroup({
             borderLeftColor: colors.border,
           }}
         >
-          {row.tools.map((tool) => (
-            <RowContent key={tool.key} row={tool} context={context} compactBottom={false} />
+          {row.activities.map((activity) => (
+            <RowContent key={activity.key} row={activity} context={context} compactBottom={false} />
           ))}
         </View>
       ) : null}

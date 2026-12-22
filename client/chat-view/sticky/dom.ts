@@ -84,6 +84,30 @@ export function getStickyViewport(anchor: unknown): unknown | undefined {
   return undefined;
 }
 
+/** AgentChat 会异步挂载时间线，也会在重连时替换视口。只查找当前嵌入会话。 */
+export function watchEmbeddedStickyViewport(
+  root: unknown,
+  mount: (viewport: unknown) => (() => void) | undefined,
+) {
+  const element = root as Element;
+  let current: Element | null = null;
+  let cleanup: (() => void) | undefined;
+  const update = () => {
+    const viewport = element.querySelector(SCROLL_SELECTOR);
+    if (viewport === current) return;
+    cleanup?.();
+    current = viewport;
+    cleanup = viewport ? mount(viewport) : undefined;
+  };
+  const observer = new MutationObserver(update);
+  observer.observe(element, { childList: true, subtree: true });
+  update();
+  return () => {
+    observer.disconnect();
+    cleanup?.();
+  };
+}
+
 /** Decorate the host viewport without replacing native prompts or touching its scrolling model. */
 export function installStickyMessages(
   anchor: unknown,

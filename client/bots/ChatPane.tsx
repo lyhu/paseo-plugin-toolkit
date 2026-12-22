@@ -1,13 +1,16 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { Icon, useToast } from "@getpaseo/plugin/client/ui";
+import { useSettings } from "@getpaseo/plugin/client";
+import { AgentChat, Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View, type LayoutRectangle } from "react-native";
 import type { toWire } from "../../shared/bots/attachments";
 import type { Bot } from "../../shared/bots/bot";
+import { chatViewSettings } from "../../shared/settings/plugin";
 import { displayTitle } from "../../shared/bots/chat";
 import { quoteMessage, type MessageBookmark } from "../../shared/bots/bookmarks";
 import { Avatar } from "./Avatar";
 import { Composer } from "./chat/Composer";
+import { NativeChat } from "./chat/NativeChat";
 import { ChatStream } from "./chat/Stream";
 import { BookmarksSheet, useMessageBookmarks } from "./chat/Bookmarks";
 import {
@@ -29,7 +32,7 @@ import { HeaderButton } from "./ui/HeaderButton";
 type Colors = PluginTheme["colors"];
 
 export interface ChatPaneProps {
-  colors: Colors;
+  theme: PluginTheme;
   bot: Bot;
   host: BotHost;
   chat: ChatState;
@@ -61,7 +64,7 @@ export interface OutgoingMessage {
 }
 
 export function ChatPane({
-  colors,
+  theme,
   bot,
   host,
   chat,
@@ -79,7 +82,13 @@ export function ChatPane({
   onOpenBotChat,
   onOpenModelSettings,
 }: ChatPaneProps) {
+  const { colors } = theme;
   const tr = useT();
+  const display = useSettings(chatViewSettings);
+  const foldActivity =
+    display.status === "ready" &&
+    display.values.compactEnabled &&
+    display.values.compactDisplayMode === "folded";
   const running = chat.agent?.status === "running" || chat.agent?.status === "initializing";
   const empty =
     chat.entries.length === 0 &&
@@ -98,10 +107,14 @@ export function ChatPane({
     takeBookmarkReveal(host.key, bot.id, chatId);
   }, [host.key, bot.id, chatId]);
   const [findOpen, setFindOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const draftStore = useDraftStore();
+  const nativeAvailable = chatId !== null && typeof AgentChat === "function";
+  const useNativeChat = nativeAvailable && !findOpen && !historyOpen && !revealBookmark;
+  const openFind = () => setFindOpen(true);
   useEffect(() => setFindOpen(false), [chatId]);
   // ⌘F / Ctrl+F finds in the open chat on the desktop.
-  useEffect(() => (canFind ? listenForFind(() => setFindOpen(true)) : undefined), [canFind]);
+  useEffect(() => (canFind ? listenForFind(openFind) : undefined), [canFind]);
   const applyDraft = async (text: string) => {
     try {
       await insertDraftText(draftStore, composerDraftKey(host.key, bot.id, chatId), text);
@@ -112,8 +125,10 @@ export function ChatPane({
   const openBookmark = (bookmark: MessageBookmark) => {
     setBookmarksOpen(false);
     setFindOpen(false);
-    if (bookmark.chatId === chatId) setRevealBookmark(bookmark);
-    else {
+    if (bookmark.chatId === chatId) {
+      setHistoryOpen(true);
+      setRevealBookmark(bookmark);
+    } else {
       requestBookmarkReveal(bookmark);
       onOpenChat(bookmark.chatId);
     }
@@ -132,10 +147,30 @@ export function ChatPane({
         onBack={onBack}
         onMenu={onBotMenu}
         onTogglePanel={onTogglePanel}
-        onFind={canFind ? () => setFindOpen((open) => !open) : undefined}
+        onFind={canFind ? (findOpen ? () => setFindOpen(false) : openFind) : undefined}
+        onCloseHistory={
+          nativeAvailable && (historyOpen || revealBookmark)
+            ? () => {
+                setHistoryOpen(false);
+                setFindOpen(false);
+                setRevealBookmark(null);
+              }
+            : undefined
+        }
         onBookmarks={() => setBookmarksOpen(true)}
       />
-      {chatId === null || (empty && !revealBookmark) ? (
+      {useNativeChat ? (
+        <NativeChat
+          key={chatId}
+          agentId={chatId}
+          workspaceId={chat.agent?.workspaceId}
+          host={host}
+          theme={theme}
+          sticky={
+            layout.platform === "web" && display.status === "ready" && display.values.stickyEnabled
+          }
+        />
+      ) : chatId === null || (empty && !revealBookmark) ? (
         <View
           style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 24 }}
         >
@@ -165,6 +200,7 @@ export function ChatPane({
           agentId={chatId}
           sessionKey={composerDraftKey(host.key, bot.id, chatId)}
           compact={layout.compact}
+          foldActivity={foldActivity}
           platform={layout.platform}
           typeVersion={typeVersion}
           onOpenChat={onOpenChat}
@@ -200,22 +236,27 @@ export function ChatPane({
               : undefined
           }
           revealBookmark={revealBookmark}
-          onRevealComplete={() => setRevealBookmark(null)}
+          onRevealComplete={() => {
+            setHistoryOpen(true);
+            setRevealBookmark(null);
+          }}
           {...(host.isLocal ? { botId: bot.id } : {})}
         />
       )}
-      <Composer
-        colors={colors}
-        bot={bot}
-        host={host}
-        agentId={chatId}
-        agent={chat.agent}
-        running={running}
-        layout={layout}
-        keyboardOpen={keyboardOpen}
-        onStart={onStart}
-        onOpenModelSettings={onOpenModelSettings}
-      />
+      {!useNativeChat && (
+        <Composer
+          colors={colors}
+          bot={bot}
+          host={host}
+          agentId={chatId}
+          agent={chat.agent}
+          running={running}
+          layout={layout}
+          keyboardOpen={keyboardOpen}
+          onStart={onStart}
+          onOpenModelSettings={onOpenModelSettings}
+        />
+      )}
       {bookmarksOpen ? (
         <BookmarksSheet
           colors={colors}
@@ -246,6 +287,7 @@ interface HeaderProps {
   onTogglePanel(): void;
   /** Opens or closes find in chat; absent while there's nothing to find. */
   onFind?: () => void;
+  onCloseHistory?: () => void;
   onBookmarks(): void;
 }
 
@@ -264,6 +306,7 @@ function Header({
   onMenu,
   onTogglePanel,
   onFind,
+  onCloseHistory,
   onBookmarks,
   hostHeader,
 }: HeaderProps) {
@@ -366,6 +409,15 @@ function Header({
           icon="Search"
           label={tr("Find in chat")}
           onPress={onFind}
+        />
+      ) : null}
+      {onCloseHistory ? (
+        <HeaderButton
+          colors={colors}
+          compact={compact}
+          icon="MessageCircle"
+          label={tr("Back to conversation")}
+          onPress={onCloseHistory}
         />
       ) : null}
       <HeaderButton

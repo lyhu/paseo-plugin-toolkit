@@ -89,7 +89,9 @@ function createDirectory(paseo: PaseoApi) {
     lifetime = attemptController;
     subscriptionReleased = false;
     setPhase("loading");
+    const filter = { includeBackground: true };
     const listing = paseo.agents.list({
+      filter,
       page: { limit: 200 },
       subscribe: {},
       signal: attemptController.signal,
@@ -126,6 +128,7 @@ function createDirectory(paseo: PaseoApi) {
                 current === generation
               ) {
                 const page = await paseo.agents.list({
+                  filter,
                   page: { limit: 200, cursor },
                   signal: attemptController.signal,
                 });

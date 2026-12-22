@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildDuplicateBot,
   buildMoveBotMutation,
+  buildReorderBotMutation,
   deleteTeamSettings,
   readyDefaultProvider,
   removeBotListUi,
@@ -130,6 +131,16 @@ describe("architecture review & spec fixes", () => {
     expect(moveDown).toBeTypeOf("function");
     expect(moveDown!(values).bots.map((bot) => bot.id)).toEqual(["b2", "b1", "b3"]);
     expect(buildMoveBotMutation(b, 1, { listed: [a, b, c], openTab: null })).toBeUndefined();
+
+    // 拖拽排序：同置顶区内可前后插入，跨置顶区与原位拖放无变化。
+    const ctx = { listed: [a, b, c], openTab: null };
+    expect(buildReorderBotMutation("b1", "b2", true, ctx)!(values).bots.map((x) => x.id)).toEqual([
+      "b2",
+      "b1",
+      "b3",
+    ]);
+    expect(buildReorderBotMutation("b1", "b3", false, ctx)).toBeUndefined();
+    expect(buildReorderBotMutation("b1", "b1", true, ctx)).toBeUndefined();
 
     expect(deleteTeamSettings(values, "g1").groups).toEqual([]);
     expect(

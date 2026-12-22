@@ -82,6 +82,7 @@ import { composerDraftKey } from "./chat/composer/logic";
 import {
   buildDuplicateBot,
   buildMoveBotMutation,
+  buildReorderBotMutation,
   deleteTeamSettings,
   readyDefaultProvider,
   removeBotListUi,
@@ -89,8 +90,6 @@ import {
 } from "./surface/commands";
 import { moveSentAttachments } from "./chat/session/outbox";
 import { I18nProvider, useT, useI18n, translate } from "./i18n";
-
-type Colors = PluginTheme["colors"];
 
 const SETUP_PROMPT =
   "Let's set you up. Interview me one short question at a time about what I want from you, how I like to work, and what you should never do. " +
@@ -413,6 +412,11 @@ function BotsSurfaceContent({
     return mutation ? () => void commit(mutation) : undefined;
   };
 
+  const reorderBot = (botId: string, targetId: string, after: boolean) => {
+    const mutation = buildReorderBotMutation(botId, targetId, after, { listed, openTab });
+    if (mutation) void commit(mutation);
+  };
+
   const copy = (text: string, done: string) =>
     void copyText(text)
       .then(() => toast.show(done, { variant: "success" }))
@@ -499,6 +503,7 @@ function BotsSurfaceContent({
       }
       onShowArchived={() => updateUi((current) => ({ ...current, showArchived: true }))}
       onSelect={select}
+      onReorderBot={reorderBot}
       onNewBot={() => dispatch({ type: "OPEN_NEW_BOT" })}
       onBotMenu={openBotMenu}
       onChatMenu={openChatMenu}
@@ -519,7 +524,7 @@ function BotsSurfaceContent({
     selectedBot && selection ? (
       <SelectedChat
         key={`${selectedBot.hostId ?? host.id}:${selectedBot.id}:${selection.chatId ?? "new"}`}
-        colors={colors}
+        theme={theme}
         bot={selectedBot}
         library={library}
         selection={selection}
@@ -872,7 +877,7 @@ function BotsSurfaceContent({
 }
 
 interface SelectedChatProps {
-  colors: Colors;
+  theme: PluginTheme;
   bot: Bot;
   library: Library;
   selection: Selection;
@@ -893,7 +898,7 @@ interface SelectedChatProps {
 }
 
 function SelectedChat({
-  colors,
+  theme,
   bot,
   library,
   selection,
@@ -984,7 +989,7 @@ function SelectedChat({
 
   return (
     <ChatPane
-      colors={colors}
+      theme={theme}
       bot={bot}
       host={host}
       chat={chat}

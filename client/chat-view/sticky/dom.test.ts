@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLocalePreference } from "../locale";
-import { installStickyMessages } from "./dom";
+import { installStickyMessages, watchEmbeddedStickyViewport } from "./dom";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
 vi.mock("@getpaseo/plugin/client/react-native", () => ({ copyText: vi.fn() }));
@@ -161,6 +161,31 @@ afterEach(() => {
   cleanup = undefined;
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it("attaches to the embedded viewport after it mounts and reattaches when replaced", () => {
+  const root = new Node();
+  const first = new Node();
+  const second = new Node();
+  const unmount = vi.fn();
+  const mount = vi.fn(() => unmount);
+  cleanup = watchEmbeddedStickyViewport(root, mount);
+  expect(mount).not.toHaveBeenCalled();
+
+  root.message = first;
+  observers[0]!();
+  observers[0]!();
+  expect(mount).toHaveBeenCalledExactlyOnceWith(first);
+
+  root.message = second;
+  observers[0]!();
+  expect(unmount).toHaveBeenCalledOnce();
+  expect(mount).toHaveBeenLastCalledWith(second);
+
+  cleanup();
+  cleanup = undefined;
+  expect(unmount).toHaveBeenCalledTimes(2);
+  expect(observerDisconnects).toBe(1);
 });
 
 it("does not flash when a visible prompt is briefly unmounted by the virtual list", () => {
