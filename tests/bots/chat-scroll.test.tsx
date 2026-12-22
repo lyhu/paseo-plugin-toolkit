@@ -143,6 +143,39 @@ const scrolled = (offset = 0, height = 2000, viewport = 500) => ({
   },
 });
 
+it("切换紧凑活动时在按轮折叠与逐条显示之间切换", async () => {
+  const view = await mount();
+  const [prompt, answer] = entries;
+  await view.update({
+    chat: {
+      ...view.props.chat,
+      entries: [
+        prompt!,
+        { ...prompt!, seqStart: 3, seqEnd: 3, item: { type: "reasoning", text: "思考" } },
+        {
+          ...prompt!,
+          seqStart: 4,
+          seqEnd: 4,
+          item: {
+            type: "tool_call",
+            callId: "command",
+            name: "Bash",
+            status: "completed",
+            error: null,
+            detail: { type: "shell", command: "pwd" },
+          },
+        },
+        answer!,
+      ] as ChatState["entries"],
+    },
+    foldActivity: true,
+  });
+  const kinds = () => view.list().data.map((item: { row: { kind: string } }) => item.row.kind);
+  expect(kinds()).toEqual(["user", "activity-group", "assistant"]);
+  await view.update({ foldActivity: false });
+  expect(kinds()).toEqual(["user", "thought", "tool", "assistant"]);
+});
+
 describe("opening chat scroll position", () => {
   it("keeps following late measurements after an initial estimated scroll lands above the end", async () => {
     const view = await mount();

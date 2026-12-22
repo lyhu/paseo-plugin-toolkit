@@ -64,6 +64,8 @@ export type ToolStreamRow = RowBase & {
   metadata?: Record<string, unknown>;
 };
 
+type ActivityRow = ToolStreamRow | (RowBase & { kind: "thought"; text: string; loading: boolean });
+
 export type StreamRow =
   | (RowBase & {
       kind: "user";
@@ -73,9 +75,8 @@ export type StreamRow =
       cardReply?: string;
     })
   | (RowBase & { kind: "assistant"; text: string; phase: "streaming" | "complete" })
-  | (RowBase & { kind: "thought"; text: string; loading: boolean })
-  | ToolStreamRow
-  | (RowBase & { kind: "tool-group"; tools: ToolStreamRow[] })
+  | ActivityRow
+  | (RowBase & { kind: "activity-group"; activities: ActivityRow[] })
   | (RowBase & { kind: "speak"; text: string })
   | (RowBase & { kind: "todo"; items: TaskEntry[]; activity: TaskActivity })
   | (RowBase & { kind: "notification"; level: "info" | "warning" | "error"; message: string })
@@ -353,37 +354,38 @@ export function buildRows(entries: readonly StreamEntry[], running: boolean): St
   return rows;
 }
 
-/** Fold only successful, consecutive background steps. Requests, sources and errors stay visible. */
-export function groupToolRows(rows: readonly StreamRow[]): StreamRow[] {
+/** 折叠每轮中连续的推理和工具调用，保留消息、交互卡片与来源的原有位置。 */
+export function groupActivityRows(rows: readonly StreamRow[]): StreamRow[] {
   const grouped: StreamRow[] = [];
-  let pending: ToolStreamRow[] = [];
+  let pending: ActivityRow[] = [];
+  let turnId: string | undefined;
   const flush = () => {
-    if (pending.length >= 3)
-      grouped.push({
-        key: `steps:${pending[0]!.key}`,
-        turnId: pending[0]!.turnId,
-        timestamp: pending[pending.length - 1]!.timestamp,
-        kind: "tool-group",
-        tools: pending,
-      });
-    else grouped.push(...pending);
+    if (!pending.length) return;
+    grouped.push({
+      key: `activity:${pending[0]!.key}`,
+      turnId,
+      timestamp: pending[pending.length - 1]!.timestamp,
+      kind: "activity-group",
+      activities: pending,
+    });
     pending = [];
+    turnId = undefined;
   };
   for (const row of rows) {
     const eligible =
-      row.kind === "tool" &&
-      row.status === "completed" &&
-      !row.error &&
-      row.detail.type !== "plan" &&
-      !proposalIdOf(row) &&
-      !appSignIns(row).length &&
-      !extractToolSources(row.detail, row.name).length;
+      row.kind === "thought" ||
+      (row.kind === "tool" &&
+        row.detail.type !== "plan" &&
+        !proposalIdOf(row) &&
+        !appSignIns(row).length &&
+        !extractToolSources(row.detail, row.name).length);
     if (!eligible) {
       flush();
       grouped.push(row);
       continue;
     }
-    if (pending.length && pending[0]!.turnId !== row.turnId) flush();
+    if (turnId !== undefined && row.turnId !== undefined && turnId !== row.turnId) flush();
+    turnId ??= row.turnId;
     pending.push(row);
   }
   flush();
@@ -402,7 +404,7 @@ function category(row: StreamRow | null | undefined): Category | null {
     case "assistant":
       return "assistant";
     case "tool":
-    case "tool-group":
+    case "activity-group":
     case "thought":
     case "todo":
     case "speak":
