@@ -149,7 +149,10 @@ it("loads sticky questions and sent-message protection while preserving native u
   const addSettingsScreen = vi.fn(() => removeSettings);
   const addSlashCommand = vi.fn(() => vi.fn());
   const removeComposerItem = vi.fn();
-  const addComposerItem = vi.fn(() => removeComposerItem);
+  const removeBotQuestions = vi.fn();
+  const addComposerItem = vi.fn((item: { id: string; Component: unknown }) =>
+    item.id === "bot-quick-questions" ? removeBotQuestions : removeComposerItem,
+  );
   const cleanup = exports.default({
     addScreen: vi.fn(() => vi.fn()),
     addSidebarHeaderItem: vi.fn(() => vi.fn()),
@@ -250,6 +253,7 @@ it("loads sticky questions and sent-message protection while preserving native u
   expect(quickPills).toHaveBeenCalledTimes(1);
   page.props.onSettingsChange({ ...enabledValues, quickQuestionsEnabled: false });
   expect(quickRemove).toHaveBeenCalledTimes(1);
+  expect(removeBotQuestions).toHaveBeenCalledOnce();
   page.props.onSettingsChange(enabledValues);
   expect(quickPills).toHaveBeenCalledTimes(2);
   page.props.onSettingsChange({ ...enabledValues, stickyEnabled: false });
@@ -264,9 +268,14 @@ it("loads sticky questions and sent-message protection while preserving native u
   page.props.onSettingsChange({ ...enabledValues, enhanceEnabled: true });
   await flushAsync();
   expect(addComposerPill).toHaveBeenCalledTimes(2);
-  expect(addComposerItem).toHaveBeenCalledOnce();
-  expect(addComposerItem.mock.calls[0]![0].id).toBe("enhance-prompt");
-  expect(typeof addComposerItem.mock.calls[0]![0].Component).toBe("function");
+  expect(addComposerItem).toHaveBeenCalledWith({
+    id: "enhance-prompt",
+    Component: expect.any(Function),
+  });
+  expect(addComposerItem).toHaveBeenCalledWith({
+    id: "bot-quick-questions",
+    Component: expect.any(Function),
+  });
   expect(addSlashCommand).toHaveBeenCalledTimes(3);
   expect(addSlashCommand).toHaveBeenCalledWith(expect.objectContaining({ name: "learn" }));
   expect(addSlashCommand).toHaveBeenCalledWith(expect.objectContaining({ name: "session-title" }));

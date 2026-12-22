@@ -5,7 +5,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import type { PaseoApi, PaseoAgentTimelineHandle } from "@getpaseo/client";
 import { PromptHistory } from "../../../shared/chat-view/sticky/history";
 import { createTimelinePager, type TimelinePage } from "../timeline-pager";
-import { getStickyViewport, installStickyMessages } from "./dom";
+import { getStickyViewport, installStickyMessages, watchEmbeddedStickyViewport } from "./dom";
 
 function createSession(timeline: PaseoAgentTimelineHandle) {
   const history = new PromptHistory();
@@ -79,70 +79,78 @@ export function useStickyMessage(
   agentId: string,
   theme: PluginTheme,
   enabled = true,
+  hostApi?: PaseoApi | null,
 ) {
-  const paseo = usePaseo();
+  const installationApi = usePaseo();
+  const paseo = hostApi ?? installationApi;
   useEffect(() => {
-    if (Platform.OS !== "web" || !anchor.current) return;
-    const viewport = getStickyViewport(anchor.current);
-    if (!viewport) return;
-    const existing = viewports.get(viewport);
-    if (!enabled) {
-      existing?.cleanup();
-      viewports.delete(viewport);
-      return;
-    }
-    if (
-      existing?.agentId === agentId &&
-      existing.theme.colors.surface2 === theme.colors.surface2 &&
-      existing.theme.colors.foreground === theme.colors.foreground &&
-      existing.theme.colors.foregroundMuted === theme.colors.foregroundMuted &&
-      existing.theme.colors.border === theme.colors.border
-    )
-      return;
-    existing?.cleanup();
-    let agents = sessions.get(paseo);
-    if (!agents) {
-      agents = new Map();
-      sessions.set(paseo, agents);
-    }
-    let session = agents.get(agentId);
-    if (!session) {
-      session = createSession(paseo.agents.ref(agentId).timeline);
-      agents.set(agentId, session);
-    }
-    session.refs += 1;
-    let released = false;
-    let uninstall: () => void = () => {};
-    function cleanup() {
-      if (released) return;
-      released = true;
-      uninstall();
-      session!.refs -= 1;
-      if (session!.refs === 0) {
-        session!.dispose();
-        agents!.delete(agentId);
-      }
-      if (viewports.get(viewport)?.cleanup === cleanup) {
+    if (Platform.OS !== "web" || !anchor.current || hostApi === null) return;
+    const mount = (viewport: unknown) => {
+      const existing = viewports.get(viewport);
+      if (!enabled) {
+        existing?.cleanup();
         viewports.delete(viewport);
+        return;
       }
+      if (
+        existing?.agentId === agentId &&
+        existing.theme.colors.surface2 === theme.colors.surface2 &&
+        existing.theme.colors.foreground === theme.colors.foreground &&
+        existing.theme.colors.foregroundMuted === theme.colors.foregroundMuted &&
+        existing.theme.colors.border === theme.colors.border
+      )
+        return;
+      existing?.cleanup();
+      let agents = sessions.get(paseo);
+      if (!agents) {
+        agents = new Map();
+        sessions.set(paseo, agents);
+      }
+      let session = agents.get(agentId);
+      if (!session) {
+        session = createSession(paseo.agents.ref(agentId).timeline);
+        agents.set(agentId, session);
+      }
+      session.refs += 1;
+      let released = false;
+      let uninstall: () => void = () => {};
+      function cleanup() {
+        if (released) return;
+        released = true;
+        uninstall();
+        session!.refs -= 1;
+        if (session!.refs === 0) {
+          session!.dispose();
+          agents!.delete(agentId);
+        }
+        if (viewports.get(viewport)?.cleanup === cleanup) {
+          viewports.delete(viewport);
+        }
+      }
+      uninstall = installStickyMessages(
+        viewport,
+        session.resolve,
+        {
+          background: theme.colors.surface2,
+          foreground: theme.colors.foreground,
+          muted: theme.colors.foregroundMuted,
+          border: theme.colors.border,
+        },
+        session.subscribe,
+        () => {
+          cleanup();
+        },
+        session.latest,
+      );
+      viewports.set(viewport, { agentId, theme, cleanup });
+      return cleanup;
+    };
+    if (hostApi) {
+      if (enabled) return watchEmbeddedStickyViewport(anchor.current, mount);
+      return;
     }
-    uninstall = installStickyMessages(
-      anchor.current,
-      session.resolve,
-      {
-        background: theme.colors.surface2,
-        foreground: theme.colors.foreground,
-        muted: theme.colors.foregroundMuted,
-        border: theme.colors.border,
-      },
-      session.subscribe,
-      () => {
-        cleanup();
-      },
-      session.latest,
-    );
-    viewports.set(viewport, { agentId, theme, cleanup });
-    return cleanup;
+    const viewport = getStickyViewport(anchor.current);
+    if (viewport) return mount(viewport);
     // The viewport, not a virtualized answer row, owns the decoration and history.
-  }, [anchor, agentId, paseo, theme, enabled]);
+  }, [anchor, agentId, paseo, theme, enabled, hostApi]);
 }

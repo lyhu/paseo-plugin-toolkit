@@ -23,6 +23,10 @@ export function toggleSticky(agentId: string) {
   for (const listener of listeners) listener();
 }
 
+export function useStickyEnabled(agentId: string) {
+  return useSyncExternalStore(subscribe, () => !disabled.has(agentId));
+}
+
 export function createStickyPill(
   client: PluginClientContext,
   agent: PaseoAgent,
@@ -45,7 +49,7 @@ export function createStickyPill(
 // 此图标只维护单会话本地开关状态，不再订阅或反向回推全局宿主设置。
 export function StickyIcon(props: PluginButtonIconProps) {
   const agentId = props.context === "agent" ? props.agentId : "";
-  const enabled = useSyncExternalStore(subscribe, () => !disabled.has(agentId));
+  const enabled = useStickyEnabled(agentId);
   const anchor = useRef<View>(null);
   useStickyMessage(anchor, agentId, props.theme, enabled);
   return (

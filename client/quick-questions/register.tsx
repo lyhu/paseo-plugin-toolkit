@@ -1,14 +1,25 @@
 import { Platform } from "react-native";
-import { subscribeLocale, tr } from "../i18n";
-import type { PluginButtonContentProps, PluginClientContext } from "@getpaseo/plugin/client";
+import { useContext, useState } from "react";
+import { useComposer } from "@getpaseo/plugin/client";
+import { Action, Modal } from "@getpaseo/plugin/client/ui";
+import { subscribeLocale, tr, useLocale } from "../i18n";
+import type {
+  PluginButtonContentProps,
+  PluginClientContext,
+  PluginComposerItemProps,
+} from "@getpaseo/plugin/client";
+import { BOT_LABEL } from "../../shared/bots/bot";
 import { observeAgents } from "../agent-directory";
+import { NativeBotChatScope } from "../bots/chat/native-chat-context";
 import { createAgentPills } from "../chat-view/agent-pills";
+import { createComposerOwnerLookup, useComposerOwner } from "../chat-view/enhance/owner";
 import { createDraftPill } from "./draft-pill";
 import { QuickQuestionsPanel } from "./panel";
 import { QuickQuestionsPopover } from "./popover";
 
 export function registerQuickQuestions(client: PluginClientContext) {
   const draftPill = Platform.OS === "web" ? createDraftPill(client) : null;
+  const botComposers = createComposerOwnerLookup(client);
   let enabled = false;
   let stopped = false;
   let unobserve: (() => void) | undefined;
@@ -29,6 +40,7 @@ export function registerQuickQuestions(client: PluginClientContext) {
     });
   let removePanel: (() => void | Promise<void>) | undefined;
   let removeCommand: (() => void | Promise<void>) | undefined;
+  let removeBotItem: (() => void | Promise<void>) | undefined;
   let transition: Promise<void> = Promise.resolve();
   let epoch = 0;
 
@@ -66,6 +78,46 @@ export function registerQuickQuestions(client: PluginClientContext) {
       }}
     />
   );
+  function BotQuestions(props: PluginComposerItemProps) {
+    useLocale();
+    const composer = useComposer();
+    const scope = useContext(NativeBotChatScope);
+    const composerOwner = useComposerOwner(botComposers, composer);
+    const owner = scope?.hostId === props.host.id ? scope : composerOwner;
+    const [open, setOpen] = useState(false);
+    if (!owner?.workspaceId) return null;
+    const { agentId, workspaceId } = owner;
+    const title = tr("快捷提问");
+    return (
+      <>
+        <Action title={title} icon="MessageSquareText" onPress={() => setOpen(true)} />
+        {open && (
+          <Modal title={title} open onOpenChange={setOpen}>
+            <Modal.Content>
+              <QuickQuestionsPopover
+                {...props}
+                context="agent"
+                agentId={agentId}
+                workspaceId={workspaceId}
+                close={() => setOpen(false)}
+                writePrompt={(text) => composer.setPrompt(text)}
+                openMaintenance={() => {
+                  setOpen(false);
+                  client.openPanel("quick-questions", { workspaceId, agentId });
+                }}
+              />
+            </Modal.Content>
+          </Modal>
+        )}
+      </>
+    );
+  }
+  const unmountBotItem = () => {
+    const remove = removeBotItem;
+    removeBotItem = undefined;
+    botComposers.dispose();
+    return remove?.();
+  };
   const pills = createAgentPills((agent) =>
     client.addComposerPill({
       id: `quick-questions-${agent.id}`,
@@ -92,7 +144,7 @@ export function registerQuickQuestions(client: PluginClientContext) {
     unobserve = undefined;
     draftPill?.dispose();
     pills.dispose();
-    await enqueue(unmountEntries);
+    await Promise.all([unmountBotItem(), enqueue(unmountEntries)]);
   }
   return {
     setEnabled(next: boolean) {
@@ -102,9 +154,24 @@ export function registerQuickQuestions(client: PluginClientContext) {
       draftPill?.setEnabled(next);
       pills.setEnabled(next);
       if (next) {
+        removeBotItem = client.addComposerItem?.({
+          id: "bot-quick-questions",
+          Component: BotQuestions,
+        });
         unobserve = observeAgents(client.paseo, {
-          upsert: pills.registerAgent,
-          remove: pills.unregisterAgent,
+          upsert(agent) {
+            if (removeBotItem && agent.labels?.[BOT_LABEL] && !agent.archivedAt) {
+              pills.unregisterAgent(agent.id);
+              botComposers.register(agent);
+            } else {
+              botComposers.unregister(agent.id);
+              pills.registerAgent(agent);
+            }
+          },
+          remove(id) {
+            botComposers.unregister(id);
+            pills.unregisterAgent(id);
+          },
         });
         void enqueue(async () => {
           await unmountEntries();
@@ -115,6 +182,7 @@ export function registerQuickQuestions(client: PluginClientContext) {
         unobserve?.();
         unobserve = undefined;
         pills.dispose();
+        void unmountBotItem();
         void enqueue(unmountEntries);
       }
     },

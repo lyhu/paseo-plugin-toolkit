@@ -785,8 +785,7 @@ function BotRow({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={bot.name}
-        accessibilityState={{ expanded: isOpen }}
-        onPress={() => onToggle(bot.id)}
+        onPress={() => onSelect({ botId: bot.id, chatId: null })}
         {...contextMenuProps((anchor) => onBotMenu(bot, anchor, "context"))}
         style={({ pressed }) => ({
           position: "absolute",
@@ -811,7 +810,7 @@ function BotRow({
             justifyContent: "center",
           }}
         >
-          {hovered ? (
+          {hovered || touch ? (
             <Icon name={isOpen ? "ChevronDown" : "ChevronRight"} size={14} color={CHEVRON_COLOR} />
           ) : (
             <View style={{ position: "relative", width: 16, height: 16 }}>
@@ -842,6 +841,13 @@ function BotRow({
         </Text>
         {lead ? <Icon name="Crown" size={12} color={colors.foregroundMuted} /> : null}
       </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={translate(locale, "Toggle chats for {{name}}", { name: bot.name })}
+        accessibilityState={{ expanded: isOpen }}
+        onPress={() => onToggle(bot.id)}
+        style={{ position: "absolute", left: 4, top: 0, bottom: 0, width: 24 }}
+      />
       <View
         style={{
           flexDirection: "row",

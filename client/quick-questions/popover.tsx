@@ -26,9 +26,12 @@ function useTooltip(text: string) {
   return ref;
 }
 
-export function QuickQuestionsPopover(
-  props: PluginButtonContentProps & { openMaintenance(): void },
-) {
+type QuickQuestionsProps = PluginButtonContentProps & {
+  openMaintenance(): void;
+  writePrompt?(text: string): void;
+};
+
+export function QuickQuestionsPopover(props: QuickQuestionsProps) {
   useLocale();
   return (
     <Surface theme={props.theme} compact>
@@ -37,7 +40,7 @@ export function QuickQuestionsPopover(
   );
 }
 
-function Content(props: PluginButtonContentProps & { openMaintenance(): void }) {
+function Content(props: QuickQuestionsProps) {
   const colors = useColors();
   const toast = useToast();
   const query = useQuestions(props.host.id, props.workspaceId);
@@ -73,6 +76,11 @@ function Content(props: PluginButtonContentProps & { openMaintenance(): void }) 
    * so the question opens in the popover editor instead of silently landing on the clipboard.
    */
   function fillComposer(text: string) {
+    if (props.writePrompt) {
+      props.writePrompt(text);
+      props.close();
+      return;
+    }
     const target = resolveEditTarget({
       platform: props.layout.platform,
       write: () => {

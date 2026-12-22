@@ -10,6 +10,7 @@ export const shell: Record<string, string> = {
   "Chat actions": "聊天操作",
   "New chat": "新建聊天",
   "New chat with {{name}}": "与 {{name}} 新建聊天",
+  "Toggle chats for {{name}}": "展开或收起 {{name}} 的会话",
   "{{host}} offline": "{{host}} 离线",
   "Loading chats": "正在加载聊天",
   "Find bots and chats…": "搜索机器人或对话…",
