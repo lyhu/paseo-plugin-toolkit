@@ -33,7 +33,15 @@ vi.mock("@getpaseo/plugin/client", () => ({
 vi.mock("@getpaseo/plugin/client/ui", () => ({
   SettingsCard: "div",
   SettingsSection: "div",
-  SettingsSwitch: () => null,
+  SettingsSwitch: ({
+    label,
+    value,
+    onValueChange,
+  }: {
+    label: string;
+    value: boolean;
+    onValueChange(value: boolean): void;
+  }) => <button onClick={() => onValueChange(!value)}>{label}</button>,
 }));
 vi.mock("react-native", () => ({
   View: "div",
@@ -57,6 +65,7 @@ vi.mock("react-native", () => ({
 describe("SystemTab", () => {
   it("renders detected Paseo version and detailed highlight error message", async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const updateChat = vi.fn();
     const node = document.createElement("main");
     const root = createRoot(node);
     const queryClient = new QueryClient({
@@ -80,9 +89,9 @@ describe("SystemTab", () => {
               } as never
             }
             host={{ id: "h1", label: "Local" } as never}
-            chatSettings={{ quickQuestionsEnabled: true, saving: false }}
+            chatSettings={{ botsEnabled: true, quickQuestionsEnabled: true, saving: false }}
             highlightSettings={{ automatic: true, saving: false }}
-            onUpdateChatSettings={vi.fn()}
+            onUpdateChatSettings={updateChat}
             onUpdateHighlightSettings={vi.fn()}
           />
         </QueryClientProvider>,
@@ -93,6 +102,11 @@ describe("SystemTab", () => {
     });
     expect(node.textContent).toContain("Paseo 0.19.0");
     expect(node.textContent).toContain("尚未验证，未修改任何文件");
+    const bots = [...node.querySelectorAll("button")].find(
+      (button) => button.textContent === "启用机器人 [Host]",
+    );
+    await act(async () => bots!.click());
+    expect(updateChat).toHaveBeenCalledExactlyOnceWith({ botsEnabled: false });
     await act(async () => root.unmount());
   });
 });

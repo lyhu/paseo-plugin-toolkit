@@ -10,6 +10,7 @@ export const chatViewSettings = defineSettings({
   scope: "host",
   version: 7,
   schema: z.object({
+    botsEnabled: z.boolean().default(true),
     quickQuestionsEnabled: z.boolean().default(true),
     compactEnabled: z.boolean().default(true),
     compactDisplayMode: displayModeSchema.default("folded"),

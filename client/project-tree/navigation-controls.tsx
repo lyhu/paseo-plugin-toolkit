@@ -252,6 +252,99 @@ function pressAnchor(event: unknown): DropdownAnchor {
   return x || y ? { x, y } : { x: 320, y: 96 };
 }
 
+type HeaderColors = PluginSurfaceProps["theme"]["colors"];
+
+export function headerButtonStyle(colors: HeaderColors): ViewStyle {
+  return {
+    width: navMetrics.height.control,
+    height: navMetrics.height.control - 2,
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: colors.surface1,
+  };
+}
+
+export function SidebarHeader({
+  colors,
+  title,
+  count,
+  label,
+  onPress,
+  children,
+}: {
+  colors: HeaderColors;
+  title: string;
+  count?: number;
+  label?: string;
+  onPress?: () => void;
+  children: React.ReactNode;
+}) {
+  const style: ViewStyle = {
+    flex: 1,
+    minHeight: navMetrics.height.control,
+    justifyContent: "flex-start",
+    paddingHorizontal: navMetrics.space.xs,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: navMetrics.space.sm,
+  };
+  const content = (
+    <>
+      <Text
+        numberOfLines={1}
+        style={{
+          flexShrink: 1,
+          color: colors.foreground,
+          fontWeight: "600",
+          fontSize: navMetrics.font.title,
+        }}
+      >
+        {title}
+      </Text>
+      {count !== undefined && (
+        <View
+          style={{
+            minWidth: 22,
+            alignItems: "center",
+            backgroundColor: colors.surface2,
+            borderRadius: navMetrics.radius.row,
+            paddingHorizontal: 6,
+            paddingVertical: 1,
+          }}
+        >
+          <Text
+            style={{
+              color: colors.foregroundMuted,
+              fontSize: navMetrics.font.meta,
+              fontWeight: "600",
+            }}
+          >
+            {count}
+          </Text>
+        </View>
+      )}
+    </>
+  );
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: navMetrics.space.xs }}>
+      {onPress ? (
+        <NavButton
+          palette={navigationPalette(colors.surface0)}
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          onPress={onPress}
+          style={style}
+        >
+          {content}
+        </NavButton>
+      ) : (
+        <View style={style}>{content}</View>
+      )}
+      {children}
+    </View>
+  );
+}
+
 export function NavigationControls({
   theme,
   totalProjects,
@@ -471,67 +564,20 @@ export function NavigationControls({
   return (
     <View style={{ gap: navMetrics.space.sm }}>
       {/* 顶部栏：全部项目 N + 管理分组 + 定位当前 */}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: navMetrics.space.xs }}>
-        <NavButton
-          palette={palette}
-          accessibilityRole="button"
-          accessibilityLabel={allLabel}
-          onPress={onResetAll}
-          style={{
-            flex: 1,
-            minHeight: navMetrics.height.control,
-            justifyContent: "flex-start",
-            paddingHorizontal: navMetrics.space.xs,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: navMetrics.space.sm,
-          }}
-        >
-          <Text
-            numberOfLines={1}
-            style={{
-              flexShrink: 1,
-              color: colors.foreground,
-              fontWeight: "600",
-              fontSize: navMetrics.font.title,
-            }}
-          >
-            {syncing ? allLabel : tr("全部项目")}
-          </Text>
-          {!syncing && (
-            <View
-              style={{
-                minWidth: 22,
-                alignItems: "center",
-                backgroundColor: colors.surface2,
-                borderRadius: navMetrics.radius.row,
-                paddingHorizontal: 6,
-                paddingVertical: 1,
-              }}
-            >
-              <Text
-                style={{
-                  color: colors.foregroundMuted,
-                  fontSize: navMetrics.font.meta,
-                  fontWeight: "600",
-                }}
-              >
-                {totalProjects}
-              </Text>
-            </View>
-          )}
-        </NavButton>
+      <SidebarHeader
+        colors={colors}
+        title={syncing ? allLabel : tr("全部项目")}
+        count={syncing ? undefined : totalProjects}
+        label={allLabel}
+        onPress={onResetAll}
+      >
         <NavButton
           palette={palette}
           accessibilityRole="button"
           accessibilityLabel={tr("管理分组")}
           onPress={onManageGroups}
           style={{
-            width: navMetrics.height.control,
-            height: navMetrics.height.control - 2,
-            justifyContent: "center",
-            alignItems: "center",
-            backgroundColor: colors.surface1,
+            ...headerButtonStyle(colors),
           }}
         >
           <Icon name="Layers" size={16} color={colors.foregroundMuted} />
@@ -543,17 +589,13 @@ export function NavigationControls({
           disabled={!hasActiveTarget}
           onPress={onLocateActive}
           style={{
-            width: navMetrics.height.control,
-            height: navMetrics.height.control - 2,
-            justifyContent: "center",
-            alignItems: "center",
-            backgroundColor: colors.surface1,
+            ...headerButtonStyle(colors),
             opacity: hasActiveTarget ? 1 : 0.45,
           }}
         >
           <Icon name="LocateFixed" size={16} color={colors.foregroundMuted} />
         </NavButton>
-      </View>
+      </SidebarHeader>
 
       {/* 搜索栏：输入框 + 快捷键提示 + 全部折叠 / 筛选 / 排序（工作区、会话排序与搜索包含已归档） */}
       <View

@@ -93,6 +93,12 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
   const handleUpdateChat = (next: Partial<ChatViewSettings>) => {
     if (!isChatReady) return;
     const merged = { ...chat.values, ...next };
+    if (next.botsEnabled !== undefined) {
+      void chat.save(merged, chat.revision).then((saved) => {
+        if (saved) props.onSettingsChange?.(merged);
+      });
+      return;
+    }
     void chat.save(merged, chat.revision);
     props.onSettingsChange?.(merged);
   };
@@ -366,6 +372,7 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
                   theme={props.theme}
                   host={props.host}
                   chatSettings={{
+                    botsEnabled: chat.values.botsEnabled,
                     quickQuestionsEnabled: chat.values.quickQuestionsEnabled,
                     saving: chat.saving,
                   }}
