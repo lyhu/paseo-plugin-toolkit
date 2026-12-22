@@ -239,3 +239,27 @@ it("rejects an agent that moved workspaces and keeps the prior successful index"
   expect(dispose).toHaveBeenCalledOnce();
   jobs.dispose();
 });
+
+it("releases full text after the idle window and reloads it from shards on the next search", () => {
+  vi.useFakeTimers();
+  try {
+    const root = home(),
+      index = createHistoryIndex(root);
+    index.replace(session, [hit(1, "Persisted ALPHA"), hit(2, "beta")]);
+    expect(index.search("alpha").map((h) => h.seq)).toEqual([1]);
+    vi.advanceTimersByTime(3 * 60_000);
+    // Statuses come from metadata only; search reloads the shard transparently.
+    expect(index.statuses()[0]).toMatchObject({ status: "ready", count: 2 });
+    expect(index.search("alpha")).toEqual([
+      expect.objectContaining({
+        seq: 1,
+        text: "Persisted ALPHA",
+        serverId: "host",
+        epoch: "epoch",
+      }),
+    ]);
+    index.dispose();
+  } finally {
+    vi.useRealTimers();
+  }
+});

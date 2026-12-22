@@ -1,13 +1,16 @@
-import { useRef, useSyncExternalStore } from "react";
+import { useContext, useRef, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import type { PaseoAgent } from "@getpaseo/client";
 import type {
   PluginButtonIconProps,
   PluginButtonRegistration,
   PluginClientContext,
+  PluginComposerItemProps,
 } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/react-native";
-import { tr } from "../../i18n";
+import { Toggle } from "@getpaseo/plugin/client/ui";
+import { NativeBotChatScope } from "../../bots/chat/native-chat-context";
+import { tr, useLocale } from "../../i18n";
 import { useStickyMessage } from "./StickyBar";
 
 const disabled = new Set<string>();
@@ -25,6 +28,22 @@ export function toggleSticky(agentId: string) {
 
 export function useStickyEnabled(agentId: string) {
   return useSyncExternalStore(subscribe, () => !disabled.has(agentId));
+}
+
+export function BotStickyControl({ host }: PluginComposerItemProps) {
+  const scope = useContext(NativeBotChatScope);
+  const agentId = scope?.agentId ?? "";
+  const enabled = useStickyEnabled(agentId);
+  useLocale();
+  if (!scope?.sticky || scope.hostId !== host.id) return null;
+  return (
+    <Toggle
+      title={tr("sticky.pill")}
+      icon={enabled ? "Pin" : "PinOff"}
+      value={enabled}
+      onValueChange={() => toggleSticky(agentId)}
+    />
+  );
 }
 
 export function createStickyPill(

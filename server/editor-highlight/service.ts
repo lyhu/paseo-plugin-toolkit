@@ -77,6 +77,28 @@ export function createHighlightService({
 } = {}) {
   let lastError: string | null = null;
   let lastVersion: string | null = null;
+  /** 入口 bundle 通常有数 MB：只读状态时按文件指纹复用上次的哈希与补丁标记，不再每次整个读入并算 SHA-256。 */
+  let analysis: {
+    key: string;
+    digest: string;
+    hasStart: boolean;
+    hasEnd: boolean;
+    foreign: boolean;
+  } | null = null;
+  function analyze(source: string, key: string) {
+    analysis = {
+      key,
+      digest: hash(source),
+      hasStart: source.includes(patchStart),
+      hasEnd: source.includes(patchEnd),
+      foreign: source.includes("toolkit-editor-highlight:"),
+    };
+    return analysis;
+  }
+  function fingerprint(filename: string) {
+    const stat = statSync(filename, { bigint: true });
+    return `${filename}:${stat.ino}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.size}`;
+  }
   function base(status: HighlightState["status"]): HighlightState {
     return {
       status,
@@ -87,7 +109,7 @@ export function createHighlightService({
       error: null,
     };
   }
-  function inspect() {
+  function inspect(light = false) {
     const state = base("ready");
     lastVersion = null;
     if (platform !== "darwin")
@@ -114,12 +136,12 @@ export function createHighlightService({
       !realpathSync(filename).startsWith(realpathSync(appPath) + sep)
     )
       throw new Error("Paseo 前端入口不是安装包内的普通文件，未修改任何文件。");
-    const source = readFileSync(filename, "utf8");
-    const digest = hash(source);
+    const key = fingerprint(filename);
+    const reuse = light && analysis?.key === key ? analysis : null;
+    const source = reuse ? null : readFileSync(filename, "utf8");
+    const { digest, hasStart, hasEnd, foreign } = reuse ?? analyze(source!, key);
     const recordPath = join(stateDirectory, `${digest}.json`);
-    const hasStart = source.includes(patchStart);
-    const hasEnd = source.includes(patchEnd);
-    if (hasStart !== hasEnd || (!hasStart && source.includes("toolkit-editor-highlight:"))) {
+    if (hasStart !== hasEnd || (!hasStart && foreign)) {
       throw new Error("检测到不完整或其他版本的高亮补丁，请先恢复原始安装包。");
     }
     if (hasStart && hasEnd) {
@@ -133,7 +155,7 @@ export function createHighlightService({
       if (!existsSync(backupPath)) throw new Error("高亮备份文件缺失，请先恢复原始安装包。");
       state.backupPath = backupPath;
     }
-    return { state, bundle: { filename, source, digest, recordPath } };
+    return { state, bundle: source === null ? null : { filename, source, digest, recordPath } };
   }
   function failure(error: unknown): HighlightState {
     lastError = error instanceof Error ? error.message : String(error);
@@ -142,7 +164,7 @@ export function createHighlightService({
   function read(): HighlightState {
     const previousVersion = lastVersion;
     try {
-      const { state } = inspect();
+      const { state } = inspect(true);
       if (previousVersion && state.version && state.version !== previousVersion) {
         lastError = null;
       }
