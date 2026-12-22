@@ -163,14 +163,14 @@ export function useWorkbenchModel(
     },
     async savePreferences(update) {
       await mutate(() =>
-          client.rpc(saveWorkbenchPreferences, {
-            revision: current.current.revision,
-            preferences: {
-              ...nativeProjectPreferences(catalogRef.current, current.current.preferences),
-              ...update,
-            },
-          }),
-        );
+        client.rpc(saveWorkbenchPreferences, {
+          revision: current.current.revision,
+          preferences: {
+            ...nativeProjectPreferences(catalogRef.current, current.current.preferences),
+            ...update,
+          },
+        }),
+      );
     },
     updatePinned(transform) {
       pinOps.current.push(transform);
