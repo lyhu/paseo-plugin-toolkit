@@ -7,7 +7,7 @@ import { projectTreeSettings } from "../../shared/project-tree/contracts";
 import { sessionTitleSettings, type TitleSettings } from "../../shared/session-title/contracts";
 import { editorHighlightSettings } from "../../shared/editor-highlight/contracts";
 import { resolveLocale } from "../../shared/chat-view/i18n";
-import { TOOLKIT_VERSION } from "../../shared/version";
+import { PASEO_REQUIREMENT, TOOLKIT_VERSION } from "../../shared/version";
 import { tr, useLocale } from "../i18n";
 import { ThemeProvider } from "../quick-questions/ui";
 import { ScopeBadge } from "./scope-badge";
@@ -224,7 +224,7 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
                     Paseo Toolkit
                   </Text>
                   <Text style={{ fontSize: 12, color: props.theme.colors.foregroundMuted }}>
-                    {tr("版本 v{0} · 需 Paseo 0.18.0 及以上", { "0": TOOLKIT_VERSION })}
+                    {tr("版本 v{0} · 需 Paseo {1}", { "0": TOOLKIT_VERSION, "1": PASEO_REQUIREMENT })}
                   </Text>
                 </View>
               </View>

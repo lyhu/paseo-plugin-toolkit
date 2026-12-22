@@ -737,7 +737,7 @@ const english: Record<string, string> = {
   功能模块状态一览: "Module Status Overview",
   已启用: "Enabled",
   "版本 v{0} · 需 Paseo 0.16.0 及以上": "Version v{0} · Requires Paseo 0.16.0+",
-  "版本 v{0} · 需 Paseo 0.18.0 及以上": "Version v{0} · Requires Paseo 0.18.0+",
+  "版本 v{0} · 需 Paseo {1}": "Version v{0} · Requires Paseo {1}",
   "当前连接主机：{0}。所有子模块配置均在此统一管理，保障全局体验一致。":
     "Connected host: {0}. All submodules are configured here for a unified experience.",
   对话渲染与交互增强: "Chat Rendering & Interaction Enhancements",
