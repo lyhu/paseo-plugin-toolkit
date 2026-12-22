@@ -66,7 +66,7 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
-async function setup(emptyProject = false) {
+async function setup(emptyProject = false, savedLayout = "B") {
   vi.useFakeTimers();
   dom = new JSDOM("<div id='root'></div>");
   vi.stubGlobal("window", dom.window);
@@ -74,7 +74,7 @@ async function setup(emptyProject = false) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
   mocks.load.mockResolvedValue(undefined);
-  mocks.read.mockReturnValue("B");
+  mocks.read.mockReturnValue(savedLayout);
   const catalog = createCatalog();
   catalog.hosts([
     { serverId: "pro", label: "Pro", status: "online" },
@@ -169,6 +169,12 @@ async function setup(emptyProject = false) {
     },
   };
 }
+it("将旧的专注空间布局回退到搜索工作台", async () => {
+  const h = await setup(false, "C");
+  expect(h.model.preferences.layout).toBe("A");
+  expect(mocks.write).not.toHaveBeenCalled();
+});
+
 it("未置顶的空项目移除后刷新仍隐藏，其他项目可单独重命名", async () => {
   const h = await setup(true);
   const branches = () =>
@@ -266,8 +272,8 @@ it("hydrates host catalog and device layout, and saves with the latest accepted 
     saveWorkbenchPreferences,
     expect.objectContaining({ revision: 5 }),
   );
-  await act(async () => h.model.savePreferences({ layout: "C" }));
-  expect(mocks.write).toHaveBeenCalledWith("pro.workbench.layout", "C");
+  await act(async () => h.model.savePreferences({ layout: "A" }));
+  expect(mocks.write).toHaveBeenCalledWith("pro.workbench.layout", "A");
   await act(async () =>
     h.model.saveMemory({
       title: "Remember",

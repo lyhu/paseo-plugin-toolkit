@@ -90,21 +90,17 @@ const props = {
   layout: { compact: false, platform: "web" },
   params: {},
 } as PluginScreenProps;
-it.each(["A", "B", "C"] as const)(
-  "renders layout %s with real catalog or initialization controls",
-  (layout) => {
-    const html = renderToStaticMarkup(
-      <WorkbenchScreen
-        {...props}
-        model={{ ...model, preferences: { ...model.preferences, layout } }}
-      />,
-    );
-    expect(html).toContain("个人空间");
-    expect(html).toContain(
-      layout === "A" ? "Workbench Project" : layout === "B" ? "Development Host" : "打开知行空间",
-    );
-  },
-);
+it.each(["A", "B"] as const)("renders layout %s with real catalog controls", (layout) => {
+  const html = renderToStaticMarkup(
+    <WorkbenchScreen
+      {...props}
+      model={{ ...model, preferences: { ...model.preferences, layout } }}
+    />,
+  );
+  expect(html).toContain("个人空间");
+  expect(html).not.toContain("专注空间");
+  expect(html).toContain(layout === "A" ? "Workbench Project" : "Development Host");
+});
 it.each(["ai", "hosts", "memory", "skills"])(
   "renders the %s destination without DOM dependencies",
   (page) => {
