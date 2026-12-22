@@ -34,6 +34,17 @@ export class RemoteError extends Error {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+function release(entry: Promise<PaseoApi>): void {
+  void entry
+    .then((client) => {
+      const closable = client as unknown as { close?: () => unknown; dispose?: () => unknown };
+      if (typeof closable.close === "function") return closable.close();
+      if (typeof closable.dispose === "function") return closable.dispose();
+      return undefined;
+    })
+    .catch(() => {});
+}
+
 export function isTransientRemoteError(kind: RemoteErrorKind): boolean {
   return (
     kind === "outcome_unknown" ||
@@ -78,6 +89,8 @@ export function classifyRemoteError(error: unknown): RemoteErrorKind {
 
 export class RemoteHosts {
   private readonly clients = new Map<string, Promise<PaseoApi>>();
+  /** Settled value of each cached client promise, so a failed call drops only the client it used. */
+  private readonly resolved = new WeakMap<Promise<PaseoApi>, PaseoApi>();
   private self: { serverId: string; label: string } | null = null;
   private readonly detach: () => void;
 
@@ -95,20 +108,15 @@ export class RemoteHosts {
     const pending = [...this.clients.values()];
     this.clients.clear();
     this.self = null;
-    for (const entry of pending) {
-      void entry
-        .then((client) => {
-          const closable = client as unknown as { close?: () => unknown; dispose?: () => unknown };
-          if (typeof closable.close === "function") return closable.close();
-          if (typeof closable.dispose === "function") return closable.dispose();
-          return undefined;
-        })
-        .catch(() => {});
-    }
+    for (const entry of pending) release(entry);
   }
 
-  drop(serverId: string): void {
+  /** Forgets a host's cached client and releases it: a dropped client would otherwise keep its route and reconnect timer. */
+  drop(serverId: string, used?: PaseoApi): void {
+    const entry = this.clients.get(serverId);
+    if (!entry || (used && this.resolved.get(entry) !== used)) return;
     this.clients.delete(serverId);
+    release(entry);
   }
 
   async selfInfo(): Promise<{ serverId: string; label: string }> {
@@ -163,7 +171,13 @@ export class RemoteHosts {
     let client = this.clients.get(serverId);
     if (!client) {
       client = paseo.hosts.client(serverId) as Promise<PaseoApi>;
-      client.catch(() => this.clients.delete(serverId));
+      const pending = client;
+      pending.then(
+        (value) => this.resolved.set(pending, value),
+        () => {
+          if (this.clients.get(serverId) === pending) this.clients.delete(serverId);
+        },
+      );
       this.clients.set(serverId, client);
     }
     return client;
@@ -188,11 +202,14 @@ export class RemoteHosts {
           `Host ${entry.label} is ${entry.status}${entry.error ? ` (${entry.error})` : ""}.`,
         );
     }
+    let used: PaseoApi | undefined;
     try {
-      return await work(await this.api(serverId));
+      used = await this.api(serverId);
+      return await work(used);
     } catch (error) {
       const kind = classifyRemoteError(error);
-      if (kind === "transport" || kind === "host_offline") this.drop(serverId);
+      // Only drop the client this call used, not a fresh one another call already reconnected.
+      if (kind === "transport" || kind === "host_offline") this.drop(serverId, used);
       throw error;
     }
   }

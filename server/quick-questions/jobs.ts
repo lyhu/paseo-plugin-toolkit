@@ -52,7 +52,8 @@ export function createJobs() {
       do {
         checkCanceled(signal);
         const result = await paseo.agents.list({
-          filter: { includeArchived: true },
+          // workspaceId 让 daemon 过滤；客户端过滤兼容不认该字段的旧 daemon。
+          filter: { workspaceId, includeArchived: true },
           page: { limit: 200, cursor },
           signal,
         });
@@ -60,12 +61,22 @@ export function createJobs() {
           ...result.entries
             .map((entry) => entry.agent)
             .filter((agent) => agent.workspaceId === workspaceId)
-            .map((agent) => ({ id: agent.id, title: agent.title })),
+            .map((agent) => ({
+              id: agent.id,
+              title: agent.title,
+              lastUserMessageAt: agent.lastUserMessageAt ?? null,
+            })),
         );
         const nextCursor = result.pageInfo.nextCursor ?? undefined;
         if (nextCursor === cursor) break;
         cursor = nextCursor;
       } while (cursor);
+      // 最近有提问的会话优先，全局下限尽快抬高，后面的旧会话可以直接跳过或提前停止。
+      agents.sort(
+        (a, b) =>
+          (b.lastUserMessageAt ? Date.parse(b.lastUserMessageAt) : Infinity) -
+            (a.lastUserMessageAt ? Date.parse(a.lastUserMessageAt) : Infinity) || 0,
+      );
       state.total = agents.length;
       report(localized("quickQuestions.activity.found", { count: agents.length }));
       let history: HistoryQuestion[] = [];
@@ -85,6 +96,17 @@ export function createJobs() {
       }
       for (const agent of agents) {
         checkCanceled(signal);
+        const floor =
+          history.length >= historyLimit ? history[history.length - 1]!.timestamp : undefined;
+        if (
+          floor &&
+          agent.lastUserMessageAt &&
+          Date.parse(agent.lastUserMessageAt) < Date.parse(floor)
+        ) {
+          // 该会话最新的提问也早于当前 Top-N 中最旧的一条，不可能入选。
+          state.completed += 1;
+          continue;
+        }
         report(
           localized("quickQuestions.activity.reading", {
             current: state.completed + 1,
@@ -100,6 +122,7 @@ export function createJobs() {
             signal,
             {
               limit: historyLimit,
+              ...(floor ? { floor } : {}),
               onRead: (total) => {
                 count = total;
               },

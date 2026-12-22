@@ -218,6 +218,14 @@ export function createTitleFailureLog(
         // 轮转失败时改用时间戳文件，避免原文件无限增长。
       }
     }
+    // 只保留一个时间戳兜底文件：上一个写满后删除，避免轮转持续失败时文件数无限增长。
+    if (fallback) {
+      try {
+        rmSync(fallback, { force: true });
+      } catch {
+        // 删除失败不影响继续记录。
+      }
+    }
     fallback = join(
       dirname(filename),
       `failures-${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID().slice(0, 8)}.jsonl`,

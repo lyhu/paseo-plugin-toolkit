@@ -58,7 +58,21 @@ function proposalStore(): DocumentStore<{ proposals: Proposal[] }> {
 }
 
 async function load(): Promise<Proposal[]> {
-  return (await proposalStore().read()).proposals;
+  const proposals = (await proposalStore().read()).proposals;
+  noteWaiting(proposals);
+  return proposals;
+}
+
+/**
+ * 每个存储路径上次读写时是否存在 waiting 通知。没有 waiting 时，5s 定时重试不必每次
+ * 读取设置并解析整个 proposals.json。本进程的每次写入都会刷新这个标记。
+ */
+const waitingByPath = new Map<string, boolean>();
+function noteWaiting(proposals: Proposal[]) {
+  waitingByPath.set(
+    storePath(),
+    proposals.some((proposal) => proposal.notification?.status === "waiting"),
+  );
 }
 
 /** One read-modify-write at a time, backed by the shared DocumentStore seam. */
@@ -70,6 +84,7 @@ function update<T>(
   return proposalStore().change(async (doc) => {
     const { proposals, result } = await change(doc.proposals);
     doc.proposals = proposals;
+    noteWaiting(proposals);
     return result;
   });
 }
@@ -268,9 +283,16 @@ export async function acceptProposal(id: string, host: BotsHost): Promise<{ prop
 /** Resume durable work after reconnect/reload; polling only retries busy-chat deferrals. */
 export async function retryProposalNotifications(
   host: BotsHost,
-  options: { waitingOnly?: boolean; agentId?: string; stopped?: () => boolean } = {},
+  options: {
+    waitingOnly?: boolean;
+    agentId?: string;
+    stopped?: () => boolean;
+    /** 仅定时轮询使用：已知没有 waiting 通知时直接返回。 */
+    skipIfNoneWaiting?: boolean;
+  } = {},
 ): Promise<void> {
   if (!host.paseo || options.stopped?.()) return;
+  if (options.skipIfNoneWaiting && waitingByPath.get(storePath()) === false) return;
   const values = await host.values();
   if (!values) return; // Invalid/unavailable settings are not deleted settings.
   for (const proposal of await load()) {
@@ -299,7 +321,9 @@ export function registerProposalNotifications(
   let stopped = false;
   let polling = false;
   const tasks = new Set<Promise<void>>();
-  const retry = (options: { waitingOnly?: boolean; agentId?: string } = {}) => {
+  const retry = (
+    options: { waitingOnly?: boolean; agentId?: string; skipIfNoneWaiting?: boolean } = {},
+  ) => {
     // send() invokes lifecycle hooks; never await delivery from inside such a hook.
     if (stopped) return Promise.resolve();
     const task = retryProposalNotifications(host, { ...options, stopped: () => stopped }).catch(
@@ -316,10 +340,13 @@ export function registerProposalNotifications(
     host.attach(context.paseo);
     void retry({ agentId: agent.id });
   });
+  let ticks = 0;
   const timer = setInterval(() => {
     if (polling || stopped) return;
     polling = true;
-    void retry({ waitingOnly: true }).finally(() => {
+    // 每分钟强制真实检查一次，兼顾进程外对文件的修改。
+    const skipIfNoneWaiting = ++ticks % 12 !== 0;
+    void retry({ waitingOnly: true, skipIfNoneWaiting }).finally(() => {
       polling = false;
     });
   }, 5000);

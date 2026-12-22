@@ -15,7 +15,7 @@ import {
   type TitleFailureStage,
 } from "./errors";
 import { isSameTitle, validManualTitle } from "../../shared/session-title/title";
-import { historyFingerprint, readConversation, type History } from "./history";
+import { historyFingerprint, readConversation, unchangedSince, type History } from "./history";
 import { renameSession } from "./rename";
 import type { TitleState, TitleStore } from "./storage";
 import { ProviderFailure } from "../../shared/models/failure";
@@ -374,9 +374,13 @@ export function createTitleService(options: {
     retry = false,
   ) {
     const id = result.agentId;
-    const history = await readConversation(paseo.agents.ref(id).timeline, signal);
-    if (history.fingerprint !== result.fingerprint)
-      throw new TitleFailureError("session.contentChanged", TITLE_MESSAGES.contentChanged);
+    const timeline = paseo.agents.ref(id).timeline;
+    // 快速路径：时间线自生成以来没有任何追加时，内容必然未变，无需再全量读取一遍历史。
+    if (!(await unchangedSince(timeline, result.epoch ?? "", result.through, signal))) {
+      const history = await readConversation(timeline, signal);
+      if (history.fingerprint !== result.fingerprint)
+        throw new TitleFailureError("session.contentChanged", TITLE_MESSAGES.contentChanged);
+    }
     if (job.source === "archive" && !retry) await checkArchive(paseo, id);
     const settings = await options.settings();
     await verify(
@@ -752,21 +756,21 @@ export function createTitleService(options: {
     },
     read,
     list(workspaceId: string) {
-      return options.store
-        .list()
-        .filter(
-          (state) =>
-            (state.workspaceId ?? state.result?.workspaceId) === workspaceId &&
-            (state.agentId || state.result?.agentId),
-        )
+      const result = [];
+      for (const state of options.store.summaries()) {
+        if (state.workspaceId !== workspaceId || !state.agentId) continue;
+        result.push(state);
+      }
+      return result
         .map((state) => {
-          const job = jobs.get(state.agentId ?? state.result!.agentId) ?? state.jobs.at(-1);
+          const agentId = state.agentId!;
+          const job = jobs.get(agentId) ?? state.lastJob;
           return {
-            agentId: state.agentId ?? state.result!.agentId,
+            agentId,
             title: state.title,
-            archived: Boolean(state.archivedAt),
-            runs: state.jobs.length,
-            at: job?.at ?? state.result?.at ?? null,
+            archived: state.archived,
+            runs: state.runs,
+            at: job?.at ?? state.resultAt ?? null,
             phase: job?.phase ?? null,
             jobId: job?.id,
             feedback: job?.feedback,
