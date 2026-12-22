@@ -1,3 +1,5 @@
+import type { BotRow } from "./project-tree/bot-navigation";
+import { splitRatio } from "./project-tree/bot-split";
 import { Platform } from "react-native";
 import { sessionVisible } from "./project-tree/session-visibility";
 import { createNodeSubmission } from "./project-tree/submission";
@@ -390,6 +392,7 @@ const sidebarRenderStates = new WeakMap<
     refreshPending?: boolean;
     menuOwnerId?: string;
     scrollBody?: Element;
+    bots?: { list: Element; divider: Element };
     activeHoverCard?: (() => void) | null;
   }
 >();
@@ -1400,6 +1403,7 @@ export function mountProjectSidebar(initialRender: (container: Element) => void)
 export function renderProjectSidebar(
   container: Element,
   options: {
+    botRows?: BotRow[];
     snapshot: CatalogSnapshot;
     theme: PluginTheme;
     collapsed: Set<string>;
@@ -1993,6 +1997,70 @@ export function renderProjectSidebar(
     Object.assign(name.style, { flex: "1", fontWeight: "600", textAlign: "left" });
     const pin = element("span", pinned, tr("固定"));
     Object.assign(pin.style, { fontSize: "11px", color: colors.foregroundMuted });
+  }
+  if (options.botRows) {
+    if (!renderState.bots) {
+      const list = document.createElement("div");
+      const divider = document.createElement("div");
+      renderState.bots = { list, divider };
+      Object.assign(list.style, {
+        flex: "0 0 32%",
+        minHeight: "0",
+        maxHeight: "max(30%, calc(100% - 200px))",
+        overflowY: "auto",
+        padding: "0 8px",
+      });
+      divider.setAttribute("role", "separator");
+      Object.assign(divider.style, {
+        flex: "0 0 12px",
+        cursor: "row-resize",
+        touchAction: "none",
+        userSelect: "none",
+      });
+      const grip = divider as Element & {
+        setPointerCapture(id: number): void;
+        hasPointerCapture(id: number): boolean;
+      };
+      divider.addEventListener("pointerdown", (event) => {
+        const e = event as { pointerId: number; preventDefault(): void };
+        e.preventDefault();
+        grip.setPointerCapture(e.pointerId);
+      });
+      divider.addEventListener("pointermove", (event) => {
+        const e = event as { pointerId: number; clientY: number };
+        if (!grip.hasPointerCapture(e.pointerId)) return;
+        const top = list.getBoundingClientRect().top;
+        const height = container.getBoundingClientRect().bottom - top - 12;
+        if (height > 0)
+          list.style.flexBasis = splitRatio(e.clientY - top - 6, height) * height + "px";
+      });
+    }
+    const { list, divider } = renderState.bots;
+    container.insertBefore(list, scrollBody ?? null);
+    container.insertBefore(divider, scrollBody ?? null);
+    divider.setAttribute("aria-label", tr("调整机器人与项目区域高度"));
+    divider.style.background =
+      "linear-gradient(" +
+      colors.foregroundMuted +
+      "," +
+      colors.foregroundMuted +
+      ") center / 100% 1px no-repeat";
+    const previousTop = list.scrollTop;
+    list.textContent = "";
+    for (const row of options.botRows) {
+      const item = row.open ? button(list, row.label, row.open) : element("div", list, row.label);
+      Object.assign(item.style, {
+        display: "block",
+        width: "100%",
+        textAlign: "left",
+        padding: row.nested ? "6px 26px" : "6px 8px",
+        fontWeight: row.nested ? "400" : "600",
+        whiteSpace: "nowrap",
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+      });
+    }
+    list.scrollTop = previousTop;
   }
   if (options.scope) {
     const scope = options.scope;

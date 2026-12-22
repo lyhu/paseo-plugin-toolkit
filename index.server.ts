@@ -12,6 +12,8 @@ import { registerWorkbenchSearch } from "./server/workbench/search";
 import { memoryContext } from "./shared/workbench/state";
 import { registerSessionTitle } from "./server/session-title/register";
 import { registerEditorHighlight } from "./server/editor-highlight/register";
+import registerBots from "./server/bots/register";
+
 export default function contribute(server: PluginServerContext) {
   const disposeHighlight = registerEditorHighlight(server);
   const workbench = registerWorkbenchState(server);
@@ -31,7 +33,9 @@ export default function contribute(server: PluginServerContext) {
   };
   registerEnhance(server, readFeatures, models);
   const disposeQuestions = registerQuickQuestions(server, models, readFeatures);
+  const disposeBots = registerBots(server, settings);
   return async () => {
+    await disposeBots();
     await disposeHighlight();
     await disposeTitles();
     disposeQuestions();
