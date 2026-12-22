@@ -19,11 +19,12 @@ export const preferencesSchema = z.object({
     .max(101), // 旧版 100 个普通分组已有数据时，仍能容纳迁移产生的分组。
   // 沿用旧字段以兼容快照。工作区用 [Host, 工作区 ID]，项目用三段式项目分支键，顺序混排。
   pinnedWorkspaces: z.array(z.string().min(1).max(2048)).max(5000),
-  // 仅插件导航视图生效的项目自定义显示名与隐藏列表，键为三段式项目分支键。
+  // 仅插件导航视图生效的项目自定义显示名，键为三段式项目分支键。
   projectNames: z
     .record(z.string().min(1).max(2048), z.string().trim().min(1).max(200))
     .refine((names) => Object.keys(names).length <= 5000, "项目自定义名称最多 5000 条。")
     .optional(),
+  // 兼容旧配置，导航读取时忽略该字段。
   hiddenProjects: z.array(z.string().min(1).max(2048)).max(5000).optional(),
   hostOrder: z.array(id).max(5000).optional(),
   scenarioProjects: z.record(z.string().max(40), z.array(id).max(5000)).optional(),

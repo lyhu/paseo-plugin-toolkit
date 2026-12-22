@@ -62,6 +62,7 @@ vi.mock("react-native", async () => {
     });
   return {
     Pressable,
+    ScrollView: View,
     View,
     Text,
     Modal,
@@ -229,7 +230,12 @@ describe("NavigationActionMenu", () => {
   });
 
   it("直接在菜单中创建空分组", async () => {
-    const view = renderMenu({ kind: "group-tools", name: "管理分组", enabled: true, anchor: { x: 0, y: 0 } });
+    const view = renderMenu({
+      kind: "group-tools",
+      name: "管理分组",
+      enabled: true,
+      anchor: { x: 0, y: 0 },
+    });
     await view.click("新建分组");
     await view.change("  新分组  ");
     await view.click("保存");

@@ -181,10 +181,11 @@ export function ProjectPickerDialog({
   initialSelected: string[];
   editable: boolean;
   confirmLabel: string;
-  onSave(ids: string[]): Promise<void>;
+  onSave(added: string[], removed: string[]): Promise<void>;
   onClose(): void;
 }) {
-  const [selected, setSelected] = useState(initialSelected);
+  const initial = useRef(initialSelected);
+  const [selected, setSelected] = useState(initial.current);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const inFlight = useRef(false);
@@ -197,7 +198,12 @@ export function ProjectPickerDialog({
     setPending(true);
     setError("");
     try {
-      await onSave(selected);
+      const before = new Set(initial.current);
+      const after = new Set(selected);
+      await onSave(
+        selected.filter((id) => !before.has(id)),
+        initial.current.filter((id) => !after.has(id)),
+      );
       onClose();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
