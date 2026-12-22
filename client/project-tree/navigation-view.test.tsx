@@ -297,6 +297,18 @@ describe("NavigationView", () => {
 
   const projectKey = JSON.stringify(["project", "linked", "repo-tom"]);
 
+  it("在定位当前左侧显示管理分组，并移除底部知行空间入口", async () => {
+    const { button, clickButton, client, dispose } = await renderView();
+    expect(button("管理分组")?.nextElementSibling).toBe(button("定位当前"));
+    expect(button("知行空间")).toBeNull();
+    await clickButton("管理分组");
+    expect(client.openScreen).toHaveBeenCalledWith({
+      screenId: "workbench",
+      params: { page: "home" },
+    });
+    await dispose();
+  });
+
   it("默认展开项目 → 工作区 → 会话三级树，会话行显示 Provider 图标与状态点", async () => {
     const { container, button, dispose } = await renderView();
     const branch = byTestId(container, "nav-branch-" + projectKey)!;

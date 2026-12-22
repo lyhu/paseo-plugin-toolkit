@@ -1635,6 +1635,10 @@ export function NavigationView({
           listRef.current?.scrollTo({ y: 0, animated: false });
           setLocateNotice(null);
         }}
+        onManageGroups={() => {
+          client.openScreen({ screenId: "workbench", params: { page: "home" } });
+          dismiss?.();
+        }}
         onLocateActive={() => handleLocateActive()}
         onChangeFilters={(next) => {
           setFilters(next);
@@ -1962,64 +1966,6 @@ export function NavigationView({
           if (filters.groupId === groupId) setFilters({ ...filters, groupId: null });
         }}
       />
-
-      {/* 底部快捷入口：管理分组 & 知行空间 */}
-      <View
-        style={{
-          flexDirection: "row",
-          gap: navMetrics.space.xs,
-          borderTopWidth: 1,
-          borderTopColor: colors.border,
-          paddingTop: navMetrics.space.sm,
-        }}
-      >
-        <NavButton
-          palette={palette}
-          accessibilityRole="button"
-          accessibilityLabel={tr("管理分组")}
-          onPress={() => {
-            client.openScreen({ screenId: "workbench", params: { page: "home" } });
-            dismiss?.();
-          }}
-          style={{
-            flex: 1,
-            minHeight: navMetrics.height.control,
-            justifyContent: "center",
-            alignItems: "center",
-            flexDirection: "row",
-            gap: 6,
-            backgroundColor: colors.surface1,
-          }}
-        >
-          <Icon name="Layers" size={14} color={colors.foregroundMuted} />
-          <Text style={{ color: colors.foregroundMuted, fontSize: navMetrics.font.meta }}>
-            {tr("管理分组")}
-          </Text>
-        </NavButton>
-        <NavButton
-          palette={palette}
-          accessibilityRole="button"
-          accessibilityLabel={tr("知行空间")}
-          onPress={() => {
-            client.openScreen({ screenId: "workbench", params: { page: "ai" } });
-            dismiss?.();
-          }}
-          style={{
-            flex: 1,
-            minHeight: navMetrics.height.control,
-            justifyContent: "center",
-            alignItems: "center",
-            flexDirection: "row",
-            gap: 6,
-            backgroundColor: colors.surface1,
-          }}
-        >
-          <Icon name="Brain" size={14} color={colors.foregroundMuted} />
-          <Text style={{ color: colors.foregroundMuted, fontSize: navMetrics.font.meta }}>
-            {tr("知行空间")}
-          </Text>
-        </NavButton>
-      </View>
     </View>
   );
 }
