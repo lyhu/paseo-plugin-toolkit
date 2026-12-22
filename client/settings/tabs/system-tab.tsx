@@ -19,6 +19,7 @@ interface SystemTabProps {
   theme: PluginSurfaceProps["theme"];
   host: PluginSurfaceProps["host"];
   chatSettings: {
+    botsEnabled: boolean;
     quickQuestionsEnabled: boolean;
     saving: boolean;
   };
@@ -65,6 +66,18 @@ export function SystemTab({
 
   return (
     <View style={{ gap: 20 }}>
+      <SettingsSection title={tr("机器人")}>
+        <SettingsCard>
+          <SettingsSwitch
+            label={`${tr("启用机器人")} [Host]`}
+            hint={tr("控制机器人对话、例程和工具。")}
+            value={chatSettings.botsEnabled}
+            disabled={chatSettings.saving}
+            onValueChange={(botsEnabled) => onUpdateChatSettings({ botsEnabled })}
+          />
+        </SettingsCard>
+      </SettingsSection>
+
       {/* 快捷提问库 */}
       <SettingsSection title={tr("快捷提问库 (Quick Questions)")}>
         <SettingsCard>

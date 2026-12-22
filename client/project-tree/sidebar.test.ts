@@ -1958,10 +1958,23 @@ it("renders the optional scope switcher bar above the list and forwards selectio
     toggle() {},
     open() {},
     native() {},
+    botRows: [{ key: "bot", label: "机器人对话", open: () => select("bots") }],
     scope: { active: "all", allCount: 7, select },
   });
   const allBtn = tree.querySelector('[data-toolkit-scope-option="all"]') as HTMLButtonElement;
   const groupsBtn = tree.querySelector('[data-toolkit-scope-option="groups"]') as HTMLButtonElement;
+  const divider = tree.querySelector<HTMLElement>('[role="separator"]')!;
+  const list = divider.previousElementSibling as HTMLElement;
+  expect(list.textContent).toBe("机器人对话");
+  expect(divider.nextElementSibling?.contains(allBtn)).toBe(true);
+  list.querySelector("button")!.click();
+  expect(select).toHaveBeenCalledWith("bots");
+  divider.setPointerCapture = vi.fn();
+  divider.hasPointerCapture = () => true;
+  vi.spyOn(tree, "getBoundingClientRect").mockReturnValue({ bottom: 612 } as DOMRect);
+  divider.dispatchEvent(new document.defaultView!.MouseEvent("pointerdown"));
+  divider.dispatchEvent(new document.defaultView!.MouseEvent("pointermove", { clientY: 246 }));
+  expect(list.style.flexBasis).toBe("240px");
   expect(allBtn.textContent).toBe("全部项目 7");
   expect(allBtn.getAttribute("aria-pressed")).toBe("true");
   expect(groupsBtn.textContent).toBe("分组");
