@@ -44,9 +44,37 @@ function compatible(state: TitleState) {
   return state;
 }
 
+/** 会话列表轮询只需要的小投影，避免常驻完整状态（jobs/摘要）。 */
+export interface TitleSummary {
+  agentId: string | null;
+  workspaceId: string | null;
+  title: string | null;
+  archived: boolean;
+  runs: number;
+  resultAt: string | null;
+  lastJob: Pick<TitleState["jobs"][number], "id" | "phase" | "at" | "feedback" | "source"> | null;
+}
+
+function summarize(state: TitleState): TitleSummary {
+  const job = state.jobs.at(-1);
+  return {
+    agentId: state.agentId ?? state.result?.agentId ?? null,
+    workspaceId: state.workspaceId ?? state.result?.workspaceId ?? null,
+    title: state.title,
+    archived: Boolean(state.archivedAt),
+    runs: state.jobs.length,
+    resultAt: state.result?.at ?? null,
+    lastJob: job
+      ? { id: job.id, phase: job.phase, at: job.at, feedback: job.feedback, source: job.source }
+      : null,
+  };
+}
+
 export interface TitleStore {
   remove(id: string): void;
   list(): TitleState[];
+  /** 轻量摘要列表（带增量缓存），供高频轮询使用。 */
+  summaries(): TitleSummary[];
   read(id: string): TitleState;
   update(id: string, change: (state: TitleState) => TitleState): TitleState;
   update(
@@ -105,6 +133,7 @@ export function createTitleStore(home = paseoHome()): TitleStore {
   return {
     remove: (id) => store.remove(id),
     list: () => store.list(),
+    summaries: () => store.listProjected(summarize),
     read: (id) => store.read(id),
     update,
   };

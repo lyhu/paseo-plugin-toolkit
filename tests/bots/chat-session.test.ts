@@ -302,4 +302,24 @@ describe("chat session outbox", () => {
     expect(sentAttachments("new:local:bot", { text: "hello" })).toHaveLength(0);
     expect(sentAttachments("agent:local:agent-1", { text: "hello" })).toHaveLength(1);
   });
+
+  it("bounds remembered attachment payloads per chat and in total, oldest first", () => {
+    const big = (id: string): ComposerAttachment => ({
+      kind: "image",
+      id,
+      name: `${id}.png`,
+      mimeType: "image/png",
+      size: 1,
+      data: "x".repeat(10 * 1024 * 1024),
+    });
+    for (let i = 0; i < 6; i++) rememberSent(`chat-${i}`, `m${i}`, `t${i}`, [big(String(i))]);
+    // 48MB budget: the oldest 10MB payloads are forgotten, the newest stay.
+    expect(sentAttachments("chat-0", { text: "t0" })).toHaveLength(0);
+    expect(sentAttachments("chat-1", { text: "t1" })).toHaveLength(0);
+    expect(sentAttachments("chat-5", { text: "t5" })).toHaveLength(1);
+    clearSentAttachments();
+    for (let i = 0; i < 45; i++) rememberSent("chat", `m${i}`, `t${i}`, [note(String(i))]);
+    expect(sentAttachments("chat", { text: "t0" })).toHaveLength(0);
+    expect(sentAttachments("chat", { text: "t44" })).toHaveLength(1);
+  });
 });

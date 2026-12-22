@@ -114,12 +114,33 @@ export function setupNaturalImageSizing(): () => void {
     }
   }
 
+  // WeakRef 本身不会被回收：集合增长到上次清理后的两倍时，清掉已失效的引用（摊还 O(1)）。
+  let weakRefPruneAt = 256;
+  function pruneWeakRefs(): void {
+    if (trackedWeakRefs.size < weakRefPruneAt) return;
+    for (const ref of trackedWeakRefs) if (ref.deref() === undefined) trackedWeakRefs.delete(ref);
+    weakRefPruneAt = Math.max(256, trackedWeakRefs.size * 2);
+  }
+
+  // 未加载完就被移出文档的图片不应被监听闭包永久持有。
+  let pendingPruneAt = 64;
+  function prunePendingLoads(): void {
+    if (pendingLoadCleanup.size < pendingPruneAt) return;
+    for (const [img, removeLoad] of pendingLoadCleanup)
+      if ((img as { isConnected?: boolean }).isConnected === false) {
+        removeLoad();
+        pendingLoadCleanup.delete(img);
+      }
+    pendingPruneAt = Math.max(64, pendingLoadCleanup.size * 2);
+  }
+
   function setStyle(el: HTMLElement, key: string, value: string): void {
     let entries = savedStyles.get(el);
     if (!entries) {
       entries = new Map();
       savedStyles.set(el, entries);
       if (WeakRefImpl) {
+        pruneWeakRefs();
         trackedWeakRefs.add(new WeakRefImpl(el));
       } else {
         pruneDisconnectedFallback();
@@ -156,13 +177,23 @@ export function setupNaturalImageSizing(): () => void {
         typeof img.addEventListener === "function" &&
         !pendingLoadCleanup.has(img)
       ) {
-        const onLoad = () => {
+        const onSettled = () => {
+          img.removeEventListener?.("load", onLoad);
+          img.removeEventListener?.("error", onError);
           pendingLoadCleanup.delete(img);
+        };
+        const onLoad = () => {
+          onSettled();
           applyImageSizing(img);
         };
+        // 加载失败不会触发 load，必须同时监听 error，否则条目永远留在 Map 中。
+        const onError = () => onSettled();
+        prunePendingLoads();
         img.addEventListener("load", onLoad, { once: true });
+        img.addEventListener("error", onError, { once: true });
         pendingLoadCleanup.set(img, () => {
           img.removeEventListener?.("load", onLoad);
+          img.removeEventListener?.("error", onError);
         });
       }
       return;
