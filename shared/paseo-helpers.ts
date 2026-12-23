@@ -1,168 +1,7 @@
-// 内联 @getpaseo/protocol 的轻量纯函数与结构类型，避免客户端/服务端编译阶段拉入 protocol 运行时模块。
-
-export type JsonValue =
-  | null
-  | boolean
-  | number
-  | string
-  | JsonValue[]
-  | { [key: string]: JsonValue };
-
-export interface McpToolIdentity {
-  server: string;
-  tool: string;
-}
-
-export type ToolCallDetail =
-  | {
-      type: "shell";
-      command: string;
-      cwd?: string;
-      output?: string;
-      exitCode?: number | null;
-    }
-  | {
-      type: "read";
-      filePath: string;
-      content?: string;
-      offset?: number;
-      limit?: number;
-    }
-  | {
-      type: "edit";
-      filePath: string;
-      oldString?: string;
-      newString?: string;
-      unifiedDiff?: string;
-    }
-  | {
-      type: "write";
-      filePath: string;
-      content?: string;
-    }
-  | {
-      type: "search";
-      query: string;
-      toolName?: "search" | "grep" | "glob" | "web_search";
-      content?: string;
-      filePaths?: string[];
-      webResults?: Array<{ title: string; url: string }>;
-      annotations?: string[];
-      numFiles?: number;
-      numMatches?: number;
-      durationMs?: number;
-      durationSeconds?: number;
-      truncated?: boolean;
-      mode?: "content" | "files_with_matches" | "count";
-    }
-  | {
-      type: "fetch";
-      url: string;
-      prompt?: string;
-      result?: string;
-      code?: number;
-      codeText?: string;
-      bytes?: number;
-      durationMs?: number;
-    }
-  | {
-      type: "worktree_setup";
-      worktreePath: string;
-      branchName: string;
-      log: string;
-      commands: Array<{
-        index: number;
-        command: string;
-        cwd: string;
-        log: string;
-        status: "running" | "completed" | "failed";
-        exitCode: number | null;
-        durationMs?: number;
-      }>;
-      truncated?: boolean;
-    }
-  | {
-      type: "sub_agent";
-      subAgentType?: string;
-      description?: string;
-      childSessionId?: string;
-      log?: string;
-      actions?: Array<{ index: number; toolName: string; summary?: string }>;
-    }
-  | {
-      type: "plain_text";
-      label?: string;
-      text?: string;
-      icon?: string;
-    }
-  | {
-      type: "plan";
-      text: string;
-    }
-  | {
-      type: "unknown";
-      input: unknown;
-      output: unknown;
-    };
-
-export type ToolCallTimelineItem = {
-  [key: string]: unknown;
-  type: "tool_call";
-  callId: string;
-  name: string;
-  mcp?: McpToolIdentity;
-  detail: ToolCallDetail;
-  metadata?: Record<string, unknown>;
-} & (
-  | { status: "running"; error: null }
-  | { status: "completed"; error: null }
-  | { status: "failed"; error: unknown }
-  | { status: "canceled"; error: null }
-);
-
-export type AgentTimelineItem =
-  | {
-      type: "user_message";
-      text: string;
-      messageId?: string;
-      clientMessageId?: string;
-      images?: unknown[];
-    }
-  | {
-      type: "assistant_message";
-      text: string;
-      messageId?: string;
-    }
-  | {
-      type: "reasoning";
-      text: string;
-    }
-  | ToolCallTimelineItem
-  | {
-      type: "todo";
-      items: Array<{ completed: boolean }>;
-    }
-  | {
-      type: "error";
-      message: string;
-    }
-  | {
-      type: "notification";
-      level: "info" | "warning" | "error";
-      message: string;
-    }
-  | {
-      type: "compaction";
-      status: "loading" | "completed";
-      trigger?: "auto" | "manual";
-    }
-  | {
-      type: "plugin";
-      kind: string;
-    }
-  | {
-      type: "provider_switch";
-    };
+// 内联 @getpaseo/protocol 的轻量纯函数，避免客户端/服务端编译阶段拉入 protocol 运行时模块；
+// 所有协议类型均通过 import type 引用 @getpaseo/protocol/*，保持单一类型真理源。
+import type { McpToolIdentity, ProviderSnapshotEntry } from "@getpaseo/protocol/agent-types";
+import type { CompactProviderSnapshot } from "@getpaseo/protocol/provider-snapshot-codec";
 
 /** 判断会话是否处于运行中或仍有未结束后台任务（对应原 isAgentRunning）。 */
 export function isAgentRunning(input: {
@@ -183,10 +22,7 @@ function isPaseoServerName(server: string): boolean {
 }
 
 /** 从 MCP 元数据或工具名中提取 Paseo MCP 工具的叶子名。 */
-export function getPaseoToolLeafName(
-  name: string,
-  mcp?: { server: string; tool: string } | null,
-): string | null {
+export function getPaseoToolLeafName(name: string, mcp?: McpToolIdentity | null): string | null {
   if (mcp) {
     return isPaseoServerName(mcp.server) ? normalizeToolName(mcp.tool) : null;
   }
@@ -205,32 +41,8 @@ export function getPaseoToolLeafName(
   return null;
 }
 
-export interface CompactThinkingSet {
-  options: readonly unknown[];
-  defaultOptionId?: string;
-}
-
-export interface CompactProviderModel {
-  id?: string;
-  thinkingSet?: number;
-  defaultThinkingOptionId?: string;
-}
-
-export interface CompactProviderEntry {
-  provider: string;
-  models?: readonly CompactProviderModel[];
-}
-
-export interface CompactProviderSnapshot {
-  entries: readonly CompactProviderEntry[];
-  thinkingSets: readonly CompactThinkingSet[];
-}
-
 /** 将桌面端压缩版 provider 快照展开为完整模型条目列表。 */
-export function expandProviderSnapshot(snapshot: CompactProviderSnapshot): Array<{
-  provider: string;
-  models?: Array<Record<string, unknown>>;
-}> {
+export function expandProviderSnapshot(snapshot: CompactProviderSnapshot): ProviderSnapshotEntry[] {
   return snapshot.entries.map((entry) => {
     const { models, ...entryFields } = entry;
     if (models === undefined) return entryFields;
