@@ -14,9 +14,7 @@ Toolkit’s Sessions feature is enabled by default and includes automatic titles
 
 Sessions supports renaming, copying titles, and permanent deletion after confirmation. Permanent deletion cleans up the Paseo session, Toolkit summary and search index, and matching Codex/Claude/Grok local provider history while preserving project files. Running sessions, shared provider histories, or unverifiable ownership are refused; Codex requires CLI `thread/delete` support, and Grok uses local ACP and full-text index cleanup. Other custom launch commands and providers are not yet supported. External exports and backups are outside deletion scope.
 
-Requires Paseo 0.18.0 or later on client and daemon, built and tested with 0.18.0. The interface supports Chinese and English. Browser behavior and React Native components are tested; simulator and physical-device acceptance remains pending. Sticky questions and sent-message protection require web or desktop. Prompt enhancement uses a composer action and the `/enhance` command, without clipboard fallback. Disable overlapping timeline tools in other plugins to avoid duplicate rendering.
-
-Editor highlighting fills the gaps Paseo 0.18 still has: dotenv files, shell dotfiles and gitignore syntax on compatible 0.18.x macOS installations. INI, TOML, Shell, SQL and Dockerfile are highlighted natively by Paseo, so the patch leaves them alone. By default Toolkit checks `/Applications/Paseo.app` on its Host each time the plugin loads; Toolkit Settings → System & Environment also offers manual apply and verified backup restore. Reload the Paseo interface afterward. This modifies signed frontend resources and invalidates the original signature; Toolkit does not re-sign the app or restart the daemon. Upgrades can replace the patch; unsupported builds are left unchanged. A remote Host cannot modify the app on your computer.
+Requires Paseo 0.22.1 or later on client and daemon, built and tested with 0.22.1. The interface supports Chinese and English. Browser behavior and React Native components are tested; simulator and physical-device acceptance remains pending. Sticky questions and sent-message protection require web or desktop. Prompt enhancement uses a composer action and the `/enhance` command, without clipboard fallback. Disable overlapping timeline tools in other plugins to avoid duplicate rendering.
 
 ## 简体中文
 
@@ -32,6 +30,4 @@ Toolkit 的会话列表功能默认开启，包含标题自动生成、右侧会
 
 会话列表支持标题重新命名、复制及确认后永久删除。永久删除同时清理 Paseo 会话、Toolkit 摘要和搜索索引、对应 Codex／Claude／Grok 本机原始会话历史，保留项目文件。运行中、共享原始历史或无法核实归属的会话禁止删除；Codex 需要 CLI 支持 `thread/delete`，支持 Grok 本机 ACP 接入并清理其全文索引；其他自定义启动命令和其他 Provider 暂不支持。外部导出与备份不在删除范围。
 
-客户端和守护进程需要 Paseo 0.18.0 及以上（基于 0.18.0 构建并验证），界面支持中英文。已进行浏览器验证与 React Native 组件测试，尚待模拟器和真机验收。吸顶与已发送消息保护限网页或桌面；提示词增强使用输入框操作与 `/enhance` 斜杠命令，不使用剪贴板降级。请关闭其他插件中的重叠时间线工具，避免重复渲染。
-
-编辑器高亮仅补齐 Paseo 0.18 尚未覆盖的部分：结构兼容的 0.18.x macOS 安装中的 dotenv 文件、Shell 点文件与 gitignore 语法。INI、TOML、Shell、SQL、Dockerfile 已由 Paseo 原生高亮，补丁不再覆盖。Toolkit 默认在每次加载时检测当前 Host 的 `/Applications/Paseo.app`；“Toolkit 设置 → 系统与环境”提供手动应用与校验备份恢复。应用后需重新加载 Paseo 界面。此功能修改签名覆盖的前端资源，使原签名校验失败，不重新签名或重启 daemon。升级后可重新加载 Toolkit 修补兼容版本，不兼容的构建不修改；远程 Host 无法修改你电脑上的应用。
+客户端和守护进程需要 Paseo 0.22.1 及以上（基于 0.22.1 构建并验证），界面支持中英文。已进行浏览器验证与 React Native 组件测试，尚待模拟器和真机验收。吸顶与已发送消息保护限网页或桌面；提示词增强使用输入框操作与 `/enhance` 斜杠命令，不使用剪贴板降级。请关闭其他插件中的重叠时间线工具，避免重复渲染。

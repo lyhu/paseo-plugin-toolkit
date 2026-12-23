@@ -103,6 +103,7 @@ export function setupNaturalImageSizing(): () => void {
   const WeakRefImpl = getWeakRefCtor();
   const trackedWeakRefs = new Set<WeakRefLike<HTMLElement>>();
   const trackedFallback = new Set<HTMLElement>();
+  const sizedImages = new WeakSet<HTMLImageElement>();
   const pendingLoadCleanup = new Map<HTMLImageElement, () => void>();
   let disposed = false;
 
@@ -165,7 +166,7 @@ export function setupNaturalImageSizing(): () => void {
   }
 
   function applyImageSizing(img: HTMLImageElement): void {
-    if (disposed) return;
+    if (disposed || sizedImages.has(img)) return;
     if (!isInsideMessageContainer(img)) return;
     if (img.closest?.(EXCLUDED_ANCESTOR_SELECTOR)) return;
 
@@ -262,13 +263,17 @@ export function setupNaturalImageSizing(): () => void {
     setStyle(img, "max-width", "100%");
     setStyle(img, "height", "auto");
     setStyle(img, "border-radius", "8px");
+    sizedImages.add(img);
   }
 
   function scanRoot(root: ParentNode | Node): void {
+    if (root.nodeType !== 1) return;
     const candidate = root as Partial<HTMLImageElement & ParentNode>;
     if (candidate.tagName === "IMG") {
       applyImageSizing(candidate as HTMLImageElement);
+      return;
     }
+    if (!candidate.firstChild) return;
     if (typeof candidate.querySelectorAll === "function") {
       try {
         candidate.querySelectorAll<HTMLImageElement>("img").forEach(applyImageSizing);

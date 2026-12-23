@@ -15,7 +15,14 @@ import {
 
 declare const document: Document;
 declare const window: Window;
-declare const MutationObserver: (new (callback: () => void) => MutationObserverApi) | undefined;
+interface MutationRecordLike {
+  addedNodes?: ArrayLike<{ nodeType?: number }>;
+  removedNodes?: ArrayLike<{ nodeType?: number }>;
+  target?: unknown;
+}
+declare const MutationObserver:
+  | (new (callback: (records: MutationRecordLike[]) => void) => MutationObserverApi)
+  | undefined;
 declare const navigator: {
   clipboard?: { writeText(text: string): Promise<void> };
 };
@@ -773,12 +780,39 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
     }, SYNC_DEBOUNCE_MS);
   }
 
+  function isRelevantMutation(records: MutationRecordLike[]): boolean {
+    if (!Array.isArray(records) || records.length === 0) return true;
+    for (const record of records) {
+      const target = record.target;
+      if (
+        (popover && (target === popover || popover.contains(target))) ||
+        (button && (target === button || button.contains(target)))
+      ) {
+        continue;
+      }
+      const nodes = [
+        ...Array.from(record.addedNodes ?? []),
+        ...Array.from(record.removedNodes ?? []),
+      ];
+      if (nodes.length === 0) continue;
+      for (const node of nodes) {
+        if (node.nodeType !== 1) continue;
+        if (node === popover || node === button) continue;
+        if (popover?.contains(node) || button?.contains(node)) continue;
+        return true;
+      }
+    }
+    return false;
+  }
+
   function start() {
     if (stopped || !isWeb()) return;
     if (typeof document !== "undefined" && document.hidden) return;
     if (!observer && !timer) {
       if (typeof MutationObserver === "function" && document.body) {
-        observer = new MutationObserver(scheduleSync);
+        observer = new MutationObserver((records) => {
+          if (isRelevantMutation(records)) scheduleSync();
+        });
         observer.observe(document.body, { childList: true, subtree: true });
         if (window.addEventListener && window.removeEventListener) {
           window.addEventListener("resize", scheduleSync);

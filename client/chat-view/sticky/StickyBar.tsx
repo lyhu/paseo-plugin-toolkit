@@ -2,7 +2,7 @@ import { useEffect, type RefObject } from "react";
 import { Platform } from "react-native";
 import { usePaseo } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
-import type { PaseoApi, PaseoAgentTimelineHandle } from "@getpaseo/client";
+import type { PaseoApi, PaseoAgentTimelineHandle } from "../../paseo-types";
 import { PromptHistory } from "../../../shared/chat-view/sticky/history";
 import { createTimelinePager, type TimelinePage } from "../timeline-pager";
 import { getStickyViewport, installStickyMessages, watchEmbeddedStickyViewport } from "./dom";
