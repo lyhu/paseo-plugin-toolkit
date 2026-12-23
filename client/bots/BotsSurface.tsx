@@ -27,6 +27,9 @@ import { saveTeam, tabOf, teamTabs } from "../../shared/bots/groups";
 import { addImportedBots } from "../../shared/bots/library";
 import { syncBotWorkspaceTitle } from "../../shared/bots/chat";
 import { ensureBotHomeRpc, exportBotRpc, importBotRpc, importTeamRpc } from "../../shared/bots/rpc";
+import { renameTitle, startTitle, readTitle, working } from "../../shared/session-title/contracts";
+import { validManualTitle } from "../../shared/session-title/title";
+import type { PaseoAgent } from "./paseo";
 import { botFromPreset, newBot } from "../../shared/bots/templates";
 import { AvatarTheme } from "./Avatar";
 import { ExportDialog, NewBotDialog, RenameDialog } from "./BotDialogs";
@@ -45,6 +48,7 @@ import { LibraryView } from "./library/LibraryView";
 import { LibraryNavigation, type LibraryTarget } from "./navigation";
 import { PendingScreen } from "./PendingScreen";
 import {
+  botChatTitle,
   chatScreen,
   chatSelectionKey,
   libraryScreen as libraryRoute,
@@ -138,6 +142,10 @@ function BotsSurfaceContent({
   const exportBot = useRpc(exportBotRpc);
   const importBot = useRpc(importBotRpc);
   const importTeam = useRpc(importTeamRpc);
+  const startChatTitle = useRpc(startTitle);
+  const readChatTitle = useRpc(readTitle);
+  const renameChatTitle = useRpc(renameTitle);
+  const [chatRename, setChatRename] = useState<{ bot: Bot; chat: PaseoAgent } | null>(null);
 
   const activity = useBotSidebar(host.id);
   const routed = sidebarOnly || (layout.compact && !!openScreen);
@@ -173,8 +181,10 @@ function BotsSurfaceContent({
   }, [host.id, sidebarOnly, selection, surfaceVisibility.visible]);
   const selectionKey = chatSelectionKey(host.id, selection, params.draftId);
   const selectionRef = useRef(selectionKey);
+  const titleNavigation = useRef<string>(null);
   selectionRef.current = selectionKey;
-  const routeKey = JSON.stringify([screen, params, layout.compact]);
+  const { title: routeTitle, ...selectionParams } = params;
+  const routeKey = JSON.stringify([screen, selectionParams, layout.compact]);
   const previousRoute = useRef(routeKey);
   useEffect(() => {
     if (previousRoute.current === routeKey) return;
@@ -341,7 +351,18 @@ function BotsSurfaceContent({
     if (openScreen) {
       void flush();
       selectSidebarChat(host.id, next);
-      openScreen(chatScreen(next, bot?.name || tr("Chat"), layout.compact ? undefined : nextPanel));
+      const botName = bot?.name || tr("Chat");
+      const chats =
+        bot &&
+        queryClient.getQueryData<PaseoAgent[]>([
+          "paseo-bots",
+          "chats",
+          resolveHost(bot.hostId).key,
+          bot.id,
+        ]);
+      const chat = chats && chats.find((chat) => chat.id === next.chatId);
+      const title = next.chatId ? botChatTitle(botName, chat?.title, tr("Untitled chat")) : botName;
+      openScreen(chatScreen(next, title, layout.compact ? undefined : nextPanel));
       return;
     }
     dispatch({ type: "SELECT", selection: next });
@@ -437,6 +458,36 @@ function BotsSurfaceContent({
     return true;
   };
 
+  const refreshChatTitles = (bot: Bot) =>
+    queryClient.invalidateQueries({
+      queryKey: ["paseo-bots", "chats", resolveHost(bot.hostId).key, bot.id],
+    });
+
+  const generateChatTitle = async (bot: Bot, chat: PaseoAgent) => {
+    try {
+      const { id } = await startChatTitle({
+        agentId: chat.id,
+        workspaceId: chat.workspaceId ?? null,
+        expectedTitle: chat.title ?? null,
+      });
+      // startTitle 只排队，等任务完成后再刷新目录和显示结果。
+      for (;;) {
+        const { job } = await readChatTitle({ agentId: chat.id });
+        if (!job || job.id !== id || job.phase === "canceled") return;
+        if (!working(job)) {
+          if (job.phase === "error")
+            throw new Error(job.error ?? tr("Couldn't generate chat title"));
+          await refreshChatTitles(bot);
+          toast.show(job.result?.applied ? tr("Chat title updated") : tr("Chat title unchanged"));
+          return;
+        }
+        await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+      }
+    } catch (error) {
+      toast.error(translate(locale, errorText(error)));
+    }
+  };
+
   const { openBotMenu, openTeamMenu, openChatMenu, openDisplayMenu, openBotMenuFromPane } =
     createSurfaceMenus({
       menu,
@@ -464,6 +515,9 @@ function BotsSurfaceContent({
       selectionRef,
       selectionKey,
       selection,
+      onGenerateChatTitle: generateChatTitle,
+      onRenameChat: (bot, chat) => setChatRename({ bot, chat }),
+      canEditChatTitle: (bot) => resolveHost(bot.hostId).key === host.id,
     });
 
   const tabProps = openTab
@@ -540,9 +594,22 @@ function BotsSurfaceContent({
             ? () => dispatch({ type: "SET_SELECTION", selection: null })
             : undefined
         }
-        onBotMenu={(anchor) =>
-          anchor ? openBotMenu(selectedBot, anchor, "kebab") : openBotMenuFromPane(selectedBot)
+        onBotMenu={(anchor, chat) =>
+          anchor
+            ? openBotMenu(selectedBot, anchor, "kebab", chat)
+            : openBotMenuFromPane(selectedBot, chat)
         }
+        onChatTitle={(chat) => {
+          if (screen !== "bot-chat" || !openScreen || !surfaceVisibility.isVisible()) return;
+          if (params.botId !== selectedBot.id || params.chatId !== chat.id) return;
+          const title = botChatTitle(selectedBot.name, chat.title, tr("Untitled chat"));
+          if (routeTitle === title) return;
+          const target = JSON.stringify([selectionKey, routeTitle, title]);
+          if (titleNavigation.current === target) return;
+          titleNavigation.current = target;
+          openScreen({ screenId: screen, params: { ...params, title } });
+        }}
+        titleVisible={surfaceVisibility.visible}
         onTogglePanel={() =>
           routed ? openPanel(selectedBot, null) : dispatch({ type: "TOGGLE_PANEL" })
         }
@@ -864,6 +931,33 @@ function BotsSurfaceContent({
           />
         ) : null}
 
+        {chatRename ? (
+          <RenameDialog
+            colors={colors}
+            title={tr("Rename chat title")}
+            initialValue={chatRename.chat.title ?? ""}
+            onClose={() => setChatRename(null)}
+            onSubmit={async (title) => {
+              const { chat, bot } = chatRename;
+              if (!chat.workspaceId) throw new Error(tr("Unable to save"));
+              if (!validManualTitle(title))
+                throw new Error(tr("Enter a valid chat title (up to 200 characters)"));
+              try {
+                const { renamed } = await renameChatTitle({
+                  agentId: chat.id,
+                  workspaceId: chat.workspaceId,
+                  previousTitle: chat.title ?? null,
+                  title,
+                });
+                if (!renamed) throw new Error(tr("Unable to save"));
+                await refreshChatTitles(bot);
+              } catch (error) {
+                throw new Error(translate(locale, errorText(error)));
+              }
+            }}
+          />
+        ) : null}
+
         {exporting ? (
           <ExportDialog
             colors={colors}
@@ -889,7 +983,9 @@ interface SelectedChatProps {
   keyboardOpen: boolean;
   typeVersion: number;
   onBack?(): void;
-  onBotMenu(anchor: LayoutRectangle | null): void;
+  onBotMenu(anchor: LayoutRectangle | null, chat?: PaseoAgent): void;
+  onChatTitle(chat: PaseoAgent): void;
+  titleVisible: boolean;
   onTogglePanel(): void;
   onStarted(chatId: string): void;
   onOpenChat(chatId: string): void;
@@ -911,6 +1007,8 @@ function SelectedChat({
   typeVersion,
   onBack,
   onBotMenu,
+  onChatTitle,
+  titleVisible,
   onTogglePanel,
   onStarted,
   onOpenChat,
@@ -920,6 +1018,12 @@ function SelectedChat({
   const tr = useT();
   const host = useBotHost(bot.hostId, localHost);
   const chat = useChat(host.api, selection.chatId, host.isLocal, host.key);
+  const updateTitle = useRef(onChatTitle);
+  updateTitle.current = onChatTitle;
+  const agent = chat.agent;
+  useEffect(() => {
+    if (titleVisible && agent) updateTitle.current(agent);
+  }, [titleVisible, agent?.id, agent?.title, bot.name]);
   const ensureHome = useRpc(ensureBotHomeRpc);
   const chatStarter = useChatStarter();
   const queryClient = useQueryClient();
@@ -1000,7 +1104,7 @@ function SelectedChat({
       keyboardOpen={keyboardOpen}
       typeVersion={typeVersion}
       onBack={onBack}
-      onBotMenu={onBotMenu}
+      onBotMenu={(anchor) => onBotMenu(anchor, agent ?? undefined)}
       onTogglePanel={onTogglePanel}
       onStart={start}
       onOpenChat={onOpenChat}

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   BOT_SCREENS,
+  botChatTitle,
   chatScreen,
   chatSelectionKey,
   libraryScreen,
@@ -17,6 +18,12 @@ import {
 import type { LibraryTarget } from "../../client/bots/navigation";
 
 describe("mobile screen navigation", () => {
+  it("shows the bot name once in the conversation header", () => {
+    expect(botChatTitle("Atlas", "设计验收用例")).toBe("【Atlas】设计验收用例");
+    expect(botChatTitle("Atlas", "[旧名称] 设计验收用例")).toBe("【Atlas】设计验收用例");
+    expect(botChatTitle("Atlas", null, "未命名聊天")).toBe("【Atlas】未命名聊天");
+  });
+
   it("keeps pending chat identity through layout rebuilds but separates hosts, bots and drafts", () => {
     const pending = chatSelectionKey("host-a", { botId: "bot-a", chatId: null }, "draft-a");
     expect(chatSelectionKey("host-a", { botId: "bot-a", chatId: null }, "draft-a")).toBe(pending);

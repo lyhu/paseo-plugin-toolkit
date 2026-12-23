@@ -2,6 +2,13 @@ export const menus: Record<string, string> = {
   // 导航与父屏
   "Back to {{label}}": "返回{{label}}",
 
+  "Generate chat title": "生成会话标题",
+  "Generating chat title...": "正在生成会话标题…",
+  "Rename chat title": "修改会话标题",
+  "Couldn't generate chat title": "无法生成会话标题",
+  "Chat title updated": "会话标题已更新",
+  "Chat title unchanged": "会话标题无需更新",
+  "Enter a valid chat title (up to 200 characters)": "请输入有效的会话标题（最多 200 字符）",
   // 菜单标题与关闭
   "Team actions": "团队操作",
   "Close menu": "关闭菜单",
