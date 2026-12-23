@@ -323,14 +323,14 @@ it("serializes concurrent preference and pin writes and ignores a delayed poll o
   expect(h.model.preferences.pinnedWorkspaces).toEqual(["pinned-ws"]);
 });
 
-it("shares a single store and 3s poll per host, omitting readSearchStatus from periodic polls", async () => {
+it("shares a single store and 15s poll per host, omitting readSearchStatus from periodic polls", async () => {
   const h = await setup();
   const initialSearchStatusCalls = h.rpc.mock.calls.filter(
     ([contract]) => contract === readSearchStatus,
   ).length;
   expect(initialSearchStatusCalls).toBe(1);
   expect(vi.getTimerCount()).toBe(1);
-  await act(async () => vi.advanceTimersByTimeAsync(3000));
+  await act(async () => vi.advanceTimersByTimeAsync(15_000));
   expect(h.rpc.mock.calls.filter(([contract]) => contract === readSearchStatus).length).toBe(1);
   await act(async () => h.model.refresh());
   expect(h.rpc.mock.calls.filter(([contract]) => contract === readSearchStatus).length).toBe(2);
@@ -459,11 +459,11 @@ it("surfaces a failed refresh and recovers editability after the host returns", 
     if (contract === readWorkbenchState) throw new Error("Host offline");
     return defaultRPC(contract, input);
   });
-  await act(async () => vi.advanceTimersByTimeAsync(3000));
+  await act(async () => vi.advanceTimersByTimeAsync(15_000));
   expect(h.model.error).toContain("Host offline");
   expect(h.model.editable).toBe(false);
   h.rpc.mockImplementation(defaultRPC);
-  await act(async () => vi.advanceTimersByTimeAsync(3000));
+  await act(async () => vi.advanceTimersByTimeAsync(15_000));
   expect(h.model.error).toBeUndefined();
   expect(h.model.editable).toBe(true);
 });

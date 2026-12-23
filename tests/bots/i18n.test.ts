@@ -7,7 +7,6 @@ import ts from "typescript";
 import { setLocalePreference } from "../../client/i18n";
 import { I18nProvider, translate, useT, zhModules, zhResources } from "../../client/bots/i18n";
 import { formatRelativeTime } from "../../client/bots/i18n/format";
-import { relativeTime } from "../../shared/bots/time";
 
 const PLACEHOLDER = /\{\{\s*([^},\s]+)[^}]*\}\}/g;
 
@@ -113,17 +112,12 @@ describe("translate", () => {
 describe("formatRelativeTime", () => {
   const now = Date.parse("2026-09-26T12:00:00Z");
 
-  it("matches relativeTime for English", () => {
-    for (const iso of [
-      "2026-09-26T11:59:30Z",
-      "2026-09-26T11:30:00Z",
-      "2026-09-26T09:00:00Z",
-      "2026-09-20T12:00:00Z",
-      "2026-01-01T00:00:00Z",
-    ]) {
-      expect(formatRelativeTime(iso, "en", now)).toBe(relativeTime(iso, now));
-    }
+  it("formats English relative times", () => {
+    expect(formatRelativeTime("2026-09-26T11:59:30Z", "en", now)).toBe("just now");
+    expect(formatRelativeTime("2026-09-26T11:30:00Z", "en", now)).toBe("30m ago");
     expect(formatRelativeTime("2026-09-26T09:00:00Z", "en", now)).toBe("3h ago");
+    expect(formatRelativeTime("2026-09-20T12:00:00Z", "en", now)).toBe("6d ago");
+    expect(formatRelativeTime("2026-01-01T00:00:00Z", "en", now)).toBe("2026-01-01");
   });
 
   it("returns Chinese", () => {

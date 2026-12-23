@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { PaseoAgentTimelineHandle } from "@getpaseo/client";
+import type { PaseoAgentTimelineHandle } from "../paseo-types";
 import { TimelineWalkError, walkTimelineBackwards } from "../paseo/timeline";
 import { TITLE_MESSAGES, TitleFailureError } from "./errors";
 
