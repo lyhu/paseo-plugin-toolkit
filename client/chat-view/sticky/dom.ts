@@ -146,6 +146,8 @@ export function installStickyMessages(
   let pendingPromptId: string | undefined;
   let showReady = false;
   let frame: number | null = null;
+  let mutationTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastMutationFlush = 0;
   let stopped = false;
   let lastPrompt: StickyPrompt | undefined;
   let lastContentBounds: { left: number; width: number } | undefined;
@@ -568,7 +570,30 @@ export function installStickyMessages(
   function schedule() {
     if (!stopped && frame === null) frame = window.requestAnimationFrame(update);
   }
-  const observer = new MutationObserver(schedule);
+  // 流式输出期间高频 DOM 变更按 100ms 窗口合并（首帧立即响应，后续变更尾随节流），
+  // 既避免每来一个 token 就触发 getBoundingClientRect 回流，又不增加单次切换延迟。
+  function scheduleFromMutation() {
+    if (stopped) return;
+    // 正在等待显示防抖确认时立即检查，避免漏掉可见性回弹导致误闪。
+    const now = Date.now();
+    const remaining = 100 - (now - lastMutationFlush);
+    if (showTimer !== undefined || remaining <= 0) {
+      if (mutationTimer !== undefined) {
+        clearTimeout(mutationTimer);
+        mutationTimer = undefined;
+      }
+      lastMutationFlush = now;
+      schedule();
+      return;
+    }
+    if (mutationTimer !== undefined) return;
+    mutationTimer = setTimeout(() => {
+      mutationTimer = undefined;
+      lastMutationFlush = Date.now();
+      schedule();
+    }, remaining);
+  }
+  const observer = new MutationObserver(scheduleFromMutation);
   observer.observe(scroller, {
     childList: true,
     subtree: true,
@@ -609,6 +634,8 @@ export function installStickyMessages(
     scroller.removeEventListener("scroll", schedule);
     window.removeEventListener("resize", onResize);
     if (frame !== null) window.cancelAnimationFrame(frame);
+    if (mutationTimer !== undefined) clearTimeout(mutationTimer);
+    mutationTimer = undefined;
     cancelPendingShow();
     if (copyResetTimer !== undefined) clearTimeout(copyResetTimer);
     overlay?.bar.remove();

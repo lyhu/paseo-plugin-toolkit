@@ -1,7 +1,5 @@
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import { creationPayloadSchema } from "../../shared/workbench/operations";
 import type { OperationStore } from "./operations";
@@ -9,6 +7,30 @@ import type { OperationStore } from "./operations";
 /** 单个能力令牌最长保留时间（24 小时）与上限，避免长期运行后 sessions Map 无界增长。 */
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_SESSIONS = 256;
+const MAX_BODY_BYTES = 128_000;
+const DEFAULT_PROTOCOL_VERSION = "2025-03-26";
+
+const getCreationResultInputSchema = z.object({ id: z.string() });
+const EMPTY_INPUT_SCHEMA = { type: "object", properties: {}, additionalProperties: false };
+
+const TOOL_DEFINITIONS = [
+  {
+    name: "read_context",
+    description: "Read personal Workbench context. This tool does not mutate memory.",
+    inputSchema: EMPTY_INPUT_SCHEMA,
+  },
+  {
+    name: "prepare_creation",
+    description:
+      "Prepare a creation plan for user review. Does not create any project, workspace or session. User must explicitly confirm in Workbench.",
+    inputSchema: z.toJSONSchema(creationPayloadSchema),
+  },
+  {
+    name: "get_creation_result",
+    description: "Read the actual status of a plan prepared by this session.",
+    inputSchema: z.toJSONSchema(getCreationResultInputSchema),
+  },
+] as const;
 
 interface ToolSession {
   agentId: string;
@@ -16,10 +38,56 @@ interface ToolSession {
   lastUsedAt: number;
 }
 
+interface JsonRpcRequest {
+  jsonrpc?: unknown;
+  id?: string | number | null;
+  method?: unknown;
+  params?: unknown;
+}
+
+function toolResult(value: unknown) {
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(value) }],
+  };
+}
+
+function toolError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return {
+    content: [{ type: "text" as const, text: message }],
+    isError: true,
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function sendJson(
+  response: import("node:http").ServerResponse,
+  status: number,
+  payload: unknown,
+): void {
+  const body = JSON.stringify(payload);
+  response.writeHead(status, {
+    "Content-Type": "application/json",
+    "Content-Length": Buffer.byteLength(body),
+  });
+  response.end(body);
+}
+
+function rpcSuccess(id: string | number | null, result: unknown) {
+  return { jsonrpc: "2.0" as const, id, result };
+}
+
+function rpcError(id: string | number | null, code: number, message: string) {
+  return { jsonrpc: "2.0" as const, id, error: { code, message } };
+}
+
 /** A capability token is issued only for a personal-AI session and lives until plugin unload or expiry. */
 export function createWorkbenchTools(operations: OperationStore) {
   const sessions = new Map<string, ToolSession>();
-  const active = new Set<McpServer>();
+
   function pruneSessions(now = Date.now()) {
     for (const [token, session] of sessions) {
       if (now - session.lastUsedAt > SESSION_TTL_MS) sessions.delete(token);
@@ -30,6 +98,61 @@ export function createWorkbenchTools(operations: OperationStore) {
       sessions.delete(oldest);
     }
   }
+
+  async function callTool(session: ToolSession, name: string, args: unknown) {
+    try {
+      if (name === "read_context") {
+        return toolResult(await session.readContext());
+      }
+      if (name === "prepare_creation") {
+        const payload = creationPayloadSchema.parse(args ?? {});
+        return toolResult(operations.prepare(payload, session.agentId));
+      }
+      if (name === "get_creation_result") {
+        const { id } = getCreationResultInputSchema.parse(args ?? {});
+        const plan = operations.get(id);
+        if (plan.sourceAgentId !== session.agentId) throw new Error("该计划不属于当前会话");
+        return toolResult(plan);
+      }
+      return toolError(new Error(`未知工具: ${name}`));
+    } catch (error) {
+      return toolError(error);
+    }
+  }
+
+  async function handleRpc(session: ToolSession, message: JsonRpcRequest) {
+    const id = message.id !== undefined ? message.id : null;
+    if (message.jsonrpc !== "2.0" || typeof message.method !== "string") {
+      return rpcError(id, -32600, "Invalid Request");
+    }
+    const params = isRecord(message.params) ? message.params : {};
+    switch (message.method) {
+      case "initialize": {
+        const requestedVersion =
+          typeof params.protocolVersion === "string"
+            ? params.protocolVersion
+            : DEFAULT_PROTOCOL_VERSION;
+        return rpcSuccess(id, {
+          protocolVersion: requestedVersion,
+          capabilities: { tools: {} },
+          serverInfo: { name: "toolkit-workbench", version: "1.0.0" },
+        });
+      }
+      case "ping":
+        return rpcSuccess(id, {});
+      case "tools/list":
+        return rpcSuccess(id, { tools: TOOL_DEFINITIONS });
+      case "tools/call": {
+        if (typeof params.name !== "string") {
+          return rpcError(id, -32602, "Missing tool name");
+        }
+        return rpcSuccess(id, await callTool(session, params.name, params.arguments));
+      }
+      default:
+        return rpcError(id, -32601, `Method not found: ${message.method}`);
+    }
+  }
+
   const http = createServer(async (request, response) => {
     const auth = request.headers.authorization;
     const token = auth?.startsWith("Bearer ") ? auth.slice("Bearer ".length) : "";
@@ -49,69 +172,51 @@ export function createWorkbenchTools(operations: OperationStore) {
       response.writeHead(405).end();
       return;
     }
-    const server = new McpServer({ name: "toolkit-workbench", version: "1.0.0" });
-    const result = (value: unknown) => ({
-      content: [{ type: "text" as const, text: JSON.stringify(value) }],
-    });
-    server.registerTool(
-      "read_context",
-      {
-        description: "Read personal Workbench context. This tool does not mutate memory.",
-        inputSchema: {},
-      },
-      async () => result(await session.readContext()),
-    );
-    server.registerTool(
-      "prepare_creation",
-      {
-        description:
-          "Prepare a creation plan for user review. Does not create any project, workspace or session. User must explicitly confirm in Workbench.",
-        inputSchema: creationPayloadSchema,
-      },
-      async (payload) =>
-        result(operations.prepare(creationPayloadSchema.parse(payload), session.agentId)),
-    );
-    server.registerTool(
-      "get_creation_result",
-      {
-        description: "Read the actual status of a plan prepared by this session.",
-        inputSchema: { id: z.string() },
-      },
-      async ({ id }) => {
-        const plan = operations.get(id);
-        if (plan.sourceAgentId !== session.agentId) throw new Error("该计划不属于当前会话");
-        return result(plan);
-      },
-    );
-    active.add(server);
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-    });
-    response.on("close", () => {
-      active.delete(server);
-      void server.close();
-    });
     try {
       const chunks: Buffer[] = [];
       let total = 0;
       for await (const chunk of request) {
         const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
         total += buffer.length;
-        if (total > 128_000) {
+        if (total > MAX_BODY_BYTES) {
           response.writeHead(413).end();
           request.destroy();
           return;
         }
         chunks.push(buffer);
       }
-      const body = Buffer.concat(chunks).toString("utf8");
-      await server.connect(transport);
-      await transport.handleRequest(request, response, JSON.parse(body));
+      const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      if (Array.isArray(parsed)) {
+        const responses = [];
+        for (const entry of parsed) {
+          if (!isRecord(entry)) {
+            responses.push(rpcError(null, -32600, "Invalid Request"));
+            continue;
+          }
+          if (entry.id === undefined) continue;
+          responses.push(await handleRpc(session, entry));
+        }
+        if (responses.length === 0) {
+          response.writeHead(202).end();
+          return;
+        }
+        sendJson(response, 200, responses);
+        return;
+      }
+      if (!isRecord(parsed)) {
+        sendJson(response, 400, rpcError(null, -32600, "Invalid Request"));
+        return;
+      }
+      if (parsed.id === undefined) {
+        response.writeHead(202).end();
+        return;
+      }
+      sendJson(response, 200, await handleRpc(session, parsed));
     } catch {
       if (!response.headersSent) response.writeHead(400).end();
     }
   });
+
   let listening: Promise<string> | undefined;
   function listen() {
     return (listening ??= new Promise<string>((resolve, reject) => {
@@ -131,6 +236,7 @@ export function createWorkbenchTools(operations: OperationStore) {
       });
     }));
   }
+
   return {
     bind(grantId: string, agentId: string) {
       for (const session of sessions.values())
@@ -149,7 +255,6 @@ export function createWorkbenchTools(operations: OperationStore) {
     },
     async close() {
       sessions.clear();
-      await Promise.all([...active].map((server) => server.close()));
       if (http.listening) {
         http.closeAllConnections?.();
         await new Promise<void>((resolve) => http.close(() => resolve()));

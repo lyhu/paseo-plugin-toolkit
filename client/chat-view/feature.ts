@@ -1,5 +1,5 @@
 import type { ChatViewSettings } from "../../shared/settings/plugin";
-import type { PaseoAgent } from "@getpaseo/client";
+import type { PaseoAgent } from "../paseo-types";
 
 /**
  * A feature domain's whole contract with the rest of the plugin: which host setting drives it, how

@@ -44,7 +44,6 @@ Requires **Paseo 0.22.1 or later** (`>=0.22.1`), with no upper version limit. Bo
 | Read-only messages                 | Available                                                  | Unavailable (relies on web viewport adapter)                                     |
 | Compact activity                   | Available                                                  | Cross-platform timeline renderers; physical-device verification suggested        |
 | Prompt enhancement                 | Composer action, in-place rewrite and undo                 | Composer action, in-place rewrite and undo                                       |
-| Editor highlighting                | macOS Paseo 0.18.x app only                                | Not applicable                                                                   |
 
 ## Install and Manage
 
@@ -271,15 +270,6 @@ Navigate to **Settings → Plugins → toolkit (··· menu) → Toolkit Setting
   - On agent composers it also reads lightweight project context: manifests, scripts, Git status, and key guidance documents (e.g., README, AGENTS, CLAUDE, CONTRIBUTING excerpts). Draft and new-workspace composers have no workspace to look up, so they use the host default model without project context. Drafts are limited to 20,000 characters; empty or over-limit input is not sent to the model.
   - Never sends the message. The enhanced text replaces the draft only if it is still exactly what you started from: editing while it runs cancels the pending result, and **Restore** is offered only while the text is still the enhanced version. Model failures or results identical to the original are reported with a specific reason. The action stays in the composer, so it works on desktop, web and mobile alike.
 
-## Editor highlighting
-
-Navigate to **Settings → Plugins → toolkit (··· menu) → Toolkit Settings → System & Environment**. Fills the editor gaps Paseo still has: `.env` / `.env.*`, shell dotfiles such as `.bashrc` / `.zshrc` (no extension), and `.gitignore`. INI, TOML, Shell (.sh/.bash/.zsh), SQL and Dockerfile are highlighted natively by Paseo 0.18, so the patch leaves them untouched. On macOS, Toolkit checks `/Applications/Paseo.app` on its Host whenever the plugin loads and applies the patch automatically by default. The settings panel provides environment status detection, a **Check and apply automatically on load** toggle, **Apply Highlight Patch**, and **Restore Original App**.
-
-Only compatible Paseo 0.18.x frontend builds are modified. Backups are stored in `$PASEO_HOME/toolkit/editor-highlight/` and verified before restore; a backup from an older app cannot overwrite an upgraded app. Turn off automatic patching before restoring if you want the original files to remain. Reload the entire Paseo interface after applying or restoring; reopening a file tab is not enough. The daemon is not restarted. A remote Host cannot patch the app on your computer.
-
-> [!CAUTION]
-> This modifies resources covered by the macOS app signature and invalidates the original signature. Toolkit does not re-sign the app. Updates can replace the patch; reload Toolkit to detect and patch a compatible update again. Unrecognized builds and write permission failures are shown in settings. The patch affects only editor language registration, and reuses Shell syntax for dotenv and shell dotfiles.
-
 ## Unified Settings Console & Internationalization
 
 All configuration is consolidated into a unified settings dashboard (**Settings → Plugins → toolkit → Toolkit Settings**) with a Master-Detail two-pane layout (left tab navigation, right settings), switching to top tabs on narrow screens:
@@ -289,10 +279,10 @@ All configuration is consolidated into a unified settings dashboard (**Settings 
 - **3. Workbench**: Cross-host workbench master switch `[Host]`, the new sidebar switch `[Device]`, sidebar view name, and usage guidelines.
 - **4. AI & Models**: Host default shared model endpoint and API credentials, connection testing, and workspace-level overrides.
 - **5. Smart Features**: Session title automatic naming controls (master toggle, turns 1~20, max characters 1~100, quick link to model configuration) and prompt enhancement toggle.
-- **6. System & Environment**: Quick questions library switch, macOS native editor syntax highlighting status, auto-patching switch, and one-click patch/restore actions.
+- **6. System & Environment**: Bots and Quick Questions library switches.
 - **Global Consistency Standards**:
   - **Hierarchical Enabling**: Every module card features a top-level master switch; disabling it automatically grays out and locks all descendant settings.
-  - **Explicit Scope Badging**: Clear badges indicating `[Host]`, `[Device]`, `[Workspace]`, or `[macOS]`.
+  - **Explicit Scope Badging**: Clear badges indicating `[Host]`, `[Device]`, or `[Workspace]`.
   - **Autosave with Instant Validation**: Settings validate and persist immediately on change/blur with informative error alerts.
   - **Content & Language Isolation**: Language preferences only affect UI labels and guides, never user prompts, conversations, or generated text.
 
@@ -309,7 +299,6 @@ Data is managed centrally under the host `PASEO_HOME` directory:
 | `~/.paseo/toolkit/models.json`                            | Host default model, workspace overrides, and credentials                                     |
 | `~/.paseo/toolkit/quick-questions/<workspace-hash>.json`  | Workspace question library, limits, and summary prompt                                       |
 | `~/.paseo/toolkit/session-title/`                         | Session naming summary state and failure diagnostics (`failures.jsonl`)                      |
-| `~/.paseo/toolkit/editor-highlight/`                      | Original-file backups for the editor highlighting patch                                      |
 | `~/.paseo/plugin-settings/toolkit/session-title.json`     | Smart naming switch, turn count, and title length                                            |
 | `~/.paseo/plugin-settings/toolkit/chat-view-display.json` | Feature switches, language, compact activity display mode and palette                        |
 
@@ -334,7 +323,6 @@ client/
   quick-questions/     Quick questions UI, candidate management, and progress views
   chat-view/           Sticky questions, read-only guard, prompt enhancement, settings fan-out
   compact/             Compact activity timeline transforms and renderers (based on compact-agent-activity)
-  editor-highlight/    Editor highlighting client registration
   models/              Shared model configuration UI
   settings/            Unified Toolkit settings console
   agent-directory.ts   Shared agent directory and session discovery
@@ -345,7 +333,6 @@ server/
   quick-questions/     History readers, summary job orchestrators, and persistence
   models/              Model storage repository and endpoint probes
   chat-view/           Prompt enhancement service and context extractors
-  editor-highlight/    macOS app patching, backup, and restore
   storage/             Revisioned atomic JSON storage layer
 shared/
   project-tree/        Workbench data model, pure action reducers & RPC contracts
@@ -384,4 +371,3 @@ This project is released under the MIT license and includes the following compon
 
 - [LICENSE.chat-view](LICENSE.chat-view)
 - [LICENSE.compact](LICENSE.compact): Compact Activity, based on [compact-agent-activity](https://github.com/cnaron/compact-agent-activity)
-- [LICENSE.editor-highlight](LICENSE.editor-highlight)

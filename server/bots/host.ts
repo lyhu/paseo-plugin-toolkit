@@ -130,9 +130,23 @@ export class BotsHost {
     return (await this.bots()).find((bot) => bot.id === botId) ?? null;
   }
 
+  /** 在 agent.open.before 等已携带 labels 的钩子中预热会话归属缓存。 */
+  rememberFromLabels(
+    agentId: string,
+    labels: Record<string, string>,
+    title?: string | null,
+  ): string | null {
+    return this.chats.rememberFromLabels(agentId, labels, title);
+  }
+
+  /** 使指定会话的 BotChatInfo 短时缓存失效（保留 botId 归属）。 */
+  invalidateChatInfo(agentId: string): void {
+    this.chats.invalidateInfo(agentId);
+  }
+
   /** A bot chat's bot, its current title (Paseo names chats after their first message), routine and labels; null for other agents. */
-  async chatOf(agentId: string): Promise<BotChatInfo | null> {
-    return this.chats.chatOf(agentId);
+  async chatOf(agentId: string, options?: { forceRefresh?: boolean }): Promise<BotChatInfo | null> {
+    return this.chats.chatOf(agentId, options);
   }
 
   /** The bot a chat belongs to, from the label it was created with; null for other agents. */
