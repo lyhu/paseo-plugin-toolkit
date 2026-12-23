@@ -3,7 +3,7 @@ import { isBotLocal } from "../../shared/bots/bot";
 import { shellCommand } from "../../shared/bots/commands";
 import type { CommandAllowlist } from "./commands";
 import type { BotsHost } from "./host";
-import { allowsOAuthTool } from "./mcp-oauth-lifecycle";
+import { allowsOAuthTool, applyOAuthOpenMounts } from "./mcp-oauth-lifecycle";
 import type { McpOAuthProxy } from "./mcp-oauth-proxy";
 import type { PaseoApi } from "./paseo";
 
@@ -38,15 +38,7 @@ export function registerBotsLifecycle(server: PluginServerContext, deps: BotsLif
   server.addHook("agent.open.before", async ({ request }, context) => {
     host.attach(context.paseo);
     const botId = host.rememberFromLabels(request.agentId, request.labels);
-    if (!botId || request.purpose === "history") return;
-    const mounts = await oauthProxy.servers(botId, request.agentId);
-    for (const name of Object.keys(mounts)) {
-      if (name in request.mcpServers)
-        throw new Error(
-          `MCP server '${name}' conflicts with another plugin. Rename it in Skills & Tools.`,
-        );
-    }
-    return { ...request, mcpServers: { ...request.mcpServers, ...mounts } };
+    return applyOAuthOpenMounts(request, botId, oauthProxy);
   });
 
   server.addHook("agent.permission.before", async ({ agent, request }, context) => {

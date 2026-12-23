@@ -1,4 +1,5 @@
-import { expandProviderSnapshot, type CompactProviderSnapshot } from "../paseo-helpers";
+import type { CompactProviderSnapshot } from "@getpaseo/protocol/provider-snapshot-codec";
+import { expandProviderSnapshot } from "../paseo-helpers";
 
 export interface ProviderSnapshotLike<Entry = unknown> {
   entries?: readonly Entry[];

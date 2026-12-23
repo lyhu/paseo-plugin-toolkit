@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { AppState, NativeModules, Platform, TurboModuleRegistry } from "react-native";
-import { isPageHidden } from "../web/visibility";
+import { isPageHidden, scheduleVisiblePoll } from "../web/visibility";
 import { readWebStorage } from "./web";
 
 // 统一读取并订阅 Paseo 的 `@paseo:app-settings` 宿主偏好：
@@ -53,7 +53,8 @@ function readRawHostSettings(): Promise<string | null> {
 
 let snapshot: string | null = native ? null : readWebStorage(APP_SETTINGS_KEY);
 const listeners = new Set<() => void>();
-let pollTimer: ReturnType<typeof setInterval> | null = null;
+let cancelPoll: (() => void) | null = null;
+let watching = false;
 let appStateSub: { remove(): void } | null = null;
 let stopStorageListener: (() => void) | null = null;
 let inFlight = false;
@@ -77,12 +78,16 @@ function refresh() {
 }
 
 function startWatching() {
-  if (pollTimer || appStateSub) return;
+  if (watching) return;
+  watching = true;
   refresh();
   if (!native) {
-    pollTimer = setInterval(() => {
+    const tick = () => {
+      if (!watching) return;
       if (!isPageHidden()) refresh();
-    }, POLL_MS);
+      cancelPoll = scheduleVisiblePoll(tick, POLL_MS);
+    };
+    cancelPoll = scheduleVisiblePoll(tick, POLL_MS);
     const win = (
       globalThis as {
         window?: {
@@ -111,10 +116,9 @@ function startWatching() {
 }
 
 function stopWatching() {
-  if (pollTimer) {
-    clearInterval(pollTimer);
-    pollTimer = null;
-  }
+  watching = false;
+  cancelPoll?.();
+  cancelPoll = null;
   stopStorageListener?.();
   stopStorageListener = null;
   if (appStateSub) {

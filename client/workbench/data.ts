@@ -204,7 +204,7 @@ function createHostStore(client: PluginClientContext): WorkbenchHostStore {
       subscribers += 1;
       if (subscribers === 1) {
         const token = ++epoch;
-        // 首次挂载加载包含搜索状态，后续 3s 定时轮询不再拉取无 UI 消费的 readSearchStatus。
+        // 首次挂载加载包含搜索状态，后续 15s 定时轮询不再拉取无 UI 消费的 readSearchStatus。
         void poll(token, true);
       }
       let released = false;

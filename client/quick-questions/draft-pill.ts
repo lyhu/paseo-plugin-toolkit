@@ -780,9 +780,23 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
     }, SYNC_DEBOUNCE_MS);
   }
 
+  function hasRelevantNodes(nodes: ArrayLike<{ nodeType?: number }> | undefined): boolean {
+    if (!nodes) return false;
+    for (let index = 0; index < nodes.length; index += 1) {
+      const node = nodes[index];
+      if (!node || node.nodeType !== 1) continue;
+      if (node === popover || node === button) continue;
+      if (popover?.contains(node) || button?.contains(node)) continue;
+      return true;
+    }
+    return false;
+  }
+
   function isRelevantMutation(records: MutationRecordLike[]): boolean {
     if (!Array.isArray(records) || records.length === 0) return true;
-    for (const record of records) {
+    const mounted = Boolean(button?.isConnected && anchor?.isConnected);
+    for (let index = 0; index < records.length; index += 1) {
+      const record = records[index]!;
       const target = record.target;
       if (
         (popover && (target === popover || popover.contains(target))) ||
@@ -790,17 +804,8 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
       ) {
         continue;
       }
-      const nodes = [
-        ...Array.from(record.addedNodes ?? []),
-        ...Array.from(record.removedNodes ?? []),
-      ];
-      if (nodes.length === 0) continue;
-      for (const node of nodes) {
-        if (node.nodeType !== 1) continue;
-        if (node === popover || node === button) continue;
-        if (popover?.contains(node) || button?.contains(node)) continue;
-        return true;
-      }
+      if (hasRelevantNodes(record.removedNodes)) return true;
+      if (!mounted && hasRelevantNodes(record.addedNodes)) return true;
     }
     return false;
   }
