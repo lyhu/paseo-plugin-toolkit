@@ -55,6 +55,7 @@ import type { ChatPaneProps, OutgoingMessage } from "../ChatPane";
 import { ChatAgentControls } from "./composer/ChatAgentControls";
 import { CommandMenu } from "./composer/CommandMenu";
 import { ContextMeter } from "./composer/ContextMeter";
+import { RunningBorder, useRunningBorderProps } from "./composer/RunningBorder";
 import {
   queueMessage,
   requeueFront,
@@ -207,6 +208,7 @@ function ChatComposer({
   const primary = resolvePrimaryAction({ hasContent, running, loading });
   const loadingRef = useRef(loading);
   loadingRef.current = loading;
+  const runningBorderProps = useRunningBorderProps(running);
 
   useEffect(() => {
     mounted.current = true;
@@ -719,6 +721,7 @@ function ChatComposer({
             />
           ) : null}
           <View
+            {...runningBorderProps}
             style={{
               flexShrink: 1,
               gap: 12,
@@ -731,6 +734,8 @@ function ChatComposer({
               paddingHorizontal: 16,
             }}
           >
+            {/* 任务运行中叠加彩色流动边框；结束后卸载，恢复原边框。 */}
+            {running ? <RunningBorder radius={touch ? 26 : 16} /> : null}
             {attachments.length > 0 || pending.length > 0 ? (
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                 {attachments.map((attachment) => (

@@ -21,6 +21,24 @@ export interface CatalogWorkspace {
   diffStat?: { additions: number; deletions: number } | null;
   currentBranch?: string | null;
   lastActivityAt?: string;
+  /** 创建时间，用于悬停摘要卡片。 */
+  createdAt?: string;
+  /** 工作目录是否有未提交改动；null 表示未知。 */
+  isDirty?: boolean | null;
+  /** 相对远端的领先 / 落后提交数。 */
+  aheadBehind?: { ahead: number; behind: number } | null;
+  /** 是否为 Paseo 创建并管理的工作树。 */
+  paseoWorktree?: boolean;
+  /** 关联的 GitHub PR 摘要。 */
+  pullRequest?: CatalogPullRequest | null;
+}
+export interface CatalogPullRequest {
+  number?: number;
+  title: string;
+  state: string;
+  isMerged: boolean;
+  isDraft?: boolean;
+  checksStatus?: "success" | "pending" | "none" | "failure";
 }
 export interface HostCatalog {
   projects: CatalogProject[];
@@ -75,6 +93,21 @@ export const catalogCacheSchema = z.object({
             .optional(),
           currentBranch: z.string().nullable().optional(),
           lastActivityAt: z.string().optional(),
+          createdAt: z.string().optional(),
+          isDirty: z.boolean().nullable().optional(),
+          aheadBehind: z.object({ ahead: z.number(), behind: z.number() }).nullable().optional(),
+          paseoWorktree: z.boolean().optional(),
+          pullRequest: z
+            .object({
+              number: z.number().optional(),
+              title: z.string(),
+              state: z.string(),
+              isMerged: z.boolean(),
+              isDraft: z.boolean().optional(),
+              checksStatus: z.enum(["success", "pending", "none", "failure"]).optional(),
+            })
+            .nullable()
+            .optional(),
         }),
       ),
     }),
@@ -120,6 +153,8 @@ export async function readHostCatalog(
       // Paseo 0.22 起允许不属于任何项目的工作区；工作台按项目组织，暂不展示这类工作区。
       if (!workspace.projectId) continue;
       const branch = workspace.gitRuntime?.currentBranch?.trim();
+      const git = workspace.gitRuntime;
+      const pr = workspace.githubRuntime?.pullRequest;
       workspaces.push({
         serverId,
         projectId: workspace.projectId,
@@ -131,6 +166,20 @@ export async function readHostCatalog(
         currentBranch: branch && branch !== "HEAD" ? branch : null,
         lastActivityAt:
           workspace.lastUserMessageAt ?? workspace.activityAt ?? workspace.createdAt ?? undefined,
+        createdAt: workspace.createdAt ?? undefined,
+        isDirty: git?.isDirty ?? undefined,
+        aheadBehind: git?.aheadBehind ?? undefined,
+        paseoWorktree: git?.isPaseoOwnedWorktree ?? undefined,
+        pullRequest: pr
+          ? {
+              number: pr.number,
+              title: pr.title,
+              state: pr.state,
+              isMerged: pr.isMerged,
+              isDraft: pr.isDraft,
+              checksStatus: pr.checksStatus,
+            }
+          : undefined,
       });
     }
     const next = page.pageInfo.nextCursor;
