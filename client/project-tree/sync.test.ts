@@ -54,11 +54,11 @@ it("shares polling, reads sessions only for history demand, and stops at the las
   });
   first();
   second();
-  await vi.advanceTimersByTimeAsync(5000);
+  await vi.advanceTimersByTimeAsync(15_000);
   expect(adapter.readHost).toHaveBeenCalledTimes(3);
   history();
   history();
-  await vi.advanceTimersByTimeAsync(10000);
+  await vi.advanceTimersByTimeAsync(30_000);
   expect(adapter.readHost).toHaveBeenCalledTimes(3);
 });
 it("discards late Host data after the last release and refreshes a new demand", async () => {
@@ -171,7 +171,7 @@ it("loads bounded workbench history then returns to visible sidebar session dema
   });
   expect(adapter.readHost.mock.calls.at(-1)![1].sessionLimits).toBeUndefined();
   workbench();
-  await vi.advanceTimersByTimeAsync(5000);
+  await vi.advanceTimersByTimeAsync(15_000);
   expect(adapter.readHost.mock.calls.at(-1)![1]).toMatchObject({
     sessions: true,
     sessionLimits: new Map([["w", 5]]),
@@ -264,7 +264,7 @@ it("pauses polling while the page is hidden and refreshes once it is visible aga
   await flush();
   expect(adapter.readHost).toHaveBeenCalledTimes(1);
   page.visibilityState = "hidden";
-  await vi.advanceTimersByTimeAsync(5000);
+  await vi.advanceTimersByTimeAsync(15_000);
   expect(adapter.readHost).toHaveBeenCalledTimes(2);
   // Hidden: no timer is scheduled any more, only a visibility listener.
   await vi.advanceTimersByTimeAsync(60_000);

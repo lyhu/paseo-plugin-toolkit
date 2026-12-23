@@ -1,8 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
-import type { PaseoApi } from "@getpaseo/client";
-import type { AgentSessionConfig } from "@getpaseo/protocol/agent-types";
+import type { AgentSessionConfig, PaseoApi } from "../paseo-types";
 import { personalAIStateSchema, type PersonalAIState } from "../../shared/workbench/ai";
 import { writePrivateJsonFile } from "../storage/revisioned-json";
 import { createSkillStore } from "./skills";
@@ -16,10 +15,30 @@ export function createPersonalAI(
   const root = join(home, "workbench");
   const filename = join(home, "toolkit", "workbench", "personal-ai.json");
   const skills = createSkillStore(root);
+  let cachedFile: { stamp: string; value: Omit<PersonalAIState, "root" | "skills"> } | null = null;
+  function fileStatStamp(): string | null {
+    try {
+      const stat = statSync(filename, { bigint: true });
+      return `${stat.ino}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.size}`;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return null;
+      throw error;
+    }
+  }
   function read(): PersonalAIState {
-    const stored = existsSync(filename)
-      ? personalAIStateSchema.parse(JSON.parse(readFileSync(filename, "utf8")))
-      : { root, initialized: false, skills: [] };
+    const stamp = fileStatStamp();
+    let stored: Omit<PersonalAIState, "root" | "skills">;
+    if (stamp === null) {
+      cachedFile = null;
+      stored = { initialized: false };
+    } else if (cachedFile && cachedFile.stamp === stamp) {
+      stored = cachedFile.value;
+    } else {
+      const parsed = personalAIStateSchema.parse(JSON.parse(readFileSync(filename, "utf8")));
+      const { root: _root, skills: _skills, ...rest } = parsed;
+      stored = rest;
+      cachedFile = { stamp, value: stored };
+    }
     return { ...stored, root, skills: skills.list() };
   }
   let initializing: Promise<PersonalAIState> | undefined;
@@ -73,14 +92,15 @@ export function createPersonalAI(
       paseo: PaseoApi,
       request: { config: AgentSessionConfig; env?: Record<string, string> },
     ): Promise<{ config: AgentSessionConfig; env: Record<string, string> } | undefined> {
-      const state = read();
       if (
-        !state.initialized ||
         request.config.internal ||
+        !request.config.cwd ||
         resolve(request.config.cwd) !== root ||
         request.config.mcpServers?.["toolkit-workbench"]
       )
         return;
+      const state = read();
+      if (!state.initialized) return;
       const grantId = randomUUID();
       const prepared = await sessionConfig(paseo, grantId, request.config);
       return {

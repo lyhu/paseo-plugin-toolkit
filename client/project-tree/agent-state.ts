@@ -1,5 +1,5 @@
-import type { PaseoAgent } from "@getpaseo/client";
-import { isAgentRunning } from "@getpaseo/protocol/agent-state-bucket";
+import type { PaseoAgent } from "../paseo-types";
+import { isAgentRunning } from "../../shared/paseo-helpers";
 
 export type LiveState = "permission" | "error" | "running" | "starting" | "finished" | "idle";
 

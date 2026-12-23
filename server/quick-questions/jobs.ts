@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { PaseoApi } from "@getpaseo/client";
+import type { PaseoApi } from "../paseo-types";
 import type { Job, Question } from "../../shared/quick-questions/contracts";
 import { LocalizedError, localized, type LocalizedMessage } from "../../shared/chat-view/i18n";
 import type { ModelConnection } from "../../shared/models/contracts";

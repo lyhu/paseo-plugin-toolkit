@@ -1,6 +1,6 @@
 import { useContext, useRef, useSyncExternalStore } from "react";
 import { View } from "react-native";
-import type { PaseoAgent } from "@getpaseo/client";
+import type { PaseoAgent } from "../../paseo-types";
 import type {
   PluginButtonIconProps,
   PluginButtonRegistration,
