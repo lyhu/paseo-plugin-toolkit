@@ -5,7 +5,7 @@ import {
   runEnhancement,
   type EnvironmentProfile,
 } from "../../../shared/chat-view/enhance";
-import type { ChatViewSettings } from "../../../shared/chat-view/settings";
+import type { ChatViewSettings } from "../../../shared/settings/plugin";
 import { collectEnvironmentProfile } from "./probe";
 import { createProvider } from "./provider";
 
