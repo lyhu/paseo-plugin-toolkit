@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import type { PaseoApi, PaseoAgentTimelineHandle } from "@getpaseo/client";
+import type { PaseoApi, PaseoAgentTimelineHandle } from "../paseo-types";
 import { TimelineWalkError, walkTimelineBackwards } from "../paseo/timeline";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { z } from "zod";

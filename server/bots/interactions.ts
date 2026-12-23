@@ -409,7 +409,14 @@ export class InteractionStore {
 
 export const interactions = new InteractionStore();
 
-export function registerInteractions(server: PluginServerContext, host: BotsHost): () => void {
+export function registerInteractions(
+  server: PluginServerContext,
+  host: BotsHost,
+  options?: {
+    registerHooks?: boolean;
+    onRecover?: (recover: (agentId: string) => void) => void;
+  },
+): () => void {
   server.handle(interactionGetRpc, async ({ id, agentId, restore }, context) => {
     if (restore) {
       host.attach(context.paseo);
@@ -440,8 +447,18 @@ export function registerInteractions(server: PluginServerContext, host: BotsHost
           console.error("paseo-bots: could not restore interactive cards", error),
         );
   };
-  server.addHook("agent.turn.before", recover);
-  server.addHook("agent.turn.after", recover);
+  options?.onRecover?.((agentId) => {
+    if (stopped) return;
+    void interactions
+      .restore(agentId, host)
+      .catch((error: unknown) =>
+        console.error("paseo-bots: could not restore interactive cards", error),
+      );
+  });
+  if (options?.registerHooks !== false) {
+    server.addHook("agent.turn.before", recover);
+    server.addHook("agent.turn.after", recover);
+  }
   let observedUpdate = false;
   // A settings update is authoritative only when it parsed successfully. Archived
   // bots remain in this set because restoring them also restores their pending cards.

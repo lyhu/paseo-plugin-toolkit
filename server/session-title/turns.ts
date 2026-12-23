@@ -1,4 +1,4 @@
-import type { PaseoAgentTimelineHandle, PaseoApi } from "@getpaseo/client";
+import type { PaseoAgentTimelineHandle, PaseoApi } from "../paseo-types";
 import { walkTimelineBackwards } from "../paseo/timeline";
 
 /** 每个会话只缓存 3 个数字；上限防止长期运行时无界增长。 */
