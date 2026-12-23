@@ -715,6 +715,7 @@ const english: Record<string, string> = {
   "更多会话({0})": "More sessions ({0})",
   "收起会话({0})": "Collapse sessions ({0})",
   "重命名 workspace": "Rename workspace",
+  "复制 workspace": "Copy workspace name",
   "归档 workspace": "Archive workspace",
   "归档 workspace？": "Archive workspace?",
   工作区操作: "Workspace actions",

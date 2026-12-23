@@ -137,6 +137,26 @@ function createHostStore(client: PluginClientContext): WorkbenchHostStore {
 
   function scheduleNext(token: number) {
     if (subscribers === 0 || token !== epoch) return;
+    // 页面隐藏时不轮询，重新可见后立即刷新一次（Native 端没有 document，保持原有定时轮询）。
+    const page = (
+      globalThis as {
+        document?: {
+          visibilityState?: string;
+          addEventListener?(type: string, listener: () => void): void;
+          removeEventListener?(type: string, listener: () => void): void;
+        };
+      }
+    ).document;
+    if (page?.visibilityState === "hidden" && typeof page.addEventListener === "function") {
+      const onVisible = () => {
+        if (page.visibilityState === "hidden") return;
+        page.removeEventListener?.("visibilitychange", onVisible);
+        if (subscribers === 0 || token !== epoch) return;
+        void poll(token);
+      };
+      page.addEventListener("visibilitychange", onVisible);
+      return;
+    }
     timer = setTimeout(() => {
       void poll(token);
     }, POLL_INTERVAL_MS);

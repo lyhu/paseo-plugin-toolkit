@@ -298,6 +298,15 @@ describe("NavigationActionMenu", () => {
     expect(failedView.onClose).not.toHaveBeenCalled();
   });
 
+  it("Host 离线时仍可复制工作区名称", async () => {
+    api.copyText.mockClear();
+    const view = renderMenu({ ...workspaceTarget, name: "发布验证", enabled: false });
+    expect(view.button("复制 workspace")?.disabled).toBe(false);
+    await view.click("复制 workspace");
+    expect(api.copyText).toHaveBeenCalledExactlyOnceWith("发布验证");
+    expect(view.onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("renames a workspace through its Host-scoped handle", async () => {
     const setTitle = vi.fn(async () => ({ title: "nightly" }));
     const ref = vi.fn(() => ({ setTitle, archive: vi.fn() }));
@@ -452,6 +461,7 @@ describe("NavigationActionMenu", () => {
       "---",
       "置顶工作区",
       "重命名 workspace",
+      "复制 workspace",
       "复制路径",
       "---",
       "归档 workspace",

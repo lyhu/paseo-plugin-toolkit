@@ -5,6 +5,7 @@
 
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useAgent, useComposers } from "@getpaseo/plugin/client";
+import { ProviderIcon } from "@getpaseo/plugin/client/ui";
 import type { ReactNode } from "react";
 import type { Bot } from "../../../../shared/bots/bot";
 import { useProviders, type BotHost } from "../../data";
@@ -45,6 +46,14 @@ export function ChatAgentControls(props: ChatAgentControlsProps): ReactNode {
         colors={colors}
         compact={compact}
         view={view}
+        modelIcon={
+          <ProviderIcon
+            provider={bot.provider}
+            hostId={host.key}
+            size={16}
+            color={colors.foregroundMuted}
+          />
+        }
         canSwitch={false}
         disabledReason={disabledReason}
         busyKind={null}

@@ -290,8 +290,8 @@ function SessionRow({
       props.host.id,
       props.workspaceId,
       agent.id,
-      agent.lastUserMessageAt ?? agent.updatedAt,
-      agent.updatedAt,
+      // 轮次只随用户消息变化；不要用 updatedAt，否则运行中的会话会反复重算。
+      agent.lastUserMessageAt ?? agent.createdAt,
     ],
     queryFn: () => count({ agentId: agent.id, workspaceId: props.workspaceId }),
     enabled: visible,

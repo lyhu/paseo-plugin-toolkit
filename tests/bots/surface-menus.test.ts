@@ -114,7 +114,12 @@ describe("Bots surface menus", () => {
     menus.openBotMenu(bot, { x: 10, y: 20, width: 4, height: 4 }, "kebab");
 
     const spec = opened[0]!;
-    expect(spec).toMatchObject({ title: "Bot actions", width: 220, align: "end" });
+    expect(spec).toMatchObject({
+      title: "Bot actions",
+      heading: bot.name,
+      width: 220,
+      align: "end",
+    });
     expect(labels(spec.entries)).toEqual([
       "Open bot settings",
       "Pin to top",
@@ -125,6 +130,7 @@ describe("Bots surface menus", () => {
       "Copy bot ID",
       "---",
       "Archive bot",
+      "---",
       "Delete bot",
     ]);
     // 没有可移动邻居时不显示 Move up / Move down。
@@ -206,7 +212,7 @@ describe("Bots surface menus", () => {
   });
 
   it("shows disabled move directions at the edges of manual chat order", () => {
-    const chat = { id: "chat-1", cwd: null } as unknown as PaseoAgent;
+    const chat = { id: "chat-1", cwd: null, title: "[Atlas] 设计方案" } as unknown as PaseoAgent;
     const { menus, opened, toast } = setup({ listUi: ui({ chatSort: "manual" }) });
 
     menus.openChatMenu(makeBot(), chat, { x: 0, y: 0, width: 0, height: 0 }, "kebab", {
@@ -214,6 +220,8 @@ describe("Bots surface menus", () => {
       pinned: false,
     });
     const entries = opened[0]!.entries;
+    expect(opened[0]).toMatchObject({ heading: "设计方案", width: 220 });
+    expect(labels(entries).slice(-2)).toEqual(["---", "Archive"]);
     expect(item(entries, "Move up")?.disabled).toBe(true);
     expect(item(entries, "Move down")?.disabled).toBe(false);
 
