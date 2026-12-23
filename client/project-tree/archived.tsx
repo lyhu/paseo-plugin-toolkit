@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
-import type { PaseoAgent } from "@getpaseo/client";
+import type { PaseoAgent } from "../paseo-types";
 import {
   getPaseoClient,
   type PluginClientContext,

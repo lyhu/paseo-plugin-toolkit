@@ -1,4 +1,4 @@
-import type { PaseoApi, PaseoAgentListResult } from "@getpaseo/client";
+import type { PaseoApi, PaseoAgentListResult } from "../paseo-types";
 import type { PluginHostSummary } from "@getpaseo/plugin/client";
 import { applyTreeCommand, emptyTree, memberKey, type Tree } from "../../shared/project-tree/model";
 import { treeSchema } from "../../shared/project-tree/model";

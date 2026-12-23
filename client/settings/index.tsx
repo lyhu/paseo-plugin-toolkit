@@ -5,7 +5,6 @@ import { useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { chatViewSettings, type ChatViewSettings } from "../../shared/settings/plugin";
 import { projectTreeSettings } from "../../shared/project-tree/contracts";
 import { sessionTitleSettings, type TitleSettings } from "../../shared/session-title/contracts";
-import { editorHighlightSettings } from "../../shared/editor-highlight/contracts";
 import { resolveLocale } from "../../shared/i18n";
 import { PASEO_REQUIREMENT, TOOLKIT_VERSION } from "../../shared/version";
 import { tr, useLocale } from "../i18n";
@@ -22,7 +21,6 @@ import { SystemTab } from "./tabs/system-tab";
 import type { z } from "zod";
 
 type TreeValues = z.infer<typeof projectTreeSettings.schema>;
-type HighlightValues = z.infer<typeof editorHighlightSettings.schema>;
 
 interface SettingsFallbackProps {
   status: string;
@@ -80,12 +78,10 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
   const chat = useSettings(chatViewSettings);
   const projectTree = useSettings(projectTreeSettings);
   const sessionTitle = useSettings(sessionTitleSettings);
-  const editorHighlight = useSettings(editorHighlightSettings);
 
   const isChatReady = chat.status === "ready";
   const isTreeReady = projectTree.status === "ready";
   const isTitleReady = sessionTitle.status === "ready";
-  const isHighlightReady = editorHighlight.status === "ready";
 
   const locale = resolveLocale(isChatReady ? chat.values.language : "auto");
 
@@ -110,12 +106,6 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
     void sessionTitle.save({ ...sessionTitle.values, ...next }, sessionTitle.revision);
   };
 
-  // 更新 EditorHighlightSettings
-  const handleUpdateHighlight = (next: Partial<HighlightValues>) => {
-    if (!isHighlightReady) return;
-    void editorHighlight.save({ ...editorHighlight.values, ...next }, editorHighlight.revision);
-  };
-
   // 模块启用状态映射
   const moduleStatus = useMemo(
     () => ({
@@ -124,17 +114,14 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
       workbench: isTreeReady ? projectTree.values.enabled : false,
       naming: isTitleReady ? sessionTitle.values.enabled : false,
       models: true, // 共享模型基础设施
-      highlight: isHighlightReady ? editorHighlight.values.automatic : false,
     }),
     [
       isChatReady,
       isTreeReady,
       isTitleReady,
-      isHighlightReady,
       isChatReady ? chat.values : null,
       isTreeReady ? projectTree.values : null,
       isTitleReady ? sessionTitle.values : null,
-      isHighlightReady ? editorHighlight.values : null,
     ],
   );
 
@@ -146,7 +133,7 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
       workbench: moduleStatus.workbench,
       models: true,
       smart: moduleStatus.naming || (isChatReady ? chat.values.enhanceEnabled : false),
-      system: moduleStatus.highlight || (isChatReady ? chat.values.quickQuestionsEnabled : false),
+      system: isChatReady ? chat.values.botsEnabled || chat.values.quickQuestionsEnabled : false,
     }),
     [moduleStatus, isChatReady, isChatReady ? chat.values : null],
   );
@@ -365,7 +352,7 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
             ) : null}
 
             {activeTab === "system" ? (
-              isChatReady && isHighlightReady ? (
+              isChatReady ? (
                 <SystemTab
                   theme={props.theme}
                   host={props.host}
@@ -374,19 +361,13 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
                     quickQuestionsEnabled: chat.values.quickQuestionsEnabled,
                     saving: chat.saving,
                   }}
-                  highlightSettings={{
-                    automatic: editorHighlight.values.automatic,
-                    saving: editorHighlight.saving,
-                  }}
                   onUpdateChatSettings={handleUpdateChat}
-                  onUpdateHighlightSettings={handleUpdateHighlight}
                 />
               ) : (
                 <SettingsFallback
-                  status={isHighlightReady ? chat.status : editorHighlight.status}
+                  status={chat.status}
                   theme={props.theme}
                   onReload={() => {
-                    editorHighlight.reload();
                     chat.reload();
                   }}
                 />
