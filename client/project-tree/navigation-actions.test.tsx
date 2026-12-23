@@ -169,6 +169,7 @@ function renderMenu(
 
 const projectTarget: NavigationMenuTarget = {
   kind: "project",
+  coordinate: "[host:Host A].[project:旧项目名]",
   pinKey: JSON.stringify(["project", "linked", "repo-tom"]),
   name: "旧项目名",
   enabled: true,
@@ -183,6 +184,7 @@ const groupTarget: NavigationMenuTarget = {
 };
 const workspaceTarget: NavigationMenuTarget = {
   kind: "workspace",
+  coordinate: "[host:Host A].[project:旧项目名].[workspace:release]",
   hostId: "host-a",
   workspaceId: "ws-1",
   name: "release",
@@ -191,6 +193,7 @@ const workspaceTarget: NavigationMenuTarget = {
 };
 const sessionTarget: NavigationMenuTarget = {
   kind: "session",
+  coordinate: "[host:Host A].[project:旧项目名].[workspace:release].[session-agent-id:agent-1]",
   hostId: "host-a",
   workspaceId: "ws-1",
   agentId: "agent-1",
@@ -424,7 +427,14 @@ describe("NavigationActionMenu", () => {
     const labels = [...view.container.querySelectorAll("button[role=menuitem]")].map((el) =>
       el.getAttribute("aria-label"),
     );
-    expect(labels).toEqual(["重命名会话", "生成标题", "复制 agentId", "归档会话", "删除会话"]);
+    expect(labels).toEqual([
+      "重命名会话",
+      "生成标题",
+      "复制 agentId",
+      "复制坐标",
+      "归档会话",
+      "删除会话",
+    ]);
     expect(view.button("复制 agentId")?.disabled).toBe(false);
     await view.click("复制 agentId");
     expect(api.copyText).toHaveBeenCalledWith("agent-1");
@@ -463,6 +473,7 @@ describe("NavigationActionMenu", () => {
       "重命名 workspace",
       "复制 workspace",
       "复制路径",
+      "复制坐标",
       "---",
       "归档 workspace",
     ]);
@@ -562,6 +573,7 @@ describe("NavigationActionMenu", () => {
     const view = renderMenu(
       {
         kind: "project",
+        coordinate: "[host:Host A].[project:tom-product]",
         pinKey: '["project","single","[\\"a\\",\\"p\\"]"]',
         name: "tom-product",
         projectIds: ['["a","p"]'],
@@ -592,6 +604,7 @@ describe("NavigationActionMenu", () => {
     const view = renderMenu(
       {
         kind: "project",
+        coordinate: "[host:Host A].[project:tom-product]",
         pinKey: '["project","single","[\\"a\\",\\"p\\"]"]',
         aliases: ['["project","single","[\\"a\\",\\"p\\"]"]'],
         workspaceKeys: [wsKey],
