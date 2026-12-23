@@ -1,5 +1,5 @@
 import type { PluginButtonIconProps, PluginClientContext } from "@getpaseo/plugin/client";
-import type { PaseoAgent } from "@getpaseo/client";
+import type { PaseoAgent } from "../paseo-types";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { View } from "react-native";
 import { observeAgents } from "../agent-directory";

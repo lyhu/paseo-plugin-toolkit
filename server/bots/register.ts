@@ -13,7 +13,8 @@ import { RoutineScheduler } from "./scheduler";
 import { migrateBotSkills } from "./library";
 import { McpOAuth } from "./mcp-oauth";
 import { McpOAuthProxy } from "./mcp-oauth-proxy";
-import { registerMcpOAuthLifecycle } from "./mcp-oauth-lifecycle";
+import { turnEnded, turnStarted } from "./activity";
+import { registerBotsLifecycle } from "./lifecycle";
 import { BotsHost } from "./host";
 import { RemoteServices } from "./remote";
 import { registerInteractions } from "./interactions";
@@ -34,6 +35,7 @@ import { registerMcp } from "./registration/mcp";
 import { registerMemory } from "./registration/memory";
 import { registerProjects } from "./registration/projects";
 import { registerSimpleRoutes } from "./registration/routes";
+import type { PaseoApi } from "./paseo";
 
 type RpcHandler = (input: unknown, context: PluginHandlerContext) => unknown;
 
@@ -51,6 +53,7 @@ function isRpc(value: unknown): value is PluginRpcContract {
 export default function registerBots(
   server: PluginServerContext,
   features: PluginSettings<typeof chatViewSettings.schema>,
+  options?: { subscribeHostApi?: (listener: (paseo: PaseoApi) => void) => () => void },
 ) {
   const settings = server.registerSettings(botSettings);
   const handlers = new Map<string, RpcHandler>();
@@ -107,7 +110,7 @@ export default function registerBots(
         if (disposed) return;
         if (next) {
           if (!requested) return;
-          stop ??= startBots(runtimeServer, settings);
+          stop ??= startBots(runtimeServer, settings, options?.subscribeHostApi);
           enabled = true;
         } else {
           enabled = false;
@@ -139,6 +142,7 @@ export default function registerBots(
 function startBots(
   server: PluginServerContext,
   settings: PluginSettings<typeof botSettings.schema>,
+  subscribeHostApi?: (listener: (paseo: PaseoApi) => void) => () => void,
 ) {
   try {
     migrateRenamedPluginData();
@@ -152,10 +156,32 @@ function startBots(
       console.error("paseo-bots: couldn't prepare the Bots folder", error),
     );
   const host = new BotsHost(settings);
+  const unsubscribeHostApi = subscribeHostApi?.((paseo) => host.attach(paseo));
   const library = () => host.library();
-  const stopInteractions = registerInteractions(server, host);
-  const stopHandoffs = registerHandoffs(server, host);
-  const stopProposalNotifications = registerProposalNotifications(server, host);
+  let recoverInteractions: (agentId: string) => void = () => {};
+  let retryProposals: (agentId: string) => void = () => {};
+  let notifyHandoff: (
+    event: import("@getpaseo/plugin/server").PluginHookEvents["agent.turn.after"],
+    paseo: PaseoApi,
+  ) => Promise<void> = async () => {};
+  const stopInteractions = registerInteractions(server, host, {
+    registerHooks: false,
+    onRecover: (handler) => {
+      recoverInteractions = handler;
+    },
+  });
+  const stopHandoffs = registerHandoffs(server, host, {
+    registerHooks: false,
+    onTurnAfter: (handler) => {
+      notifyHandoff = handler;
+    },
+  });
+  const stopProposalNotifications = registerProposalNotifications(server, host, {
+    registerHooks: false,
+    onRetry: (handler) => {
+      retryProposals = handler;
+    },
+  });
   const disconnectSchedulerHost = connectSchedulerHost(host);
   // Project links on other Paseo machines: dispatch watcher and activity observer.
   const remote = new RemoteServices(host);
@@ -165,7 +191,6 @@ function startBots(
   const relay = new Relay(host, BOT_TOOLS);
   const oauth = new McpOAuth(host, () => relay.start());
   const oauthProxy = new McpOAuthProxy(host, relay, oauth);
-  registerMcpOAuthLifecycle(server, host, oauthProxy);
   const startRelay = relay
     .start()
     .catch((error: unknown) => console.error("paseo-bots: couldn't start the relay", error));
@@ -177,16 +202,35 @@ function startBots(
   // Every handler and hook receives the plugin's Paseo API; features that start chats need it.
   const attach = ({ paseo }: PluginHandlerContext) => host.attach(paseo);
 
+  registerBotsLifecycle(server, {
+    host,
+    oauthProxy,
+    commands,
+    onTurnStarted: (event) => turnStarted(host, journal, event),
+    onTurnEnded: (event) => turnEnded(host, journal, scheduler, event),
+    recoverInteractions: (agentId) => recoverInteractions(agentId),
+    retryProposals: (agentId) => retryProposals(agentId),
+    notifyHandoff: (event, paseo) => notifyHandoff(event, paseo),
+  });
+
   registerCore(server, { host, scheduler, library, attach });
   registerMemory(server, { journal });
   registerMcp(server, { oauth, oauthProxy });
   registerApps(server, { host, relay });
   registerTaskRpc(server, host, relay, attach);
-  registerCommands(server, { commands, host });
+  registerCommands(server, { commands, host, registerHooks: false });
   registerProjects(server, { host, attach });
-  registerSimpleRoutes(server, { host, journal, scheduler, library, attach });
+  registerSimpleRoutes(server, {
+    host,
+    journal,
+    scheduler,
+    library,
+    attach,
+    registerHooks: false,
+  });
 
   return async () => {
+    unsubscribeHostApi?.();
     oauthProxy.stop();
     await oauth.stop();
     stopInteractions();

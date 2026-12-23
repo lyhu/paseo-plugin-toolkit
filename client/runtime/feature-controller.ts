@@ -1,4 +1,4 @@
-import type { PaseoAgent } from "@getpaseo/client";
+import type { PaseoAgent } from "../paseo-types";
 import { settingsRpc } from "@getpaseo/plugin";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { chatViewSettings, type ChatViewSettings } from "../../shared/settings/plugin";
@@ -8,6 +8,7 @@ import { createReadonlyDomain } from "../chat-view/readonly";
 import { createStickyDomain } from "../chat-view/sticky";
 import { createCompactActivity } from "../compact/register";
 import { setLocalePreference } from "../i18n";
+import { scheduleVisiblePoll } from "../web/visibility";
 
 type SwitchKey = "stickyEnabled" | "readonlyMessagesEnabled";
 
@@ -98,7 +99,7 @@ export function createFeatureController(
   const compact = createCompactActivity(client);
   const enhance = createEnhanceDomain(client);
   const domains: FeatureDomain<SwitchKey>[] = [createStickyDomain(client), createReadonlyDomain()];
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancelPoll: (() => void) | undefined;
   let stopped = false;
   let generation = 0;
   let lastApplied: ChatViewSettings | undefined;
@@ -131,9 +132,9 @@ export function createFeatureController(
       // 宿主断开时保留当前状态，错误提示由设置页负责。
     } finally {
       if (!stopped)
-        timer = setTimeout(() => {
+        cancelPoll = scheduleVisiblePoll(() => {
           void refresh();
-        }, 2000);
+        }, 15_000);
     }
   }
   void refresh();
@@ -154,7 +155,8 @@ export function createFeatureController(
       if (stopped) return;
       stopped = true;
       compact.dispose();
-      if (timer !== undefined) clearTimeout(timer);
+      cancelPoll?.();
+      cancelPoll = undefined;
       const pending: Array<PromiseLike<unknown>> = [];
       const enhancement = enhance.dispose();
       if (isPromiseLike(enhancement)) pending.push(enhancement);

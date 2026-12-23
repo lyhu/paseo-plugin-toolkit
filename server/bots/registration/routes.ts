@@ -40,6 +40,7 @@ export interface SimpleRoutesDeps {
   scheduler: RoutineScheduler;
   library: () => Promise<Library>;
   attach: Attach;
+  registerHooks?: boolean;
 }
 
 /**
@@ -48,7 +49,7 @@ export interface SimpleRoutesDeps {
  */
 export function registerSimpleRoutes(
   server: PluginServerContext,
-  { host, journal, scheduler, library, attach }: SimpleRoutesDeps,
+  { host, journal, scheduler, library, attach, registerHooks = true }: SimpleRoutesDeps,
 ): void {
   // 共享 skill library
   server.handle(skillImportRpc, importSkills);
@@ -106,6 +107,7 @@ export function registerSimpleRoutes(
   server.handle(importTeamRpc, importTeam);
   server.handle(uploadRpc, saveUpload);
 
+  if (!registerHooks) return;
   // 每轮开始/结束记录与 routine 完成判定
   server.addHook("agent.turn.before", async (event, context) => {
     host.attach(context.paseo);
