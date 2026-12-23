@@ -22,10 +22,8 @@ import {
   skillWriteRpc,
   uploadRpc,
 } from "../../../shared/bots/rpc";
-import { turnEnded, turnStarted } from "../activity";
 import { applyFleetRequest, planFleetRequest } from "../fleet/service";
 import type { BotsHost } from "../host";
-import type { MemoryJournal } from "../journal";
 import { deleteSkill, importSkills, readSkill, writeSkill } from "../library";
 import { listPendingWork } from "../pending";
 import { acceptProposal, dismissProposal, getProposal, prepareProposal } from "../proposals";
@@ -36,20 +34,18 @@ import type { Attach } from "./types";
 
 export interface SimpleRoutesDeps {
   host: BotsHost;
-  journal: MemoryJournal;
   scheduler: RoutineScheduler;
   library: () => Promise<Library>;
   attach: Attach;
-  registerHooks?: boolean;
 }
 
 /**
  * 合并原 fleet/inbox/library/share/proposals/routines/turns 七个极薄纯转发注册模块，
- * 减少无状态胶水跳转，同时保持每条 RPC/Hook 只注册一次。
+ * 减少无状态胶水跳转，同时保持每条 RPC 只注册一次（生命周期钩子统一归口至 lifecycle.ts）。
  */
 export function registerSimpleRoutes(
   server: PluginServerContext,
-  { host, journal, scheduler, library, attach, registerHooks = true }: SimpleRoutesDeps,
+  { host, scheduler, library, attach }: SimpleRoutesDeps,
 ): void {
   // 共享 skill library
   server.handle(skillImportRpc, importSkills);
@@ -106,19 +102,4 @@ export function registerSimpleRoutes(
   server.handle(exportTeamRpc, async (input) => exportTeam(input, await library()));
   server.handle(importTeamRpc, importTeam);
   server.handle(uploadRpc, saveUpload);
-
-  if (!registerHooks) return;
-  // 每轮开始/结束记录与 routine 完成判定
-  server.addHook("agent.turn.before", async (event, context) => {
-    host.attach(context.paseo);
-    await turnStarted(host, journal, event).catch((error: unknown) =>
-      console.error("paseo-bots: couldn't check memory before a turn", error),
-    );
-  });
-  server.addHook("agent.turn.after", async (event, context) => {
-    host.attach(context.paseo);
-    await turnEnded(host, journal, scheduler, event).catch((error: unknown) =>
-      console.error("paseo-bots: couldn't record a turn", error),
-    );
-  });
 }
