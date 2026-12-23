@@ -126,6 +126,9 @@ vi.mock("../session-title/register", () => ({
     mocks.events.push("session-title-dispose");
   }),
 }));
+vi.mock("../markdown/register", () => ({
+  registerMarkdownFindPanel: vi.fn(() => vi.fn()),
+}));
 vi.mock("../bots/register", () => ({
   default: mocks.registerBots,
 }));

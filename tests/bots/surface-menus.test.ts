@@ -99,6 +99,9 @@ function setup(overrides: Partial<SurfaceMenuDeps> = {}) {
     selectionRef: { current: "" },
     selectionKey: "",
     selection: null,
+    canEditChatTitle: () => true,
+    onGenerateChatTitle: vi.fn(async () => undefined),
+    onRenameChat: vi.fn(),
     ...overrides,
   };
   return { menus: createSurfaceMenus(deps), opened, dispatch, updateUi, toast, deps };
@@ -191,6 +194,30 @@ describe("Bots surface menus", () => {
     expect(dispatch).toHaveBeenCalledWith({ type: "OPEN_TEAM_MAP" });
     item(spec.entries, "Delete team")!.onSelect();
     expect(deps.deleteTeam).toHaveBeenCalledWith(group);
+  });
+
+  it("targets the selected chat for title actions and disables them on another host", async () => {
+    const bot = makeBot();
+    const chat = { id: "chat-1", workspaceId: "ws-1", title: "旧标题" } as PaseoAgent;
+    const anchor = { x: 0, y: 0, width: 0, height: 0 };
+    const context = { siblings: [chat.id], pinned: false };
+    const { menus, opened, deps } = setup();
+    menus.openChatMenu(bot, chat, anchor, "kebab", context);
+    const entries = opened[0]!.entries;
+    await item(entries, "Generate chat title")!.onSelect();
+    item(entries, "Rename chat title")!.onSelect();
+    expect(deps.onGenerateChatTitle).toHaveBeenCalledWith(bot, chat);
+    expect(deps.onRenameChat).toHaveBeenCalledWith(bot, chat);
+
+    menus.openBotMenu(bot, anchor, "kebab", chat);
+    expect(labels(opened[1]!.entries)).toContain("Open bot settings");
+    item(opened[1]!.entries, "Rename chat title")!.onSelect();
+    expect(deps.onRenameChat).toHaveBeenCalledTimes(2);
+
+    const remote = setup({ canEditChatTitle: () => false });
+    remote.menus.openChatMenu(bot, chat, anchor, "context", context);
+    expect(item(remote.opened[0]!.entries, "Generate chat title")?.disabled).toBe(true);
+    expect(item(remote.opened[0]!.entries, "Rename chat title")?.disabled).toBe(true);
   });
 
   it("hides chat move entries for pinned chats or activity order", () => {

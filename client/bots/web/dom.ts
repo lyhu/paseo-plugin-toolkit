@@ -206,7 +206,11 @@ interface KeyEventLike {
 }
 
 /** Calls `onFind` for ⌘F / Ctrl+F instead of the browser's own find. */
-export function listenForFind(onFind: () => void): () => void {
+export function listenForFind(
+  onFind: () => void,
+  /** Returning false leaves the key to another focused surface. */
+  shouldHandle: () => boolean = () => true,
+): () => void {
   const target = globalThis as {
     addEventListener?(
       type: "keydown",
@@ -228,6 +232,7 @@ export function listenForFind(onFind: () => void): () => void {
       event.altKey
     )
       return;
+    if (!shouldHandle()) return;
     event.preventDefault();
     event.stopPropagation();
     onFind();

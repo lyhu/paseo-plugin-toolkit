@@ -1,7 +1,7 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PaseoApi } from "../paseo";
 import { FlatList, Icon, useToast } from "@getpaseo/plugin/client/ui";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -19,6 +19,7 @@ import type { ComposerAttachment } from "../../../shared/bots/attachments";
 import type { BotVoice } from "../../../shared/bots/bot";
 import { bookmarkMatchesRow, type MessageBookmark } from "../../../shared/bots/bookmarks";
 import { CONTENT_MAX_WIDTH, nativeTokens } from "../native";
+import { readHostContentWidth, useHostSettingsRaw } from "../host-prefs";
 import { translate, useI18n, useT } from "../i18n";
 import { sentAttachments } from "./session/outbox";
 import { canSpeak, speak, stopSpeaking } from "../speech";
@@ -32,6 +33,7 @@ import {
   findRows,
   groupActivityRows,
   layoutStream,
+  permissionSearchText,
   retainLayout,
   type StreamEntry,
   type StreamLayout,
@@ -42,6 +44,7 @@ import {
   CompletedTurnFooter,
   RowContent,
   RowFrame,
+  StreamContentWidthContext,
   WorkingIndicator,
   type RowContext,
 } from "./stream/rows";
@@ -90,6 +93,9 @@ export interface ChatStreamProps {
   onRevealComplete?(): void;
 }
 
+/** A row from the loaded timeline or a pending permission card outside it. */
+type FindMatch = { key: string; rowIndex: number } | { key: string; permissionId: string };
+
 /** Whether a turn is running, as the stream shows it. */
 function isTurnRunning(chat: ChatState): boolean {
   return chat.agent?.status === "running" || chat.agent?.status === "initializing";
@@ -123,6 +129,12 @@ export function ChatStream({
   const toast = useToast();
   const running = isTurnRunning(chat);
   const inverted = platform !== "web";
+  // 跟随宿主的正文宽度偏好，和原生对话、插件输入框保持同一列宽。
+  const hostSettings = useHostSettingsRaw();
+  const contentWidth = useMemo(
+    () => readHostContentWidth(hostSettings, CONTENT_MAX_WIDTH),
+    [hostSettings],
+  );
   const list = useRef<NativeFlatList<StreamLayoutItem>>(null);
   const scrollRetry = useRef<{ timer: ReturnType<typeof setTimeout> | null; attempts: number }>({
     timer: null,
@@ -255,29 +267,59 @@ export function ChatStream({
   // ---------------------------------------------------------------- find
 
   const [query, setQuery] = useState("");
-  /** The current match's row key. */
+  /** The current match's key: a stream row key or a pending permission key. */
   const [found, setFound] = useState<string | null>(null);
   /** Pages loaded so far looking for an older match; 0 when not looking. */
   const [olderPages, setOlderPages] = useState(0);
   const needle = findOpen ? query.trim().toLowerCase() : "";
-  const matches = useMemo(() => findRows(layout.items, needle), [layout.items, needle]);
-  const position = matches.findIndex((index) => layout.items[index]?.row.key === found);
+  const rowMatches = useMemo(
+    () => findRows(layout.items, needle, cwd ?? undefined),
+    [layout.items, needle, cwd],
+  );
+  const permissionMatches = useMemo(
+    () =>
+      needle
+        ? permissions
+            .filter((permission) => permissionSearchText(permission).toLowerCase().includes(needle))
+            .map((permission) => permission.id)
+        : [],
+    [needle, permissions],
+  );
+  const matches = useMemo<FindMatch[]>(
+    () => [
+      ...rowMatches.map((rowIndex) => ({ key: layout.items[rowIndex]!.row.key, rowIndex })),
+      ...permissionMatches.map((permissionId) => ({
+        key: `permission:${permissionId}`,
+        permissionId,
+      })),
+    ],
+    [layout.items, permissionMatches, rowMatches],
+  );
+  const position = matches.findIndex((match) => match.key === found);
+  const foundMatch = position >= 0 ? matches[position] : undefined;
+  const highlightedPermission =
+    foundMatch && "permissionId" in foundMatch ? foundMatch.permissionId : undefined;
 
-  const reveal = (itemIndex: number) => {
-    const item = layout.items[itemIndex];
-    if (!item) return;
+  const reveal = (match: FindMatch) => {
     initialFollow.current = false;
     updateNearBottom(false);
     olderAnchor.current = false;
     if (scrollRetry.current.timer) clearTimeout(scrollRetry.current.timer);
     scrollRetry.current = { timer: null, attempts: 0 };
-    setFound(item.row.key);
-    // A first jump near the row; on the web the row then centres itself once it renders.
-    list.current?.scrollToIndex({
-      index: inverted ? layout.items.length - 1 - itemIndex : itemIndex,
-      animated: inverted,
-      viewPosition: 0.3,
-    });
+    setFound(match.key);
+    if ("rowIndex" in match) {
+      // A first jump near the row; on the web the row then centres itself once it renders.
+      list.current?.scrollToIndex({
+        index: inverted ? layout.items.length - 1 - match.rowIndex : match.rowIndex,
+        animated: inverted,
+        viewPosition: 0.3,
+      });
+    } else if (inverted) {
+      // Pending cards sit in the list header for the reversed native list.
+      list.current?.scrollToOffset({ offset: 0, animated: true });
+    } else {
+      scrollWebListToEnd(list.current, true);
+    }
   };
 
   // A new search starts at the newest match.
@@ -309,15 +351,16 @@ export function ChatStream({
   useEffect(() => {
     if (!olderPages || chat.loadingOlder) return;
     const current = layout.items.findIndex((item) => item.row.key === found);
-    const earlier = matches.filter((index) => current === -1 || index < current);
+    const earlier = rowMatches.filter((index) => current === -1 || index < current);
     if (earlier.length) {
       setOlderPages(0);
-      reveal(earlier[earlier.length - 1]!);
+      const earlierIndex = earlier[earlier.length - 1]!;
+      reveal({ key: layout.items[earlierIndex]!.row.key, rowIndex: earlierIndex });
     } else if (chat.hasOlder && olderPages < 10) {
       setOlderPages(olderPages + 1);
       chat.loadOlder();
     } else setOlderPages(0);
-  }, [olderPages, chat.loadingOlder, layout.items]);
+  }, [olderPages, chat.loadingOlder, layout.items, rowMatches]);
 
   // Saved messages can be many pages back. Keep the user informed and allow
   // another batch after 25 pages, rather than pretending an incomplete search failed.
@@ -337,7 +380,7 @@ export function ChatStream({
     if (index >= 0) {
       if (bookmarkMatchesRow(revealBookmark, layout.items[index]!.row)) {
         setBookmarkHighlight(revealBookmark.rowKey);
-        reveal(index);
+        reveal({ key: layout.items[index]!.row.key, rowIndex: index });
       } else
         toast.error(
           tr(
@@ -452,7 +495,7 @@ export function ChatStream({
         <View
           style={{
             width: "100%",
-            maxWidth: CONTENT_MAX_WIDTH,
+            maxWidth: contentWidth,
             alignSelf: "center",
             paddingHorizontal: 8,
           }}
@@ -460,16 +503,24 @@ export function ChatStream({
           <View style={{ gap: 12 }}>
             <View style={{ gap: 8 }}>
               {permissions.map((permission) => (
-                <PermissionCard
+                <View
                   key={permission.id}
-                  colors={colors}
-                  permission={permission}
-                  api={api}
-                  agentId={agentId}
-                  compact={compact}
-                  botId={botId}
-                  cwd={cwd}
-                />
+                  style={
+                    highlightedPermission === permission.id
+                      ? { backgroundColor: colors.surface2, borderRadius: 12 }
+                      : undefined
+                  }
+                >
+                  <PermissionCard
+                    colors={colors}
+                    permission={permission}
+                    api={api}
+                    agentId={agentId}
+                    compact={compact}
+                    botId={botId}
+                    cwd={cwd}
+                  />
+                </View>
               ))}
             </View>
           </View>
@@ -485,147 +536,152 @@ export function ChatStream({
   ) : null;
 
   return (
-    <View
-      style={{ flex: 1, backgroundColor: colors.surface0 }}
-      {...(platform === "web"
-        ? {
-            onWheel: () => {
-              initialFollow.current = false;
-            },
-            onTouchStart: () => {
-              initialFollow.current = false;
-            },
-            onPointerDown: () => {
-              initialFollow.current = false;
-            },
-            onKeyDown: (event: { key?: string; nativeEvent?: { key?: string } }) => {
-              if (
-                ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(
-                  event.key ?? event.nativeEvent?.key ?? "",
-                )
-              )
+    <StreamContentWidthContext.Provider value={contentWidth}>
+      <View
+        style={{ flex: 1, backgroundColor: colors.surface0 }}
+        {...(platform === "web"
+          ? {
+              onWheel: () => {
                 initialFollow.current = false;
-            },
-          }
-        : {})}
-    >
-      {revealBookmark ? (
-        <View
-          style={{
-            padding: 10,
-            gap: 8,
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
-            borderBottomWidth: 1,
-            borderBottomColor: colors.border,
-          }}
-        >
-          <Text style={{ flex: 1, minWidth: 160, color: colors.foregroundMuted, fontSize: ui(13) }}>
-            {chat.error
-              ? tr("Could not load the saved message. Retry the chat sync below.")
-              : bookmarkPages >= bookmarkBudget
-                ? translate(
-                    locale,
-                    "Searched {{count}} older pages. The saved message may be further back.",
-                    { count: bookmarkPages },
+              },
+              onTouchStart: () => {
+                initialFollow.current = false;
+              },
+              onPointerDown: () => {
+                initialFollow.current = false;
+              },
+              onKeyDown: (event: { key?: string; nativeEvent?: { key?: string } }) => {
+                if (
+                  ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(
+                    event.key ?? event.nativeEvent?.key ?? "",
                   )
-                : tr("Finding saved message…")}
-          </Text>
-          {bookmarkPages >= bookmarkBudget ? (
+                )
+                  initialFollow.current = false;
+              },
+            }
+          : {})}
+      >
+        {revealBookmark ? (
+          <View
+            style={{
+              padding: 10,
+              gap: 8,
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              borderBottomWidth: 1,
+              borderBottomColor: colors.border,
+            }}
+          >
+            <Text
+              style={{ flex: 1, minWidth: 160, color: colors.foregroundMuted, fontSize: ui(13) }}
+            >
+              {chat.error
+                ? tr("Could not load the saved message. Retry the chat sync below.")
+                : bookmarkPages >= bookmarkBudget
+                  ? translate(
+                      locale,
+                      "Searched {{count}} older pages. The saved message may be further back.",
+                      { count: bookmarkPages },
+                    )
+                  : tr("Finding saved message…")}
+            </Text>
+            {bookmarkPages >= bookmarkBudget ? (
+              <SecondaryButton
+                colors={colors}
+                label={tr("Keep looking")}
+                onPress={() => setBookmarkBudget((value) => value + 25)}
+              />
+            ) : null}
             <SecondaryButton
               colors={colors}
-              label={tr("Keep looking")}
-              onPress={() => setBookmarkBudget((value) => value + 25)}
+              label={tr("Cancel")}
+              onPress={() => onRevealComplete?.()}
             />
-          ) : null}
-          <SecondaryButton
+          </View>
+        ) : null}
+        {findOpen ? (
+          <FindBar
             colors={colors}
-            label={tr("Cancel")}
-            onPress={() => onRevealComplete?.()}
+            query={query}
+            position={position + 1}
+            total={matches.length}
+            busy={olderPages > 0}
+            onQuery={setQuery}
+            onOlder={findOlder}
+            onNewer={findNewer}
+            onClose={() => onCloseFind?.()}
+            contentWidth={contentWidth}
           />
-        </View>
-      ) : null}
-      {findOpen ? (
-        <FindBar
-          colors={colors}
-          query={query}
-          position={position + 1}
-          total={matches.length}
-          busy={olderPages > 0}
-          onQuery={setQuery}
-          onOlder={findOlder}
-          onNewer={findNewer}
-          onClose={() => onCloseFind?.()}
-        />
-      ) : null}
-      <FlatList
-        ref={list}
-        data={data}
-        extraData={typeVersion}
-        inverted={inverted}
-        keyExtractor={(item) => item.row.key}
-        renderItem={renderItem}
-        ListHeaderComponent={inverted ? auxiliary : olderSpinner}
-        ListFooterComponent={inverted ? olderSpinner : auxiliary}
-        style={{ flex: 1 }}
-        contentContainerStyle={{
-          flexGrow: 1,
-          paddingHorizontal: compact ? 12 : 16,
-          ...(inverted ? { paddingVertical: 0 } : { paddingTop: 16, paddingBottom: 16 }),
-        }}
-        onScroll={onScroll}
-        scrollEventThrottle={16}
-        onContentSizeChange={onContentSizeChange}
-        onLayout={onLayout}
-        maintainVisibleContentPosition={
-          platform === "ios" ? { minIndexForVisible: 0, autoscrollToTopThreshold: 0 } : undefined
-        }
-        initialNumToRender={12}
-        windowSize={10}
-        removeClippedSubviews={false}
-        onScrollToIndexFailed={({ index, averageItemLength }) => {
-          // Rows outside the rendered window: jump near it, then land on it once it renders.
-          list.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
-          if (scrollRetry.current.timer) clearTimeout(scrollRetry.current.timer);
-          if (scrollRetry.current.attempts >= 3) return;
-          scrollRetry.current.attempts += 1;
-          scrollRetry.current.timer = setTimeout(
-            () => list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.3 }),
-            100,
-          );
-        }}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode={chatKeyboardDismissMode(platform)}
-        showsVerticalScrollIndicator
-      />
-      <ScrollToBottomButton
-        colors={colors}
-        visible={!nearBottom && data.length > 0}
-        onPress={() => scrollToBottom(true)}
-      />
-      {chat.error && !chat.loading ? (
-        <SyncErrorCallout colors={colors} retrying={chat.retrying} onRetry={chat.retry} />
-      ) : null}
-      {chat.agent?.archivedAt ? <ArchivedCallout colors={colors} compact={compact} /> : null}
-      {chat.loading ? (
-        <View
-          style={{
-            position: "absolute",
-            top: 0,
-            right: 0,
-            bottom: 0,
-            left: 0,
-            backgroundColor: colors.surface0,
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 40,
+        ) : null}
+        <FlatList
+          ref={list}
+          data={data}
+          extraData={typeVersion}
+          inverted={inverted}
+          keyExtractor={(item) => item.row.key}
+          renderItem={renderItem}
+          ListHeaderComponent={inverted ? auxiliary : olderSpinner}
+          ListFooterComponent={inverted ? olderSpinner : auxiliary}
+          style={{ flex: 1 }}
+          contentContainerStyle={{
+            flexGrow: 1,
+            paddingHorizontal: compact ? 12 : 16,
+            ...(inverted ? { paddingVertical: 0 } : { paddingTop: 16, paddingBottom: 16 }),
           }}
-        >
-          <ActivityIndicator size="large" color={colors.foregroundMuted} />
-        </View>
-      ) : null}
-    </View>
+          onScroll={onScroll}
+          scrollEventThrottle={16}
+          onContentSizeChange={onContentSizeChange}
+          onLayout={onLayout}
+          maintainVisibleContentPosition={
+            platform === "ios" ? { minIndexForVisible: 0, autoscrollToTopThreshold: 0 } : undefined
+          }
+          initialNumToRender={12}
+          windowSize={10}
+          removeClippedSubviews={false}
+          onScrollToIndexFailed={({ index, averageItemLength }) => {
+            // Rows outside the rendered window: jump near it, then land on it once it renders.
+            list.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
+            if (scrollRetry.current.timer) clearTimeout(scrollRetry.current.timer);
+            if (scrollRetry.current.attempts >= 3) return;
+            scrollRetry.current.attempts += 1;
+            scrollRetry.current.timer = setTimeout(
+              () => list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.3 }),
+              100,
+            );
+          }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={chatKeyboardDismissMode(platform)}
+          showsVerticalScrollIndicator
+        />
+        <ScrollToBottomButton
+          colors={colors}
+          visible={!nearBottom && data.length > 0}
+          onPress={() => scrollToBottom(true)}
+        />
+        {chat.error && !chat.loading ? (
+          <SyncErrorCallout colors={colors} retrying={chat.retrying} onRetry={chat.retry} />
+        ) : null}
+        {chat.agent?.archivedAt ? <ArchivedCallout colors={colors} compact={compact} /> : null}
+        {chat.loading ? (
+          <View
+            style={{
+              position: "absolute",
+              top: 0,
+              right: 0,
+              bottom: 0,
+              left: 0,
+              backgroundColor: colors.surface0,
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 40,
+            }}
+          >
+            <ActivityIndicator size="large" color={colors.foregroundMuted} />
+          </View>
+        ) : null}
+      </View>
+    </StreamContentWidthContext.Provider>
   );
 }
 
@@ -729,9 +785,10 @@ function SyncErrorCallout({
   onRetry(): void;
 }) {
   const tr = useT();
+  const contentWidth = useContext(StreamContentWidthContext);
   return (
     <View style={{ width: "100%", alignItems: "center", paddingHorizontal: 16, paddingTop: 8 }}>
-      <View style={{ width: "100%", maxWidth: CONTENT_MAX_WIDTH }}>
+      <View style={{ width: "100%", maxWidth: contentWidth }}>
         <View
           style={{
             flexDirection: "row",
@@ -767,9 +824,10 @@ function SyncErrorCallout({
  */
 function ArchivedCallout({ colors, compact }: { colors: Colors; compact: boolean }) {
   const tr = useT();
+  const contentWidth = useContext(StreamContentWidthContext);
   return (
     <View style={{ width: "100%", alignItems: "center", paddingHorizontal: 16, paddingTop: 16 }}>
-      <View style={{ width: "100%", maxWidth: CONTENT_MAX_WIDTH }}>
+      <View style={{ width: "100%", maxWidth: contentWidth }}>
         <View
           style={{
             flexDirection: "row",

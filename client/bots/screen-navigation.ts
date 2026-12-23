@@ -4,6 +4,7 @@ import type {
   PluginScreenParams,
 } from "@getpaseo/plugin/client";
 import type { LibraryTarget } from "./navigation";
+import { displayTitle } from "../../shared/bots/chat";
 import { newUuid } from "../../shared/bots/uuid";
 
 export type BotScreen =
@@ -45,6 +46,14 @@ export function chatSelectionKey(
     selection?.chatId ?? null,
     draftId ?? null,
   ]);
+}
+
+export function botChatTitle(
+  botName: string,
+  title: string | null | undefined,
+  fallback = "New chat",
+) {
+  return `【${botName}】${title ? displayTitle(title) : fallback}`;
 }
 
 /** Persist chat selection at every width; a desktop settings panel can travel with it. */

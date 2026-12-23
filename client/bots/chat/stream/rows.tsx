@@ -1,6 +1,16 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, Modal } from "@getpaseo/plugin/client/ui";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Image, Pressable, Text, View } from "react-native";
 import type { ComposerAttachment } from "../../../../shared/bots/attachments";
 import {
@@ -67,6 +77,12 @@ export interface RowContext {
   bookmarkedRows?: ReadonlySet<string>;
 }
 
+/**
+ * Paseo 的正文宽度偏好。宿主原生对话会按它收窄消息列，插件对话流也沿用同一个数值，
+ * 这样打开查找或回退到插件流时消息列宽度不会跳变。`undefined` 表示铺满可用宽度。
+ */
+export const StreamContentWidthContext = createContext<number | undefined>(CONTENT_MAX_WIDTH);
+
 /** One stream item, laid out like Paseo's StreamItemWrapper (820 wide, 8 inset). */
 export function RowFrame({
   gapBelow,
@@ -78,6 +94,7 @@ export function RowFrame({
   children: ReactNode;
 }) {
   const ref = useRef<View>(null);
+  const contentWidth = useContext(StreamContentWidthContext);
   useEffect(() => {
     if (highlight) scrollIntoView(ref.current);
   }, [highlight]);
@@ -86,7 +103,7 @@ export function RowFrame({
       ref={ref}
       style={{
         width: "100%",
-        maxWidth: CONTENT_MAX_WIDTH,
+        maxWidth: contentWidth,
         alignSelf: "center",
         paddingHorizontal: 8,
         marginBottom: gapBelow,
@@ -108,6 +125,7 @@ export function RowContent({
   compactBottom: boolean;
 }) {
   const { colors } = context;
+  const highlighted = context.highlightKey === row.key;
   switch (row.kind) {
     case "user":
       return (
@@ -118,6 +136,7 @@ export function RowContent({
           cardReply={row.cardReply}
           timestamp={row.timestamp}
           attachments={context.attachmentsFor(row)}
+          highlighted={highlighted}
           actions={<MessageActions row={row} context={context} />}
         />
       );
@@ -138,6 +157,7 @@ export function RowContent({
           compact={context.compact}
           text={row.text}
           loading={row.loading}
+          highlighted={highlighted}
         />
       );
     case "tool": {
@@ -170,15 +190,23 @@ export function RowContent({
           error={row.error}
           detail={row.detail}
           metadata={row.metadata}
+          highlighted={highlighted}
         />
       );
     }
     case "speak":
       return <SpeakMessage colors={colors} text={row.text} />;
     case "activity-group":
-      return <ActivityGroup row={row} context={context} />;
+      return <ActivityGroup row={row} context={context} highlighted={highlighted} />;
     case "todo":
-      return <TodoListCard colors={colors} items={row.items} activity={row.activity} />;
+      return (
+        <TodoListCard
+          colors={colors}
+          items={row.items}
+          activity={row.activity}
+          highlighted={highlighted}
+        />
+      );
     case "notification":
       return <Notification colors={colors} level={row.level} message={row.message} />;
     case "compaction":
@@ -255,6 +283,7 @@ const UserMessage = memo(function UserMessage({
   timestamp,
   attachments,
   actions,
+  highlighted,
 }: {
   colors: Colors;
   compact: boolean;
@@ -263,11 +292,15 @@ const UserMessage = memo(function UserMessage({
   timestamp: number;
   attachments: ComposerAttachment[];
   actions?: ReactNode;
+  highlighted?: boolean;
 }) {
   const tr = useT();
   const [hovered, setHovered] = useState(false);
   const [lightbox, setLightbox] = useState<ImageAttachment | null>(null);
   const [showOriginal, setShowOriginal] = useState(false);
+  useEffect(() => {
+    if (highlighted) setShowOriginal(true);
+  }, [highlighted]);
   const hasText = text.trim().length > 0;
   const images = attachments.filter(
     (attachment): attachment is ImageAttachment => attachment.kind === "image",
@@ -571,6 +604,8 @@ interface ToolCallRowProps {
   detail: ToolCallDetail;
   metadata?: Record<string, unknown>;
   maxDetailHeight?: number;
+  /** The find bar has selected this row. */
+  highlighted?: boolean;
 }
 
 /** Paseo's ToolCall: an expandable badge inline on desktop, a sheet on phones, a plan card for plans. */
@@ -584,6 +619,7 @@ const ToolCallRow = memo(function ToolCallRow({
   detail,
   metadata,
   maxDetailHeight = 400,
+  highlighted,
 }: ToolCallRowProps) {
   const [expanded, setExpanded] = useState(false);
   const [sheet, setSheet] = useState(false);
@@ -595,6 +631,12 @@ const ToolCallRow = memo(function ToolCallRow({
     () => buildToolCallPresentation({ name, status, error: error ?? null, detail, metadata, cwd }),
     [name, status, error, detail, metadata, cwd],
   );
+  useEffect(() => {
+    if (!highlighted || !presentation.canOpenDetails) return;
+    // A find hit may live in the details rather than the badge summary.
+    if (compact) setSheet(true);
+    else setExpanded(true);
+  }, [highlighted, compact, presentation.canOpenDetails]);
   const toggle = useCallback(
     () => (compact ? setSheet(true) : setExpanded((value) => !value)),
     [compact],
@@ -659,12 +701,17 @@ const ToolCallRow = memo(function ToolCallRow({
 function ActivityGroup({
   row,
   context,
+  highlighted,
 }: {
   row: Extract<StreamRow, { kind: "activity-group" }>;
   context: RowContext;
+  highlighted?: boolean;
 }) {
   const tr = useT();
   const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (highlighted) setExpanded(true);
+  }, [highlighted]);
   const { colors } = context;
   const labels = [
     ...new Set(
@@ -737,11 +784,13 @@ const ThoughtRow = memo(function ThoughtRow({
   compact,
   text,
   loading,
+  highlighted,
 }: {
   colors: Colors;
   compact: boolean;
   text: string;
   loading: boolean;
+  highlighted?: boolean;
 }) {
   const revealed = useRevealedText(text, loading ? "streaming" : "complete");
   const detail = useMemo<ToolCallDetail>(
@@ -756,6 +805,7 @@ const ThoughtRow = memo(function ThoughtRow({
       status={loading ? "running" : "completed"}
       error={null}
       detail={detail}
+      highlighted={highlighted}
     />
   );
 });
@@ -779,13 +829,18 @@ const TodoListCard = memo(function TodoListCard({
   colors,
   items,
   activity,
+  highlighted,
 }: {
   colors: Colors;
   items: TaskEntry[];
   activity: TaskActivity;
+  highlighted?: boolean;
 }) {
   const { locale } = useI18n();
   const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (highlighted) setExpanded(true);
+  }, [highlighted]);
   const label =
     activity.type === "created"
       ? translate(locale, "Created {{count}} tasks", { count: activity.count })
@@ -950,11 +1005,12 @@ const CompactionMarker = memo(function CompactionMarker({
 
 /** agent-stream/turn-footer.tsx TurnFooterRow + slot: 13 below the turn, 24 high, 32 below. */
 function TurnFooterRow({ children }: { children: ReactNode }) {
+  const contentWidth = useContext(StreamContentWidthContext);
   return (
     <View
       style={{
         width: "100%",
-        maxWidth: CONTENT_MAX_WIDTH,
+        maxWidth: contentWidth,
         alignSelf: "center",
         paddingHorizontal: 8,
         marginTop: 13,
