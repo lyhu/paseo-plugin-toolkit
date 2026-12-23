@@ -43,7 +43,9 @@ export async function readWorkspaceSessions(
   do {
     signal.throwIfAborted();
     const page = await paseo.agents.list({
-      filter: { includeArchived: true, includeInternal: false },
+      // 由 daemon 按工作区过滤，避免每次轮询分页拉取 Host 上的全部会话；
+      // 下面仍保留客户端过滤，兼容不认该字段的旧 daemon。
+      filter: { workspaceId, includeArchived: true, includeInternal: false },
       sort: [{ key: "updated_at", direction: "desc" }],
       page: { limit: 200, ...(cursor ? { cursor } : {}) },
       signal,

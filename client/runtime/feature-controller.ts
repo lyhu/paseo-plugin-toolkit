@@ -9,7 +9,7 @@ import { createStickyDomain } from "../chat-view/sticky";
 import { createCompactActivity } from "../compact/register";
 import { setLocalePreference } from "../i18n";
 
-type SwitchKey = "stickyEnabled" | "enhanceEnabled" | "readonlyMessagesEnabled";
+type SwitchKey = "stickyEnabled" | "readonlyMessagesEnabled";
 
 /** 对宿主设置对象做字段级浅比较，避免 2s 轮询无变更时重复 fan-out。 */
 function settingsEqual(a: ChatViewSettings, b: ChatViewSettings): boolean {
@@ -96,11 +96,8 @@ export function createFeatureController(
   onSettingsChange: (values: ChatViewSettings) => void,
 ) {
   const compact = createCompactActivity(client);
-  const domains: FeatureDomain<SwitchKey>[] = [
-    createStickyDomain(client),
-    createEnhanceDomain(client),
-    createReadonlyDomain(),
-  ];
+  const enhance = createEnhanceDomain(client);
+  const domains: FeatureDomain<SwitchKey>[] = [createStickyDomain(client), createReadonlyDomain()];
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   let generation = 0;
@@ -116,6 +113,7 @@ export function createFeatureController(
     // 运行时语言唯一写入点：其它模块均从 `client/i18n` 读取或订阅。
     setLocalePreference(values.language);
     for (const domain of domains) domain.setEnabled(values[domain.settingKey]);
+    enhance.setEnabled(values.enhanceEnabled, values.stickyEnabled);
   }
 
   // 设置页 Hook 可立即推动当前窗口更新；轮询覆盖无 composer 挂载的归档对话或其他客户端变更。
@@ -145,10 +143,12 @@ export function createFeatureController(
     registerAgent(agent: PaseoAgent) {
       if (stopped) return;
       for (const domain of domains) domain.registerAgent?.(agent);
+      enhance.registerAgent?.(agent);
     },
     unregisterAgent(agentId: string) {
       if (stopped) return;
       for (const domain of domains) domain.unregisterAgent?.(agentId);
+      enhance.unregisterAgent?.(agentId);
     },
     cleanup() {
       if (stopped) return;
@@ -156,6 +156,8 @@ export function createFeatureController(
       compact.dispose();
       if (timer !== undefined) clearTimeout(timer);
       const pending: Array<PromiseLike<unknown>> = [];
+      const enhancement = enhance.dispose();
+      if (isPromiseLike(enhancement)) pending.push(enhancement);
       for (const domain of domains) {
         const result = domain.dispose() as unknown;
         if (isPromiseLike(result)) pending.push(result);

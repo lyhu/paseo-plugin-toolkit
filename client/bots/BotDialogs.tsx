@@ -489,6 +489,7 @@ export function botMenuEntries(actions: BotMenuActions): MenuEntry[] {
       icon: bot.archived ? "ArchiveRestore" : "Archive",
       onSelect: actions.onToggleArchive,
     },
+    { kind: "separator" },
     {
       label: "Delete bot",
       icon: "Trash2",
@@ -545,12 +546,15 @@ export function chatMenuEntries(actions: ChatMenuActions): MenuEntry[] {
   }
   if (actions.onOpenInPaseo)
     entries.push({ label: "Open in Paseo", icon: "ExternalLink", onSelect: actions.onOpenInPaseo });
-  entries.push({
-    label: "Archive",
-    icon: "Archive",
-    pendingLabel: "Archiving...",
-    onSelect: actions.onArchive,
-  });
+  entries.push(
+    { kind: "separator" },
+    {
+      label: "Archive",
+      icon: "Archive",
+      pendingLabel: "Archiving...",
+      onSelect: actions.onArchive,
+    },
+  );
   return entries;
 }
 

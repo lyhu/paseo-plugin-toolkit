@@ -1,6 +1,6 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PaseoAgent } from "./paseo";
-import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
+import { Icon, ProviderIcon, ScrollView } from "@getpaseo/plugin/client/ui";
 import {
   memo,
   useEffect,
@@ -627,6 +627,7 @@ function PinnedChatRow({
       tokens={tokens}
       chat={chat}
       bot={bot}
+      hostId={host.key}
       hoisted
       touch={touch}
       selected={selection?.botId === bot.id && selection.chatId === chat.id}
@@ -693,6 +694,7 @@ function BotGroup(props: GroupProps) {
               tokens={tokens}
               chat={chat}
               bot={bot}
+              hostId={host.key}
               touch={touch}
               selected={botSelected && selection?.chatId === chat.id}
               onPress={() => onSelect({ botId: bot.id, chatId: chat.id })}
@@ -777,8 +779,9 @@ function BotRow({
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={bot.name}
-        onPress={() => onSelect({ botId: bot.id, chatId: null })}
+        accessibilityLabel={translate(locale, "Toggle chats for {{name}}", { name: bot.name })}
+        accessibilityState={{ expanded: isOpen }}
+        onPress={() => onToggle(bot.id)}
         {...contextMenuProps((anchor) => onBotMenu(bot, anchor, "context"))}
         style={({ pressed }) => ({
           position: "absolute",
@@ -834,13 +837,6 @@ function BotRow({
         </Text>
         {lead ? <Icon name="Crown" size={12} color={colors.foregroundMuted} /> : null}
       </View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={translate(locale, "Toggle chats for {{name}}", { name: bot.name })}
-        accessibilityState={{ expanded: isOpen }}
-        onPress={() => onToggle(bot.id)}
-        style={{ position: "absolute", left: 4, top: 0, bottom: 0, width: 24 }}
-      />
       <View
         style={{
           flexDirection: "row",
@@ -914,6 +910,7 @@ interface ChatRowProps {
   tokens: NativeTokens;
   chat: PaseoAgent;
   bot: Bot;
+  hostId: string;
   selected: boolean;
   touch: boolean;
   /** Pinned rows sit outside their bot, so they lead with its avatar and name it underneath. */
@@ -928,6 +925,7 @@ const ChatRow = memo(function ChatRow({
   tokens,
   chat,
   bot,
+  hostId,
   selected,
   touch,
   hoisted,
@@ -989,36 +987,33 @@ const ChatRow = memo(function ChatRow({
         style={{ flexDirection: "row", alignItems: "flex-start", gap: 8, width: "100%" }}
       >
         {hoisted ? (
-          <View
-            style={{
-              width: 16,
-              height: 20,
-              flexShrink: 0,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <View style={{ position: "relative", width: 16, height: 16 }}>
-              <Avatar avatar={bot.avatar} size={16} />
-              {bucket !== "done" ? (
-                <StatusBadge
-                  colors={colors}
-                  tokens={tokens}
-                  bucket={bucket}
-                  backdrop={
-                    selected
-                      ? tokens.surfaceSidebarSelected
-                      : hovered
-                        ? colors.surface1
-                        : tokens.surfaceSidebar
-                  }
-                />
-              ) : null}
-            </View>
+          <View style={{ paddingTop: 2 }}>
+            <Avatar avatar={bot.avatar} size={16} />
           </View>
-        ) : (
-          <ChatStatusSlot colors={colors} tokens={tokens} bucket={bucket} />
-        )}
+        ) : null}
+        <View
+          style={{
+            width: 16,
+            height: 16,
+            marginTop: 2,
+            flexShrink: 0,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <ProviderIcon
+            provider={chat.provider}
+            hostId={hostId}
+            size={14}
+            color={colors.foregroundMuted}
+          />
+          <StatusBadge
+            colors={colors}
+            tokens={tokens}
+            bucket={bucket}
+            backdrop={selected || hovered ? background : tokens.surfaceSidebar}
+          />
+        </View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
             <Text
@@ -1203,61 +1198,8 @@ function KebabButton({
 
 // ------------------------------------------------------------------ status glyphs
 
-/** Paseo's WorkspaceStatusIndicator: one 16×20 slot every status shares. */
-function ChatStatusSlot({
-  colors,
-  tokens,
-  bucket,
-}: {
-  colors: Colors;
-  tokens: NativeTokens;
-  bucket: ChatBucket;
-}) {
-  const { locale } = useI18n();
-  let glyph: ReactNode;
-  if (bucket === "running") glyph = <StatusRing color={tokens.statusDotRunning} />;
-  else if (bucket === "needs_input") glyph = <NeedsInputGlyph colors={colors} tokens={tokens} />;
-  else if (bucket === "attention") glyph = <Dot color={tokens.statusDotSuccess} />;
-  else if (bucket === "done") glyph = <Dot color={tokens.foregroundExtraMuted} opacity={0.3} />;
-  else {
-    glyph = (
-      <>
-        <Icon name="MessageSquare" size={14} color={colors.foregroundMuted} />
-        <View
-          style={{
-            position: "absolute",
-            right: 0,
-            bottom: 0,
-            width: 8,
-            height: 8,
-            borderRadius: 4,
-            borderWidth: 1,
-            borderColor: colors.surface0,
-            backgroundColor: tokens.statusDotDanger,
-          }}
-        />
-      </>
-    );
-  }
-  return (
-    <View
-      accessibilityLabel={translate(locale, BUCKET_LABELS[bucket])}
-      style={{
-        position: "relative",
-        width: 16,
-        height: 20,
-        flexShrink: 0,
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      {glyph}
-    </View>
-  );
-}
-
-function Dot({ color, opacity = 1 }: { color: string; opacity?: number }) {
-  return <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color, opacity }} />;
+function Dot({ color }: { color: string }) {
+  return <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }} />;
 }
 
 /**
