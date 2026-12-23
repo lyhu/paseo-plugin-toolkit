@@ -1,4 +1,4 @@
-import type { PaseoApi, PaseoAgent } from "@getpaseo/client";
+import type { PaseoApi, PaseoAgent } from "./paseo-types";
 
 export type AgentDirectoryPhase = "loading" | "ready" | "error";
 

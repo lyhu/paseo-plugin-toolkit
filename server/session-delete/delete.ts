@@ -1,4 +1,4 @@
-import type { PaseoApi, PaseoAgent } from "@getpaseo/client";
+import type { PaseoApi, PaseoAgent } from "../paseo-types";
 import { z } from "zod";
 import { createPaseoCli } from "../paseo/cli";
 import type { TitleStore } from "../session-title/storage";

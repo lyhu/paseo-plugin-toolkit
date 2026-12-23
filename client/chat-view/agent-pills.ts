@@ -1,4 +1,4 @@
-import type { PaseoAgent } from "@getpaseo/client";
+import type { PaseoAgent } from "../paseo-types";
 import type { PluginButtonRegistration } from "@getpaseo/plugin/client";
 
 function isLive(agent: PaseoAgent): boolean {

@@ -1,4 +1,4 @@
-import type { PaseoAgentTimelineHandle } from "@getpaseo/client";
+import type { PaseoAgentTimelineHandle } from "../paseo-types";
 
 export type TimelinePage = Awaited<ReturnType<PaseoAgentTimelineHandle["refetch"]>>;
 

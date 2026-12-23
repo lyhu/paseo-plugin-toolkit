@@ -11,35 +11,68 @@ import { registerWorkbenchState } from "./server/workbench/state";
 import { registerWorkbenchSearch } from "./server/workbench/search";
 import { memoryContext } from "./shared/workbench/state";
 import { registerSessionTitle } from "./server/session-title/register";
-import { registerEditorHighlight } from "./server/editor-highlight/register";
 import registerBots from "./server/bots/register";
+import type { PaseoApi } from "./server/paseo-types";
 
 export default function contribute(server: PluginServerContext) {
-  const disposeHighlight = registerEditorHighlight(server);
-  const workbench = registerWorkbenchState(server);
-  registerProjectTree(server, workbench);
-  const disposeSearch = registerWorkbenchSearch(server);
-  const disposeAI = registerWorkbenchAI(server, {
+  let latestPaseo: PaseoApi | null = null;
+  const hostApiListeners = new Set<(paseo: PaseoApi) => void>();
+  const shareHostApi = (paseo: PaseoApi) => {
+    latestPaseo = paseo;
+    for (const listener of hostApiListeners) listener(paseo);
+  };
+  const subscribeHostApi = (listener: (paseo: PaseoApi) => void) => {
+    hostApiListeners.add(listener);
+    if (latestPaseo) listener(latestPaseo);
+    return () => {
+      hostApiListeners.delete(listener);
+    };
+  };
+  // 共享任意 RPC / 生命周期钩子收到的宿主 Paseo API，避免 Bots 独立建立冗余连接。
+  const sharedServer: PluginServerContext = {
+    ...server,
+    handle: ((contract: unknown, handler: (...args: unknown[]) => unknown) =>
+      server.handle(
+        contract as never,
+        ((input: unknown, context: { paseo?: PaseoApi }) => {
+          if (context?.paseo) shareHostApi(context.paseo);
+          return handler(input, context);
+        }) as never,
+      )) as PluginServerContext["handle"],
+    addHook: ((name: unknown, handler: (...args: unknown[]) => unknown) =>
+      server.addHook(
+        name as never,
+        ((event: unknown, context: { paseo?: PaseoApi }) => {
+          if (context?.paseo) shareHostApi(context.paseo);
+          return handler(event, context);
+        }) as never,
+      )) as PluginServerContext["addHook"],
+  };
+
+  const workbench = registerWorkbenchState(sharedServer);
+  registerProjectTree(sharedServer, workbench);
+  const disposeSearch = registerWorkbenchSearch(sharedServer);
+  const disposeAI = registerWorkbenchAI(sharedServer, {
     readContext: async (scope) => memoryContext(workbench.read().memories, scope ?? "personal"),
   });
   const models = createModelStore();
-  registerModels(server, models);
-  const disposeTitles = registerSessionTitle(server, models, disposeSearch.removeSession);
-  const settings = server.registerSettings(chatViewSettings);
+  registerModels(sharedServer, models);
+  const disposeTitles = registerSessionTitle(sharedServer, models, disposeSearch.removeSession);
+  const settings = sharedServer.registerSettings(chatViewSettings);
   const readFeatures = async () => {
     const state = await settings.read();
     if (state.status !== "ready") throw new LocalizedError("settings.error.unavailable");
     return state.values;
   };
-  registerEnhance(server, readFeatures, models);
-  const disposeQuestions = registerQuickQuestions(server, models, readFeatures);
-  const disposeBots = registerBots(server, settings);
+  registerEnhance(sharedServer, readFeatures, models);
+  const disposeQuestions = registerQuickQuestions(sharedServer, models, readFeatures);
+  const disposeBots = registerBots(sharedServer, settings, { subscribeHostApi });
   return async () => {
     await disposeBots();
-    await disposeHighlight();
     await disposeTitles();
     disposeQuestions();
     disposeSearch();
     await disposeAI();
+    hostApiListeners.clear();
   };
 }

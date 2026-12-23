@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { PaseoApi, PaseoAgent } from "@getpaseo/client";
+import type { PaseoApi, PaseoAgent } from "../paseo-types";
 import type { TitleJob, TitleResult, TitleSettings } from "../../shared/session-title/contracts";
 import { validTitle, working } from "../../shared/session-title/contracts";
 import { createChatClient, type ChatClient } from "../models/chat-client";
@@ -95,12 +95,53 @@ export function createTitleService(options: {
     pruneMap(versions);
     return next;
   }
-  const blocked = new Set(
-    options.store
-      .list()
-      .filter((state) => state.deleting)
-      .map((state) => state.agentId!),
-  );
+  const blocked = new Set<string>();
+  const unblocked = new Set<string>();
+  function isBlocked(id: string): boolean {
+    if (blocked.has(id)) return true;
+    if (unblocked.has(id)) return false;
+    const deleting = Boolean(options.store.read(id).deleting);
+    if (deleting) {
+      blocked.add(id);
+    } else {
+      unblocked.add(id);
+      if (unblocked.size > MAX_TRACKED_ENTRIES) {
+        const oldest = unblocked.values().next().value;
+        if (oldest !== undefined) unblocked.delete(oldest);
+      }
+    }
+    return deleting;
+  }
+  function markBlocked(id: string) {
+    unblocked.delete(id);
+    blocked.add(id);
+  }
+  let clearedInterrupted = false;
+  function clearInterruptedJobs() {
+    if (clearedInterrupted) return;
+    clearedInterrupted = true;
+    // 普通请求在插件重载后无法安全重放；只有可持久化的归档意图可以恢复。
+    for (const state of options.store.list()) {
+      const id = state.agentId ?? state.result?.agentId;
+      if (!id || state.deleting || blocked.has(id)) continue;
+      for (const job of state.jobs)
+        if (working(job) && state.archiveRequest?.jobId !== job.id) {
+          job.phase = "error";
+          job.error = TITLE_MESSAGES.interrupted;
+          saveJob(id, job);
+          report(
+            failure({
+              id,
+              job,
+              stage: "startup",
+              error: null,
+              message: job.error,
+              reason: "job.interrupted",
+            }),
+          );
+        }
+    }
+  }
   let disposed = false;
   function report(failure: TitleFailureEvent) {
     try {
@@ -178,7 +219,7 @@ export function createTitleService(options: {
     return job;
   }
   const invalidate = (id: string) => {
-    if (blocked.has(id)) return;
+    if (isBlocked(id)) return;
     bumpVersion(id);
     const active = tasks.get(id);
     if (active) for (const controller of active.controllers) controller.abort();
@@ -200,7 +241,7 @@ export function createTitleService(options: {
     };
   };
   const ensureIdle = async (paseo: PaseoApi, id: string, allowArchived = false) => {
-    if (blocked.has(id)) throw new TitleFailureError("session.deleting", TITLE_MESSAGES.deleting);
+    if (isBlocked(id)) throw new TitleFailureError("session.deleting", TITLE_MESSAGES.deleting);
     const snapshot = await paseo.agents
       .ref(id)
       .refresh()
@@ -233,7 +274,7 @@ export function createTitleService(options: {
     work: (signal: AbortSignal, version: number) => Promise<void>,
     options?: { rejectOnCancel?: boolean },
   ) {
-    if (blocked.has(id)) throw new TitleFailureError("session.deleting", TITLE_MESSAGES.deleting);
+    if (isBlocked(id)) throw new TitleFailureError("session.deleting", TITLE_MESSAGES.deleting);
     const current = tasks.get(id);
     const prior = current?.done;
     const controllers = current?.controllers ?? new Set<AbortController>();
@@ -569,36 +610,16 @@ export function createTitleService(options: {
       );
     });
   }
-  // 普通请求在插件重载后无法安全重放；只有可持久化的归档意图可以恢复。
-  for (const state of options.store.list()) {
-    const id = state.agentId ?? state.result?.agentId;
-    if (!id || blocked.has(id)) continue;
-    for (const job of state.jobs)
-      if (working(job) && state.archiveRequest?.jobId !== job.id) {
-        job.phase = "error";
-        job.error = TITLE_MESSAGES.interrupted;
-        saveJob(id, job);
-        report(
-          failure({
-            id,
-            job,
-            stage: "startup",
-            error: null,
-            message: job.error,
-            reason: "job.interrupted",
-          }),
-        );
-      }
-  }
   async function recover(paseo: PaseoApi) {
     if (disposed) return { resumed: 0 };
+    clearInterruptedJobs();
     let resumed = 0;
     for (const state of options.store.list()) {
       const id = state.agentId;
       if (
         !id ||
         !state.archiveRequest ||
-        blocked.has(id) ||
+        isBlocked(id) ||
         state.deleting ||
         tasks.has(id) ||
         recovering.has(id)
@@ -738,7 +759,7 @@ export function createTitleService(options: {
     },
     async block(id: string) {
       invalidate(id);
-      blocked.add(id);
+      markBlocked(id);
       options.store.update(id, (state) => ({
         ...state,
         agentId: id,
@@ -782,7 +803,7 @@ export function createTitleService(options: {
         );
     },
     created(id: string, title: string | null, workspaceId: string | null = null) {
-      if (blocked.has(id)) return;
+      if (isBlocked(id)) return;
       options.store.update(id, (state) => ({
         ...state,
         agentId: id,
@@ -792,7 +813,7 @@ export function createTitleService(options: {
       }));
     },
     archived(id: string, at: string, paseo?: PaseoApi) {
-      if (blocked.has(id)) return;
+      if (isBlocked(id)) return;
       const state = options.store.update(id, (value) => ({
         ...value,
         archivedAt: at,
@@ -813,7 +834,7 @@ export function createTitleService(options: {
     invalidate,
     async automatic(paseo: PaseoApi, id: string) {
       try {
-        if (blocked.has(id)) return;
+        if (isBlocked(id)) return;
         const settings = await options.settings();
         const initial = options.store.read(id);
         if (initial.archiveRequest) return;
@@ -953,8 +974,7 @@ export function createTitleService(options: {
     },
     async start(paseo: PaseoApi, id: string, expected: Expected = {}) {
       try {
-        if (blocked.has(id))
-          throw new TitleFailureError("session.deleting", TITLE_MESSAGES.deleting);
+        if (isBlocked(id)) throw new TitleFailureError("session.deleting", TITLE_MESSAGES.deleting);
         if (disposed) throw new TitleFailureError("session.stopped", TITLE_MESSAGES.stopped);
         if (working(jobs.get(id)) && jobs.get(id)?.source !== "automatic") return jobs.get(id)!;
         invalidate(id);
@@ -1063,7 +1083,7 @@ export function createTitleService(options: {
     },
     recover,
     cancel(id: string, jobId?: string) {
-      if (blocked.has(id)) return false;
+      if (isBlocked(id)) return false;
       const state = options.store.read(id);
       const current = jobs.get(id) ?? state.jobs.at(-1);
       // Failed client submission may only abandon its own not-yet-archived intent.

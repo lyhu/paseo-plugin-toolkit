@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, mkdirSync, renameSync } from "node:fs";
 import { isAbsolute, win32 } from "node:path";
 import { randomUUID } from "node:crypto";
-import type { PaseoApi } from "@getpaseo/client";
+import type { PaseoApi } from "../paseo-types";
 import {
   creationPayloadSchema,
   creationPlanSchema,

@@ -33,19 +33,15 @@ export function isRunningStatus(status: string | null | undefined): boolean {
 
 const glow = (rgb: string) => `0 0 14px -2px rgba(${rgb}, 0.55)`;
 
-// 卡片自带 1px 边框；伪元素以内边距盒为基准向外扩 1px，正好对齐边框外沿并沿用卡片圆角。
-// 光环用圆锥渐变 + 遮罩只保留边框环；外发光用 box-shadow 在色板间循环。两者都不拦截指针。
+// 卡片自带 1px 边框；伪元素以内边距盒为基准向外扩 1px，沿用卡片圆角。
+// 静态圆锥渐变光环配合纯 opacity 呼吸动效（仅走 GPU 合成线程），避免每帧重绘 box-shadow 与 @property 渐变。
 const RUNNING_BORDER_CSS = `
-@property --pbot-running-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
-@keyframes pbot-running-flow { to { --pbot-running-angle: 360deg; } }
-@keyframes pbot-running-glow {
-  0%, 100% { box-shadow: ${glow("168, 85, 247")}; }
-  25% { box-shadow: ${glow("59, 130, 246")}; }
-  50% { box-shadow: ${glow("6, 182, 212")}; }
-  75% { box-shadow: ${glow("236, 72, 153")}; }
+@keyframes pbot-running-breathe {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
 }
 [${RUNNING_BORDER_ATTR}] {
-  animation: pbot-running-glow ${RUNNING_BORDER_PERIOD_MS}ms linear infinite;
+  box-shadow: ${glow("99, 102, 241")};
 }
 [${RUNNING_BORDER_ATTR}]::after {
   content: "";
@@ -57,12 +53,19 @@ const RUNNING_BORDER_CSS = `
   box-sizing: border-box;
   padding: ${RUNNING_BORDER_WIDTH}px;
   border-radius: inherit;
-  background: conic-gradient(from var(--pbot-running-angle), ${RUNNING_BORDER_COLORS.join(", ")});
+  background: conic-gradient(${RUNNING_BORDER_COLORS.join(", ")});
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  animation: pbot-running-flow ${RUNNING_BORDER_PERIOD_MS}ms linear infinite;
+  will-change: opacity;
+  animation: pbot-running-breathe ${RUNNING_BORDER_PERIOD_MS}ms ease-in-out infinite;
   pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  [${RUNNING_BORDER_ATTR}]::after {
+    animation: none;
+    opacity: 0.9;
+  }
 }`;
 
 /** 注入一次运行中边框样式；原生端为空操作。 */
