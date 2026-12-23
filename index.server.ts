@@ -18,6 +18,7 @@ export default function contribute(server: PluginServerContext) {
   let latestPaseo: PaseoApi | null = null;
   const hostApiListeners = new Set<(paseo: PaseoApi) => void>();
   const shareHostApi = (paseo: PaseoApi) => {
+    if (paseo === latestPaseo) return;
     latestPaseo = paseo;
     for (const listener of hostApiListeners) listener(paseo);
   };

@@ -330,19 +330,15 @@ export async function handoffStatus(
   };
 }
 
-export function registerHandoffs(
-  server: PluginServerContext,
-  host: BotsHost,
-  options?: {
-    registerHooks?: boolean;
-    onTurnAfter?: (
-      handler: (
-        event: import("@getpaseo/plugin/server").PluginHookEvents["agent.turn.after"],
-        paseo: PaseoApi,
-      ) => Promise<void>,
-    ) => void;
-  },
-): () => Promise<void> {
+export interface HandoffsHandle {
+  stop: () => Promise<void>;
+  onTurnAfter: (
+    event: import("@getpaseo/plugin/server").PluginHookEvents["agent.turn.after"],
+    paseo: PaseoApi,
+  ) => Promise<void>;
+}
+
+export function registerHandoffs(server: PluginServerContext, host: BotsHost): HandoffsHandle {
   const notifications = new HandoffNotifications(host);
   const retry = () => {
     if (host.paseo)
@@ -355,7 +351,7 @@ export function registerHandoffs(
   const detach = host.onAttach(retry);
   const timer = setInterval(retry, 30_000);
   timer.unref();
-  const handleTurnAfter = async (
+  const onTurnAfter = async (
     event: import("@getpaseo/plugin/server").PluginHookEvents["agent.turn.after"],
     paseo: PaseoApi,
   ) => {
@@ -366,20 +362,16 @@ export function registerHandoffs(
       );
     retry();
   };
-  options?.onTurnAfter?.(handleTurnAfter);
-  if (options?.registerHooks !== false) {
-    server.addHook("agent.turn.after", async (event, context) => {
-      host.attach(context.paseo);
-      await handleTurnAfter(event, context.paseo);
-    });
-  }
   server.handle(handoffStatusRpc, async ({ requesterAgentId, targetAgentId }, context) => {
     host.attach(context.paseo);
     return { status: await handoffStatus(host, requesterAgentId, targetAgentId) };
   });
-  return async () => {
-    clearInterval(timer);
-    detach();
-    await notifications.stop();
+  return {
+    stop: async () => {
+      clearInterval(timer);
+      detach();
+      await notifications.stop();
+    },
+    onTurnAfter,
   };
 }

@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
-import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { ProposalSchema, type Proposal, type ProposalDecision } from "../../shared/bots/proposals";
 import { parseSkillFrontmatter } from "../../shared/bots/skills";
 import { pluginDataPath } from "./bot-home";
@@ -314,14 +313,12 @@ export async function retryProposalNotifications(
   }
 }
 
-export function registerProposalNotifications(
-  server: PluginServerContext,
-  host: BotsHost,
-  options?: {
-    registerHooks?: boolean;
-    onRetry?: (retry: (agentId: string) => void) => void;
-  },
-): () => Promise<void> {
+export interface ProposalNotificationsHandle {
+  stop: () => Promise<void>;
+  retryForAgent: (agentId: string) => void;
+}
+
+export function registerProposalNotifications(host: BotsHost): ProposalNotificationsHandle {
   let stopped = false;
   let polling = false;
   const tasks = new Set<Promise<void>>();
@@ -340,15 +337,6 @@ export function registerProposalNotifications(
   const detach = host.onAttach(() => {
     void retry();
   });
-  options?.onRetry?.((agentId) => {
-    void retry({ agentId });
-  });
-  if (options?.registerHooks !== false) {
-    server.addHook("agent.turn.after", async ({ agent }, context) => {
-      host.attach(context.paseo);
-      void retry({ agentId: agent.id });
-    });
-  }
   let ticks = 0;
   const timer = setInterval(() => {
     if (polling || stopped) return;
@@ -360,10 +348,15 @@ export function registerProposalNotifications(
     });
   }, 5000);
   timer.unref();
-  return async () => {
-    stopped = true;
-    clearInterval(timer);
-    detach();
-    await Promise.allSettled(tasks);
+  return {
+    stop: async () => {
+      stopped = true;
+      clearInterval(timer);
+      detach();
+      await Promise.allSettled(tasks);
+    },
+    retryForAgent: (agentId: string) => {
+      void retry({ agentId });
+    },
   };
 }

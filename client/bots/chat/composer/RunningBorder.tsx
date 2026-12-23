@@ -16,7 +16,7 @@ const NO_PROPS = {};
 /**
  * 输入卡片在任务运行中的彩色流动边框。
  *
- * - Web：返回给卡片 View 的属性，由共享样式画出旋转的多色渐变光环和外发光。
+ * - Web：返回给卡片 View 的属性，由共享样式画出彩色流动的渐变光环和外发光。
  * - 原生：插件没有渐变 / 遮罩组件，改为叠加 {@link RunningBorder}，在色板间平滑循环变色。
  */
 export function useRunningBorderProps(running: boolean): object {

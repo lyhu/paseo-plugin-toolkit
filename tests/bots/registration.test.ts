@@ -35,10 +35,9 @@ describe("domain registration", () => {
     registerMemory(server, { journal: {} as never });
     registerMcp(server, { oauth: {} as never, oauthProxy: {} as never });
     registerApps(server, { host: {} as never, relay: {} as never });
-    registerCommands(server, { commands: {} as never, host: {} as never });
+    registerCommands(server, { commands: {} as never });
     registerSimpleRoutes(server, {
       host: {} as never,
-      journal: {} as never,
       scheduler: {} as never,
       library: async () => EMPTY_LIBRARY,
       attach,
@@ -62,8 +61,7 @@ describe("domain registration", () => {
       ]),
     );
     expect(names.filter((name) => name === "bots.pending.list")).toHaveLength(1);
-    expect(hooks).toEqual(
-      expect.arrayContaining(["agent.permission.before", "agent.turn.before", "agent.turn.after"]),
-    );
+    // 生命周期钩子已统一归口至 server/bots/lifecycle.ts，各路由注册模块不再重复 addHook。
+    expect(hooks).toEqual([]);
   });
 });
