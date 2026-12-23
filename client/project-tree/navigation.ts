@@ -6,6 +6,10 @@ import type { WorkbenchPreferences, WorkbenchProject } from "../workbench/types"
 
 export type Mode = "project" | "host" | "name" | "group";
 
+export function formatProjectCoordinate(host: string, project: string): string {
+  return `[host:${host}].[project:${project}]`;
+}
+
 export interface Branch {
   key: string;
   label: string;

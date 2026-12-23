@@ -205,7 +205,7 @@ export function NavigationActionMenu({
     if (blocked || pluginSessionReason || target.kind !== "session") return;
     await runGuarded(() => executeGenerateTitle(target, runnerContext));
   };
-  const copyWorkspaceText = (text: string) =>
+  const copyMenuText = (text: string) =>
     runGuarded(() => copyText(text), { onError: () => tr("复制失败") });
   /** 复制 agentId 不改变会话状态，执行中的会话也可复制。 */
   const copyAgentId = async () => {
@@ -539,6 +539,11 @@ export function NavigationActionMenu({
     );
   } else {
     const pluginActionDisabled = blocked || Boolean(pluginSessionReason);
+    const copyCoordinateItem =
+      "coordinate" in target &&
+      menuItem("复制坐标", "Copy", () => void copyMenuText(target.coordinate), {
+        disabled: pending,
+      });
     content = (
       <View style={sidebarMenuStyles.list}>
         <Text
@@ -551,6 +556,7 @@ export function NavigationActionMenu({
         {target.kind === "project" ? (
           <>
             {menuItem("重命名项目", "Pencil", openRename)}
+            {copyCoordinateItem}
             {membershipItems}
             {projectIds.length > 0 &&
               menuItem(
@@ -599,14 +605,15 @@ export function NavigationActionMenu({
             )}
             {membershipItems}
             {menuItem("重命名 workspace", "Pencil", openRename)}
-            {menuItem("复制 workspace", "Copy", () => void copyWorkspaceText(target.name), {
+            {menuItem("复制 workspace", "Copy", () => void copyMenuText(target.name), {
               disabled: pending,
             })}
             {target.cwd
-              ? menuItem("复制路径", "Copy", () => void copyWorkspaceText(target.cwd!), {
+              ? menuItem("复制路径", "Copy", () => void copyMenuText(target.cwd!), {
                   disabled: pending,
                 })
               : null}
+            {copyCoordinateItem}
             {menuItem(
               "归档 workspace",
               "Archive",
@@ -626,6 +633,7 @@ export function NavigationActionMenu({
             {menuItem("复制 agentId", "Copy", () => void copyAgentId(), {
               disabled: pending,
             })}
+            {copyCoordinateItem}
             {menuItem(
               "归档会话",
               "Archive",

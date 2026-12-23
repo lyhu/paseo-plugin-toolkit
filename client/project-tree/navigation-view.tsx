@@ -12,7 +12,13 @@ import {
 } from "@getpaseo/plugin/client";
 import type { CatalogSnapshot, CatalogWorkspace } from "./catalog";
 import type { WorkbenchModel, WorkbenchProject } from "../workbench/types";
-import { browse, type Branch, type Mode, workspaceHints } from "./navigation";
+import {
+  browse,
+  formatProjectCoordinate,
+  type Branch,
+  type Mode,
+  workspaceHints,
+} from "./navigation";
 import { createLiveAgentTracker, type LiveAgent, workspaceKey } from "./agent-state";
 import {
   clearFilters,
@@ -1107,20 +1113,31 @@ export function NavigationView({
     }
     return map;
   }, [snapshot.catalogs]);
+  const hostName = (id: string) => hostMap.get(id)?.label || id;
   const projectTarget = (
     project: Branch,
-    ids: readonly string[] = project.ids,
-  ): Extract<NavigationMenuTarget, { kind: "project" }> => ({
-    kind: "project",
-    name: project.label,
-    originalName: (project.ids[0] && nativeNames.get(project.ids[0])) || project.label,
-    pinKey: project.key,
-    aliases: project.aliases ?? [project.key],
-    workspaceKeys: [...new Set(ids.flatMap((id) => projectWorkspaceKeys.get(id) ?? []))],
-    projectIds: [...ids],
-    enabled: model.editable,
-    anchor: { x: 0, y: 0 },
-  });
+    ids: readonly string[],
+    displayName: string,
+  ): Extract<NavigationMenuTarget, { kind: "project" }> => {
+    const hostIds = new Set(
+      ids.flatMap(
+        (id) => projectLookup.get(id)?.instances.map((instance) => instance.serverId) ?? [],
+      ),
+    );
+    const hosts = [...hostIds].map(hostName).join("、");
+    return {
+      kind: "project",
+      coordinate: formatProjectCoordinate(hosts, displayName),
+      name: project.label,
+      originalName: (project.ids[0] && nativeNames.get(project.ids[0])) || project.label,
+      pinKey: project.key,
+      aliases: project.aliases ?? [project.key],
+      workspaceKeys: [...new Set(ids.flatMap((id) => projectWorkspaceKeys.get(id) ?? []))],
+      projectIds: [...ids],
+      enabled: model.editable,
+      anchor: { x: 0, y: 0 },
+    };
+  };
 
   /** 项目图标：优先 Paseo 原生 ProjectIcon，项目引用不可用时回退为彩色首字母方块。 */
   const projectIcon = (project: WorkbenchProject | undefined, name: string) => {
@@ -1176,7 +1193,7 @@ export function NavigationView({
     const branch = projectBranches.byId.get(project.id);
     if (!branch) return null;
     const target = {
-      ...projectTarget(branch, [project.id]),
+      ...projectTarget(branch, [project.id], project.name),
       removalScope: hostPillLabel([project.id]),
       fromGroup: groupInScope(scope)?.id,
       groupItems: shiftProjectItems(scope, project.id),
@@ -1332,14 +1349,17 @@ export function NavigationView({
     ws: CatalogWorkspace,
     hostOnline: boolean,
     scope: string,
+    workspaceCoordinate: string,
   ): React.ReactNode => {
     const row = JSON.stringify([scope, agent.hostId, agent.id]);
     const agentEnabled =
       hostOnline &&
       snapshot.coverage[ws.serverId] === "ready" &&
       agentById.has(JSON.stringify([agent.hostId, agent.id]));
+    const sessionLabel = agent.title || agent.id;
     const sessionTarget: NavigationMenuTarget = {
       kind: "session",
+      coordinate: `${workspaceCoordinate}.[session:${sessionLabel}]`,
       hostId: agent.hostId,
       workspaceId: agent.workspaceId,
       agentId: agent.id,
@@ -1350,7 +1370,6 @@ export function NavigationView({
       anchor: { x: 0, y: 0 },
     };
     const sessionActive = active.agent?.hostId === agent.hostId && active.agent.id === agent.id;
-    const sessionLabel = agent.title || agent.id;
     const stateLabel = tr(stateLabels[agent.state]);
     return (
       <SessionLine
@@ -1416,7 +1435,7 @@ export function NavigationView({
   ): React.ReactNode => {
     const host = hostMap.get(ws.serverId);
     const hostOnline = host?.status === "online";
-    const hostLabel = host?.label || ws.serverId;
+    const hostLabel = hostName(ws.serverId);
     const wsKey = workspaceKey(ws.serverId, ws.id);
     const isActive = active?.workspace?.hostId === ws.serverId && active?.workspace?.id === ws.id;
     const sessions = sortSessions(agentsByWorkspace.get(wsKey) ?? [], navOptions.sessionSort);
@@ -1424,8 +1443,15 @@ export function NavigationView({
     const ref = workspaceById.get(wsKey);
     const enabled = hostOnline && snapshot.coverage[ws.serverId] === "ready" && Boolean(ref);
     const projectId = JSON.stringify([ws.serverId, ws.projectId]);
+    const projectName =
+      (mode === "project" && options.foldKey !== "pinned"
+        ? projectBranches.byId.get(projectId)?.label
+        : undefined) ??
+      projectLookup.get(projectId)?.name ??
+      ws.projectId;
     const workspaceTarget: NavigationMenuTarget = {
       kind: "workspace",
+      coordinate: `${formatProjectCoordinate(hostLabel, projectName)}.[workspace:${ws.name}]`,
       hostId: ws.serverId,
       workspaceId: ws.id,
       name: ws.name,
@@ -1571,7 +1597,9 @@ export function NavigationView({
         </WorkspaceLine>
         {!isCollapsed && sessions.length > 0 ? (
           <View style={guideStyle(palette, CHEVRON / 2)}>
-            {sessions.map((agent) => renderSession(agent, ws, hostOnline, rowKey))}
+            {sessions.map((agent) =>
+              renderSession(agent, ws, hostOnline, rowKey, workspaceTarget.coordinate),
+            )}
           </View>
         ) : null}
       </View>
@@ -1590,7 +1618,7 @@ export function NavigationView({
     const emptyBranch = projectBranches.byId.get(project.id);
     const emptyTarget = emptyBranch
       ? {
-          ...projectTarget(emptyBranch, [project.id]),
+          ...projectTarget(emptyBranch, [project.id], project.name),
           removalScope: hostLabel,
           fromGroup: groupInScope(branchKey)?.id,
           groupItems: shiftProjectItems(branchKey, project.id),
@@ -1673,7 +1701,7 @@ export function NavigationView({
         : undefined;
     const headerTarget: NavigationMenuTarget | undefined = projectBranch
       ? {
-          ...projectTarget(projectBranch, branch.ids),
+          ...projectTarget(projectBranch, branch.ids, branch.label),
           removalScope: hostPillLabel(branch.ids),
         }
       : branchGroup
@@ -2155,6 +2183,7 @@ export function NavigationView({
             client={client}
             configurationHost={configurationHost}
             hostIds={readyOnlineHosts}
+            hostName={hostName}
             lookup={archivedLookup}
             projectName={archivedProjectName}
             isWorkspaceHidden={isWorkspaceHidden}

@@ -33,6 +33,7 @@ export type NavigationMenuTarget = {
 } & (
   | {
       kind: "project";
+      coordinate: string;
       pinKey: string;
       /** 项目的全部历史分支键，用于匹配和清理置顶、隐藏与名称记录。 */
       aliases?: string[];
@@ -60,6 +61,7 @@ export type NavigationMenuTarget = {
     }
   | {
       kind: "workspace";
+      coordinate: string;
       confirmArchive?: boolean;
       hostId: string;
       workspaceId: string;
@@ -72,6 +74,7 @@ export type NavigationMenuTarget = {
     }
   | {
       kind: "session";
+      coordinate: string;
       hostId: string;
       workspaceId: string;
       agentId: string;
