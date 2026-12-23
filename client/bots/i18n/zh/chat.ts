@@ -55,6 +55,9 @@ export const chat: Record<string, string> = {
 
   // 查找与书签
   "Find in this chat": "在此聊天中查找",
+  "Find in this document": "在此文档中查找",
+  "Previous match": "上一个匹配",
+  "Next match": "下一个匹配",
   "{{position}} of {{total}}": "第 {{position}} 个，共 {{total}} 个",
   "No matches": "无匹配",
   "Older match": "上一个匹配",

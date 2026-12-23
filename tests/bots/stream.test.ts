@@ -5,8 +5,10 @@ import {
   deriveTurnTiming,
   findRows,
   gapBetween,
+  groupActivityRows,
   layoutStream,
   mergeEntries,
+  permissionSearchText,
   retainLayout,
   type StreamEntry,
   type StreamRow,
@@ -531,7 +533,7 @@ describe("question forms", () => {
 });
 
 describe("find in chat", () => {
-  it("matches what the user and the bot wrote, not tools or thoughts", () => {
+  it("matches messages, reasoning, and tool calls", () => {
     const items = layoutStream(
       buildRows(
         [
@@ -548,8 +550,86 @@ describe("find in chat", () => {
       false,
     ).items;
     const matched = findRows(items, "invoice").map((index) => items[index]!.row.kind);
-    expect(matched).toEqual(["user", "assistant"]);
+    expect(matched).toEqual(["user", "thought", "tool", "assistant"]);
     expect(findRows(items, "")).toEqual([]);
+  });
+
+  it("finds tool detail text that is hidden behind a disclosure", () => {
+    const items = layoutStream(
+      buildRows(
+        [
+          tool("Bash", {
+            type: "shell",
+            command: "rg invoice",
+            output: "found the quarterly invoice",
+          }),
+        ],
+        false,
+      ),
+      false,
+    ).items;
+    expect(findRows(items, "quarterly invoice")).toEqual([0]);
+  });
+
+  it("matches every activity inside a folded activity group", () => {
+    const grouped = groupActivityRows(
+      buildRows(
+        [
+          entry({ type: "reasoning", text: "inspect invoice records" }),
+          tool("Bash", { type: "shell", command: "rg invoice" }),
+        ],
+        false,
+      ),
+    );
+    const items = layoutStream(grouped, false).items;
+    expect(items).toHaveLength(1);
+    expect(items[0]!.row.kind).toBe("activity-group");
+    expect(findRows(items, "invoice records")).toEqual([0]);
+    expect(findRows(items, "rg invoice")).toEqual([0]);
+  });
+
+  it("matches todos, notifications, compaction and routine cards", () => {
+    const items = layoutStream(
+      buildRows(
+        [
+          entry({ type: "todo", items: [{ text: "send the invoice", completed: false }] }),
+          entry({ type: "notification", level: "warning", message: "invoice overdue" }),
+          entry({
+            type: "compaction",
+            status: "completed",
+            trigger: "manual",
+            preTokens: 12_000,
+          }),
+        ],
+        false,
+      ),
+      false,
+    ).items;
+    expect(findRows(items, "send the invoice").map((index) => items[index]!.row.kind)).toEqual([
+      "todo",
+    ]);
+    expect(findRows(items, "invoice overdue").map((index) => items[index]!.row.kind)).toEqual([
+      "notification",
+    ]);
+    expect(findRows(items, "manual").map((index) => items[index]!.row.kind)).toEqual([
+      "compaction",
+    ]);
+  });
+
+  it("includes question wording and option labels from pending cards", () => {
+    expect(
+      permissionSearchText({
+        kind: "question",
+        input: {
+          questions: [
+            {
+              question: "Which invoice should I use?",
+              options: [{ label: "Quarterly invoice" }],
+            },
+          ],
+        },
+      }),
+    ).toContain("Quarterly invoice");
   });
 });
 

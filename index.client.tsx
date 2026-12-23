@@ -2,6 +2,7 @@ import type { PluginClientContext, PluginSurfaceProps } from "@getpaseo/plugin/c
 import { observeAgents } from "./client/agent-directory";
 import registerBots from "./client/bots/register";
 import { subscribeLocale, tr } from "./client/i18n";
+import { registerMarkdownFindPanel } from "./client/markdown/register";
 import { registerProjectTree } from "./client/project-tree/register";
 import { registerQuickQuestions } from "./client/quick-questions/register";
 import { createFeatureController, createSerialQueue } from "./client/runtime/feature-controller";
@@ -21,6 +22,7 @@ export default function contribute(client: PluginClientContext) {
   // 全局安装 Tooltip：即使 botsEnabled === false，项目侧栏等处仍正常生效。
   const removeTooltips = installTooltips();
   const removeProjectTree = registerProjectTree(client);
+  const removeMarkdownFindPanel = registerMarkdownFindPanel(client);
   const questions = registerQuickQuestions(client);
   const lifecycleQueue = createSerialQueue();
   let disposed = false;
@@ -96,6 +98,7 @@ export default function contribute(client: PluginClientContext) {
     removeSettings = undefined;
     await pendingSettings?.();
     await removeProjectTree();
+    await removeMarkdownFindPanel();
     await questions.dispose();
     removeTooltips();
   };

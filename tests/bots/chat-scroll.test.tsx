@@ -11,6 +11,7 @@ const mocked = vi.hoisted(() => ({
 }));
 vi.mock("react-native", () => ({
   Platform: { OS: "web" },
+  AppState: { addEventListener: () => ({ remove: vi.fn() }) },
   View: "View",
   Text: "Text",
   Pressable: "Pressable",
@@ -39,10 +40,11 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
 });
 vi.mock("../../client/bots/chat/Permission", () => ({ PermissionCard: "PermissionCard" }));
 vi.mock("../../client/bots/chat/FindBar", () => ({ FindBar: "FindBar" }));
-vi.mock("../../client/bots/chat/stream/rows", () => ({
+vi.mock("../../client/bots/chat/stream/rows", async () => ({
   CompletedTurnFooter: "CompletedTurnFooter",
   RowContent: "RowContent",
   RowFrame: "RowFrame",
+  StreamContentWidthContext: (await import("react")).createContext(800),
   WorkingIndicator: "WorkingIndicator",
 }));
 vi.mock("../../client/bots/chat/stream/ui", () => ({ SecondaryButton: "SecondaryButton" }));
@@ -59,6 +61,7 @@ vi.mock("../../client/bots/speech", () => ({
 vi.mock("../../client/bots/chat/session/outbox", () => ({ sentAttachments: () => [] }));
 vi.mock("../../client/ui/tooltip", () => ({ tooltip: () => ({}) }));
 vi.mock("../../client/bots/web", () => ({
+  readWebStorage: () => null,
   scrollWebListToEnd: mocked.measuredEnd,
   watchWebListSize: (_list: unknown, changed: () => void) => {
     mocked.resize = changed;
@@ -262,6 +265,41 @@ describe("opening chat scroll position", () => {
     mocked.measuredEnd.mockClear();
     mocked.resize?.();
     expect(mocked.measuredEnd).not.toHaveBeenCalled();
+  });
+
+  it("counts and reveals a pending question card match outside the timeline rows", async () => {
+    const view = await mount({ findOpen: true });
+    const permission = {
+      id: "perm-question",
+      kind: "question",
+      title: "Confirm choice",
+      input: {
+        questions: [
+          {
+            question: "Which invoice should I use?",
+            options: [{ label: "Quarterly invoice" }],
+          },
+        ],
+      },
+    };
+    await view.update({
+      chat: {
+        ...view.props.chat,
+        agent: {
+          status: "idle",
+          cwd: "/work",
+          pendingPermissions: [permission],
+        } as unknown as NonNullable<ChatState["agent"]>,
+      },
+    });
+    mocked.measuredEnd.mockClear();
+    await act(async () => {
+      root!.root.findByType("FindBar" as never).props.onQuery("quarterly invoice");
+    });
+    const bar = root!.root.findByType("FindBar" as never).props;
+    expect(bar.total).toBe(1);
+    expect(bar.position).toBe(1);
+    expect(mocked.measuredEnd).toHaveBeenCalledWith(mocked.list, true);
   });
 
   it("lets a saved-message reveal override opening follow", async () => {

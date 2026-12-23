@@ -430,6 +430,7 @@ function DialogButton({
 
 export interface BotMenuActions {
   bot: Bot;
+  titleActions?: MenuEntry[];
   /** Set when the host exposes navigation and the bot's workspace is known. */
   onOpenInPaseo?: () => void;
   onOpenSettings(): void;
@@ -449,6 +450,7 @@ export interface BotMenuActions {
 export function botMenuEntries(actions: BotMenuActions): MenuEntry[] {
   const { bot } = actions;
   const entries: MenuEntry[] = [
+    ...(actions.titleActions ?? []),
     { label: "Open bot settings", icon: "Settings", onSelect: actions.onOpenSettings },
   ];
   if (actions.onOpenInPaseo)
@@ -502,6 +504,7 @@ export function botMenuEntries(actions: BotMenuActions): MenuEntry[] {
 }
 
 export interface ChatMenuActions {
+  titleActions: MenuEntry[];
   pinned: boolean;
   onCopyPath(): void;
   onCopyId(): void;
@@ -516,6 +519,7 @@ export interface ChatMenuActions {
 /** The chat menu, after Paseo's workspace menu (sidebar/sidebar-workspace-menu.tsx). */
 export function chatMenuEntries(actions: ChatMenuActions): MenuEntry[] {
   const entries: MenuEntry[] = [
+    ...actions.titleActions,
     { label: "Copy path", icon: "Copy", onSelect: actions.onCopyPath },
     { label: "Copy chat ID", icon: "Copy", onSelect: actions.onCopyId },
     {
