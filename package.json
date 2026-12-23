@@ -15,11 +15,9 @@
     "server/",
     "shared/",
     "LICENSE.chat-view",
-    "LICENSE.compact",
-    "LICENSE.editor-highlight"
+    "LICENSE.compact"
   ],
   "scripts": {
-    "build:editor-highlight": "node scripts/editor-highlight/build-payload.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest",
     "lint": "oxlint .",
@@ -28,16 +26,13 @@
     "format:check": "oxfmt --check ."
   },
   "dependencies": {
-    "@getpaseo/client": "0.22.1",
-    "@getpaseo/protocol": "0.22.1",
     "@modelcontextprotocol/sdk": "1.32.2",
     "prismjs": "^1.30.0"
   },
   "devDependencies": {
-    "@codemirror/language": "^6.12.4",
-    "@codemirror/legacy-modes": "^6.5.3",
+    "@getpaseo/client": "0.22.1",
     "@getpaseo/plugin": "0.22.1",
-    "@lezer/highlight": "^1.2.3",
+    "@getpaseo/protocol": "0.22.1",
     "@tanstack/react-query": "^5.90.0",
     "@types/jsdom": "21.1.7",
     "@types/node": "^22.20.5",

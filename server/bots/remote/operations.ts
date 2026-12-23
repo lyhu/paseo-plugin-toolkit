@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { isGitHubHost, parseGitRemoteLocation } from "@getpaseo/protocol/git-remote";
+import { isGitHubHost, parseGitRemoteLocation } from "../../../shared/paseo-helpers";
 import { foldText, redactSecrets } from "../../../shared/bots/activity";
 import type { Bot } from "../../../shared/bots/bot";
 import {

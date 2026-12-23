@@ -23,7 +23,6 @@ interface OverviewTabProps {
     workbench: boolean;
     naming: boolean;
     models: boolean;
-    highlight: boolean;
   };
 }
 
@@ -72,13 +71,6 @@ export function OverviewTab({
         enabled: moduleStatus.models,
         desc: "共用主机模型配置，提供总结与增强能力",
         scope: "workspace" as const,
-      },
-      {
-        tabId: "system" as SettingsTabId,
-        title: "编辑器高亮补丁",
-        enabled: moduleStatus.highlight,
-        desc: "补齐 .env、Shell 点文件与 .gitignore 着色（其余语言已原生支持）",
-        scope: "macos" as const,
       },
     ],
     [moduleStatus],

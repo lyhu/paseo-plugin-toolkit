@@ -7,12 +7,13 @@ import type { BotsHost } from "../host";
 export interface CommandsRegistrationDeps {
   commands: CommandAllowlist;
   host: BotsHost;
+  registerHooks?: boolean;
 }
 
 /** 已保存命令的 allowlist 查询、增删，以及权限 hook 里的自动批准。 */
 export function registerCommands(
   server: PluginServerContext,
-  { commands, host }: CommandsRegistrationDeps,
+  { commands, host, registerHooks = true }: CommandsRegistrationDeps,
 ): void {
   server.handle(commandListRpc, async ({ botId }) => ({ rules: await commands.list(botId) }));
   server.handle(commandAllowRpc, async ({ botId, command, cwd }) => ({
@@ -21,6 +22,7 @@ export function registerCommands(
   server.handle(commandRemoveRpc, async ({ botId, id }) => ({
     ok: await commands.remove(botId, id),
   }));
+  if (!registerHooks) return;
   // bot 保存过的命令（精确命令 + 精确目录）在这里直接批准，不再弹权限询问。
   server.addHook("agent.permission.before", async ({ agent, request }, context) => {
     host.attach(context.paseo);

@@ -9,7 +9,6 @@ import { join, resolve } from "node:path";
 import { chatViewSettings } from "../../shared/settings/plugin";
 import { projectTreeSettings } from "../../shared/project-tree/contracts";
 import { sessionTitleSettings } from "../../shared/session-title/contracts";
-import { editorHighlightSettings } from "../../shared/editor-highlight/contracts";
 import { TOOLKIT_VERSION } from "../../shared/version";
 import { pathToFileURL, fileURLToPath } from "node:url";
 
@@ -89,16 +88,6 @@ it("loads sticky questions and sent-message protection while preserving native u
             status: "ready",
             values: sessionTitleSettings.schema.parse({ enabled: false }),
             revision: "title-revision",
-            saving: false,
-            saveError: null,
-            save: vi.fn(),
-          };
-        }
-        if (definition.id === editorHighlightSettings.id) {
-          return {
-            status: "ready",
-            values: editorHighlightSettings.schema.parse({ automatic: true }),
-            revision: "highlight-revision",
             saving: false,
             saveError: null,
             save: vi.fn(),

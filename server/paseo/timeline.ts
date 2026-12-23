@@ -1,4 +1,4 @@
-import type { PaseoAgentTimelineHandle, PaseoAgentTimelineRefetchOptions } from "@getpaseo/client";
+import type { PaseoAgentTimelineHandle, PaseoAgentTimelineRefetchOptions } from "../paseo-types";
 
 export type TimelineWalkErrorCode = "canceled" | "readFailed" | "incomplete" | "noProgress";
 
