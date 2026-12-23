@@ -317,6 +317,10 @@ export async function retryProposalNotifications(
 export function registerProposalNotifications(
   server: PluginServerContext,
   host: BotsHost,
+  options?: {
+    registerHooks?: boolean;
+    onRetry?: (retry: (agentId: string) => void) => void;
+  },
 ): () => Promise<void> {
   let stopped = false;
   let polling = false;
@@ -336,10 +340,15 @@ export function registerProposalNotifications(
   const detach = host.onAttach(() => {
     void retry();
   });
-  server.addHook("agent.turn.after", async ({ agent }, context) => {
-    host.attach(context.paseo);
-    void retry({ agentId: agent.id });
+  options?.onRetry?.((agentId) => {
+    void retry({ agentId });
   });
+  if (options?.registerHooks !== false) {
+    server.addHook("agent.turn.after", async ({ agent }, context) => {
+      host.attach(context.paseo);
+      void retry({ agentId: agent.id });
+    });
+  }
   let ticks = 0;
   const timer = setInterval(() => {
     if (polling || stopped) return;

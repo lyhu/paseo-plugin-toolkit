@@ -50,7 +50,6 @@
 | 只读消息           | 可用                               | 不可用，依赖网页适配层                              |
 | 紧凑活动           | 可用                               | 使用跨平台时间线渲染组件，仍需真机验证              |
 | 提示词增强         | 输入框操作、就地改写与还原         | 输入框操作、就地改写与还原                          |
-| 编辑器高亮         | 仅 macOS 版 Paseo 0.18.x 应用      | 不适用                                              |
 
 ## 安装与维护
 
@@ -277,15 +276,6 @@ paseo plugin enable toolkit
   - Agent 输入框还会读取轻量项目上下文：清单、脚本命令、Git 状态与关键说明文档（如 README、AGENTS、CLAUDE、CONTRIBUTING 的有限摘录）。草稿与新建工作区输入框没有可查询的工作区，因此使用主机默认模型、不带项目上下文。草稿上限为 20,000 字符，空输入或超长输入不会发给模型。
   - 不会发送消息。只有输入框仍与发起时完全一致，增强结果才会回填；处理中继续编辑会作废本次结果，**还原** 也只在文本仍是增强版本时可用。模型失败、结果与原稿等同等情况会在界面提示具体原因。操作常驻输入框，桌面、网页与移动端一致。
 
-## 编辑器高亮
-
-进入路径：**设置 → 插件 → toolkit（更多菜单 ···）→ Toolkit 设置 → 系统与环境**。仅补齐 Paseo 尚未覆盖的部分：`.env` / `.env.*`、无扩展名的 Shell 点文件（如 `.bashrc`、`.zshrc`）和 `.gitignore`。INI、TOML、Shell（.sh/.bash/.zsh）、SQL 和 Dockerfile 已由 Paseo 0.18 原生提供，补丁不再覆盖。macOS 上每次加载 Toolkit 默认会自动检测当前 Host 的 `/Applications/Paseo.app` 并应用补丁；面板内提供状态检测指示、**加载时自动检测并修补** 开关、**立即应用高亮补丁** 与 **恢复原始安装包**。
-
-仅修改结构兼容的 Paseo 0.18.x 前端。原始文件备份保存在 `$PASEO_HOME/toolkit/editor-highlight/`，恢复前校验文件内容，不会用旧版本备份覆盖升级后的应用。如需恢复后保留原始文件，请先关闭自动修补。应用或恢复后需重新加载整个 Paseo 界面，仅重新打开文件标签无效；不重启 daemon。远程 Host 无法修改你电脑上的应用。
-
-> [!CAUTION]
-> 此功能会修改 macOS 应用签名覆盖的资源，使原签名校验失败，不重新签名。应用升级可能覆盖补丁，重新加载 Toolkit 后会检测并重新修补兼容版本；无法识别的构建和写权限错误会显示在设置页。补丁仅修改编辑器语言注册，dotenv 与 Shell 点文件复用 Shell 基础高亮。
-
 ## 统一配置控制台与多语言
 
 Toolkit 所有属性配置统一收敛在单一控制台面板中（路径：**设置 → 插件 → toolkit → Toolkit 设置**），呈现 Master-Detail（左侧 Tab 导航 + 右侧属性设置）两栏架构，窄屏自动切换为顶部 Tab：
@@ -295,10 +285,10 @@ Toolkit 所有属性配置统一收敛在单一控制台面板中（路径：**�
 - **3. 工作台 (Workbench)**：跨 Host 工作台总开关 `[Host]`、启用新版侧栏 `[设备]`、左侧导航视图名称与使用提示。
 - **4. AI 与模型 (AI & Models)**：配置 Host 级共享模型端点与凭据、测试连通性，并支持针对特定工作区单独覆盖。
 - **5. 智能辅助 (Smart Features)**：会话智能命名参数配置（总开关、判断轮数 1~20、最大长度 1~100、模型依赖快捷入口）与输入框提示词增强。
-- **6. 系统与环境 (System & Environment)**：快捷提问库总控开关、macOS 本地编辑器语法着色补丁状态检测与修补/恢复操作。
+- **6. 系统与环境 (System & Environment)**：机器人与快捷提问库总控开关。
 - **全局一致性规范**：
   - **分级启停范式**：每个模块顶部均提供 Master Switch，主开关停用时下属参数项自动置灰禁用。
-  - **清晰作用域标签**：显式标注 `[Host]`（当前主机保存）、`[设备]`（本机偏好）、`[工作区]`（可单独覆盖）及 `[macOS]`（特定系统专属）。
+  - **清晰作用域标签**：显式标注 `[Host]`（当前主机保存）、`[设备]`（本机偏好）及 `[工作区]`（可单独覆盖）。
   - **实时失焦保存**：参数修改即刻自动校验并提交保存，异常时弹出错误横幅。
   - **数据与语言隔离**：界面语言切换仅影响配置面板与工具提示，不会改动用户录入的话术库与真实会话内容。
 
@@ -315,7 +305,6 @@ Toolkit 所有属性配置统一收敛在单一控制台面板中（路径：**�
 | `~/.paseo/toolkit/models.json`                            | 主机全局模型、工作区覆盖及 API 凭据                        |
 | `~/.paseo/toolkit/quick-questions/<workspace-hash>.json`  | 工作区快捷提问库、样本量与总结提示词                       |
 | `~/.paseo/toolkit/session-title/`                         | 会话命名摘要状态与失败诊断日志（`failures.jsonl`）         |
-| `~/.paseo/toolkit/editor-highlight/`                      | 编辑器高亮补丁的原始文件备份                               |
 | `~/.paseo/plugin-settings/toolkit/session-title.json`     | 会话智能命名开关、轮数与标题长度                           |
 | `~/.paseo/plugin-settings/toolkit/chat-view-display.json` | 功能开关、多语言偏好、紧凑活动显示方式与配色               |
 
@@ -340,7 +329,6 @@ client/
   quick-questions/     快捷提问前端组件、候选管理与任务进度
   chat-view/           吸顶提问、只读保护、提示词增强与设置分发
   compact/             紧凑活动时间线转换与渲染（引用自 compact-agent-activity）
-  editor-highlight/    编辑器高亮客户端注册
   models/              AI 模型管理界面
   settings/            统一 Toolkit 设置控制台
   agent-directory.ts   共享 Agent 目录与会话探测
@@ -351,7 +339,6 @@ server/
   quick-questions/     历史会话读取、总结任务调度与存储持久化
   models/              模型存储、代理请求与连通性探测
   chat-view/           提示词增强服务与项目上下文提取
-  editor-highlight/    macOS 应用补丁、备份与恢复
   storage/             基于修订号 (Revision) 的原子 JSON 存储层
 shared/
   project-tree/        工作台数据模型、节点操作纯函数与契约
@@ -390,4 +377,3 @@ npm run test -- run
 
 - [LICENSE.chat-view](LICENSE.chat-view)
 - [LICENSE.compact](LICENSE.compact)：紧凑活动，引用自 [compact-agent-activity](https://github.com/cnaron/compact-agent-activity)
-- [LICENSE.editor-highlight](LICENSE.editor-highlight)

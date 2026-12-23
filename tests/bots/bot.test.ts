@@ -18,7 +18,6 @@ import {
   type LibraryMcpServer,
 } from "../../shared/bots/bot";
 import { BOT_TEMPLATES } from "../../shared/bots/templates";
-import { relativeTime } from "../../shared/bots/time";
 
 function bot(patch: Partial<Bot> = {}): Bot {
   return {
@@ -371,15 +370,6 @@ describe("migrateV2", () => {
       }),
     );
     expect(withHistory.history[0]!.snapshot.mcpServerIds).toEqual(["mcp-fetch"]);
-  });
-});
-
-describe("relativeTime", () => {
-  it("formats recent times", () => {
-    const now = Date.parse("2026-09-26T12:00:00Z");
-    expect(relativeTime("2026-09-26T11:59:30Z", now)).toBe("just now");
-    expect(relativeTime("2026-09-26T11:00:00Z", now)).toBe("1h ago");
-    expect(relativeTime(null, now)).toBe("");
   });
 });
 

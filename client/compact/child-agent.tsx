@@ -1,7 +1,7 @@
-import type { PaseoAgent, PaseoAgentHandle } from "@getpaseo/client";
+import type { PaseoAgent, PaseoAgentHandle } from "../paseo-types";
 import { usePaseo } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/react-native";
-import type { AgentTimelineItem } from "@getpaseo/protocol/agent-types";
+import type { AgentTimelineItem } from "../../shared/paseo-helpers";
 import React, { useEffect, useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import type { ActivityStyles } from "./styles";

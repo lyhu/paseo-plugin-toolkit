@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePaseo, useRpc, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import { copyText, Icon } from "@getpaseo/plugin/client/react-native";
-import type { PaseoAgent } from "@getpaseo/client";
+import type { PaseoAgent } from "../paseo-types";
 import {
   ActivityIndicator,
   FlatList,
@@ -72,7 +72,7 @@ export function SessionTitlePanel(props: PluginWorkspacePanelProps) {
   const query = useQuery({
     queryKey: ["toolkit", "workspace-sessions", props.host.id, props.workspaceId],
     queryFn: ({ signal }) => readWorkspaceSessions(paseo, props.workspaceId, signal),
-    refetchInterval: 5000,
+    refetchInterval: 15000,
     refetchIntervalInBackground: false,
   });
   const [search, setSearch] = useState("");

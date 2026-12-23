@@ -32,6 +32,7 @@ import {
   clearWorkbenchIndex,
   type IndexStatus,
 } from "../../shared/workbench/search";
+import { scheduleVisiblePoll } from "../web/visibility";
 import type { WorkbenchModel, WorkbenchSearchResult } from "./types";
 
 interface StoreSnapshot {
@@ -65,8 +66,13 @@ interface WorkbenchHostStore {
   setAI(next: PersonalAIState): void;
 }
 
-const POLL_INTERVAL_MS = 3000;
+const POLL_INTERVAL_MS = 15000;
 const storesByClient = new WeakMap<object, Map<string, WorkbenchHostStore>>();
+
+function jsonEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  return JSON.stringify(a) === JSON.stringify(b);
+}
 
 function createHostStore(client: PluginClientContext): WorkbenchHostStore {
   let snapshot: StoreSnapshot = {
@@ -82,7 +88,7 @@ function createHostStore(client: PluginClientContext): WorkbenchHostStore {
   let mutating = false;
   let mutationQueue: Promise<void> = Promise.resolve();
   let pinOps: PinEntry[] = [];
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancelPoll: (() => void) | undefined;
   let subscribers = 0;
   let epoch = 0;
   const listeners = new Set<() => void>();
@@ -117,47 +123,31 @@ function createHostStore(client: PluginClientContext): WorkbenchHostStore {
       ? await Promise.all([...basePromises, client.rpc(readSearchStatus, {})])
       : [...(await Promise.all(basePromises)), undefined];
     if (subscribers === 0 || token !== epoch) return;
-    const patch: Partial<StoreSnapshot> = {
-      ai: personal,
-      plans: operations,
-      error: "",
-    };
-    if (indexing !== undefined) patch.status = indexing;
+    const patch: Partial<StoreSnapshot> = {};
+    if (!jsonEqual(personal, snapshot.ai)) patch.ai = personal;
+    if (!jsonEqual(operations, snapshot.plans)) patch.plans = operations;
+    if (snapshot.error !== "") patch.error = "";
+    if (indexing !== undefined && !jsonEqual(indexing, snapshot.status)) patch.status = indexing;
     if (!mutating && next.revision >= snapshot.state.revision) {
-      patch.state = next;
-      if (pinOps.length) {
-        patch.optimisticPins = pinOps.reduce(
-          (acc, entry) => entry.transform(acc),
-          next.preferences.pinnedWorkspaces,
-        );
+      if (next.revision !== snapshot.state.revision || !jsonEqual(next, snapshot.state)) {
+        patch.state = next;
+        if (pinOps.length) {
+          patch.optimisticPins = pinOps.reduce(
+            (acc, entry) => entry.transform(acc),
+            next.preferences.pinnedWorkspaces,
+          );
+        }
       }
     }
-    emit(patch);
+    if (Object.keys(patch).length > 0) emit(patch);
   }
 
   function scheduleNext(token: number) {
     if (subscribers === 0 || token !== epoch) return;
-    // 页面隐藏时不轮询，重新可见后立即刷新一次（Native 端没有 document，保持原有定时轮询）。
-    const page = (
-      globalThis as {
-        document?: {
-          visibilityState?: string;
-          addEventListener?(type: string, listener: () => void): void;
-          removeEventListener?(type: string, listener: () => void): void;
-        };
-      }
-    ).document;
-    if (page?.visibilityState === "hidden" && typeof page.addEventListener === "function") {
-      const onVisible = () => {
-        if (page.visibilityState === "hidden") return;
-        page.removeEventListener?.("visibilitychange", onVisible);
-        if (subscribers === 0 || token !== epoch) return;
-        void poll(token);
-      };
-      page.addEventListener("visibilitychange", onVisible);
-      return;
-    }
-    timer = setTimeout(() => {
+    cancelPoll?.();
+    cancelPoll = scheduleVisiblePoll(() => {
+      cancelPoll = undefined;
+      if (subscribers === 0 || token !== epoch) return;
       void poll(token);
     }, POLL_INTERVAL_MS);
   }
@@ -224,8 +214,8 @@ function createHostStore(client: PluginClientContext): WorkbenchHostStore {
         subscribers = Math.max(0, subscribers - 1);
         if (subscribers === 0) {
           epoch += 1;
-          clearTimeout(timer);
-          timer = undefined;
+          cancelPoll?.();
+          cancelPoll = undefined;
         }
       };
     },
