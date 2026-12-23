@@ -166,6 +166,7 @@ export function ChatPane({
           workspaceId={chat.agent?.workspaceId}
           host={host}
           theme={theme}
+          running={running}
           sticky={
             layout.platform === "web" && display.status === "ready" && display.values.stickyEnabled
           }

@@ -555,6 +555,15 @@ export function NavigationActionMenu({
         <View style={[sidebarMenuStyles.headingSeparator, { backgroundColor: colors.border }]} />
         {target.kind === "project" ? (
           <>
+            {menuItem(
+              pinned ? "取消置顶项目" : "置顶项目",
+              "Pin",
+              () => {
+                setPinned(key, !pinned, aliases);
+                close();
+              },
+              { disabled: pending || !model.editable },
+            )}
             {menuItem("重命名项目", "Pencil", openRename)}
             {copyCoordinateItem}
             {membershipItems}
