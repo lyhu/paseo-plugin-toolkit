@@ -129,6 +129,9 @@ vi.mock("../session-title/register", () => ({
 vi.mock("../markdown/register", () => ({
   registerMarkdownFindPanel: vi.fn(() => vi.fn()),
 }));
+vi.mock("../running-border/register", () => ({
+  registerRunningBorder: vi.fn(() => vi.fn()),
+}));
 vi.mock("../bots/register", () => ({
   default: mocks.registerBots,
 }));

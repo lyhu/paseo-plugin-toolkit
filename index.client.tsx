@@ -5,6 +5,7 @@ import { subscribeLocale, tr } from "./client/i18n";
 import { registerMarkdownFindPanel } from "./client/markdown/register";
 import { registerProjectTree } from "./client/project-tree/register";
 import { registerQuickQuestions } from "./client/quick-questions/register";
+import { registerRunningBorder } from "./client/running-border/register";
 import { createFeatureController, createSerialQueue } from "./client/runtime/feature-controller";
 import { registerSessionTitle } from "./client/session-title/register";
 import { ToolkitSettingsScreen } from "./client/settings";
@@ -23,6 +24,7 @@ export default function contribute(client: PluginClientContext) {
   const removeTooltips = installTooltips();
   const removeProjectTree = registerProjectTree(client);
   const removeMarkdownFindPanel = registerMarkdownFindPanel(client);
+  const removeRunningBorder = registerRunningBorder(client);
   const questions = registerQuickQuestions(client);
   const lifecycleQueue = createSerialQueue();
   let disposed = false;
@@ -99,6 +101,7 @@ export default function contribute(client: PluginClientContext) {
     await pendingSettings?.();
     await removeProjectTree();
     await removeMarkdownFindPanel();
+    await removeRunningBorder();
     await questions.dispose();
     removeTooltips();
   };

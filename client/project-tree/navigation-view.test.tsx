@@ -364,15 +364,16 @@ describe("NavigationView", () => {
   it("默认展开项目 → 工作区 → 会话三级树，会话行显示 Provider 图标与状态点", async () => {
     const { container, button, dispose } = await renderView();
     const branch = byTestId(container, "nav-branch-" + projectKey)!;
-    // 项目行：项目图标 + 名称 + 多 Host 胶囊，没有置顶入口；项目引用不可用时回退为首字母。
+    // 项目行：项目图标 + 名称 + 多 Host 胶囊，未置顶且未悬停时不显示置顶按钮；项目引用不可用时回退为首字母。
     expect(branch.querySelector("[data-project-icon]")).toBeNull();
     expect(branch.querySelector('button[aria-label="tom-product"]')?.textContent).toBe(
       "Ttom-product",
     );
     expect(container.querySelector('[data-project-icon="blank"]')).not.toBeNull();
     expect(branch.textContent).toContain("2 台");
-    // 工作区行：分支胶囊，不显示 diffStat 行数；会话默认展开。
-    expect(branch.textContent).toMatch(/release[\s\S]*release\/2\.1/);
+    // 工作区行：分支与 Host 移入悬停摘要卡片，行上不再显示；不显示 diffStat 行数；会话默认展开。
+    expect(branch.textContent).toContain("release");
+    expect(branch.textContent).not.toContain("release/2.1");
     expect(branch.textContent).not.toContain("+12");
     expect(branch.textContent).not.toContain("-3");
     expect(branch.textContent).toMatch(/api\/main[\s\S]*申请迁移[\s\S]*接口文档/);
@@ -401,16 +402,20 @@ describe("NavigationView", () => {
     await dispose();
   });
 
-  it("项目行不再提供置顶入口，悬停和右键菜单都没有置顶项目", async () => {
-    const { container, button, hover, rightClick, dispose } = await renderView();
+  it("项目行可以通过悬停按钮或右键菜单置顶", async () => {
+    const { container, button, clickButton, hover, rightClick, model, dispose } =
+      await renderView();
     await hover("tom-product");
+    await clickButton("置顶项目");
+    expect(model.savePreferences).toHaveBeenLastCalledWith({ pinnedWorkspaces: [projectKey] });
+    await hover("tom-product", false);
     expect(button("置顶项目")).toBeNull();
     await rightClick("tom-product");
     const modal = container.querySelector("[data-modal]")!;
+    expect(modal.textContent).toContain("置顶项目");
     expect(modal.textContent).toContain("重命名项目");
     expect(modal.textContent).toContain("管理所属分组");
     expect(modal.textContent).toContain("移除项目");
-    expect(modal.textContent).not.toContain("置顶");
     expect(modal.textContent).not.toContain("归档");
     await dispose();
   });
@@ -436,22 +441,43 @@ describe("NavigationView", () => {
     await dispose();
   });
 
-  it("只置顶工作区：旧版项目置顶记录被忽略但不删除，置顶行带会话与所属项目", async () => {
+  it("置顶项目包含其全部工作区：单独置顶的工作区不重复成行，原位置不再显示", async () => {
     const ws = '["b","w1"]';
-    const { container, model, dispose } = await renderView([projectKey, ws]);
+    const { container, button, clickButton, selectMode, model, dispose } = await renderView([
+      projectKey,
+      ws,
+    ]);
     const rows = () => container.querySelectorAll('[data-testid^="pin-row-"]');
+    const count = (label: string) =>
+      container.querySelectorAll(`button[aria-label="${label}"]`).length;
     expect(rows()).toHaveLength(1);
-    expect(rows()[0].getAttribute("data-testid")).toBe("pin-row-" + ws);
-    expect(rows()[0].textContent).toContain("验证发布包");
-    expect(rows()[0].textContent).toContain("tom-product");
-    expect(rows()[0].textContent).toContain("mini");
+    expect(rows()[0].getAttribute("data-testid")).toBe("pin-row-" + projectKey);
+    const row = rows()[0];
+    expect(row.textContent).toContain("tom-product");
+    expect(row.textContent).toMatch(/release[\s\S]*验证发布包/);
+    expect(row.textContent).toContain("api/main");
+    expect(row.textContent).toContain("web/main");
+    // 单独置顶的工作区在项目节点内保留置顶标记。
+    expect(row.querySelector('button[aria-label="取消置顶工作区"]')).not.toBeNull();
+    expect(row.querySelector('button[aria-label="取消置顶项目"]')).not.toBeNull();
     const section = container.querySelector('[data-testid="nav-branch-pinned"]')!;
-    expect(section.textContent).toContain("已置顶");
-    expect(model.savePreferences).not.toHaveBeenCalled();
+    expect(section.textContent).toMatch(/已置顶\s*1/);
+    for (const mode of ["项目", "Host", "名称", "分组"]) {
+      await selectMode(mode);
+      expect(byTestId(container, "nav-branch-" + projectKey)).toBeUndefined();
+      expect(count("release · mini")).toBe(1);
+      expect(count("main (api/main) · 170")).toBe(1);
+    }
+    // 不同项目键的同名项目不受影响。
+    expect(container.textContent).toContain("docs");
+    expect(button("取消置顶项目")).not.toBeNull();
+    await clickButton("取消置顶项目");
+    // 取消项目置顶保留工作区自己的置顶记录。
+    expect(model.savePreferences).toHaveBeenLastCalledWith({ pinnedWorkspaces: [ws] });
     await dispose();
   });
 
-  it("四种视图共享置顶顺序，搜索去重并保留原位置", async () => {
+  it("四种视图共享置顶顺序，置顶工作区只出现一次", async () => {
     const { container, clickButton, selectMode, search, dispose, navigation } = await renderView([
       '["b","w1"]',
       '["a","w1"]',
@@ -462,9 +488,9 @@ describe("NavigationView", () => {
       await selectMode(mode);
       const text = section()!.textContent!;
       expect(text).toMatch(/release[\s\S]*api\/main[\s\S]*web\/main/);
-      expect(
-        container.querySelectorAll('button[aria-label="main (api/main) · 170"]').length,
-      ).toBeGreaterThan(1);
+      expect(container.querySelectorAll('button[aria-label="main (api/main) · 170"]').length).toBe(
+        1,
+      );
     }
     await clickButton("main (api/main) · 170");
     expect(navigation.openWorkspace).toHaveBeenCalledWith(aWsRef);
@@ -479,11 +505,13 @@ describe("NavigationView", () => {
     await dispose();
   });
 
-  it("拖拽置顶工作区时保留离线未解析与旧版项目记录", async () => {
-    const pins = ['["a","w1"]', '["offline","missing"]', projectKey, '["b","w1"]'];
+  it("拖拽混合排序置顶项目与工作区，保留离线未解析记录", async () => {
+    const gone = JSON.stringify(["project", "single", '["gone","old"]']);
+    const pins = ['["a","w3"]', '["offline","missing"]', gone, projectKey];
     const { container, model, dispose } = await renderView(pins);
     const rows = container.querySelectorAll('[data-testid^="pin-row-"]');
     expect(rows).toHaveLength(2);
+    expect(rows[1].getAttribute("data-testid")).toBe("pin-row-" + projectKey);
     expect(rows[0].getAttribute("draggable")).toBe("true");
     await act(async () => {
       rows[1].dispatchEvent(new Event("dragstart", { bubbles: true }));
@@ -699,13 +727,21 @@ describe("NavigationView", () => {
     mocks.copyText.mockClear();
     const { container, button, hover, clickButton, model, navigation, dispose } =
       await renderView();
-    // 工作区行不再有「+」，新建项移入「…」菜单。
-    expect(button("新建：release")).toBeNull();
+    // 工作区行「+」仅悬停时显示，位于置顶与归档按钮之间。
+    expect(button("新建 Agent 会话：release")).toBeNull();
     expect(button("置顶工作区")).toBeNull();
     expect(button("更多：main")).toBeNull();
     await hover("release · mini");
     expect(button("更多：release")).not.toBeNull();
+    const create = button("新建 Agent 会话：release")!;
+    expect(create.previousElementSibling?.getAttribute("aria-label")).toBe("置顶工作区");
+    expect(create.nextElementSibling?.getAttribute("aria-label")).toBe("归档 workspace");
+    await clickButton("新建 Agent 会话：release");
+    // 目标工作区未激活时先打开它，再触发原生新建 Agent。
+    expect(navigation.openWorkspace).toHaveBeenCalledWith(bWsRef);
+    navigation.openWorkspace.mockClear();
     await hover("release · mini", false);
+    expect(button("新建 Agent 会话：release")).toBeNull();
     await hover("main (api/main) · 170");
     await clickButton("置顶工作区");
     expect(model.savePreferences).toHaveBeenCalledWith({
@@ -752,11 +788,116 @@ describe("NavigationView", () => {
   });
 
   it("项目行「+」通过原生项目入口新建工作区，不可用时禁用", async () => {
-    const { button, clickButton, navigation, dispose } = await renderView();
+    const { button, clickButton, hover, navigation, dispose } = await renderView();
+    await hover("tom-product");
     expect(button("新建工作区：tom-product")?.disabled).toBe(true);
+    await hover("tom-product", false);
+    await hover("blank");
     await clickButton("新建工作区：blank");
     expect(navigation.openProject).toHaveBeenCalledWith(bEmptyProjectRef);
     await dispose();
+  });
+
+  it("悬停工作区行 400ms 后显示摘要卡片，移开或打开菜单后隐藏", async () => {
+    vi.useFakeTimers();
+    try {
+      const { hover, rightClick, clickButton, dispose } = await renderView();
+      const cardEl = () => document.querySelector('[data-testid="toolkit-hover-card"]');
+      await hover("release · mini");
+      expect(cardEl()).toBeNull();
+      await act(async () => vi.advanceTimersByTime(400));
+      expect(cardEl()?.getAttribute("role")).toBe("tooltip");
+      const text = cardEl()!.textContent!;
+      expect(text).toContain("release");
+      expect(text).toContain("tom-product · mini");
+      expect(text).toMatch(/分支release\/2\.1/);
+      expect(text).toMatch(/\+12.*−3/);
+      expect(text).toContain("/b/tom/release");
+      expect(text).toMatch(/会话1 个/);
+      // 路径前的复制按钮复制完整路径，并短暂显示「已复制」。
+      mocks.copyText.mockClear();
+      const copy = cardEl()!.querySelector<HTMLButtonElement>('button[aria-label="复制路径"]')!;
+      expect(copy.nextElementSibling?.textContent).toContain("/b/tom/release");
+      await act(async () => {
+        copy.click();
+        await Promise.resolve();
+      });
+      expect(mocks.copyText).toHaveBeenCalledWith("/b/tom/release");
+      expect(copy.getAttribute("title")).toBe("已复制");
+      await hover("release · mini", false);
+      expect(cardEl()).not.toBeNull();
+      await act(async () => vi.advanceTimersByTime(100));
+      expect(cardEl()).toBeNull();
+      // 刚隐藏后移到相邻行立即显示，便于连续浏览。
+      await hover("main (api/main) · 170");
+      expect(cardEl()?.textContent).toContain("api/main");
+      // 打开右键菜单时隐藏卡片，菜单打开期间悬停不再弹出。
+      await rightClick("main (api/main) · 170");
+      expect(cardEl()).toBeNull();
+      await hover("release · mini");
+      await act(async () => vi.advanceTimersByTime(400));
+      expect(cardEl()).toBeNull();
+      await clickButton("关闭导航操作菜单");
+      // 会话行同样显示摘要卡片：完整标题、状态与可复制的 ID。
+      await act(async () => vi.advanceTimersByTime(400));
+      await hover("申请迁移 · 待确认");
+      await act(async () => vi.advanceTimersByTime(400));
+      const session = cardEl()!.textContent!;
+      expect(session).toContain("申请迁移");
+      expect(session).toContain("待确认");
+      expect(session).toMatch(/Claude/);
+      expect(cardEl()!.querySelector('button[aria-label="复制 agentId"]')).not.toBeNull();
+      await hover("申请迁移 · 待确认", false);
+      await act(async () => vi.advanceTimersByTime(100));
+      expect(cardEl()).toBeNull();
+      await dispose();
+      expect(cardEl()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("项目行「+」与「…」仅在悬停时显示，移开后恢复隐藏", async () => {
+    const { button, hover, dispose } = await renderView();
+    expect(button("新建工作区：tom-product")).toBeNull();
+    expect(button("更多操作：tom-product")).toBeNull();
+    expect(button("更多操作：blank · mini")).toBeNull();
+    await hover("tom-product");
+    expect(button("新建工作区：tom-product")).not.toBeNull();
+    expect(button("更多操作：tom-product")).not.toBeNull();
+    // 只影响被悬停的行。
+    expect(button("新建工作区：blank")).toBeNull();
+    await hover("tom-product", false);
+    expect(button("新建工作区：tom-product")).toBeNull();
+    expect(button("更多操作：tom-product")).toBeNull();
+    await hover("blank · mini · 暂无工作区");
+    expect(button("更多操作：blank · mini")).not.toBeNull();
+    await hover("blank · mini · 暂无工作区", false);
+    expect(button("更多操作：blank · mini")).toBeNull();
+    await dispose();
+  });
+
+  it("工作区与会话行尾显示最后交互的相对时间（项目行不显示），悬停时让位给操作按钮", async () => {
+    const agent = sample.agents.find((a) => a.hostId === "a" && a.id === "2") as any;
+    agent.updatedAt = new Date(Date.now() - 3 * 3_600_000 - 60_000).toISOString();
+    try {
+      const { container, button, hover, dispose } = await renderView();
+      const rowOf = (label: string) => button(label)!.parentElement!;
+      const session = rowOf("接口文档 · 空闲");
+      expect(session.textContent).toMatch(/接口文档.*3h$/);
+      expect(rowOf("main (api/main) · 170").textContent).toMatch(/3h$/);
+      const branch = byTestId(container, "nav-branch-" + projectKey)!;
+      // 项目行不显示最后交互时间。
+      expect(branch.firstElementChild!.textContent).toMatch(/2 台$/);
+      await hover("接口文档 · 空闲");
+      expect(session.textContent).not.toContain("3h");
+      expect(button("更多：接口文档")).not.toBeNull();
+      await hover("接口文档 · 空闲", false);
+      expect(session.textContent).toMatch(/3h$/);
+      await dispose();
+    } finally {
+      delete agent.updatedAt;
+    }
   });
 
   it("offers group and workspace actions from right-click", async () => {
@@ -797,8 +938,9 @@ describe("NavigationView", () => {
   });
 
   it("在分组菜单中选择已有项目并保存", async () => {
-    const { container, clickButton, selectMode, model, dispose } = await renderView();
+    const { container, clickButton, hover, selectMode, model, dispose } = await renderView();
     await selectMode("分组");
+    await hover("产品开发");
     await clickButton("更多操作：产品开发");
     await clickButton("添加项目");
     await clickButton("选择项目 blank");
@@ -853,10 +995,11 @@ describe("NavigationView", () => {
   });
 
   it("空项目可以从占位行移除", async () => {
-    const { button, clickButton, selectMode, model, dispose } = await renderView();
+    const { button, clickButton, hover, selectMode, model, dispose } = await renderView();
     const emptyLabel = "blank · mini · 暂无工作区";
+    await hover(emptyLabel);
     await clickButton("更多操作：blank · mini");
-    expect(button("置顶项目")).toBeNull();
+    expect(button("置顶项目")).not.toBeNull();
     expect(button("重命名项目")).not.toBeNull();
     expect(button("管理所属分组")).not.toBeNull();
     await clickButton("移除项目");
@@ -868,8 +1011,9 @@ describe("NavigationView", () => {
     await dispose();
   });
   it("从项目标题移除跨 Host 项目及其工作区", async () => {
-    const { container, clickButton, model, dispose } = await renderView();
+    const { container, clickButton, hover, model, dispose } = await renderView();
     const branch = byTestId(container, "nav-branch-" + projectKey)!;
+    await hover("tom-product");
     const more = branch.querySelector<HTMLButtonElement>(
       'button[aria-label="更多操作：tom-product"]',
     )!;
