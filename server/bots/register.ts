@@ -21,7 +21,6 @@ import { registerInteractions } from "./interactions";
 import { registerTaskRpc } from "./task-rpc";
 import { startTaskRuntime } from "./task-runtime";
 import { registerHandoffs } from "./handoffs";
-import { connectSchedulerHost } from "./connection";
 import { Relay } from "./relay";
 import { resetComposioCache } from "./composio";
 import { registerProposalNotifications, resetProposalStores } from "./proposals";
@@ -158,31 +157,9 @@ function startBots(
   const host = new BotsHost(settings);
   const unsubscribeHostApi = subscribeHostApi?.((paseo) => host.attach(paseo));
   const library = () => host.library();
-  let recoverInteractions: (agentId: string) => void = () => {};
-  let retryProposals: (agentId: string) => void = () => {};
-  let notifyHandoff: (
-    event: import("@getpaseo/plugin/server").PluginHookEvents["agent.turn.after"],
-    paseo: PaseoApi,
-  ) => Promise<void> = async () => {};
-  const stopInteractions = registerInteractions(server, host, {
-    registerHooks: false,
-    onRecover: (handler) => {
-      recoverInteractions = handler;
-    },
-  });
-  const stopHandoffs = registerHandoffs(server, host, {
-    registerHooks: false,
-    onTurnAfter: (handler) => {
-      notifyHandoff = handler;
-    },
-  });
-  const stopProposalNotifications = registerProposalNotifications(server, host, {
-    registerHooks: false,
-    onRetry: (handler) => {
-      retryProposals = handler;
-    },
-  });
-  const disconnectSchedulerHost = connectSchedulerHost(host);
+  const interactionsHandle = registerInteractions(server, host);
+  const handoffsHandle = registerHandoffs(server, host);
+  const proposalsHandle = registerProposalNotifications(host);
   // Project links on other Paseo machines: dispatch watcher and activity observer.
   const remote = new RemoteServices(host);
   const detachRemote = host.attachRemote(remote);
@@ -208,9 +185,9 @@ function startBots(
     commands,
     onTurnStarted: (event) => turnStarted(host, journal, event),
     onTurnEnded: (event) => turnEnded(host, journal, scheduler, event),
-    recoverInteractions: (agentId) => recoverInteractions(agentId),
-    retryProposals: (agentId) => retryProposals(agentId),
-    notifyHandoff: (event, paseo) => notifyHandoff(event, paseo),
+    recoverInteractions: interactionsHandle.recover,
+    retryProposals: proposalsHandle.retryForAgent,
+    notifyHandoff: handoffsHandle.onTurnAfter,
   });
 
   registerCore(server, { host, scheduler, library, attach });
@@ -218,26 +195,18 @@ function startBots(
   registerMcp(server, { oauth, oauthProxy });
   registerApps(server, { host, relay });
   registerTaskRpc(server, host, relay, attach);
-  registerCommands(server, { commands, host, registerHooks: false });
+  registerCommands(server, { commands });
   registerProjects(server, { host, attach });
-  registerSimpleRoutes(server, {
-    host,
-    journal,
-    scheduler,
-    library,
-    attach,
-    registerHooks: false,
-  });
+  registerSimpleRoutes(server, { host, scheduler, library, attach });
 
   return async () => {
     unsubscribeHostApi?.();
     oauthProxy.stop();
     await oauth.stop();
-    stopInteractions();
-    await stopHandoffs();
-    await stopProposalNotifications();
+    interactionsHandle.stop();
+    await handoffsHandle.stop();
+    await proposalsHandle.stop();
     await scheduler.stop();
-    await disconnectSchedulerHost();
     stopTaskRuntime();
     await remote.stop();
     detachRemote();
