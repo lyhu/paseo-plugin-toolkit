@@ -765,6 +765,7 @@ describe("NavigationView", () => {
     await rightClick("产品开发");
     expect(button("重命名分组")).not.toBeNull();
     expect(button("删除分组")).not.toBeNull();
+    expect(button("复制坐标")).toBeNull();
     await clickButton("关闭导航操作菜单");
 
     await selectMode("项目");
@@ -772,6 +773,26 @@ describe("NavigationView", () => {
     expect(button("置顶工作区")).not.toBeNull();
     expect(button("重命名 workspace")).not.toBeNull();
     expect(button("归档 workspace")).not.toBeNull();
+    await dispose();
+  });
+
+  it("从项目、工作区和会话的右键菜单复制对应层级的坐标", async () => {
+    mocks.copyText.mockClear();
+    const { clickButton, rightClick, dispose } = await renderView();
+    for (const [row, coordinate] of [
+      ["tom-product", "[host:170、mini].[project:tom-product]"],
+      ["release · mini", "[host:mini].[project:tom-product].[workspace:release]"],
+      [
+        "验证发布包 · 运行中",
+        "[host:mini].[project:tom-product].[workspace:release].[session-agent-id:1]",
+      ],
+      ["backup · lab", "[host:lab].[project:archive].[workspace:backup]"],
+    ]) {
+      await rightClick(row);
+      await clickButton("复制坐标");
+      expect(mocks.copyText).toHaveBeenLastCalledWith(coordinate);
+    }
+    expect(mocks.copyText).toHaveBeenCalledTimes(4);
     await dispose();
   });
 

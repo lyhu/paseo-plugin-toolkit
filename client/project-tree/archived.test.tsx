@@ -102,6 +102,7 @@ async function renderSection(searchText?: string) {
           theme={theme}
           client={client}
           hostIds={["a"]}
+          hostName={() => "Host A"}
           lookup={(hostId, id) => (hostId === "a" && id === "w1" ? workspace : undefined)}
           projectName={() => "tom-product"}
           searchText={text}
@@ -185,7 +186,7 @@ describe("已归档区域", () => {
     await dispose();
   });
 
-  it("快捷菜单提供恢复、复制 agentId 与二次确认的永久删除", async () => {
+  it("快捷菜单提供恢复、复制 agentId、复制坐标与二次确认的永久删除", async () => {
     mocks.list.mockReset();
     mocks.list.mockResolvedValue({
       entries: [{ agent: agent("1", "旧任务") }, { agent: agent("2", "另一个") }],
@@ -202,6 +203,12 @@ describe("已归档区域", () => {
     await click("复制 agentId");
     expect(mocks.copyText).toHaveBeenCalledWith("1");
     expect(mocks.toast.show).toHaveBeenCalledWith("已复制 agentId", { variant: "success" });
+
+    await click("更多：旧任务");
+    await click("复制坐标");
+    expect(mocks.copyText).toHaveBeenLastCalledWith(
+      "[host:Host A].[project:tom-product].[workspace:main].[session-agent-id:1]",
+    );
 
     await click("更多：旧任务");
     await click("恢复会话");

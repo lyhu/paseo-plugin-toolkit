@@ -883,6 +883,7 @@ const english: Record<string, string> = {
     "Native project actions are unavailable. Switch to Native view and try again.",
   复制分支名称: "Copy branch name",
   复制路径: "Copy path",
+  复制坐标: "Copy coordinates",
   导航视图: "Navigation view",
   工作台视图: "Workbench view",
   分组操作: "Group actions",
