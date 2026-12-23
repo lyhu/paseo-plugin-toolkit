@@ -138,6 +138,7 @@ it("loads sticky questions and sent-message protection while preserving native u
   const unsubscribe = vi.fn();
   const addTimelineTransformer = vi.fn(() => vi.fn());
   const addTimelineRenderer = vi.fn(() => vi.fn());
+  const addFilePanel = vi.fn(() => vi.fn());
   const addComposerPill = vi.fn((pill) => {
     expect(typeof pill.button.icon).toBe("function");
     return { remove, update: vi.fn() };
@@ -155,6 +156,7 @@ it("loads sticky questions and sent-message protection while preserving native u
   );
   const cleanup = exports.default({
     addScreen: vi.fn(() => vi.fn()),
+    addFilePanel,
     addSidebarHeaderItem: vi.fn(() => vi.fn()),
     addWorkspacePanel: vi.fn(() => vi.fn()),
     addHeaderButton: vi.fn(() => ({ remove: vi.fn(), update: vi.fn() })),
@@ -199,6 +201,9 @@ it("loads sticky questions and sent-message protection while preserving native u
     addComposerItem,
   });
   await Promise.resolve();
+  expect(addFilePanel).toHaveBeenCalledWith(
+    expect.objectContaining({ id: "markdown-find", title: "Markdown 查找预览" }),
+  );
   expect(archivePills).toHaveBeenCalledWith(
     expect.objectContaining({
       agentId: "active",

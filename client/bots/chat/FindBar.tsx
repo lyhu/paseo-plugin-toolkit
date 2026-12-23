@@ -28,6 +28,7 @@ export function FindBar({
   position,
   total,
   busy,
+  contentWidth,
   onQuery,
   onOlder,
   onNewer,
@@ -40,6 +41,8 @@ export function FindBar({
   total: number;
   /** Earlier messages are loading to search them. */
   busy: boolean;
+  /** 宿主正文宽度偏好，`undefined` 表示铺满可用宽度。 */
+  contentWidth: number | undefined;
   onQuery(text: string): void;
   onOlder(): void;
   onNewer(): void;
@@ -63,19 +66,21 @@ export function FindBar({
   };
   return (
     <View
+      pointerEvents="box-none"
       style={{
+        position: "absolute",
+        top: 8,
+        left: 0,
+        right: 0,
+        zIndex: 30,
         paddingHorizontal: 16,
-        paddingVertical: 8,
         alignItems: "center",
-        borderBottomWidth: 1,
-        borderBottomColor: colors.border,
-        backgroundColor: colors.surface0,
       }}
     >
       <View
         style={{
           width: "100%",
-          maxWidth: CONTENT_MAX_WIDTH,
+          maxWidth: Math.min(contentWidth ?? CONTENT_MAX_WIDTH, FIND_BAR_MAX_WIDTH),
           flexDirection: "row",
           alignItems: "center",
           gap: 8,
@@ -86,6 +91,11 @@ export function FindBar({
           borderWidth: 1,
           borderColor: tokens.borderAccent,
           backgroundColor: colors.surface2,
+          shadowColor: tokens.dark ? "rgba(0, 0, 0, 0.35)" : "rgba(0, 0, 0, 0.12)",
+          shadowOffset: { width: 0, height: 4 },
+          shadowRadius: tokens.dark ? 10 : 14,
+          shadowOpacity: 1,
+          elevation: 6,
         }}
       >
         <Icon name="Search" size={14} color={colors.foregroundMuted} />
@@ -133,6 +143,8 @@ export function FindBar({
     </View>
   );
 }
+
+const FIND_BAR_MAX_WIDTH = 480;
 
 function FindButton({
   colors,

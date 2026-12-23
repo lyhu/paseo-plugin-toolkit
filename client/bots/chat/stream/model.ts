@@ -4,6 +4,7 @@
 // timeline/turn-time.ts. No React or React Native here, so it's unit tested.
 
 import {
+  buildToolCallPresentation,
   deriveTaskActivities,
   extractTaskEntriesFromToolCall,
   isHiddenTaskTool,
@@ -645,23 +646,84 @@ function sameEntry(a: MergeableEntry, b: MergeableEntry): boolean {
  * first seq: a re-sent entry (a message still streaming, a tool that finished)
  * replaces the old one, unchanged ones keep their identity.
  */
-/** Rows whose text contains `needle` (lower-case), by index: what the user and the bot wrote. */
-export function findRows(items: readonly StreamLayoutItem[], needle: string): number[] {
-  if (!needle) return [];
-  return items.flatMap((item, index) => {
-    const row = item.row;
-    const text =
-      row.kind === "user"
-        ? `${row.text}\n${row.cardReply ?? ""}`
-        : row.kind === "assistant" || row.kind === "speak"
-          ? row.text
-          : row.kind === "interaction"
-            ? interactionSearchText(row.card)
-            : row.kind === "handoff"
-              ? handoffSearchText(row.card)
-              : "";
-    return text.toLowerCase().includes(needle) ? [index] : [];
+/** All string values in a structured value, without keys that the reader never sees. */
+function searchableStrings(value: unknown, seen = new WeakSet<object>()): string[] {
+  if (typeof value === "string") return [value];
+  if (!value || typeof value !== "object") return [];
+  if (seen.has(value)) return [];
+  seen.add(value);
+  if (Array.isArray(value)) return value.flatMap((item) => searchableStrings(item, seen));
+  return Object.values(value).flatMap((item) => searchableStrings(item, seen));
+}
+
+export function searchableValue(value: unknown): string {
+  return searchableStrings(value).join("\n");
+}
+
+/** Text a pending permission or question card displays, including its option labels. */
+export function permissionSearchText(permission: unknown): string {
+  return searchableValue(permission);
+}
+
+function toolSearchText(row: ToolStreamRow, cwd?: string): string {
+  const presentation = buildToolCallPresentation({
+    name: row.name,
+    status: row.status,
+    error: row.error ?? null,
+    detail: row.detail,
+    metadata: row.metadata,
+    cwd,
   });
+  return [
+    row.name,
+    presentation.displayName,
+    presentation.summary ?? "",
+    presentation.errorText ?? "",
+    searchableValue(row.detail),
+  ].join("\n");
+}
+
+/**
+ * Everything a stream block can show a reader. Reasoning and tool calls can also live
+ * inside a folded activity group; that group is matched as one block.
+ */
+export function rowSearchText(row: StreamRow, cwd?: string): string {
+  switch (row.kind) {
+    case "user":
+      return `${row.text}\n${row.cardReply ?? ""}`;
+    case "assistant":
+    case "thought":
+    case "speak":
+      return row.text;
+    case "tool":
+      return toolSearchText(row, cwd);
+    case "activity-group":
+      return row.activities.map((activity) => rowSearchText(activity, cwd)).join("\n");
+    case "todo":
+      return row.items.map((item) => `${item.text}\n${item.activeForm ?? ""}`).join("\n");
+    case "notification":
+      return row.message;
+    case "compaction":
+      return [row.status, row.trigger ?? "", row.preTokens ?? ""].join("\n");
+    case "routine-run":
+      return searchableValue(row.card);
+    case "interaction":
+      return interactionSearchText(row.card);
+    case "handoff":
+      return handoffSearchText(row.card);
+  }
+}
+
+/** Rows whose visible or expandable content contains `needle` (lower-case), by index. */
+export function findRows(
+  items: readonly StreamLayoutItem[],
+  needle: string,
+  cwd?: string,
+): number[] {
+  if (!needle) return [];
+  return items.flatMap((item, index) =>
+    rowSearchText(item.row, cwd).toLowerCase().includes(needle) ? [index] : [],
+  );
 }
 
 export function mergeEntries<T extends MergeableEntry>(

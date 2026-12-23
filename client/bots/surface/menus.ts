@@ -64,6 +64,9 @@ export interface SurfaceMenuDeps {
   selection: Selection | null;
   /** 翻译函数；缺省为恒等，保持英文原样，方便测试与无 Provider 场景。 */
   tr?: Translate;
+  canEditChatTitle(bot: Bot): boolean;
+  onGenerateChatTitle(bot: Bot, chat: PaseoAgent): Promise<void>;
+  onRenameChat(bot: Bot, chat: PaseoAgent): void;
 }
 
 // 缺省没有 Provider 时保持英文，但仍替换 {{name}} 占位符，方便测试与无 Provider 场景。
@@ -116,7 +119,7 @@ function localizeEntries(entries: MenuEntry[], tr: Translate): MenuEntry[] {
 }
 
 export interface SurfaceMenus {
-  openBotMenu(bot: Bot, anchor: LayoutRectangle, source: MenuSource): void;
+  openBotMenu(bot: Bot, anchor: LayoutRectangle, source: MenuSource, chat?: PaseoAgent): void;
   openTeamMenu(group: BotGroup, anchor: LayoutRectangle): void;
   openChatMenu(
     bot: Bot,
@@ -126,7 +129,7 @@ export interface SurfaceMenus {
     context: ChatMenuContext,
   ): void;
   openDisplayMenu(anchor: LayoutRectangle): void;
-  openBotMenuFromPane(bot: Bot): void;
+  openBotMenuFromPane(bot: Bot, chat?: PaseoAgent): void;
 }
 
 /** 构造五个菜单工厂。调用方每次渲染重建，保持与原来的内联闭包一致。 */
@@ -158,7 +161,32 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
     tr = identity,
   } = deps;
 
-  const openBotMenu = (bot: Bot, anchor: LayoutRectangle, source: MenuSource) => {
+  const chatTitleEntries = (bot: Bot, chat: PaseoAgent): MenuEntry[] => {
+    const titleActionsDisabled = !resolveHost(bot.hostId).online || !deps.canEditChatTitle(bot);
+    return [
+      {
+        label: tr("Generate chat title"),
+        icon: "Sparkles",
+        disabled: titleActionsDisabled,
+        pendingLabel: tr("Generating chat title..."),
+        onSelect: () => deps.onGenerateChatTitle(bot, chat),
+      },
+      {
+        label: tr("Rename chat title"),
+        icon: "Pencil",
+        disabled: titleActionsDisabled || !chat.workspaceId,
+        onSelect: () => deps.onRenameChat(bot, chat),
+      },
+      { kind: "separator" },
+    ];
+  };
+
+  const openBotMenu = (
+    bot: Bot,
+    anchor: LayoutRectangle,
+    source: MenuSource,
+    chat?: PaseoAgent,
+  ) => {
     const botHost = resolveHost(bot.hostId);
     const chats =
       queryClient.getQueryData<PaseoAgent[]>(["paseo-bots", "chats", botHost.key, bot.id]) ?? [];
@@ -173,6 +201,7 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
       entries: localizeEntries(
         botMenuEntries({
           bot,
+          titleActions: chat ? chatTitleEntries(bot, chat) : undefined,
           onOpenInPaseo:
             openWorkspace && workspaceId && botHost.online
               ? () => openWorkspace({ workspaceId, serverId: botHost.key })
@@ -285,6 +314,7 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
       heading: displayTitle(chat.title),
       entries: localizeEntries(
         chatMenuEntries({
+          titleActions: chatTitleEntries(bot, chat),
           pinned: context.pinned,
           onCopyPath: () =>
             chat.cwd
@@ -391,7 +421,7 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
     });
   };
 
-  const openBotMenuFromPane = (bot: Bot) =>
+  const openBotMenuFromPane = (bot: Bot, chat?: PaseoAgent) =>
     void measureAnchor(paneRef).then((rect) =>
       openBotMenu(
         bot,
@@ -399,6 +429,7 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
           ? { x: rect.x + rect.width - 44, y: rect.y, width: 36, height: 36 }
           : { x: 0, y: 0, width: 0, height: 0 },
         "kebab",
+        chat,
       ),
     );
 
