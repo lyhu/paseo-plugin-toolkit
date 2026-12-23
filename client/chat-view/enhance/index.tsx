@@ -1,4 +1,4 @@
-import type { PaseoAgent } from "@getpaseo/client";
+import type { PaseoAgent } from "../../paseo-types";
 import type { PluginClientContext, PluginComposerItemProps } from "@getpaseo/plugin/client";
 import { useSyncExternalStore } from "react";
 import { enhancePromptRpc } from "../../../shared/chat-view/enhance";

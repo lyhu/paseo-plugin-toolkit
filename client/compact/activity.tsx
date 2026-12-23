@@ -1,7 +1,7 @@
 import type { PluginTimelineItemProps } from "@getpaseo/plugin/client";
 import { useSettings } from "@getpaseo/plugin/client";
 import { Icon, ScrollView, useRevealedText } from "@getpaseo/plugin/client/react-native";
-import type { ToolCallDetail } from "@getpaseo/protocol/agent-types";
+import type { ToolCallDetail } from "../../shared/paseo-helpers";
 import React, {
   useCallback,
   useEffect,
@@ -1047,6 +1047,53 @@ function updateFoldedTopMargin(el: HTMLElement): Element | null {
   return observeRoot;
 }
 
+interface SharedMarginObserver {
+  observer: MutationObserver;
+  elements: Set<HTMLElement>;
+  frame: number | null;
+}
+const sharedMarginObservers = new WeakMap<Node, SharedMarginObserver>();
+
+function observeFoldedMargin(observeRoot: Node, el: HTMLElement): () => void {
+  let entry = sharedMarginObservers.get(observeRoot);
+  if (!entry) {
+    const elements = new Set<HTMLElement>();
+    const flush = () => {
+      const current = sharedMarginObservers.get(observeRoot);
+      if (!current) return;
+      current.frame = null;
+      for (const target of current.elements) {
+        updateFoldedTopMargin(target);
+      }
+    };
+    const observer = new MutationObserver(() => {
+      const current = sharedMarginObservers.get(observeRoot);
+      if (!current || current.frame !== null) return;
+      if (typeof requestAnimationFrame === "function") {
+        current.frame = requestAnimationFrame(flush);
+      } else {
+        flush();
+      }
+    });
+    observer.observe(observeRoot, { childList: true });
+    entry = { observer, elements, frame: null };
+    sharedMarginObservers.set(observeRoot, entry);
+  }
+  entry.elements.add(el);
+  return () => {
+    const current = sharedMarginObservers.get(observeRoot);
+    if (!current) return;
+    current.elements.delete(el);
+    if (current.elements.size === 0) {
+      if (current.frame !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(current.frame);
+      }
+      current.observer.disconnect();
+      sharedMarginObservers.delete(observeRoot);
+    }
+  };
+}
+
 function FoldedActivityGroup({
   turnKey,
   theme,
@@ -1075,12 +1122,8 @@ function FoldedActivityGroup({
     const observeRoot = updateFoldedTopMargin(el);
     if (typeof MutationObserver !== "function" || !observeRoot) return;
 
-    // 相邻兄弟节点动态增删/重排时重新校准折叠行顶部负边距，避免间距错位。
-    const observer = new MutationObserver(() => {
-      updateFoldedTopMargin(el);
-    });
-    observer.observe(observeRoot, { childList: true });
-    return () => observer.disconnect();
+    // 按父容器共享单一 MutationObserver + rAF 批处理，避免长对话里每个折叠块各自观察 DOM。
+    return observeFoldedMargin(observeRoot, el);
   }, [expanded]);
 
   const summaryText = group ? formatGroupSummary(group) : tr("Activity");
