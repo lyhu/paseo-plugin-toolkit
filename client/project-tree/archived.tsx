@@ -14,6 +14,7 @@ import type { CatalogWorkspace } from "./catalog";
 import { NavButton, navigationPalette, navMetrics } from "./navigation-controls";
 import { NavigationDropdown, type DropdownAnchor } from "./navigation-dropdown";
 import { eventMenuAnchor } from "./menu-anchor";
+import { formatProjectCoordinate } from "./navigation";
 import { foldText } from "./navigation-search";
 
 /** 每个工作区默认显示的已归档会话数，其余折叠到「显示更多」。 */
@@ -115,7 +116,12 @@ export function groupArchived(
   return [...groups.values()];
 }
 
-type Menu = { session: ArchivedSession; anchor: DropdownAnchor; confirm: boolean };
+type Menu = {
+  session: ArchivedSession;
+  coordinate: string;
+  anchor: DropdownAnchor;
+  confirm: boolean;
+};
 
 export interface ArchivedSectionProps {
   theme: PluginSurfaceProps["theme"];
@@ -123,6 +129,7 @@ export interface ArchivedSectionProps {
   /** 插件配置 Host ID；永久删除仅支持配置 Host 本地守护进程。 */
   configurationHost?: string;
   hostIds: readonly string[];
+  hostName(hostId: string): string;
   lookup(hostId: string, workspaceId: string): CatalogWorkspace | undefined;
   projectName(ws: CatalogWorkspace): string;
   isWorkspaceHidden?(hostId: string, workspaceId: string): boolean;
@@ -132,13 +139,14 @@ export interface ArchivedSectionProps {
 
 /**
  * 侧栏底部的「已归档」区域：默认折叠，展开后按项目 → 工作区列出在线 Host 上的已归档会话，
- * 每个会话的快捷菜单提供恢复、复制 agentId 与永久删除（二次确认）。
+ * 每个会话的快捷菜单提供恢复、复制 agentId、复制坐标与永久删除（二次确认）。
  */
 export function ArchivedSection({
   theme,
   client,
   configurationHost,
   hostIds,
+  hostName,
   lookup,
   projectName,
   isWorkspaceHidden,
@@ -453,6 +461,7 @@ export function ArchivedSection({
                           onPress={(event) =>
                             setMenu({
                               session,
+                              coordinate: `${formatProjectCoordinate(hostName(session.hostId), group.label)}. [workspace：${workspace.label} ]. [session：${session.title} ]`,
                               anchor: eventMenuAnchor(event, { x: 320, y: 320 }),
                               confirm: false,
                             })
@@ -536,6 +545,13 @@ export function ArchivedSection({
                         label: tr("复制 agentId"),
                         onPress: () =>
                           void run(() => copyText(menu.session.id), tr("已复制 agentId")),
+                      },
+                      {
+                        key: "copy-coordinate",
+                        label: tr("复制坐标"),
+                        disabled: pending,
+                        onPress: () =>
+                          void run(() => copyText(menu.coordinate), tr("已复制到剪贴板。")),
                       },
                       {
                         key: "delete",
