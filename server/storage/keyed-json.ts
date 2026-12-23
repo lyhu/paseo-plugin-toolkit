@@ -15,6 +15,12 @@ export interface KeyedJsonStore<T extends { revision: number }> {
   update(key: string, expectedRevision: number, mutate: (current: T) => T): T;
   remove(key: string): void;
   list(): T[];
+  /**
+   * 轻量列表：只缓存 `project` 的小投影，按文件 stamp 增量失效。
+   * 目录未变化时不逐个 stat 文件；不会污染完整文档的 LRU。
+   * 同一 `project` 函数引用共享一份缓存，返回的投影对象应视为只读。
+   */
+  listProjected<P>(project: (value: T) => P): P[];
 }
 
 export interface KeyedJsonStoreOptions<T extends { revision: number }> {
@@ -37,6 +43,8 @@ export interface KeyedJsonStoreOptions<T extends { revision: number }> {
 }
 
 const DEFAULT_MAX_ENTRIES = 512;
+/** 目录 stamp 未变时，最多信任投影缓存这么久，之后强制逐文件校验一次（防外部原地编辑）。 */
+const PROJECTION_REVALIDATE_MS = 30_000;
 const HASH_JSON_PATTERN = /^[a-f0-9]{64}\.json$/;
 
 function defaultFilename(key: string): string {
@@ -75,6 +83,17 @@ export function createKeyedJsonStore<T extends { revision: number }>(
       if (oldest === undefined) break;
       cache.delete(oldest);
     }
+  }
+
+  interface ProjectionCache {
+    dirStamp: string | null;
+    validatedAt: number;
+    entries: Map<string, { stamp: string; value: unknown }>;
+  }
+  const projections = new Map<(value: T) => unknown, ProjectionCache>();
+  /** 本进程写入/删除后强制下次投影列表逐文件校验。 */
+  function touchProjections() {
+    for (const projection of projections.values()) projection.dirStamp = null;
   }
 
   function getCached(name: string, stamp: string): T | null {
@@ -138,6 +157,7 @@ export function createKeyedJsonStore<T extends { revision: number }>(
       }
     }
     writePrivateJsonFile(path, next);
+    touchProjections();
     try {
       setCache(name, fileStatStamp(path), next);
     } catch {
@@ -150,6 +170,26 @@ export function createKeyedJsonStore<T extends { revision: number }>(
     const name = filename(key);
     cache.delete(name);
     rmSync(join(directory, name), { force: true });
+    touchProjections();
+  }
+
+  /** 解析一个文件但不写入 LRU：顺序扫描不应把热点条目挤出缓存。 */
+  function parseUncached(name: string): { value: T; stamp: string } | null {
+    const path = join(directory, name);
+    let stamp: string;
+    try {
+      stamp = fileStatStamp(path);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
+        cache.delete(name);
+        return null;
+      }
+      throw error;
+    }
+    const entry = cache.get(name);
+    if (entry && entry.stamp === stamp) return { value: entry.value, stamp };
+    const parsed = normalize(schema.parse(JSON.parse(readFileNoFollow(path, maxBytes))));
+    return { value: parsed, stamp };
   }
 
   function list(): T[] {
@@ -163,8 +203,12 @@ export function createKeyedJsonStore<T extends { revision: number }>(
       if (!filePattern.test(name)) continue;
       present.add(name);
       try {
-        const loaded = readByName(name);
-        if (loaded) results.push(loaded.value);
+        const loaded = parseUncached(name);
+        // 命中缓存的对象需要克隆；未命中时是刚解析出的新对象，可直接返回。
+        if (loaded)
+          results.push(
+            cache.get(name)?.value === loaded.value ? structuredClone(loaded.value) : loaded.value,
+          );
       } catch (error) {
         cache.delete(name);
         onCorrupt?.(name, error);
@@ -177,5 +221,71 @@ export function createKeyedJsonStore<T extends { revision: number }>(
     return results;
   }
 
-  return { read, update, remove, list };
+  function listProjected<P>(project: (value: T) => P): P[] {
+    const key = project as (value: T) => unknown;
+    let state = projections.get(key);
+    if (!state) {
+      state = { dirStamp: null, validatedAt: 0, entries: new Map() };
+      projections.set(key, state);
+    }
+    let dirStamp: string;
+    try {
+      dirStamp = fileStatStamp(directory);
+    } catch {
+      state.dirStamp = null;
+      state.entries.clear();
+      return [];
+    }
+    const now = Date.now();
+    if (
+      state.dirStamp !== null &&
+      state.dirStamp === dirStamp &&
+      now - state.validatedAt < PROJECTION_REVALIDATE_MS
+    ) {
+      return [...state.entries.values()].map((entry) => entry.value as P);
+    }
+    const present = new Set<string>();
+    const results: P[] = [];
+    for (const name of readdirSync(directory)) {
+      if (!filePattern.test(name)) continue;
+      present.add(name);
+      try {
+        const path = join(directory, name);
+        let stamp: string;
+        try {
+          stamp = fileStatStamp(path);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
+            present.delete(name);
+            continue;
+          }
+          throw error;
+        }
+        const prior = state.entries.get(name);
+        if (prior && prior.stamp === stamp) {
+          results.push(prior.value as P);
+          continue;
+        }
+        const loaded = parseUncached(name);
+        if (!loaded) {
+          present.delete(name);
+          continue;
+        }
+        const value = project(loaded.value);
+        state.entries.set(name, { stamp: loaded.stamp, value });
+        results.push(value);
+      } catch (error) {
+        state.entries.delete(name);
+        cache.delete(name);
+        onCorrupt?.(name, error);
+      }
+    }
+    for (const name of state.entries.keys()) if (!present.has(name)) state.entries.delete(name);
+    // 目录 stamp 在扫描前读取：扫描期间若有写入，下次会因 stamp 不同再次校验。
+    state.dirStamp = dirStamp;
+    state.validatedAt = now;
+    return results;
+  }
+
+  return { read, update, remove, list, listProjected };
 }

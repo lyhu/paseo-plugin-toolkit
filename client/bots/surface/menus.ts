@@ -169,6 +169,7 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
       align: source === "kebab" ? "end" : "start",
       width: 220,
       title: tr("Bot actions"),
+      heading: bot.name,
       entries: localizeEntries(
         botMenuEntries({
           bot,
@@ -279,8 +280,9 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
     menu.open({
       anchor,
       align: source === "kebab" ? "end" : "start",
-      width: 260,
+      width: 220,
       title: tr("Chat actions"),
+      heading: displayTitle(chat.title),
       entries: localizeEntries(
         chatMenuEntries({
           pinned: context.pinned,

@@ -5,4 +5,5 @@ export const NativeBotChatScope = createContext<{
   agentId: string;
   hostId: string;
   workspaceId?: string | null;
+  sticky: boolean;
 } | null>(null);

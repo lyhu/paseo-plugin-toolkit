@@ -1,6 +1,6 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PaseoAgent } from "./paseo";
-import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
+import { Icon, ProviderIcon, ScrollView } from "@getpaseo/plugin/client/ui";
 import {
   memo,
   useEffect,
@@ -44,7 +44,11 @@ import {
   headerButtonStyle,
   navigationPalette,
   navMetrics,
+  stateLabels,
 } from "../project-tree/navigation-controls";
+import { bucket as projectSessionState } from "../project-tree/agent-state";
+import { SessionStatusDot } from "../project-tree/tree-status";
+import { tr as translateProject } from "../i18n";
 import { SearchField } from "./panel/controls";
 import { contextMenuProps, measureAnchor } from "./ui/Menu";
 import { tooltip } from "../ui/tooltip";
@@ -254,9 +258,7 @@ export function BotSidebar(props: BotSidebarProps) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 2, paddingBottom: 16 }}
       >
-        {pins.length > 0 ? (
-          <PinnedSection {...rowProps} pins={pins} botById={listedBots} tokens={tokens} />
-        ) : null}
+        {pins.length > 0 ? <PinnedSection {...rowProps} pins={pins} botById={listedBots} /> : null}
         {shown.map((bot) => (
           <BotGroup
             key={bot.id}
@@ -543,7 +545,6 @@ function GhostButton({
 type PinnedProps = BotSidebarProps & {
   pins: BotListUi["pinnedChats"];
   botById: ReadonlyMap<string, Bot>;
-  tokens: NativeTokens;
 };
 
 function PinnedSection(props: PinnedProps) {
@@ -608,7 +609,6 @@ function PinnedSection(props: PinnedProps) {
 
 function PinnedChatRow({
   colors,
-  tokens,
   bot,
   chatId,
   selection,
@@ -624,9 +624,9 @@ function PinnedChatRow({
   return (
     <ChatRow
       colors={colors}
-      tokens={tokens}
       chat={chat}
       bot={bot}
+      hostId={host.key}
       hoisted
       touch={touch}
       selected={selection?.botId === bot.id && selection.chatId === chat.id}
@@ -651,7 +651,6 @@ type GroupProps = BotSidebarProps & {
 function BotGroup(props: GroupProps) {
   const {
     colors,
-    tokens,
     bot,
     selection,
     ui: listUi,
@@ -690,9 +689,9 @@ function BotGroup(props: GroupProps) {
             <ChatRow
               key={chat.id}
               colors={colors}
-              tokens={tokens}
               chat={chat}
               bot={bot}
+              hostId={host.key}
               touch={touch}
               selected={botSelected && selection?.chatId === chat.id}
               onPress={() => onSelect({ botId: bot.id, chatId: chat.id })}
@@ -777,8 +776,9 @@ function BotRow({
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={bot.name}
-        onPress={() => onSelect({ botId: bot.id, chatId: null })}
+        accessibilityLabel={translate(locale, "Toggle chats for {{name}}", { name: bot.name })}
+        accessibilityState={{ expanded: isOpen }}
+        onPress={() => onToggle(bot.id)}
         {...contextMenuProps((anchor) => onBotMenu(bot, anchor, "context"))}
         style={({ pressed }) => ({
           position: "absolute",
@@ -834,13 +834,6 @@ function BotRow({
         </Text>
         {lead ? <Icon name="Crown" size={12} color={colors.foregroundMuted} /> : null}
       </View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={translate(locale, "Toggle chats for {{name}}", { name: bot.name })}
-        accessibilityState={{ expanded: isOpen }}
-        onPress={() => onToggle(bot.id)}
-        style={{ position: "absolute", left: 4, top: 0, bottom: 0, width: 24 }}
-      />
       <View
         style={{
           flexDirection: "row",
@@ -894,7 +887,6 @@ function BotRow({
             colors={colors}
             buttonRef={kebabRef}
             label={tr("Bot actions")}
-            box
             onPress={() =>
               void measureAnchor(kebabRef).then(
                 (anchor) => anchor && onBotMenu(bot, anchor, "kebab"),
@@ -911,9 +903,9 @@ function BotRow({
 
 interface ChatRowProps {
   colors: Colors;
-  tokens: NativeTokens;
   chat: PaseoAgent;
   bot: Bot;
+  hostId: string;
   selected: boolean;
   touch: boolean;
   /** Pinned rows sit outside their bot, so they lead with its avatar and name it underneath. */
@@ -922,12 +914,12 @@ interface ChatRowProps {
   onMenu(anchor: LayoutRectangle, source: MenuSource): void;
 }
 
-/** Paseo's workspace row (sidebar-workspace-list.tsx workspaceRow + sidebar-workspace-row-content.tsx). */
+/** 机器人会话沿用项目区的会话行样式。 */
 const ChatRow = memo(function ChatRow({
   colors,
-  tokens,
   chat,
   bot,
+  hostId,
   selected,
   touch,
   hoisted,
@@ -935,19 +927,19 @@ const ChatRow = memo(function ChatRow({
   onMenu,
 }: ChatRowProps) {
   const tr = useT();
-  const { locale } = useI18n();
   const [hovered, setHovered] = useState(false);
   const kebabRef = useRef<View>(null);
-  const bucket = chatBucket(chat);
+  const state = projectSessionState(chat);
+  const palette = navigationPalette(colors.surface0);
   const title = displayTitle(chat.title);
   const showKebab = hovered || touch;
   const background = selected
-    ? tokens.surfaceSidebarSelected
+    ? hovered
+      ? palette.selectedHover
+      : palette.selected
     : hovered
-      ? colors.surface1
+      ? palette.hover
       : "transparent";
-  // As in BotRow: the press target sits behind the content and the ⋮ is its sibling, so a
-  // kebab press can't also select the chat.
   return (
     <View
       testID={`bot-chat-${chat.id}`}
@@ -955,89 +947,55 @@ const ChatRow = memo(function ChatRow({
       onPointerLeave={() => setHovered(false)}
       style={[
         {
-          position: "relative",
-          minHeight: 36,
+          minHeight: navMetrics.height.session,
           marginBottom: 2,
-          paddingVertical: 8,
-          paddingLeft: 8,
-          paddingRight: 12,
-          borderRadius: 8,
-          justifyContent: "center",
+          flexDirection: "row",
+          alignItems: "center",
+          paddingRight: 2,
+          borderRadius: navMetrics.radius.row,
           backgroundColor: background,
         },
         noSelect,
       ]}
     >
-      <Pressable
+      <NavButton
+        palette={palette}
         accessibilityRole="button"
-        accessibilityLabel={`${title}, ${translate(locale, BUCKET_LABELS[bucket])}`}
+        accessibilityLabel={`${title} · ${translateProject(stateLabels[state])}`}
         accessibilityState={{ selected }}
         onPress={onPress}
         {...contextMenuProps((anchor) => onMenu(anchor, "context"))}
-        style={({ pressed }) => ({
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          borderRadius: 8,
-          backgroundColor: pressed ? colors.surface2 : "transparent",
-        })}
-      />
-      <View
-        pointerEvents="none"
-        style={{ flexDirection: "row", alignItems: "flex-start", gap: 8, width: "100%" }}
+        style={{
+          flex: 1,
+          minHeight: navMetrics.height.session,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: navMetrics.space.sm,
+          paddingHorizontal: navMetrics.space.sm,
+        }}
       >
-        {hoisted ? (
-          <View
-            style={{
-              width: 16,
-              height: 20,
-              flexShrink: 0,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <View style={{ position: "relative", width: 16, height: 16 }}>
-              <Avatar avatar={bot.avatar} size={16} />
-              {bucket !== "done" ? (
-                <StatusBadge
-                  colors={colors}
-                  tokens={tokens}
-                  bucket={bucket}
-                  backdrop={
-                    selected
-                      ? tokens.surfaceSidebarSelected
-                      : hovered
-                        ? colors.surface1
-                        : tokens.surfaceSidebar
-                  }
-                />
-              ) : null}
-            </View>
-          </View>
+        {hoisted ? <Avatar avatar={bot.avatar} size={16} /> : null}
+        {chat.provider ? (
+          <ProviderIcon
+            provider={chat.provider}
+            hostId={hostId}
+            size={14}
+            color={colors.foregroundMuted}
+          />
         ) : (
-          <ChatStatusSlot colors={colors} tokens={tokens} bucket={bucket} />
+          <Icon name="Bot" size={14} color={colors.foregroundMuted} />
         )}
         <View style={{ flex: 1, minWidth: 0 }}>
-          <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
-            <Text
-              numberOfLines={1}
-              style={{
-                flex: 1,
-                minWidth: 0,
-                fontSize: ui(14),
-                fontWeight: "400",
-                lineHeight: 20,
-                color: colors.foreground,
-                opacity: hovered ? 1 : 0.76,
-              }}
-            >
-              {title}
-            </Text>
-            {/* On touch the kebab stays, so its space is reserved; on desktop it overlays the title's tail. */}
-            {touch ? <View style={{ width: 18, height: 20 }} /> : null}
-          </View>
+          <Text
+            numberOfLines={1}
+            style={{
+              fontSize: navMetrics.font.body,
+              fontWeight: selected ? "600" : "400",
+              color: selected ? palette.blue : colors.foreground,
+            }}
+          >
+            {title}
+          </Text>
           {hoisted ? (
             <Text
               numberOfLines={1}
@@ -1047,29 +1005,35 @@ const ChatRow = memo(function ChatRow({
             </Text>
           ) : null}
         </View>
-      </View>
+        <SessionStatusDot
+          state={state}
+          colors={{
+            running: palette.running,
+            permission: palette.permission,
+            error: palette.error,
+            finished: colors.statusSuccess ?? "#3fb950",
+            idle: colors.foregroundMuted,
+          }}
+        />
+      </NavButton>
       {showKebab ? (
-        <View style={{ position: "absolute", top: 8, right: 12, flexDirection: "row" }}>
-          {/* A short scrim in the row's colour hides the title's tail under the kebab, as native does. */}
-          {touch ? null : (
-            <View
-              pointerEvents="none"
-              style={{ width: 16, backgroundColor: hovered ? colors.surface1 : "transparent" }}
-            />
-          )}
-          <View
-            style={{ backgroundColor: selected ? tokens.surfaceSidebarSelected : colors.surface1 }}
-          >
-            <KebabButton
-              colors={colors}
-              buttonRef={kebabRef}
-              label={tr("Chat actions")}
-              onPress={() =>
-                void measureAnchor(kebabRef).then((anchor) => anchor && onMenu(anchor, "kebab"))
-              }
-            />
-          </View>
-        </View>
+        <NavButton
+          ref={kebabRef}
+          palette={palette}
+          accessibilityRole="button"
+          accessibilityLabel={tr("Chat actions")}
+          onPress={() =>
+            void measureAnchor(kebabRef).then((anchor) => anchor && onMenu(anchor, "kebab"))
+          }
+          style={{
+            width: navMetrics.height.action,
+            height: navMetrics.height.session - 4,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Icon name="MoreHorizontal" size={15} color={colors.foregroundMuted} />
+        </NavButton>
       ) : null}
     </View>
   );
@@ -1145,21 +1109,15 @@ function ShowMoreRow({
   );
 }
 
-/**
- * Kebab triggers. Chat rows use Paseo's workspace trigger (padding 2, radius 4, pulled
- * onto the rail with marginRight -7); bot rows use the 24pt project kebab (`box`).
- */
 function KebabButton({
   colors,
   buttonRef,
   label,
-  box,
   onPress,
 }: {
   colors: Colors;
   buttonRef: RefObject<View | null>;
   label: string;
-  box?: boolean;
   onPress(): void;
 }) {
   const { hovered, hoverProps } = useHover();
@@ -1172,25 +1130,15 @@ function KebabButton({
       hitSlop={8}
       onPress={onPress}
       {...hoverProps}
-      style={
-        box
-          ? {
-              width: 24,
-              height: 24,
-              borderRadius: 6,
-              alignItems: "center",
-              justifyContent: "center",
-              flexShrink: 0,
-              backgroundColor: hovered ? colors.surface2 : "transparent",
-            }
-          : {
-              padding: 2,
-              borderRadius: 4,
-              marginLeft: 2,
-              marginRight: -7,
-              backgroundColor: hovered ? colors.surface2 : "transparent",
-            }
-      }
+      style={{
+        width: 24,
+        height: 24,
+        borderRadius: 6,
+        alignItems: "center",
+        justifyContent: "center",
+        flexShrink: 0,
+        backgroundColor: hovered ? colors.surface2 : "transparent",
+      }}
     >
       <Icon
         name="MoreVertical"
@@ -1203,61 +1151,8 @@ function KebabButton({
 
 // ------------------------------------------------------------------ status glyphs
 
-/** Paseo's WorkspaceStatusIndicator: one 16×20 slot every status shares. */
-function ChatStatusSlot({
-  colors,
-  tokens,
-  bucket,
-}: {
-  colors: Colors;
-  tokens: NativeTokens;
-  bucket: ChatBucket;
-}) {
-  const { locale } = useI18n();
-  let glyph: ReactNode;
-  if (bucket === "running") glyph = <StatusRing color={tokens.statusDotRunning} />;
-  else if (bucket === "needs_input") glyph = <NeedsInputGlyph colors={colors} tokens={tokens} />;
-  else if (bucket === "attention") glyph = <Dot color={tokens.statusDotSuccess} />;
-  else if (bucket === "done") glyph = <Dot color={tokens.foregroundExtraMuted} opacity={0.3} />;
-  else {
-    glyph = (
-      <>
-        <Icon name="MessageSquare" size={14} color={colors.foregroundMuted} />
-        <View
-          style={{
-            position: "absolute",
-            right: 0,
-            bottom: 0,
-            width: 8,
-            height: 8,
-            borderRadius: 4,
-            borderWidth: 1,
-            borderColor: colors.surface0,
-            backgroundColor: tokens.statusDotDanger,
-          }}
-        />
-      </>
-    );
-  }
-  return (
-    <View
-      accessibilityLabel={translate(locale, BUCKET_LABELS[bucket])}
-      style={{
-        position: "relative",
-        width: 16,
-        height: 20,
-        flexShrink: 0,
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      {glyph}
-    </View>
-  );
-}
-
-function Dot({ color, opacity = 1 }: { color: string; opacity?: number }) {
-  return <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color, opacity }} />;
+function Dot({ color }: { color: string }) {
+  return <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }} />;
 }
 
 /**

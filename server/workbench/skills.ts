@@ -34,6 +34,9 @@ const builtins = [
   },
 ];
 
+/** 64KB 正文 + 前置元数据（名称、描述）的宽松上限；UTF-8 中文每字最多 3 字节。 */
+const MAX_SKILL_FILE_BYTES = 64_000 * 3 + 8 * 1024;
+
 function frontmatterText(value: string) {
   try {
     const parsed: unknown = JSON.parse(value);
@@ -46,6 +49,8 @@ function frontmatterText(value: string) {
 export function createSkillStore(root: string) {
   const enabledRoot = join(root, ".agents", "skills");
   const disabledRoot = join(root, ".toolkit", "disabled-skills");
+  /** 按目录与文件的 lstat 签名缓存解析结果：工作台每 3s 轮询一次，内容未变时不再读正文。 */
+  const parsed = new Map<string, { signature: string; skill: WorkbenchSkill | null }>();
   function safe(path: string) {
     let current = path;
     while (current !== dirname(root)) {
@@ -58,8 +63,13 @@ export function createSkillStore(root: string) {
       current = dirname(current);
     }
   }
+  function signature(path: string) {
+    const stat = lstatSync(path, { bigint: true });
+    return `${stat.ino}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.size}:${stat.isSymbolicLink()}`;
+  }
   function list(): WorkbenchSkill[] {
-    return [
+    const seen = new Set<string>();
+    const result = [
       [enabledRoot, true],
       [disabledRoot, false],
     ].flatMap(([base, enabled]) => {
@@ -67,30 +77,48 @@ export function createSkillStore(root: string) {
       if (!existsSync(String(base))) return [];
       return readdirSync(String(base)).flatMap((slug) => {
         if (!skillInputSchema.shape.slug.safeParse(slug).success) return [];
-        const path = join(String(base), slug, "SKILL.md");
+        const directory = join(String(base), slug);
+        const path = join(directory, "SKILL.md");
+        let stamp: string;
+        try {
+          // 目录与文件本身都纳入签名：替换成符号链接会改变签名，从而重新校验。
+          stamp = `${enabled}|${signature(directory)}|${signature(path)}`;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return [];
+          throw error;
+        }
+        seen.add(path);
+        const cached = parsed.get(path);
+        if (cached && cached.signature === stamp) return cached.skill ? [{ ...cached.skill }] : [];
         safe(path);
-        if (!existsSync(path)) return [];
-        const source = readFileSync(path, "utf8");
-        const match = /^---\nname: (.+)\ndescription: (.+)\n---\n([\s\S]*)$/.exec(source);
-        const parsed = skillInputSchema.safeParse({
-          slug,
-          name: match ? frontmatterText(match[1]) : slug,
-          description: match ? frontmatterText(match[2]) : "本地技能",
-          content: match ? match[3].trim() : source,
-        });
-        return parsed.success
-          ? [
-              {
-                ...parsed.data,
-                enabled: Boolean(enabled),
-                builtin: builtins.some((item) => item.slug === slug),
-                path,
-                loadStatus: "new-session-required" as const,
-              },
-            ]
-          : [];
+        const skill = readSkill(path, slug, Boolean(enabled));
+        parsed.set(path, { signature: stamp, skill });
+        return skill ? [{ ...skill }] : [];
       });
     });
+    for (const path of parsed.keys()) if (!seen.has(path)) parsed.delete(path);
+    return result;
+  }
+  function readSkill(path: string, slug: string, enabled: boolean): WorkbenchSkill | null {
+    // 正文上限 64KB；远超过上限的文件无论如何都会被拒绝，不必整个读入内存。
+    if (lstatSync(path).size > MAX_SKILL_FILE_BYTES) return null;
+    const source = readFileSync(path, "utf8");
+    const match = /^---\nname: (.+)\ndescription: (.+)\n---\n([\s\S]*)$/.exec(source);
+    const result = skillInputSchema.safeParse({
+      slug,
+      name: match ? frontmatterText(match[1]) : slug,
+      description: match ? frontmatterText(match[2]) : "本地技能",
+      content: match ? match[3].trim() : source,
+    });
+    return result.success
+      ? {
+          ...result.data,
+          enabled,
+          builtin: builtins.some((item) => item.slug === slug),
+          path,
+          loadStatus: "new-session-required" as const,
+        }
+      : null;
   }
   function save(input: unknown) {
     const skill = skillInputSchema.parse(input);

@@ -20,6 +20,7 @@ import {
   View,
   type LayoutRectangle,
 } from "react-native";
+import { sidebarMenuIconSize, sidebarMenuStyles } from "../../ui/sidebar-menu";
 import { nativeTokens, useHover } from "../native";
 import { useT } from "../i18n";
 import { ui } from "../typography";
@@ -60,6 +61,8 @@ export interface MenuSpec {
   width?: number;
   /** Sheet title on compact, e.g. "Bot actions". */
   title: string;
+  /** 显示在侧栏快捷菜单顶部的对象名称。 */
+  heading?: string;
   entries: MenuEntry[];
 }
 
@@ -178,6 +181,7 @@ function Popover({
 }) {
   const tr = useT();
   const tokens = nativeTokens(colors);
+  const sidebar = spec.heading !== undefined;
   const [height, setHeight] = useState(0);
   const desiredWidth = spec.width ?? 220;
   const width =
@@ -210,20 +214,30 @@ function Popover({
           width,
           ...(origin.height > 0 ? { maxHeight: Math.max(0, origin.height - 16) } : {}),
           opacity: height ? 1 : 0,
-          paddingVertical: 4,
           backgroundColor: colors.surface1,
-          borderWidth: 1,
-          borderColor: tokens.borderAccent,
-          borderRadius: 8,
           overflow: "hidden",
-          shadowColor: tokens.dark ? "rgba(0, 0, 0, 0.20)" : "rgba(0, 0, 0, 0.04)",
-          shadowOffset: { width: 0, height: 4 },
-          shadowRadius: tokens.dark ? 8 : 16,
-          elevation: 8,
+          ...(sidebar
+            ? { ...sidebarMenuStyles.panel, borderColor: colors.border }
+            : {
+                paddingVertical: 4,
+                borderWidth: 1,
+                borderColor: tokens.borderAccent,
+                borderRadius: 8,
+                shadowColor: tokens.dark ? "rgba(0, 0, 0, 0.20)" : "rgba(0, 0, 0, 0.04)",
+                shadowOffset: { width: 0, height: 4 },
+                shadowRadius: tokens.dark ? 8 : 16,
+                elevation: 8,
+              }),
         }}
       >
         <ScrollView keyboardShouldPersistTaps="handled">
-          <Entries colors={colors} entries={spec.entries} compact={false} onClose={onClose} />
+          <Entries
+            colors={colors}
+            entries={spec.entries}
+            compact={false}
+            heading={spec.heading}
+            onClose={onClose}
+          />
         </ScrollView>
       </View>
     </View>
@@ -234,21 +248,39 @@ function Entries({
   colors,
   entries,
   compact,
+  heading,
   onClose,
 }: {
   colors: Colors;
   entries: MenuEntry[];
   compact: boolean;
+  heading?: string;
   onClose(): void;
 }) {
   const tokens = nativeTokens(colors);
+  const sidebar = heading !== undefined;
   return (
-    <>
+    <View style={sidebar ? sidebarMenuStyles.list : undefined}>
+      {sidebar ? (
+        <>
+          <Text
+            numberOfLines={1}
+            style={[sidebarMenuStyles.heading, { color: colors.foregroundMuted }]}
+          >
+            {heading}
+          </Text>
+          <View style={[sidebarMenuStyles.headingSeparator, { backgroundColor: colors.border }]} />
+        </>
+      ) : null}
       {entries.map((entry, index) =>
         entry.kind === "separator" ? (
           <View
             key={`sep-${index}`}
-            style={{ height: 1, marginVertical: 4, backgroundColor: tokens.borderAccent }}
+            role="separator"
+            style={[
+              sidebarMenuStyles.separator,
+              { backgroundColor: sidebar ? colors.border : tokens.borderAccent },
+            ]}
           />
         ) : (
           <MenuRow
@@ -256,11 +288,12 @@ function Entries({
             colors={colors}
             entry={entry}
             compact={compact}
+            sidebar={sidebar}
             onClose={onClose}
           />
         ),
       )}
-    </>
+    </View>
   );
 }
 
@@ -268,11 +301,13 @@ function MenuRow({
   colors,
   entry,
   compact,
+  sidebar,
   onClose,
 }: {
   colors: Colors;
   entry: Exclude<MenuEntry, { kind: "separator" }>;
   compact: boolean;
+  sidebar: boolean;
   onClose(): void;
 }) {
   const { hovered, hoverProps } = useHover();
@@ -297,29 +332,35 @@ function MenuRow({
       onPress={select}
       {...hoverProps}
       style={({ pressed }) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 8,
-        minHeight: compact ? 40 : 28,
-        marginHorizontal: 4,
-        paddingHorizontal: 8,
-        paddingVertical: 4,
-        borderWidth: 1,
-        borderColor: "transparent",
-        borderRadius: 6,
+        ...sidebarMenuStyles.row,
+        ...(sidebar
+          ? {}
+          : {
+              minHeight: compact ? 40 : 28,
+              marginHorizontal: 4,
+              paddingVertical: 4,
+              borderWidth: 1,
+              borderColor: "transparent",
+            }),
         backgroundColor: hovered || pressed ? colors.surface2 : "transparent",
-        opacity: entry.disabled ? 0.5 : 1,
+        opacity: entry.disabled ? (sidebar ? 0.45 : 0.5) : 1,
       })}
     >
       {entry.icon || entry.leading || pending ? (
-        <View style={{ width: 16, alignItems: "center", justifyContent: "center" }}>
+        <View
+          style={{
+            width: sidebar ? sidebarMenuIconSize : 16,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
           {pending ? (
             <ActivityIndicator size="small" color={colors.foregroundMuted} />
           ) : (
             (entry.leading ?? (
               <Icon
                 name={entry.icon!}
-                size={14}
+                size={sidebar ? sidebarMenuIconSize : 14}
                 color={entry.destructive ? colors.statusDanger : colors.foregroundMuted}
               />
             ))
@@ -328,7 +369,10 @@ function MenuRow({
       ) : null}
       <Text
         numberOfLines={entry.wrapLabel ? undefined : 1}
-        style={{ minWidth: 0, flexShrink: 1, fontSize: ui(14), lineHeight: 18, color: tint }}
+        style={[
+          { minWidth: 0, flexShrink: 1, color: tint },
+          sidebar ? sidebarMenuStyles.label : { fontSize: ui(14), lineHeight: 18 },
+        ]}
       >
         {pending && entry.pendingLabel ? entry.pendingLabel : entry.label}
       </Text>

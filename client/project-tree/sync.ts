@@ -3,6 +3,12 @@ import { applyTreeCommand, type Tree, type TreeCommand } from "../../shared/proj
 import type { createCatalog, HostCatalog } from "./catalog";
 import { tr } from "../i18n";
 
+interface VisibilityDocument {
+  visibilityState?: string;
+  addEventListener?(type: "visibilitychange", listener: () => void): void;
+  removeEventListener?(type: "visibilitychange", listener: () => void): void;
+}
+
 /** Owns demand, request validity and read/write coordination for one configuration Host. */
 export function createWorkbenchSync(
   catalog: ReturnType<typeof createCatalog>,
@@ -35,12 +41,40 @@ export function createWorkbenchSync(
   let syncing: Promise<void> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const activeTimers = new Set<ReturnType<typeof setTimeout>>();
+  // 页面隐藏（最小化、切到其他标签页）时暂停 5s 轮询，重新可见时立即补拉一次。
+  const page = () => (globalThis as { document?: VisibilityDocument }).document;
+  const pageHidden = () => page()?.visibilityState === "hidden";
+  let onVisible: (() => void) | undefined;
+  let visibilityTarget: VisibilityDocument | undefined;
+  const stopWaitingVisible = () => {
+    if (onVisible) visibilityTarget?.removeEventListener?.("visibilitychange", onVisible);
+    onVisible = undefined;
+    visibilityTarget = undefined;
+  };
+  const scheduleNext = () => {
+    const target = page();
+    if (pageHidden() && typeof target?.addEventListener === "function") {
+      stopWaitingVisible();
+      onVisible = () => {
+        if (pageHidden()) return;
+        stopWaitingVisible();
+        void refresh();
+      };
+      visibilityTarget = target;
+      target.addEventListener("visibilitychange", onVisible);
+      return;
+    }
+    timer = setTimeout(() => {
+      void refresh();
+    }, 5000);
+  };
   const active = (started = generation) =>
     !stopped && enabled && users > 0 && started === generation;
   const invalidate = () => {
     generation++;
     clearTimeout(timer);
     timer = undefined;
+    stopWaitingVisible();
     for (const handle of activeTimers) clearTimeout(handle);
     activeTimers.clear();
   };
@@ -130,10 +164,7 @@ export function createWorkbenchSync(
       }
     })().finally(() => {
       polling = undefined;
-      if (active())
-        timer = setTimeout(() => {
-          void refresh();
-        }, 5000);
+      if (active()) scheduleNext();
     });
     return polling;
   }
