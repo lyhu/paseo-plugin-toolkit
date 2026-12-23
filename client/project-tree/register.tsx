@@ -30,6 +30,7 @@ import {
   readSidebarTrial,
   subscribeSidebarTrial,
 } from "./navigation-device";
+import { scheduleVisiblePoll } from "../web/visibility";
 import { LegacyProjectTreeScreen, LegacySidebar } from "./legacy-sidebar";
 
 export function registerProjectTree(client: PluginClientContext) {
@@ -332,7 +333,7 @@ export function registerProjectTree(client: PluginClientContext) {
   let registeredViewName = viewName;
   let registeredTrial = false;
   let stopped = false;
-  let settingsTimer: ReturnType<typeof setTimeout> | undefined;
+  let cancelSettingsPoll: (() => void) | undefined;
 
   function applyRegistrations() {
     const epoch = ++registrationEpoch;
@@ -381,9 +382,9 @@ export function registerProjectTree(client: PluginClientContext) {
       /* Keep the last view while its configuration Host reconnects. */
     } finally {
       if (!stopped)
-        settingsTimer = setTimeout(() => {
+        cancelSettingsPoll = scheduleVisiblePoll(() => {
           void refreshSettings();
-        }, 2000);
+        }, 15_000);
     }
   }
   void refreshSettings();
@@ -393,7 +394,8 @@ export function registerProjectTree(client: PluginClientContext) {
   return async () => {
     stopped = true;
     sync.dispose();
-    clearTimeout(settingsTimer);
+    cancelSettingsPoll?.();
+    cancelSettingsPoll = undefined;
     trialCleanup?.();
     trialCleanup = null;
     if (configurationHost) clearNavigationMemoryContext(configurationHost);

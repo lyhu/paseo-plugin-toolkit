@@ -1,13 +1,14 @@
 import { useSyncExternalStore } from "react";
 import { AppState, NativeModules, Platform, TurboModuleRegistry } from "react-native";
+import { isPageHidden } from "../web/visibility";
 import { readWebStorage } from "./web";
 
 // 统一读取并订阅 Paseo 的 `@paseo:app-settings` 宿主偏好：
-// web/desktop 读 localStorage，移动端读 AsyncStorage（带超时保护），
-// 通过引用计数 + useSyncExternalStore 保证多组件实例共享一份轮询与快照。
+// web/desktop 读 localStorage（监听 storage 事件 + 隐藏挂起的低频轮询兜底），
+// 移动端读 AsyncStorage（带超时保护），通过引用计数 + useSyncExternalStore 共享一份快照。
 
 const APP_SETTINGS_KEY = "@paseo:app-settings";
-const POLL_MS = 2_000;
+const POLL_MS = 10_000;
 const NATIVE_READ_TIMEOUT_MS = 1_000;
 const native = Platform.OS !== "web";
 
@@ -54,6 +55,7 @@ let snapshot: string | null = native ? null : readWebStorage(APP_SETTINGS_KEY);
 const listeners = new Set<() => void>();
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let appStateSub: { remove(): void } | null = null;
+let stopStorageListener: (() => void) | null = null;
 let inFlight = false;
 
 function emit() {
@@ -78,7 +80,30 @@ function startWatching() {
   if (pollTimer || appStateSub) return;
   refresh();
   if (!native) {
-    pollTimer = setInterval(refresh, POLL_MS);
+    pollTimer = setInterval(() => {
+      if (!isPageHidden()) refresh();
+    }, POLL_MS);
+    const win = (
+      globalThis as {
+        window?: {
+          addEventListener?(
+            type: "storage",
+            listener: (event: { key?: string | null }) => void,
+          ): void;
+          removeEventListener?(
+            type: "storage",
+            listener: (event: { key?: string | null }) => void,
+          ): void;
+        };
+      }
+    ).window;
+    if (typeof win?.addEventListener === "function") {
+      const onStorage = (event: { key?: string | null }) => {
+        if (event.key === null || event.key === APP_SETTINGS_KEY) refresh();
+      };
+      win.addEventListener("storage", onStorage);
+      stopStorageListener = () => win.removeEventListener?.("storage", onStorage);
+    }
   }
   appStateSub = AppState.addEventListener("change", (state) => {
     if (state === "active") refresh();
@@ -90,6 +115,8 @@ function stopWatching() {
     clearInterval(pollTimer);
     pollTimer = null;
   }
+  stopStorageListener?.();
+  stopStorageListener = null;
   if (appStateSub) {
     appStateSub.remove();
     appStateSub = null;
