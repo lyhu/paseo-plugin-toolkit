@@ -349,7 +349,15 @@ function SessionRow({
         backgroundColor: selected || hovered ? colors.surface1 : colors.surface0,
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 4, padding: 6 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 4,
+          paddingHorizontal: 6,
+          paddingVertical: 3,
+        }}
+      >
         <Text
           style={{ width: 28, textAlign: "center", color: colors.foregroundMuted, fontSize: 12 }}
         >
@@ -361,15 +369,18 @@ function SessionRow({
           accessibilityHint={tr("双击打开会话")}
           accessibilityState={{ selected }}
           onPress={press}
-          style={{ flex: 1, minWidth: 0, padding: 6, gap: 5 }}
+          style={{ flex: 1, minWidth: 0, paddingHorizontal: 6, paddingVertical: 2, gap: 2 }}
         >
           <Text
-            numberOfLines={2}
-            style={{ color: colors.foreground, fontSize: 14, lineHeight: 20 }}
+            numberOfLines={1}
+            style={{ color: colors.foreground, fontSize: 14, lineHeight: 18 }}
           >
             {title}
           </Text>
-          <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>
+          <Text
+            numberOfLines={1}
+            style={{ color: colors.foregroundMuted, fontSize: 11, lineHeight: 14 }}
+          >
             {time} · {tr("{0} 轮", { "0": turns.data?.count ?? "—" })} ·{" "}
             {tr(agent.archivedAt ? "已归档" : "进行中")}
           </Text>
