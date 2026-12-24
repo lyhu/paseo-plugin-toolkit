@@ -30,6 +30,18 @@ export function projectsDataPath(...parts: string[]): string {
   return join(pluginDataPath(), "projects", ...parts);
 }
 
+function parseLinks(value: unknown): LinksDocument {
+  return { links: rows(ProjectLinkSchema, value, "links") };
+}
+
+function parseDispatches(value: unknown): DispatchDocument {
+  return { dispatches: rows(DispatchSchema, value, "dispatches") };
+}
+
+function parseActivity(value: unknown): ActivityDocument {
+  return { activity: rows(ActivitySchema, value, "activity"), seen: seenOf(value) };
+}
+
 function rows<T>(schema: z.ZodType<T>, value: unknown, key: string): T[] {
   const list = (value as Record<string, unknown> | null)?.[key];
   if (!Array.isArray(list)) return [];
@@ -62,13 +74,7 @@ export class LinkStore {
     onChange?: () => void,
   ) {
     this.store = new DocumentStore(
-      () =>
-        readJsonDocument(
-          this.path,
-          LIMIT,
-          () => ({ links: [] }),
-          (value) => ({ links: rows(ProjectLinkSchema, value, "links") }),
-        ),
+      () => readJsonDocument(this.path, LIMIT, () => ({ links: [] }), parseLinks),
       (state) => writeJsonDocument(this.path, { version: 1, links: state.links }, LIMIT),
       onChange,
     );
@@ -205,13 +211,7 @@ export class DispatchStore {
     onChange?: () => void,
   ) {
     this.store = new DocumentStore(
-      () =>
-        readJsonDocument(
-          this.path,
-          LEDGER_LIMIT,
-          () => ({ dispatches: [] }),
-          (value) => ({ dispatches: rows(DispatchSchema, value, "dispatches") }),
-        ),
+      () => readJsonDocument(this.path, LEDGER_LIMIT, () => ({ dispatches: [] }), parseDispatches),
       (state) =>
         writeJsonDocument(this.path, { version: 1, dispatches: trimDispatches(state.dispatches) }),
       onChange,
@@ -294,13 +294,7 @@ export class ActivityStore {
     onChange?: () => void,
   ) {
     this.store = new DocumentStore(
-      () =>
-        readJsonDocument(
-          this.path,
-          LIMIT,
-          () => ({ activity: [], seen: {} }),
-          (value) => ({ activity: rows(ActivitySchema, value, "activity"), seen: seenOf(value) }),
-        ),
+      () => readJsonDocument(this.path, LIMIT, () => ({ activity: [], seen: {} }), parseActivity),
       (state) =>
         writeJsonDocument(
           this.path,

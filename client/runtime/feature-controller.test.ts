@@ -48,7 +48,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("15s 轮询返回字段完全相同的新对象时不重复 fan-out", async () => {
+it("60s 轮询返回字段完全相同的新对象时不重复 fan-out", async () => {
   const rpc = vi
     .fn(async () => ready({ ...defaults }))
     .mockResolvedValueOnce(ready({ ...defaults }))
@@ -64,14 +64,14 @@ it("15s 轮询返回字段完全相同的新对象时不重复 fan-out", async (
   expect(stickyState.setEnabled).toHaveBeenCalledTimes(1);
 
   // 第二次轮询返回内容相同的新引用对象：不得再次 fan-out
-  await vi.advanceTimersByTimeAsync(15_000);
+  await vi.advanceTimersByTimeAsync(60_000);
   expect(rpc).toHaveBeenCalledTimes(2);
   expect(onSettingsChange).toHaveBeenCalledTimes(1);
   expect(compactState.apply).toHaveBeenCalledTimes(1);
   expect(stickyState.setEnabled).toHaveBeenCalledTimes(1);
 
   // 第三次轮询字段发生变化：触发一次新的 fan-out
-  await vi.advanceTimersByTimeAsync(15_000);
+  await vi.advanceTimersByTimeAsync(60_000);
   expect(rpc).toHaveBeenCalledTimes(3);
   expect(onSettingsChange).toHaveBeenCalledTimes(2);
   expect(stickyState.setEnabled).toHaveBeenLastCalledWith(false);

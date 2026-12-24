@@ -157,3 +157,30 @@ it("clears legacy folder visibility and conflicting project modes once, includin
   expect(store.undo(restored.revision).nodes).toEqual(migrated.nodes);
   expect(JSON.parse(readFileSync(backup, "utf8"))).toEqual(legacy);
 });
+
+it("reuses validated cache across unchanged reads and re-validates on external modification", () => {
+  const { home, store, filename } = fixture();
+  mkdirSync(join(home, "toolkit"));
+  const initial = {
+    schemaVersion: 2,
+    revision: 3,
+    nodes: [{ kind: "folder", id: "f", name: "F", parentId: null }],
+  };
+  writeFileSync(filename, JSON.stringify(initial));
+  const first = store.read();
+  const second = store.read();
+  expect(second).toEqual(first);
+  expect(existsSync(join(home, "toolkit", "project-tree.visibility-v2.backup.json"))).toBe(false);
+
+  // 外部写入包含旧版展示字段（但 revision 相同），缓存失效后必须重新归一化并落盘
+  const modified = {
+    schemaVersion: 2,
+    revision: 3,
+    nodes: [{ kind: "folder", id: "f", name: "F", parentId: null, hidden: true }],
+  };
+  writeFileSync(filename, JSON.stringify(modified));
+  const migrated = store.read();
+  expect(migrated.revision).toBe(4);
+  expect(migrated.nodes[0]).not.toHaveProperty("hidden");
+  expect(existsSync(join(home, "toolkit", "project-tree.visibility-v2.backup.json"))).toBe(true);
+});

@@ -47,6 +47,7 @@ export class ActivityObserver {
   private timer: ReturnType<typeof setInterval> | null = null;
   private running: Promise<void> | null = null;
   private stopped = false;
+  private seenClean = false;
 
   constructor(
     private readonly deps: ObserverDeps,
@@ -83,7 +84,10 @@ export class ActivityObserver {
     if (this.stopped || !this.deps.host.paseo) return;
     const links = await this.deps.links.all();
     if (this.stopped) return;
-    if (links.length === 0) return this.forgetRemoved();
+    if (links.length === 0) {
+      if (this.seenClean) return;
+      return this.forgetRemoved(links);
+    }
     const entries = await this.deps.hosts.list();
     if (this.stopped) return;
     const servers = new Map<string, ProjectLink[]>();
@@ -122,18 +126,25 @@ export class ActivityObserver {
       }
     }
     if (touched.size) this.deps.touched([...touched]);
-    await this.forgetRemoved();
+    await this.forgetRemoved(links);
   }
 
   /** Drops observer state of links that no longer exist (removed by a crash between unlink steps, or older versions). */
-  private async forgetRemoved(): Promise<void> {
+  private async forgetRemoved(links: readonly ProjectLink[]): Promise<void> {
     const state = await this.deps.activity.read();
-    const known = new Set((await this.deps.links.all()).map((link) => link.id));
-    if (Object.keys(state.seen).every((id) => known.has(id))) return;
+    const seenIds = Object.keys(state.seen);
+    const known = new Set(links.map((link) => link.id));
+    if (seenIds.every((id) => known.has(id))) {
+      this.seenClean = seenIds.length === 0;
+      return;
+    }
+    let remaining = 0;
     await this.deps.activity.change(async (current) => {
       const live = new Set((await this.deps.links.all()).map((link) => link.id));
       for (const id of Object.keys(current.seen)) if (!live.has(id)) delete current.seen[id];
+      remaining = Object.keys(current.seen).length;
     });
+    this.seenClean = remaining === 0;
   }
 
   /**
@@ -146,6 +157,7 @@ export class ActivityObserver {
     await this.deps.activity.change(async (state) => {
       // Unlinked meanwhile: its observer state was (or is about to be) removed; don't bring it back.
       if (state.seen[link.id] || !(await this.deps.links.get(link.id))) return;
+      this.seenClean = false;
       state.seen[link.id] = {
         workspaces: [...ids],
         agents: Object.fromEntries(mine.map((agent) => [agent.id, agent.status ?? "idle"])),
@@ -226,6 +238,7 @@ export class ActivityObserver {
       }
       // If the initial host read failed, recover from the link snapshot and
       // creation time instead of swallowing all work since linking.
+      this.seenClean = false;
       const recovering = !state.seen[link.id];
       const seen = (state.seen[link.id] ??= {
         workspaces: link.workspaces.filter((w) => !w.archived).map((w) => w.id),

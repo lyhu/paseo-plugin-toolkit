@@ -12,7 +12,7 @@ import { scheduleVisiblePoll } from "../web/visibility";
 
 type SwitchKey = "stickyEnabled" | "readonlyMessagesEnabled";
 
-/** 对宿主设置对象做字段级浅比较，避免 2s 轮询无变更时重复 fan-out。 */
+/** 对宿主设置对象做字段级浅比较，避免 60s 对账轮询无变更时重复 fan-out。 */
 function settingsEqual(a: ChatViewSettings, b: ChatViewSettings): boolean {
   const keysA = Object.keys(a) as Array<keyof ChatViewSettings>;
   const keysB = Object.keys(b) as Array<keyof ChatViewSettings>;
@@ -134,7 +134,7 @@ export function createFeatureController(
       if (!stopped)
         cancelPoll = scheduleVisiblePoll(() => {
           void refresh();
-        }, 15_000);
+        }, 60_000);
     }
   }
   void refresh();

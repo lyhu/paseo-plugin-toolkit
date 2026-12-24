@@ -19,12 +19,14 @@ import {
 } from "../../shared/bots/rpc";
 import { decide, localTimeZone } from "../../shared/bots/routines";
 import { newUuid } from "../../shared/bots/uuid";
+import { missingFile } from "./files";
 import { pluginDataPath } from "./bot-home";
 import { startChat } from "./chats";
 import type { BotsHost } from "./host";
 import { readBody, type Relay } from "./relay";
 
 const TICK_MS = 30_000;
+const FINISHES_SCAN_INTERVAL_MS = 3_600_000;
 const KEEP_RUNS = 30;
 /** A run the app never saw finish (Paseo restarted mid-run) stops counting as running after this. */
 const STALE_RUN_MS = 12 * 3_600_000;
@@ -210,6 +212,8 @@ export class RoutineScheduler {
     Promise<{ run: RoutineRun; sessionReopened: boolean }>
   >();
   private readonly projections = new Map<string, Promise<void>>();
+  private finishesDirty = true;
+  private lastFinishesScanAt = 0;
 
   constructor(
     private readonly host: BotsHost,
@@ -486,16 +490,34 @@ export class RoutineScheduler {
   /** Saves a turn's completion so a later start can apply it instead of guessing from timeouts. */
   private async captureFinish(event: PendingFinish): Promise<void> {
     const id = createHash("sha256").update(`${event.routineId}\0${event.agentId}`).digest("hex");
+    this.finishesDirty = true;
     await mkdir(finishesPath(), { recursive: true });
     await writeJsonDocument(join(finishesPath(), `${id}.json`), event);
   }
 
   /** Applies completion events saved while writes were failing; safe to repeat. */
-  private async replayFinishes(): Promise<void> {
-    if (this.stopped) return;
-    const names = await readdir(finishesPath()).catch(() => [] as string[]);
+  private async replayFinishes(periodic = false): Promise<boolean> {
+    if (this.stopped) return false;
+    if (
+      periodic &&
+      !this.finishesDirty &&
+      Date.now() - this.lastFinishesScanAt < FINISHES_SCAN_INTERVAL_MS
+    )
+      return false;
+    let names: string[];
+    try {
+      names = await readdir(finishesPath());
+    } catch (error) {
+      if (missingFile(error)) {
+        this.finishesDirty = false;
+        this.lastFinishesScanAt = Date.now();
+      }
+      return false;
+    }
+    let applied = false;
+    let hadRemaining = false;
     for (const name of names) {
-      if (this.stopped) return;
+      if (this.stopped) return applied;
       if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
       const path = join(finishesPath(), name);
       try {
@@ -510,11 +532,16 @@ export class RoutineScheduler {
         )
           throw new Error("The saved completion event is invalid.");
         await this.finished(saved.routineId, saved.agentId, saved.outcome, saved.reply ?? null);
+        applied = true;
         await rm(path, { force: true });
       } catch (error) {
+        hadRemaining = true;
         console.error("paseo-bots: couldn't apply a saved routine completion", error);
       }
     }
+    this.lastFinishesScanAt = Date.now();
+    this.finishesDirty = hadRemaining;
+    return applied;
   }
 
   private async find(
@@ -838,6 +865,7 @@ export class RoutineScheduler {
    * bookkeeping is repeated; no routine work is run again.
    */
   private async resume(): Promise<void> {
+    this.finishesDirty = true;
     await this.replayFinishes();
     // A restart retries its owed cards at once; the backoff is for one process.
     await this.replayDeliveries(true);
@@ -847,14 +875,18 @@ export class RoutineScheduler {
    * Replays cards whose last write failed: after a restart, a reconnect or on a
    * slow retry. Only the delivery is repeated; the routine's work is not.
    */
-  private async replayDeliveries(force = false): Promise<void> {
+  private async replayDeliveries(
+    force = false,
+    prefetched?: { bots: Bot[]; records: Records },
+  ): Promise<void> {
     if (this.stopped || !this.paseo) return;
+    const bots = prefetched?.bots ?? (await this.host.bots());
     const routines = new Map(
-      (await this.host.bots())
+      bots
         .flatMap((bot) => (isBotLocal(bot) ? bot.routines : []))
         .map((routine) => [routine.id, routine] as const),
     );
-    const { routines: records } = await this.status();
+    const records = prefetched?.records ?? (await this.status()).routines;
     const now = Date.now();
     for (const [routineId, record] of Object.entries(records)) {
       const routine = routines.get(routineId);
@@ -872,19 +904,26 @@ export class RoutineScheduler {
   private async tick(): Promise<void> {
     if (this.stopped || this.ticking || !this.paseo) return;
     this.ticking = true;
+    let prefetchedBots: Bot[] | null = null;
+    let prefetchedRecords: Records | null = null;
+    let wrote = false;
     try {
       const values = await this.host.values();
       if (!values) return;
       const { routines } = await this.status();
+      prefetchedBots = values.bots;
+      prefetchedRecords = routines;
       const now = new Date();
       for (const bot of values.bots) {
         if (!isBotLocal(bot)) continue;
         for (const routine of bot.routines) {
           if (this.stopped) return;
           const decision = decide(routine, routines[routine.id]?.lastRunAt ?? null, now);
-          if (decision.action === "run")
+          if (decision.action === "run") {
+            wrote = true;
             await this.run({ bot, routine, trigger: "schedule", due: decision.due });
-          else if (decision.action === "skip-missed") {
+          } else if (decision.action === "skip-missed") {
+            wrote = true;
             await this.update((records) => {
               const record = records[routine.id] ?? { ...EMPTY_RECORD, runs: [] };
               const at = now.toISOString();
@@ -914,10 +953,15 @@ export class RoutineScheduler {
       console.error("paseo-bots: routine tick failed", error);
     } finally {
       // Cards whose last write failed are retried on the same slow cadence.
-      await this.replayFinishes().catch((error: unknown) =>
-        console.error("paseo-bots: couldn't apply a saved routine completion", error),
-      );
-      await this.replayDeliveries().catch((error: unknown) =>
+      const replayedFinish = await this.replayFinishes(true).catch((error: unknown) => {
+        console.error("paseo-bots: couldn't apply a saved routine completion", error);
+        return false;
+      });
+      const prefetched =
+        prefetchedBots && prefetchedRecords && !wrote && !replayedFinish
+          ? { bots: prefetchedBots, records: prefetchedRecords }
+          : undefined;
+      await this.replayDeliveries(false, prefetched).catch((error: unknown) =>
         console.error("paseo-bots: couldn't retry routine delivery", error),
       );
       this.ticking = false;

@@ -248,6 +248,7 @@ export function registerProjectTree(client: PluginClientContext) {
       { host: { id: hostId, label: configurationLabel || hostId } },
       snapshot,
       refreshCatalog,
+      "sidebar",
     );
     useKnowledgeSpaceHeader(client, model.ai);
     if (!hostId) return null;
@@ -384,7 +385,7 @@ export function registerProjectTree(client: PluginClientContext) {
       if (!stopped)
         cancelSettingsPoll = scheduleVisiblePoll(() => {
           void refreshSettings();
-        }, 15_000);
+        }, 60_000);
     }
   }
   void refreshSettings();

@@ -386,4 +386,60 @@ describe("delegation completion notifications", () => {
     expect(f.send).toHaveBeenCalledWith("second", expect.any(String), expect.anything());
     await restarted.stop();
   });
+
+  it("does not create a missing directory on retry and skips re-scanning when idle clean", async () => {
+    const directory = join(temporary, "empty-no-mkdir");
+    const f = fixture(directory);
+    await f.notifications.retry({ periodic: true });
+    await expect(readdir(directory)).rejects.toMatchObject({ code: "ENOENT" });
+    // 第二次周期调用命中 idleClean，不应创建目录或抛错
+    await f.notifications.retry({ periodic: true });
+    await expect(readdir(directory)).rejects.toMatchObject({ code: "ENOENT" });
+    await f.notifications.stop();
+  });
+
+  it("skips re-reading settled receipts during periodic and explicit retries and cleans expired ones", async () => {
+    vi.useFakeTimers();
+    try {
+      const directory = join(temporary, "settled-skip");
+      const f = fixture(directory);
+      const readSpy = vi.spyOn(await import("../../server/bots/files"), "readRegularText");
+      await f.notifications.finished(f.event, f.paseo);
+      expect(f.send).toHaveBeenCalledOnce();
+      await f.notifications.stop();
+
+      // 模拟重启后首次 retry：扫描磁盘并读取一次，将已送达回执记入 knownSettled
+      const restarted = new HandoffNotifications(f.host, directory);
+      readSpy.mockClear();
+      await restarted.retry();
+      expect(readSpy).toHaveBeenCalledTimes(1);
+      readSpy.mockClear();
+
+      // 周期 retry 在 1 小时内走零 syscall 返回，不读回执
+      await restarted.retry({ periodic: true });
+      expect(readSpy).not.toHaveBeenCalled();
+
+      // 显式 retry 强制扫描目录，但仍跳过未满 30 天的 knownSettled 回执
+      await restarted.retry();
+      expect(readSpy).not.toHaveBeenCalled();
+
+      // 推进超过 30 天后周期 retry 触发清理并删除过期回执
+      await vi.advanceTimersByTimeAsync(31 * 86400_000);
+      await restarted.retry({ periodic: true });
+      expect(await readdir(directory)).toEqual([]);
+      readSpy.mockRestore();
+      await restarted.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("delivers newly created receipts even after entering idle clean state", async () => {
+    const directory = join(temporary, "new-after-idle");
+    const f = fixture(directory);
+    await f.notifications.retry({ periodic: true });
+    await f.notifications.finished(f.event, f.paseo);
+    expect(f.send).toHaveBeenCalledOnce();
+    await f.notifications.stop();
+  });
 });

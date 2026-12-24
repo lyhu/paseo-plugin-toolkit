@@ -425,6 +425,7 @@ export class RemoteWatcher {
   private async reconcile(): Promise<void> {
     if (this.stopped || !this.deps.host.paseo) return;
     const rows = await this.deps.dispatches.all();
+    if (rows.length === 0) return;
     // A timed-out create has no live promise after restart. Probe its label once a
     // minute for a day after the lost report, without occupying a concurrency slot.
     const now = Date.now();
@@ -451,8 +452,9 @@ export class RemoteWatcher {
         await this.reconcileHost(serverId, self, group);
       }
     }
-    // Reports that couldn't be delivered earlier.
-    for (const row of await this.deps.dispatches.all())
+    // Reports that couldn't be delivered earlier; reuse already-read rows when nothing was watched.
+    const latest = watched.length > 0 ? await this.deps.dispatches.all() : rows;
+    for (const row of latest)
       if (row.notices.some((notice) => !notice.sent && !notice.orphaned)) await this.deliver(row);
   }
 

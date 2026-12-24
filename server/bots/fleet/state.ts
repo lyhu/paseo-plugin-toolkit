@@ -17,6 +17,15 @@ import { DocumentStore, readJsonDocument, writeJsonDocument } from "../document-
 const EMPTY: FleetState = { version: 1, bindings: [] };
 const FILE_LIMIT = 4 * 1024 * 1024;
 
+function parseFleetState(raw: unknown): FleetState {
+  const parsed = FleetStateSchema.safeParse(raw);
+  if (!parsed.success)
+    throw new Error(
+      `The fleet receipt file is not valid: ${parsed.error.issues[0]?.message ?? "unknown"}`,
+    );
+  return parsed.data;
+}
+
 export class FleetStateStore {
   private readonly document = new DocumentStore<FleetState>(
     () => this.readState(),
@@ -30,14 +39,7 @@ export class FleetStateStore {
       this.path,
       FILE_LIMIT,
       () => ({ ...EMPTY, bindings: [] }),
-      (raw) => {
-        const parsed = FleetStateSchema.safeParse(raw);
-        if (!parsed.success)
-          throw new Error(
-            `The fleet receipt file is not valid: ${parsed.error.issues[0]?.message ?? "unknown"}`,
-          );
-        return parsed.data;
-      },
+      parseFleetState,
     );
   }
 

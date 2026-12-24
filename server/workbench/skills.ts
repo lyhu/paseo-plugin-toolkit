@@ -49,7 +49,7 @@ function frontmatterText(value: string) {
 export function createSkillStore(root: string) {
   const enabledRoot = join(root, ".agents", "skills");
   const disabledRoot = join(root, ".toolkit", "disabled-skills");
-  /** 按目录与文件的 lstat 签名缓存解析结果：工作台每 3s 轮询一次，内容未变时不再读正文。 */
+  /** 按目录与文件的 lstat 签名缓存解析结果：工作台定时轮询时，内容未变时不再读正文。 */
   const parsed = new Map<string, { signature: string; skill: WorkbenchSkill | null }>();
   function safe(path: string) {
     let current = path;

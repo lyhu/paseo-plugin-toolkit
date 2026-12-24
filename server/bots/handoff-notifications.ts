@@ -11,7 +11,7 @@ import {
 } from "../../shared/bots/handoff";
 import { pluginDataPath } from "./bot-home";
 import { inspectBotChat, readChatReply } from "./chat-inspection";
-import { atomicWrite, ensureRealDirectory, readRegularText } from "./files";
+import { atomicWrite, ensureRealDirectory, missingFile, readRegularText } from "./files";
 import type { BotsHost } from "./host";
 import type { PaseoApi } from "./paseo";
 
@@ -40,11 +40,18 @@ const NoticeSchema = z.object({
 });
 type Notice = z.infer<typeof NoticeSchema>;
 
+const CLEANUP_INTERVAL_MS = 3_600_000;
+const SETTLED_RETENTION_MS = 30 * 86400_000;
+
 /** Completed turns are an outbox, independent of ephemeral handoff timeline cards. */
 export class HandoffNotifications {
   private readonly locks = new Map<string, Promise<unknown>>();
   private stopped = false;
   private replay: Promise<void> | null = null;
+  private idleClean = false;
+  private readonly knownSettled = new Map<string, number>();
+  private lastCleanupAt = 0;
+  private scanGeneration = 0;
 
   constructor(
     private readonly host: BotsHost,
@@ -77,6 +84,13 @@ export class HandoffNotifications {
     return record;
   }
   private async write(record: Notice): Promise<void> {
+    if (record.settled) {
+      this.knownSettled.set(record.id, record.createdAt);
+    } else {
+      this.knownSettled.delete(record.id);
+      this.idleClean = false;
+      this.scanGeneration += 1;
+    }
     await atomicWrite(this.path(record.id), JSON.stringify(NoticeSchema.parse(record)));
   }
 
@@ -94,6 +108,8 @@ export class HandoffNotifications {
       const id = createHash("sha256")
         .update(JSON.stringify([event.agent.id, event.turnId, event.outcome.kind]))
         .digest("hex");
+      this.idleClean = false;
+      this.scanGeneration += 1;
       await this.ensure();
       await atomicWrite(this.path(`capture-${id}`), JSON.stringify(saved));
       throw error;
@@ -124,6 +140,8 @@ export class HandoffNotifications {
       .digest("hex");
     await this.exclusive(id, async () => {
       if (this.stopped) return;
+      this.idleClean = false;
+      this.scanGeneration += 1;
       await this.ensure();
       const previous = await this.read(id);
       if (previous) {
@@ -190,8 +208,16 @@ export class HandoffNotifications {
   }
 
   /** Retry unacknowledged sends after reconnect/reload without rebuilding their payload. */
-  retry(): Promise<void> {
+  retry(options?: { periodic?: boolean }): Promise<void> {
     if (this.stopped) return Promise.resolve();
+    const periodic = options?.periodic === true;
+    if (!periodic) {
+      this.idleClean = false;
+      this.scanGeneration += 1;
+    }
+    if (periodic && this.idleClean && Date.now() - this.lastCleanupAt < CLEANUP_INTERVAL_MS) {
+      return Promise.resolve();
+    }
     if (this.replay) return this.replay;
     this.replay = this.replayPending().finally(() => {
       this.replay = null;
@@ -199,11 +225,30 @@ export class HandoffNotifications {
     return this.replay;
   }
   private async replayPending(): Promise<void> {
+    const startGeneration = this.scanGeneration;
     const paseo = this.host.requirePaseo();
-    await this.ensure();
-    const names = (await readdir(this.directory)).filter((name) =>
-      /^(capture-)?[a-f0-9]{64}\.json$/.test(name),
-    );
+    let entries: string[];
+    try {
+      entries = await readdir(this.directory);
+    } catch (error) {
+      if (missingFile(error)) {
+        this.knownSettled.clear();
+        if (this.scanGeneration === startGeneration) {
+          this.idleClean = true;
+          this.lastCleanupAt = Date.now();
+        }
+        return;
+      }
+      throw error;
+    }
+    await ensureRealDirectory(this.directory);
+    const names = entries.filter((name) => /^(capture-)?[a-f0-9]{64}\.json$/.test(name));
+    const presentIds = new Set(names.map((name) => name.slice(0, -5)));
+    for (const id of this.knownSettled.keys()) {
+      if (!presentIds.has(id)) this.knownSettled.delete(id);
+    }
+    const now = Date.now();
+    let allSettled = true;
     for (const name of names) {
       if (this.stopped) return;
       const id = name.slice(0, -5);
@@ -213,19 +258,41 @@ export class HandoffNotifications {
           if (text !== null) await this.capture(FinishedTurnSchema.parse(JSON.parse(text)), paseo);
           await rm(this.path(id), { force: true });
         } catch (error) {
+          allSettled = false;
           console.error("paseo-bots: could not recover a bot completion event", error);
         }
         continue;
       }
+      const settledAt = this.knownSettled.get(id);
+      if (settledAt !== undefined && settledAt >= now - SETTLED_RETENTION_MS) {
+        continue;
+      }
       await this.exclusive(id, async () => {
         const record = await this.read(id);
-        if (!record) return;
-        if (record.settled && record.createdAt < Date.now() - 30 * 86400_000)
-          await rm(this.path(id), { force: true });
-        else await this.deliver(record, paseo);
-      }).catch((error: unknown) =>
-        console.error("paseo-bots: could not deliver a bot completion update", error),
-      );
+        if (!record) {
+          this.knownSettled.delete(id);
+          return;
+        }
+        if (record.settled) {
+          if (record.createdAt < now - SETTLED_RETENTION_MS) {
+            await rm(this.path(id), { force: true });
+            this.knownSettled.delete(id);
+          } else {
+            this.knownSettled.set(id, record.createdAt);
+          }
+          return;
+        }
+        this.knownSettled.delete(id);
+        await this.deliver(record, paseo);
+        if (!this.knownSettled.has(id)) allSettled = false;
+      }).catch((error: unknown) => {
+        allSettled = false;
+        console.error("paseo-bots: could not deliver a bot completion update", error);
+      });
+    }
+    if (!this.stopped && allSettled && this.scanGeneration === startGeneration) {
+      this.idleClean = true;
+      this.lastCleanupAt = now;
     }
   }
 

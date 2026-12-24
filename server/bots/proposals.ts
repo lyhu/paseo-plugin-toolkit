@@ -28,27 +28,23 @@ export function resetProposalStores(): void {
   deliveries.clear();
 }
 
+function parseProposals(raw: unknown): { proposals: Proposal[] } {
+  try {
+    const saved = raw as { proposals?: unknown };
+    return { proposals: ProposalSchema.array().parse(saved.proposals) };
+  } catch (error) {
+    throw new Error("Couldn't read saved proposals. The existing file was kept intact.", {
+      cause: error,
+    });
+  }
+}
+
 function proposalStore(): DocumentStore<{ proposals: Proposal[] }> {
   const path = storePath();
   let store = stores.get(path);
   if (!store) {
     store = new DocumentStore(
-      () =>
-        readJsonDocument(
-          path,
-          MAX_PROPOSALS_BYTES,
-          () => ({ proposals: [] }),
-          (raw) => {
-            try {
-              const saved = raw as { proposals?: unknown };
-              return { proposals: ProposalSchema.array().parse(saved.proposals) };
-            } catch (error) {
-              throw new Error("Couldn't read saved proposals. The existing file was kept intact.", {
-                cause: error,
-              });
-            }
-          },
-        ),
+      () => readJsonDocument(path, MAX_PROPOSALS_BYTES, () => ({ proposals: [] }), parseProposals),
       (doc) => writeJsonDocument(path, doc),
     );
     stores.set(path, store);

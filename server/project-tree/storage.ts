@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
   createRevisionedJsonStore,
+  fileStatStamp,
   writePrivateJsonFile,
   type RevisionedJsonStore,
 } from "../storage/revisioned-json";
@@ -76,23 +77,41 @@ export function createProjectTreeStore(home = paseoHome(), workbench?: Workbench
     create: () => ({ ...emptyTree(), schemaVersion: 2 as const, undoEntries: [], snapshots: [] }),
     concurrencyError: "目录结构已在其他设备更新，请刷新后重试。",
   });
+  let validatedStamp: string | null = null;
+  const currentStamp = () => {
+    try {
+      return fileStatStamp(filename);
+    } catch {
+      return null;
+    }
+  };
   const read = () => {
     const document = store.read();
+    const stamp = currentStamp();
+    const cacheKey = stamp !== null ? `${stamp}:${document.revision}` : null;
+    if (cacheKey !== null && validatedStamp === cacheKey) return document;
     validateTree(document);
+    let wrote = false;
     if (document.schemaVersion !== 2 && existsSync(filename)) {
       const backup = join(home, "toolkit", "project-tree.v1.backup.json");
       if (!existsSync(backup))
         writePrivateJsonFile(backup, JSON.parse(readFileSync(filename, "utf8")));
       document.schemaVersion = 2;
       writePrivateJsonFile(filename, document);
+      wrote = true;
     }
     const normalized = normalizeDisplay(document);
     if (JSON.stringify(normalized) !== JSON.stringify(document)) {
       const backup = join(home, "toolkit", "project-tree.visibility-v2.backup.json");
       if (!existsSync(backup))
         writePrivateJsonFile(backup, JSON.parse(readFileSync(filename, "utf8")));
-      return store.update(document.revision, () => normalized);
+      const updated = store.update(document.revision, () => normalized);
+      const afterStamp = currentStamp();
+      validatedStamp = afterStamp !== null ? `${afterStamp}:${updated.revision}` : null;
+      return updated;
     }
+    const afterStamp = wrote ? currentStamp() : stamp;
+    validatedStamp = afterStamp !== null ? `${afterStamp}:${document.revision}` : null;
     return document;
   };
   const update = (
@@ -103,44 +122,42 @@ export function createProjectTreeStore(home = paseoHome(), workbench?: Workbench
     read();
     let rollback: { value: DisplayPreferences; revision: number } | undefined;
     try {
-      return treeSchema.parse(
-        store.update(revision, (document) => {
-          const next = normalizeDisplay(documentSchema.parse(transform(document)));
-          validateTree(next);
-          if (preferences) {
-            if (!workbench)
-              throw new Error("此快照包含工作台偏好，请在支持完整快照的配置 Host 恢复。");
-            const before = workbench.read();
-            if (preferences.revision === undefined || before.revision !== preferences.revision)
-              throw new Error("工作台偏好已变化，请刷新快照预览后重试。");
-            const beforePreferences = displayPreferences(before);
-            // Recovery copies contain display configuration only, never memory bodies or resources.
-            writePrivateJsonFile(
-              join(home, "toolkit", "project-tree.before-restore.json"),
-              document,
-            );
-            writePrivateJsonFile(
-              join(home, "toolkit", "workbench", "display-preferences.before-restore.json"),
-              {
-                revision: before.revision,
-                preferences: beforePreferences,
-              },
-            );
-            const changed = workbench.update(before.revision, (state) => ({
-              ...state,
-              preferences: {
-                ...state.preferences,
-                ...preferences.value,
-                pinnedWorkspaces:
-                  preferences.value.pinnedWorkspaces ?? state.preferences.pinnedWorkspaces,
-                scenarioProjects: preferences.value.scenarioProjects,
-              },
-            }));
-            rollback = { value: beforePreferences, revision: changed.revision };
-          }
-          return next;
-        }),
-      );
+      const updated = store.update(revision, (document) => {
+        const next = normalizeDisplay(documentSchema.parse(transform(document)));
+        validateTree(next);
+        if (preferences) {
+          if (!workbench)
+            throw new Error("此快照包含工作台偏好，请在支持完整快照的配置 Host 恢复。");
+          const before = workbench.read();
+          if (preferences.revision === undefined || before.revision !== preferences.revision)
+            throw new Error("工作台偏好已变化，请刷新快照预览后重试。");
+          const beforePreferences = displayPreferences(before);
+          // Recovery copies contain display configuration only, never memory bodies or resources.
+          writePrivateJsonFile(join(home, "toolkit", "project-tree.before-restore.json"), document);
+          writePrivateJsonFile(
+            join(home, "toolkit", "workbench", "display-preferences.before-restore.json"),
+            {
+              revision: before.revision,
+              preferences: beforePreferences,
+            },
+          );
+          const changed = workbench.update(before.revision, (state) => ({
+            ...state,
+            preferences: {
+              ...state.preferences,
+              ...preferences.value,
+              pinnedWorkspaces:
+                preferences.value.pinnedWorkspaces ?? state.preferences.pinnedWorkspaces,
+              scenarioProjects: preferences.value.scenarioProjects,
+            },
+          }));
+          rollback = { value: beforePreferences, revision: changed.revision };
+        }
+        return next;
+      });
+      const afterStamp = currentStamp();
+      validatedStamp = afterStamp !== null ? `${afterStamp}:${updated.revision}` : null;
+      return treeSchema.parse(updated);
     } catch (error) {
       if (rollback && workbench) {
         try {

@@ -49,7 +49,7 @@ export function LegacySidebar({
   addCleanup,
 }: LegacySidebarProps) {
   useLocale();
-  const model = useWorkbenchModel(client, props, snapshot, refreshCatalog);
+  const model = useWorkbenchModel(client, props, snapshot, refreshCatalog, "sidebar");
   useKnowledgeSpaceHeader(client, model.ai);
   const latestModel = useRef(model);
   latestModel.current = model;
@@ -334,7 +334,7 @@ export function LegacyProjectTreeScreen({
   selectNavigation: (view: "workbench" | "native") => void;
 }) {
   useLocale();
-  const model = useWorkbenchModel(client, props, snapshot, refreshCatalog);
+  const model = useWorkbenchModel(client, props, snapshot, refreshCatalog, "sidebar");
   const [menuGroup, setMenuGroup] = useState<string | null>(null);
   const [displayPending, setDisplayPending] = useState(false);
   const [screenScope, setScreenScope] = useState<"all" | "groups">("all");

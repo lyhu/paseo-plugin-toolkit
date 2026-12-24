@@ -571,3 +571,85 @@ it("置顶重试仍失败时回滚乐观结果并抛出错误", async () => {
   });
   expect(h.model.preferences.pinnedWorkspaces).toEqual([]);
 });
+
+it("uses tiered polling: sidebar only polls readWorkbenchState and full mode upgrades immediately", async () => {
+  vi.useFakeTimers();
+  dom = new JSDOM("<div id='root'></div>");
+  vi.stubGlobal("window", dom.window);
+  vi.stubGlobal("document", dom.window.document);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  mocks.load.mockResolvedValue(undefined);
+  const catalog = createCatalog();
+  catalog.hosts([{ serverId: "pro", label: "Pro", status: "online" }]);
+  catalog.restore();
+  catalog.connection(true);
+  const saved = { ...defaultWorkbenchState(), revision: 1 };
+  const rpc = vi.fn(async (contract: unknown) => {
+    if (contract === readWorkbenchState) return saved;
+    if (contract === readPersonalAI) return { root: "/ai", initialized: true, skills: [] };
+    if (contract === listCreationPlans || contract === readSearchStatus) return [];
+    return undefined;
+  });
+  const count = (target: unknown) =>
+    rpc.mock.calls.filter(([contract]) => contract === target).length;
+
+  function Sidebar() {
+    useWorkbenchModel(
+      { rpc } as never,
+      { host: { id: "pro" } } as PluginScreenProps,
+      catalog.read(),
+      async () => {},
+      "sidebar",
+    );
+    return null;
+  }
+  function Full() {
+    useWorkbenchModel(
+      { rpc } as never,
+      { host: { id: "pro" } } as PluginScreenProps,
+      catalog.read(),
+      async () => {},
+      "full",
+    );
+    return null;
+  }
+
+  root = createRoot(document.getElementById("root")!);
+  await act(async () => root!.render(createElement("div", null, createElement(Sidebar))));
+  // 侧栏首次挂载：仅读 readWorkbenchState + readPersonalAI
+  expect(count(readWorkbenchState)).toBe(1);
+  expect(count(readPersonalAI)).toBe(1);
+  expect(count(listCreationPlans)).toBe(0);
+  expect(count(readSearchStatus)).toBe(0);
+
+  // 后续 15s 轮询：仅读 readWorkbenchState
+  await act(async () => vi.advanceTimersByTimeAsync(15_000));
+  expect(count(readWorkbenchState)).toBe(2);
+  expect(count(readPersonalAI)).toBe(1);
+  expect(count(listCreationPlans)).toBe(0);
+  expect(count(readSearchStatus)).toBe(0);
+
+  // 全屏订阅者挂载（保留同一 Sidebar 实例）：立即补拉全量（含 readPersonalAI / listCreationPlans / readSearchStatus）
+  await act(async () =>
+    root!.render(createElement("div", null, createElement(Sidebar), createElement(Full))),
+  );
+  expect(count(readWorkbenchState)).toBe(3);
+  expect(count(readPersonalAI)).toBe(2);
+  expect(count(listCreationPlans)).toBe(1);
+  expect(count(readSearchStatus)).toBe(1);
+
+  // 全屏打开期间的 15s 轮询包含 readPersonalAI + listCreationPlans，但不含 readSearchStatus
+  await act(async () => vi.advanceTimersByTimeAsync(15_000));
+  expect(count(readWorkbenchState)).toBe(4);
+  expect(count(readPersonalAI)).toBe(3);
+  expect(count(listCreationPlans)).toBe(2);
+  expect(count(readSearchStatus)).toBe(1);
+
+  // 全屏卸载后仅剩侧栏：下一轮 15s 轮询自动退回仅 readWorkbenchState
+  await act(async () => root!.render(createElement("div", null, createElement(Sidebar))));
+  await act(async () => vi.advanceTimersByTimeAsync(15_000));
+  expect(count(readWorkbenchState)).toBe(5);
+  expect(count(readPersonalAI)).toBe(3);
+  expect(count(listCreationPlans)).toBe(2);
+  expect(count(readSearchStatus)).toBe(1);
+});

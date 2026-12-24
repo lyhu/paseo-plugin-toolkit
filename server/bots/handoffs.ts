@@ -340,16 +340,16 @@ export interface HandoffsHandle {
 
 export function registerHandoffs(server: PluginServerContext, host: BotsHost): HandoffsHandle {
   const notifications = new HandoffNotifications(host);
-  const retry = () => {
+  const retry = (options?: { periodic?: boolean }) => {
     if (host.paseo)
       void notifications
-        .retry()
+        .retry(options)
         .catch((error: unknown) =>
           console.error("paseo-bots: could not retry bot completion updates", error),
         );
   };
-  const detach = host.onAttach(retry);
-  const timer = setInterval(retry, 30_000);
+  const detach = host.onAttach(() => retry());
+  const timer = setInterval(() => retry({ periodic: true }), 30_000);
   timer.unref();
   const onTurnAfter = async (
     event: import("@getpaseo/plugin/server").PluginHookEvents["agent.turn.after"],
