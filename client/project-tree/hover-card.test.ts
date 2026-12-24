@@ -1,5 +1,7 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import {
+  createHoverCard,
   agoText,
   formatCreated,
   sessionContent,
@@ -134,4 +136,40 @@ describe("时间格式", () => {
     expect(agoText(new Date(now - 5 * 60_000).toISOString(), now)).toBe("5m 前");
     expect(agoText(undefined, now)).toBeUndefined();
   });
+});
+
+it("悬停等待期间或卡片显示后关闭开关，均不保留浮层", () => {
+  vi.useFakeTimers();
+  let enabled = true;
+  const card = createHoverCard({ isEnabled: () => enabled });
+  const anchor = document.createElement("div");
+  card.setColors({
+    surface: "white",
+    foreground: "black",
+    border: "gray",
+    muted: "gray",
+    success: "green",
+    warning: "orange",
+    danger: "red",
+  });
+  card.register("workspace", () => workspaceContent(base, now));
+  try {
+    card.enter("workspace", anchor);
+    enabled = false;
+    vi.advanceTimersByTime(500);
+    expect(card.visibleKey).toBeNull();
+    enabled = true;
+    card.enter("workspace", anchor);
+    vi.advanceTimersByTime(500);
+    expect(card.visibleKey).toBe("workspace");
+    enabled = false;
+    card.refresh();
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    card.enter("workspace", anchor);
+    vi.advanceTimersByTime(500);
+    expect(card.visibleKey).toBeNull();
+  } finally {
+    card.hide();
+    vi.useRealTimers();
+  }
 });

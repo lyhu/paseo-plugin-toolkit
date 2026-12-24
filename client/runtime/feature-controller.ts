@@ -1,7 +1,7 @@
 import type { PaseoAgent } from "../paseo-types";
 import { settingsRpc } from "@getpaseo/plugin";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
-import { chatViewSettings, type ChatViewSettings } from "../../shared/settings/plugin";
+import { toolkitSettings, type ToolkitSettings } from "../../shared/settings/plugin";
 import { createEnhanceDomain } from "../chat-view/enhance";
 import type { FeatureDomain } from "../chat-view/feature";
 import { createReadonlyDomain } from "../chat-view/readonly";
@@ -13,9 +13,9 @@ import { scheduleVisiblePoll } from "../web/visibility";
 type SwitchKey = "stickyEnabled" | "readonlyMessagesEnabled";
 
 /** 对宿主设置对象做字段级浅比较，避免 60s 对账轮询无变更时重复 fan-out。 */
-function settingsEqual(a: ChatViewSettings, b: ChatViewSettings): boolean {
-  const keysA = Object.keys(a) as Array<keyof ChatViewSettings>;
-  const keysB = Object.keys(b) as Array<keyof ChatViewSettings>;
+function settingsEqual(a: ToolkitSettings, b: ToolkitSettings): boolean {
+  const keysA = Object.keys(a) as Array<keyof ToolkitSettings>;
+  const keysB = Object.keys(b) as Array<keyof ToolkitSettings>;
   if (keysA.length !== keysB.length) return false;
   for (const key of keysA) {
     if (!Object.is(a[key], b[key])) return false;
@@ -23,7 +23,7 @@ function settingsEqual(a: ChatViewSettings, b: ChatViewSettings): boolean {
   return true;
 }
 
-export type LifecycleTask = () => void | Promise<void>;
+export { createSerialQueue, type LifecycleTask } from "./serial-queue";
 
 function isPromiseLike(value: unknown): value is PromiseLike<void> {
   return (
@@ -34,67 +34,12 @@ function isPromiseLike(value: unknown): value is PromiseLike<void> {
 }
 
 /**
- * 串行生命周期队列：空闲时同步启动任务前缀，若返回 Promise 则严格等待其 settle 后再执行下一项。
- * 这样既能保证异步清理与重新注册绝不交错，又不会给纯同步切换引入额外的微任务延迟。
- */
-export function createSerialQueue() {
-  let busy = false;
-  const pending: LifecycleTask[] = [];
-  let idleWaiters: Array<() => void> = [];
-
-  const finishIdle = () => {
-    busy = false;
-    const waiters = idleWaiters;
-    idleWaiters = [];
-    for (const resolve of waiters) resolve();
-  };
-
-  const drain = () => {
-    while (pending.length > 0) {
-      const next = pending.shift()!;
-      busy = true;
-      let result: void | Promise<void>;
-      try {
-        result = next();
-      } catch (error) {
-        console.error("[Toolkit] Serialized lifecycle task failed", error);
-        continue;
-      }
-      if (isPromiseLike(result)) {
-        result.then(
-          () => drain(),
-          (error) => {
-            console.error("[Toolkit] Serialized lifecycle task failed", error);
-            drain();
-          },
-        );
-        return;
-      }
-    }
-    finishIdle();
-  };
-
-  return {
-    enqueue(task: LifecycleTask): void {
-      pending.push(task);
-      if (!busy) drain();
-    },
-    flush(): Promise<void> {
-      if (!busy && pending.length === 0) return Promise.resolve();
-      return new Promise<void>((resolve) => {
-        idleWaiters.push(resolve);
-      });
-    },
-  };
-}
-
-/**
  * 全局插件特性控制器：统一拥有宿主设置读取/轮询、语言状态写入与各领域开关 fan-out。
  * 每个领域声明自己读取的开关字段以及 attach/detach/agent 回调，新增特性只需注册到 `domains`。
  */
 export function createFeatureController(
   client: PluginClientContext,
-  onSettingsChange: (values: ChatViewSettings) => void,
+  onSettingsChange: (values: ToolkitSettings) => void,
 ) {
   const compact = createCompactActivity(client);
   const enhance = createEnhanceDomain(client);
@@ -102,9 +47,9 @@ export function createFeatureController(
   let cancelPoll: (() => void) | undefined;
   let stopped = false;
   let generation = 0;
-  let lastApplied: ChatViewSettings | undefined;
+  let lastApplied: ToolkitSettings | undefined;
 
-  function apply(values: ChatViewSettings) {
+  function apply(values: ToolkitSettings) {
     if (stopped) return;
     generation += 1;
     if (lastApplied && settingsEqual(lastApplied, values)) return;
@@ -121,9 +66,9 @@ export function createFeatureController(
   async function refresh() {
     const started = generation;
     try {
-      const result = await client.rpc(settingsRpc(chatViewSettings.id).read, {});
+      const result = await client.rpc(settingsRpc(toolkitSettings.id).read, {});
       if (!stopped && generation === started && result.status === "ready") {
-        const parsed = chatViewSettings.schema.safeParse(result.values);
+        const parsed = toolkitSettings.schema.safeParse(result.values);
         if (parsed.success && (!lastApplied || !settingsEqual(lastApplied, parsed.data))) {
           apply(parsed.data);
         }

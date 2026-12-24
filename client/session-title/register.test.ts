@@ -4,9 +4,14 @@ import type {
   PluginClientSlashCommandContribution,
 } from "@getpaseo/plugin/client";
 const localeState = vi.hoisted(() => ({ listener: null as null | (() => void) }));
+const pillsState = vi.hoisted(() => ({ setEnabled: vi.fn() }));
 vi.mock("./panel", () => ({ SessionTitlePanel: () => null }));
 vi.mock("./pills", () => ({
-  registerTitlePills: () => ({ refresh: vi.fn(), dispose: vi.fn() }),
+  registerTitlePills: () => ({
+    refresh: vi.fn(),
+    dispose: vi.fn(),
+    setEnabled: pillsState.setEnabled,
+  }),
 }));
 vi.mock("../i18n", () => ({
   tr: (text: string) => text,
@@ -25,7 +30,7 @@ it("runs naming silently and registers one workspace session list", async () => 
   let command!: Extract<PluginClientSlashCommandContribution, { context: "agent" }>;
   const addWorkspacePanel = vi.fn(() => remove),
     addCommandCenterItem = vi.fn(() => remove);
-  const dispose = registerSessionTitle({
+  const registration = registerSessionTitle({
     rpc: vi.fn().mockResolvedValue({ resumed: 0 }),
     addWorkspacePanel,
     addCommandCenterItem,
@@ -35,6 +40,11 @@ it("runs naming silently and registers one workspace session list", async () => 
     },
   } as unknown as PluginClientContext);
   expect(command.name).toBe("session-title");
+  // 会话列表在设置下发前不注册。
+  expect(addWorkspacePanel).not.toHaveBeenCalled();
+  registration.setEnabled({ sessionList: true, archiveNew: true });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(pillsState.setEnabled).toHaveBeenLastCalledWith(true);
   expect(addWorkspacePanel).toHaveBeenCalledWith(
     expect.objectContaining({ title: "会话列表", locations: ["explorer"] }),
   );
@@ -55,8 +65,38 @@ it("runs naming silently and registers one workspace session list", async () => 
   await expect(
     command.onSubmit({ ...(context as object), args: "unexpected" } as never),
   ).rejects.toThrow("无需参数");
-  await dispose();
+  await registration.dispose();
   expect(remove).toHaveBeenCalledTimes(3);
+});
+
+it("toggles the session list without touching the slash command", async () => {
+  const removeCommand = vi.fn();
+  const removePanel = vi.fn();
+  const removeItem = vi.fn();
+  const addWorkspacePanel = vi.fn(() => removePanel);
+  const addCommandCenterItem = vi.fn(() => removeItem);
+  const addSlashCommand = vi.fn(() => removeCommand);
+  const registration = registerSessionTitle({
+    rpc: vi.fn().mockResolvedValue({ resumed: 0 }),
+    addWorkspacePanel,
+    addCommandCenterItem,
+    addSlashCommand,
+  } as unknown as PluginClientContext);
+  registration.setEnabled({ sessionList: true, archiveNew: false });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(addWorkspacePanel).toHaveBeenCalledOnce();
+  expect(pillsState.setEnabled).toHaveBeenLastCalledWith(false);
+
+  registration.setEnabled({ sessionList: false, archiveNew: false });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(removePanel).toHaveBeenCalledOnce();
+  expect(removeItem).toHaveBeenCalledOnce();
+  expect(removeCommand).not.toHaveBeenCalled();
+  expect(addSlashCommand).toHaveBeenCalledOnce();
+
+  await registration.dispose();
+  expect(removeCommand).toHaveBeenCalledOnce();
+  expect(removePanel).toHaveBeenCalledOnce();
 });
 
 it("serializes async unregister before re-registering on locale changes", async () => {
@@ -76,12 +116,14 @@ it("serializes async unregister before re-registering on locale changes", async 
     order.push(`register-${current}`);
     return makeRemove(current);
   };
-  const dispose = registerSessionTitle({
+  const registration = registerSessionTitle({
     rpc: vi.fn().mockResolvedValue({ resumed: 0 }),
     addWorkspacePanel: () => register(),
     addCommandCenterItem: () => async () => {},
     addSlashCommand: () => async () => {},
   } as unknown as PluginClientContext);
+  registration.setEnabled({ sessionList: true, archiveNew: true });
+  await new Promise((resolve) => setTimeout(resolve, 0));
 
   localeState.listener?.();
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -89,5 +131,5 @@ it("serializes async unregister before re-registering on locale changes", async 
   releaseRemove();
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(order).toEqual(["register-1", "remove-start-1", "remove-end-1", "register-2"]);
-  await dispose();
+  await registration.dispose();
 });

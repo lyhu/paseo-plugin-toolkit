@@ -99,7 +99,7 @@ it.each([false, true])(
       JSON.stringify([["project", !defaultVisible]]),
     );
     let Sidebar!: ComponentType<PluginSidebarItemProps>;
-    const cleanup = registerProjectTree({
+    const { dispose: cleanup } = registerProjectTree({
       rpc: vi.fn(async (contract) =>
         contract === readProjectTree
           ? tree
@@ -167,7 +167,7 @@ it("defaults legacy sidebar to all 7 non-system projects across empty groups and
     savePreferences,
   };
   let Sidebar!: ComponentType<PluginSidebarItemProps>;
-  const cleanup = registerProjectTree({
+  const { dispose: cleanup } = registerProjectTree({
     rpc: vi.fn(async (contract) =>
       contract === readProjectTree
         ? snapshot.tree
@@ -233,4 +233,27 @@ it("defaults legacy sidebar to all 7 non-system projects across empty groups and
     await cleanup();
     dom.window.close();
   }
+});
+
+it("保存后立即切换工作台，迟到的初次轮询不会覆盖新状态", async () => {
+  let resolve!: (value: unknown) => void;
+  const initial = new Promise((done) => {
+    resolve = done;
+  });
+  const remove = vi.fn();
+  const addSidebarHeaderItem = vi.fn(() => remove);
+  const tree = registerProjectTree({
+    rpc: () => initial,
+    addScreen: () => () => {},
+    addSidebarHeaderItem,
+  } as never);
+  const values = { enabled: true, viewName: "本地", showSessionsByDefault: false };
+  await tree.applySettings(values);
+  expect(addSidebarHeaderItem).toHaveBeenCalledOnce();
+  resolve({ status: "ready", values: { enabled: false } });
+  await new Promise((done) => setImmediate(done));
+  expect(remove).not.toHaveBeenCalled();
+  await tree.applySettings({ ...values, enabled: false });
+  expect(remove).toHaveBeenCalledOnce();
+  await tree.dispose();
 });

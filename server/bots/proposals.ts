@@ -59,15 +59,22 @@ async function load(): Promise<Proposal[]> {
 }
 
 /**
- * 每个存储路径上次读写时是否存在 waiting 通知。没有 waiting 时，5s 定时重试不必每次
- * 读取设置并解析整个 proposals.json。本进程的每次写入都会刷新这个标记。
+ * 每个存储路径上次读写时是否存在 waiting 通知。没有 waiting 时，后台定时器回退到 60s
+ * 空闲检查，避免无事时每 5s 唤醒事件循环；一旦出现 waiting 通知立即唤醒切回 5s 重试。
  */
 const waitingByPath = new Map<string, boolean>();
+const waitingListeners = new Set<() => void>();
+const PROPOSAL_ACTIVE_POLL_MS = 5_000;
+const PROPOSAL_IDLE_POLL_MS = 60_000;
+
 function noteWaiting(proposals: Proposal[]) {
-  waitingByPath.set(
-    storePath(),
-    proposals.some((proposal) => proposal.notification?.status === "waiting"),
-  );
+  const path = storePath();
+  const prev = waitingByPath.get(path);
+  const next = proposals.some((proposal) => proposal.notification?.status === "waiting");
+  waitingByPath.set(path, next);
+  if (next && prev === false) {
+    for (const listener of waitingListeners) listener();
+  }
 }
 
 /** One read-modify-write at a time, backed by the shared DocumentStore seam. */
@@ -317,7 +324,14 @@ export interface ProposalNotificationsHandle {
 export function registerProposalNotifications(host: BotsHost): ProposalNotificationsHandle {
   let stopped = false;
   let polling = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
   const tasks = new Set<Promise<void>>();
+  const clearTimer = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
   const retry = (
     options: { waitingOnly?: boolean; agentId?: string; skipIfNoneWaiting?: boolean } = {},
   ) => {
@@ -330,29 +344,45 @@ export function registerProposalNotifications(host: BotsHost): ProposalNotificat
     void task.finally(() => tasks.delete(task));
     return task;
   };
+  const schedule = (delayMs?: number) => {
+    clearTimer();
+    if (stopped) return;
+    const idle = waitingByPath.get(storePath()) === false;
+    const waitMs = delayMs ?? (idle ? PROPOSAL_IDLE_POLL_MS : PROPOSAL_ACTIVE_POLL_MS);
+    timer = setTimeout(() => {
+      timer = null;
+      if (stopped) return;
+      if (polling) {
+        schedule(PROPOSAL_ACTIVE_POLL_MS);
+        return;
+      }
+      polling = true;
+      // 空闲态按 60s 真实检查一次（兼顾进程外修改）；活跃态按 5s 重试 waiting 通知。
+      void retry({ waitingOnly: true, skipIfNoneWaiting: false }).finally(() => {
+        polling = false;
+        schedule();
+      });
+    }, waitMs);
+    timer.unref();
+  };
+  const onWaitingAppeared = () => {
+    if (!stopped) schedule(PROPOSAL_ACTIVE_POLL_MS);
+  };
+  waitingListeners.add(onWaitingAppeared);
   const detach = host.onAttach(() => {
-    void retry();
+    void retry().finally(() => schedule());
   });
-  let ticks = 0;
-  const timer = setInterval(() => {
-    if (polling || stopped) return;
-    polling = true;
-    // 每分钟强制真实检查一次，兼顾进程外对文件的修改。
-    const skipIfNoneWaiting = ++ticks % 12 !== 0;
-    void retry({ waitingOnly: true, skipIfNoneWaiting }).finally(() => {
-      polling = false;
-    });
-  }, 5000);
-  timer.unref();
+  schedule();
   return {
     stop: async () => {
       stopped = true;
-      clearInterval(timer);
+      clearTimer();
+      waitingListeners.delete(onWaitingAppeared);
       detach();
       await Promise.allSettled(tasks);
     },
     retryForAgent: (agentId: string) => {
-      void retry({ agentId });
+      void retry({ agentId }).finally(() => schedule());
     },
   };
 }

@@ -8,11 +8,13 @@ export function NewBotDefaults({
   localHost,
   defaults,
   onChange,
+  disabled = false,
   trailing,
 }: {
   localHost: { id: string; label: string };
   defaults: BotDefaults;
   onChange(patch: Partial<BotDefaults>): void;
+  disabled?: boolean;
   trailing?: ReactNode;
 }) {
   const tr = useT();
@@ -32,6 +34,7 @@ export function NewBotDefaults({
     >
       <SettingsCard>
         <SettingsSelect
+          disabled={disabled}
           label={tr("Provider")}
           hint={
             defaults.provider
@@ -55,6 +58,7 @@ export function NewBotDefaults({
         {provider ? (
           <>
             <SettingsSelect
+              disabled={disabled}
               label={tr("Model")}
               value={defaults.model ?? ""}
               options={[
@@ -64,6 +68,7 @@ export function NewBotDefaults({
               onValueChange={(value) => onChange({ model: value || null, thinkingOptionId: null })}
             />
             <SettingsSelect
+              disabled={disabled}
               label={tr("Mode")}
               value={defaults.modeId ?? ""}
               options={[
@@ -74,6 +79,7 @@ export function NewBotDefaults({
             />
             {thinking.length ? (
               <SettingsSelect
+                disabled={disabled}
                 label={tr("Thinking")}
                 value={defaults.thinkingOptionId ?? ""}
                 options={[
@@ -86,6 +92,7 @@ export function NewBotDefaults({
           </>
         ) : null}
         <SettingsSelect
+          disabled={disabled}
           label={tr("Contact other bots")}
           value={defaults.contactBots}
           options={[

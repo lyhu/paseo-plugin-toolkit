@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View, type LayoutRectangle } from "react-native";
 import type { toWire } from "../../shared/bots/attachments";
 import type { Bot } from "../../shared/bots/bot";
-import { chatViewSettings } from "../../shared/settings/plugin";
+import { toolkitSettings } from "../../shared/settings/plugin";
 import { displayTitle } from "../../shared/bots/chat";
 import { quoteMessage, type MessageBookmark } from "../../shared/bots/bookmarks";
 import { Avatar } from "./Avatar";
@@ -84,7 +84,7 @@ export function ChatPane({
 }: ChatPaneProps) {
   const { colors } = theme;
   const tr = useT();
-  const display = useSettings(chatViewSettings);
+  const display = useSettings(toolkitSettings);
   const foldActivity =
     display.status === "ready" &&
     display.values.compactEnabled &&

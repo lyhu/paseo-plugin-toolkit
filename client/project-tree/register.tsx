@@ -26,6 +26,7 @@ import { ActivitySidebar } from "./activity-sidebar";
 import { NavigationView } from "./navigation-view";
 import { FOCUS_SEARCH_ACTION } from "./navigation-controls";
 import {
+  loadNavigationDevice,
   clearNavigationMemoryContext,
   readSidebarTrial,
   subscribeSidebarTrial,
@@ -355,32 +356,41 @@ export function registerProjectTree(client: PluginClientContext) {
     return next;
   }
 
+  let generation = 0;
+  async function applySettings(values: ReturnType<typeof projectTreeSettings.schema.parse> | null) {
+    if (stopped) return;
+    const version = ++generation;
+    const next = values?.enabled ?? false;
+    const nextViewName = projectTreeViewName(values?.viewName);
+    if (values && nextViewName !== viewName) {
+      viewName = nextViewName;
+      for (const listener of listeners) listener();
+    }
+    if (next) {
+      const hostId = await resolveConfigurationHost();
+      if (hostId) await loadNavigationDevice(hostId);
+      if (stopped || version !== generation) return;
+      if (hostId) bindTrialSubscription(hostId);
+    }
+    if (
+      next !== enabled ||
+      (enabled && (viewName !== registeredViewName || trialEnabled !== registeredTrial))
+    ) {
+      enabled = next;
+      sync.setEnabled(next);
+      await applyRegistrations();
+    }
+  }
   async function refreshSettings() {
+    const started = generation;
     try {
       const settings = await client.rpc(settingsRpc(projectTreeSettings.id).read, {});
-      if (stopped) return;
-      const values =
-        settings.status === "ready" ? projectTreeSettings.schema.parse(settings.values) : null;
-      const next = values?.enabled ?? false;
-      const nextViewName = projectTreeViewName(values?.viewName);
-      if (values && nextViewName !== viewName) {
-        viewName = nextViewName;
-        for (const listener of listeners) listener();
-      }
-      if (next) {
-        const hostId = await resolveConfigurationHost();
-        if (hostId && !stopped) bindTrialSubscription(hostId);
-      }
-      if (
-        next !== enabled ||
-        (enabled && (viewName !== registeredViewName || trialEnabled !== registeredTrial))
-      ) {
-        enabled = next;
-        sync.setEnabled(next);
-        await applyRegistrations();
-      }
+      if (stopped || started !== generation) return;
+      await applySettings(
+        settings.status === "ready" ? projectTreeSettings.schema.parse(settings.values) : null,
+      );
     } catch {
-      /* Keep the last view while its configuration Host reconnects. */
+      /* 配置 Host 重连期间保留上次视图。 */
     } finally {
       if (!stopped)
         cancelSettingsPoll = scheduleVisiblePoll(() => {
@@ -392,7 +402,7 @@ export function registerProjectTree(client: PluginClientContext) {
   const localeCleanup = subscribeLocale(() => {
     if (enabled && !stopped) void applyRegistrations();
   });
-  return async () => {
+  async function dispose() {
     stopped = true;
     sync.dispose();
     cancelSettingsPoll?.();
@@ -408,5 +418,6 @@ export function registerProjectTree(client: PluginClientContext) {
     const previous = registrations;
     registrations = [];
     for (const remove of previous) await remove();
-  };
+  }
+  return { applySettings, dispose };
 }
