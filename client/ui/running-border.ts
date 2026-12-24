@@ -1,4 +1,5 @@
-import { ensureStyle } from "../bots/web";
+import { ensureStyle } from "../bots/web/dom";
+import { isPageHidden } from "../web/visibility";
 
 /**
  * 「运行中彩色流动边框」的共享视觉：机器人聊天输入框与宿主 Agent 输入框共用。
@@ -8,6 +9,9 @@ export const RUNNING_BORDER_ATTR = "data-pbot-running-border";
 
 /** react-native-web 的 dataSet 写法，输出为 {@link RUNNING_BORDER_ATTR}。 */
 export const RUNNING_BORDER_DATASET = { pbotRunningBorder: "" } as const;
+
+/** 页面隐藏时挂在 documentElement 上的属性，用于暂停高能耗连续动画。 */
+export const PAGE_HIDDEN_ANIMATION_ATTR = "data-toolkit-animations-paused";
 
 /** 彩色色板：首尾同色，保证渐变旋转一圈时没有接缝。 */
 export const RUNNING_BORDER_COLORS = [
@@ -34,7 +38,8 @@ export function isRunningStatus(status: string | null | undefined): boolean {
 const glow = (rgb: string) => `0 0 14px -2px rgba(${rgb}, 0.55)`;
 
 // 卡片自带 1px 边框；伪元素以内边距盒为基准向外扩 1px，沿用卡片圆角，不给宿主卡片加 overflow: hidden 以免裁切弹窗。
-// 静态完整色相环 conic-gradient 配合纯 GPU 合成层 hue-rotate(360deg) 旋转，实现平滑彩色流动且避免每帧主线程 repaint 与 @property 动画。
+// 使用 steps(80, end) 将 4s 周期色相流转节流至 20fps（每步 4.5°），肉眼保持平滑流动同时将 ProMotion/60Hz GPU 合成唤醒降低 3~6 倍；
+// 页面隐藏时通过 animation-play-state: paused 彻底停止 GPU 提交。
 const RUNNING_BORDER_CSS = `
 @keyframes pbot-running-flow {
   to { filter: hue-rotate(360deg); }
@@ -57,9 +62,11 @@ const RUNNING_BORDER_CSS = `
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask-composite: exclude;
-  will-change: filter;
-  animation: pbot-running-flow ${RUNNING_BORDER_PERIOD_MS}ms linear infinite;
+  animation: pbot-running-flow ${RUNNING_BORDER_PERIOD_MS}ms steps(80, end) infinite;
   pointer-events: none;
+}
+[${PAGE_HIDDEN_ANIMATION_ATTR}] [${RUNNING_BORDER_ATTR}]::after {
+  animation-play-state: paused;
 }
 @media (prefers-reduced-motion: reduce) {
   [${RUNNING_BORDER_ATTR}]::after {
@@ -68,7 +75,34 @@ const RUNNING_BORDER_CSS = `
   }
 }`;
 
+let visibilitySyncBound = false;
+
+/** 同步页面可见性到根节点属性，避免隐藏页面/后台窗口继续驱动 CSS 动画消耗 GPU 能耗。 */
+export function ensureAnimationVisibilitySync(): void {
+  if (visibilitySyncBound) return;
+  const doc = (
+    globalThis as {
+      document?: {
+        documentElement?: {
+          setAttribute(name: string, value: string): void;
+          removeAttribute(name: string): void;
+        };
+        addEventListener?(type: "visibilitychange", listener: () => void): void;
+      };
+    }
+  ).document;
+  if (!doc?.documentElement || typeof doc.addEventListener !== "function") return;
+  visibilitySyncBound = true;
+  const apply = () => {
+    if (isPageHidden()) doc.documentElement?.setAttribute(PAGE_HIDDEN_ANIMATION_ATTR, "");
+    else doc.documentElement?.removeAttribute(PAGE_HIDDEN_ANIMATION_ATTR);
+  };
+  apply();
+  doc.addEventListener("visibilitychange", apply);
+}
+
 /** 注入一次运行中边框样式；原生端为空操作。 */
 export function ensureRunningBorderStyle(): void {
+  ensureAnimationVisibilitySync();
   ensureStyle("pbot-running-border", RUNNING_BORDER_CSS);
 }

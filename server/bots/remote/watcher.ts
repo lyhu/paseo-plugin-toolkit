@@ -84,10 +84,11 @@ export class RemoteWatcher {
   private readonly loopRuns = new Set<Promise<void>>();
   /** Dispatches whose create call is still in flight in this process: their tool call owns them. */
   private readonly creating = new Set<string>();
-  private timer: ReturnType<typeof setInterval> | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
   private readonly kicks = new Set<ReturnType<typeof setTimeout>>();
   private detach: (() => void) | null = null;
   private stopped = false;
+  private idle = false;
   private stopPromise: Promise<"stopped"> | null = null;
   private releaseStop: (() => void) | null = null;
   private nextLostScan = 0;
@@ -105,13 +106,38 @@ export class RemoteWatcher {
     this.offlineReportMs = options.offlineReportMs ?? 60_000;
   }
 
+  private clearTimer(): void {
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+  }
+
+  private scheduleNext(): void {
+    this.clearTimer();
+    if (this.stopped) return;
+    // 无活跃派发且无未送达报告时拉长对账间隔（默认 20s -> 120s），减少后台定时唤醒。
+    const waitMs = this.idle ? this.reconcileMs * 6 : this.reconcileMs;
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      if (this.stopped) return;
+      void this.tick().finally(() => this.scheduleNext());
+    }, waitMs);
+    this.timer.unref?.();
+  }
+
+  private wake(): void {
+    this.idle = false;
+    if (this.timer && !this.stopped) this.scheduleNext();
+  }
+
   start(): void {
     this.stopped = false;
+    this.idle = false;
     this.stopPromise = new Promise<"stopped">((resolve) => {
       this.releaseStop = () => resolve("stopped");
     });
-    this.timer = setInterval(() => void this.tick(), this.reconcileMs);
-    this.timer.unref?.();
+    this.scheduleNext();
     // A new API (fallback → borrowed) restarts the loops on the new connection.
     this.detach = this.deps.host.onAttach(() => {
       if (this.stopped) return;
@@ -128,8 +154,7 @@ export class RemoteWatcher {
     this.stopped = true;
     this.releaseStop?.();
     this.releaseStop = null;
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
+    this.clearTimer();
     for (const kick of this.kicks) clearTimeout(kick);
     this.kicks.clear();
     this.detach?.();
@@ -141,6 +166,7 @@ export class RemoteWatcher {
   /** Starts loops for every running dispatch, then reconciles once. */
   async resume(): Promise<void> {
     if (this.stopped || !this.deps.host.paseo) return;
+    this.wake();
     for (const row of await this.deps.dispatches.all())
       if (row.agentId && ["dispatched", "running"].includes(row.state)) this.track(row.id);
     await this.tick();
@@ -149,6 +175,7 @@ export class RemoteWatcher {
   /** Watches one dispatch until its turn finishes. One active loop per dispatch. */
   track(id: string): void {
     if (this.stopped || this.creating.has(id) || this.loops.get(id)?.active) return;
+    this.wake();
     if (!this.stopPromise) {
       this.stopPromise = new Promise<"stopped">((resolve) => {
         this.releaseStop = () => resolve("stopped");
@@ -175,6 +202,7 @@ export class RemoteWatcher {
   /** Marks a create call in flight, so a reconcile pass doesn't count the not-yet-created agent as missing. */
   beginCreate(id: string): void {
     this.creating.add(id);
+    this.wake();
   }
 
   endCreate(id: string): void {
@@ -425,7 +453,10 @@ export class RemoteWatcher {
   private async reconcile(): Promise<void> {
     if (this.stopped || !this.deps.host.paseo) return;
     const rows = await this.deps.dispatches.all();
-    if (rows.length === 0) return;
+    if (rows.length === 0) {
+      this.idle = this.watching === 0 && this.creating.size === 0;
+      return;
+    }
     // A timed-out create has no live promise after restart. Probe its label once a
     // minute for a day after the lost report, without occupying a concurrency slot.
     const now = Date.now();
@@ -454,8 +485,19 @@ export class RemoteWatcher {
     }
     // Reports that couldn't be delivered earlier; reuse already-read rows when nothing was watched.
     const latest = watched.length > 0 ? await this.deps.dispatches.all() : rows;
-    for (const row of latest)
-      if (row.notices.some((notice) => !notice.sent && !notice.orphaned)) await this.deliver(row);
+    let hasUnsent = false;
+    for (const row of latest) {
+      if (row.notices.some((notice) => !notice.sent && !notice.orphaned)) {
+        hasUnsent = true;
+        await this.deliver(row);
+      }
+    }
+    const hasPendingWork =
+      hasUnsent ||
+      this.watching > 0 ||
+      this.creating.size > 0 ||
+      latest.some((row) => isActiveDispatch(row.state) || canRecoverLost(row, now));
+    this.idle = !hasPendingWork;
   }
 
   private async offline(id: string, reason: string): Promise<void> {

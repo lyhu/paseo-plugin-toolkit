@@ -150,3 +150,70 @@ export function clearNavigationMemoryContext(configurationHost?: string): void {
   if (configurationHost) sessionContexts.delete(configurationHost);
   else sessionContexts.clear();
 }
+
+// ---------------------------------------------------------------- 本设备侧栏偏好（设置页）
+
+const deviceListeners = new Map<string, Set<() => void>>();
+
+function notifyDevice(configurationHost: string): void {
+  const listeners = deviceListeners.get(configurationHost);
+  if (!listeners) return;
+  for (const listener of listeners) listener();
+}
+
+/** 订阅本设备侧栏偏好（悬停摘要卡片、导航偏好重置）的变化。 */
+export function subscribeNavigationDevice(
+  configurationHost: string,
+  listener: () => void,
+): () => void {
+  let set = deviceListeners.get(configurationHost);
+  if (!set) {
+    set = new Set();
+    deviceListeners.set(configurationHost, set);
+  }
+  set.add(listener);
+  return () => {
+    set?.delete(listener);
+    if (set && set.size === 0) deviceListeners.delete(configurationHost);
+  };
+}
+
+export function hoverCardKey(configurationHost: string): string {
+  return JSON.stringify([configurationHost, "sidebar-v2", "hover-card"]);
+}
+
+/** 侧栏悬停摘要卡片是否开启；默认开启，只有显式保存为关闭时才停用。 */
+export function readHoverCardEnabled(configurationHost: string): boolean {
+  try {
+    return readDevicePreference(hoverCardKey(configurationHost)) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+export function writeHoverCardEnabled(configurationHost: string, enabled: boolean): void {
+  try {
+    writeDevicePreference(hoverCardKey(configurationHost), enabled ? "true" : "false");
+  } catch {
+    /* 设备存储不可用时保持内存通知 */
+  }
+  notifyDevice(configurationHost);
+}
+
+const COLLAPSED_SCOPES: readonly CollapsedScope[] = [
+  "project",
+  "host",
+  "name",
+  "group",
+  "collapsed-workspaces",
+];
+
+/** 把本设备的浏览方式、排序、含归档选项与全部折叠状态恢复为默认值。 */
+export function resetNavigationDevicePreferences(configurationHost: string): void {
+  writeNavigationOptions(configurationHost, defaultNavigationOptions());
+  for (const scope of COLLAPSED_SCOPES) {
+    writeNavigationCollapsed(configurationHost, scope, new Set());
+  }
+  clearNavigationMemoryContext(configurationHost);
+  notifyDevice(configurationHost);
+}

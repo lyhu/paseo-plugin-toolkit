@@ -2,44 +2,51 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { tr } from "../i18n";
+import type { TabSummary } from "./features";
 import type { SettingsTabId, SettingsTabMeta } from "./types";
 
 export const SETTINGS_TABS: readonly SettingsTabMeta[] = [
   {
     id: "overview",
-    labelKey: "概览与主控",
+    labelKey: "概览",
     iconName: "LayoutDashboard",
-    descriptionKey: "插件概览、子模块健康度与语言偏好",
+    descriptionKey: "全部功能的状态与快捷开关",
   },
   {
-    id: "chat",
-    labelKey: "对话交互",
+    id: "conversation",
+    labelKey: "对话与输入",
     iconName: "MessageSquare",
-    descriptionKey: "吸顶提问、只读保护与输入框增强",
+    descriptionKey: "对话显示、输入框工具与文件预览",
+  },
+  {
+    id: "sessions",
+    labelKey: "会话",
+    iconName: "MessagesSquare",
+    descriptionKey: "会话智能命名与会话列表",
   },
   {
     id: "workbench",
     labelKey: "工作台",
     iconName: "FolderGit2",
-    descriptionKey: "项目多主机管理、分组视图与别名",
+    descriptionKey: "跨 Host 工作台与本设备侧栏偏好",
+  },
+  {
+    id: "bots",
+    labelKey: "机器人",
+    iconName: "Bot",
+    descriptionKey: "机器人启用与新建默认值",
   },
   {
     id: "models",
-    labelKey: "AI 与模型",
-    iconName: "Bot",
-    descriptionKey: "Host 级默认共享模型与工作区覆盖",
-  },
-  {
-    id: "smart",
-    labelKey: "智能辅助",
+    labelKey: "AI 模型",
     iconName: "Sparkles",
-    descriptionKey: "会话智能命名与提示词增强",
+    descriptionKey: "Host 默认模型与工作区覆盖",
   },
   {
-    id: "system",
-    labelKey: "系统与环境",
-    iconName: "Cpu",
-    descriptionKey: "编辑器高亮补丁与快捷提问库",
+    id: "general",
+    labelKey: "通用",
+    iconName: "Settings2",
+    descriptionKey: "界面语言、维护与诊断",
   },
 ];
 
@@ -48,7 +55,40 @@ interface SettingsNavProps {
   onSelectTab: (tab: SettingsTabId) => void;
   compact: boolean;
   theme: PluginSurfaceProps["theme"];
-  moduleStatus?: Record<SettingsTabId, boolean>;
+  summaries?: Partial<Record<SettingsTabId, TabSummary | null>>;
+}
+
+const ATTENTION_COLOR = { warning: "#f59e0b", error: "#ef4444" } as const;
+
+/** 导航指示：需要处理时显示琥珀 / 红色圆点，否则显示「已启用数/总数」。 */
+function SummaryIndicator({
+  summary,
+  theme,
+}: {
+  summary: TabSummary | null | undefined;
+  theme: PluginSurfaceProps["theme"];
+}) {
+  if (!summary) return null;
+  if (summary.attention) {
+    return (
+      <View
+        testID={`nav-attention-${summary.attention}`}
+        style={{
+          width: 7,
+          height: 7,
+          borderRadius: 4,
+          marginLeft: 6,
+          backgroundColor: ATTENTION_COLOR[summary.attention],
+        }}
+      />
+    );
+  }
+  if (summary.total === 0) return null;
+  return (
+    <Text style={{ fontSize: 11, marginLeft: 6, color: theme.colors.foregroundMuted }}>
+      {`${summary.enabled}/${summary.total}`}
+    </Text>
+  );
 }
 
 export function SettingsNav({
@@ -56,7 +96,7 @@ export function SettingsNav({
   onSelectTab,
   compact,
   theme,
-  moduleStatus,
+  summaries,
 }: SettingsNavProps) {
   if (compact) {
     return (
@@ -70,17 +110,15 @@ export function SettingsNav({
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{
-            paddingHorizontal: 12,
-            paddingVertical: 8,
-            gap: 8,
-          }}
+          contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 8, gap: 8 }}
         >
           {SETTINGS_TABS.map((tab) => {
             const isActive = activeTab === tab.id;
             return (
               <Pressable
                 key={tab.id}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: isActive }}
                 onPress={() => onSelectTab(tab.id)}
                 style={{
                   flexDirection: "row",
@@ -112,6 +150,7 @@ export function SettingsNav({
                 >
                   {tr(tab.labelKey)}
                 </Text>
+                <SummaryIndicator summary={summaries?.[tab.id]} theme={theme} />
               </Pressable>
             );
           })}
@@ -123,7 +162,7 @@ export function SettingsNav({
   return (
     <View
       style={{
-        width: 160,
+        width: 172,
         borderRightWidth: StyleSheet.hairlineWidth,
         borderRightColor: theme.colors.border,
         paddingVertical: 12,
@@ -131,25 +170,14 @@ export function SettingsNav({
         gap: 4,
       }}
     >
-      <View style={{ paddingHorizontal: 10, paddingVertical: 8, marginBottom: 4 }}>
-        <Text
-          style={{
-            fontSize: 11,
-            fontWeight: "600",
-            textTransform: "uppercase",
-            letterSpacing: 0.5,
-            color: theme.colors.foregroundMuted,
-          }}
-        >
-          {tr("功能设置导航")}
-        </Text>
-      </View>
       {SETTINGS_TABS.map((tab) => {
         const isActive = activeTab === tab.id;
-        const isEnabled = moduleStatus ? moduleStatus[tab.id] : undefined;
         return (
           <Pressable
             key={tab.id}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: isActive }}
+            testID={`settings-tab-${tab.id}`}
             onPress={() => onSelectTab(tab.id)}
             style={{
               flexDirection: "row",
@@ -182,20 +210,7 @@ export function SettingsNav({
                 {tr(tab.labelKey)}
               </Text>
             </View>
-            {isEnabled !== undefined ? (
-              <View
-                style={{
-                  width: 6,
-                  height: 6,
-                  borderRadius: 3,
-                  backgroundColor: isEnabled
-                    ? (theme.colors.statusSuccess ?? "#10b981")
-                    : theme.colors.foregroundMuted,
-                  opacity: isEnabled ? 1 : 0.4,
-                  marginLeft: 6,
-                }}
-              />
-            ) : null}
+            <SummaryIndicator summary={summaries?.[tab.id]} theme={theme} />
           </Pressable>
         );
       })}

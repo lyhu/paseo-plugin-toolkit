@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README_zh.md) | [Product PRD (zh)](docs/product/prd.md) | [Docs Center](docs/README.md) | [Glossary](GLOSSARY.md) | [Changelog](CHANGELOG.md) | [Contributing](CONTRIBUTING.md)
 
-`paseo-plugin-toolkit` provides Paseo with a cross-Host workbench and project-first navigation, personal AI sessions, a session list with smart titles, a workspace quick-question library, conversation display tools (sticky questions, read-only messages, compact activity, prompt enhancement), shared AI model configuration, and a macOS editor highlighting patch. The plugin installation ID is `toolkit`.
+`paseo-plugin-toolkit` provides Paseo with a cross-Host workbench and project-first navigation, personal AI sessions, a session list with smart titles, a workspace quick-question library, conversation display tools (sticky questions, read-only messages, compact activity, prompt enhancement), shared AI model configuration, and bot chats. The plugin installation ID is `toolkit`.
 
 ## Features
 
@@ -14,10 +14,10 @@
 | Quick questions          | Workspace question library, composer popover, manual editing, AI suggestions from history                                                                            | On                     | "Quick questions" above the composer                |
 | Sticky questions         | Keeps the active user question pinned while scrolling; expand or copy it                                                                                             | On                     | Automatic; per-conversation "Sticky Questions" pill |
 | Read-only messages       | Hides sent-message revert actions on web/desktop to avoid accidental branch overwrites                                                                               | On                     | Automatic                                           |
-| Compact activity         | Folds reasoning and tool calls per turn or shows them as cards, three palettes (based on [compact-agent-activity](https://github.com/cnaron/compact-agent-activity)) | On                     | Automatic; Toolkit Settings → Chat & Interaction    |
+| Compact activity         | Folds reasoning and tool calls per turn or shows them as cards, three palettes (based on [compact-agent-activity](https://github.com/cnaron/compact-agent-activity)) | On                     | Automatic; Toolkit Settings → Conversation & input  |
 | Prompt enhancement       | Rewrites a draft into a clearer, more executable prompt using project context, with restore                                                                          | On                     | Composer "Enhance prompt", `/enhance`               |
-| Shared models            | Host-default and workspace-override models shared by summaries, enhancement and session titles                                                                       | Requires configuration | Toolkit Settings → AI & Models                      |
-| Editor highlighting      | Adds `.env`, shell dotfile and `.gitignore` highlighting to the macOS Paseo app                                                                                      | Auto-patch on          | Toolkit Settings → System & Environment             |
+| Shared models            | Host-default and workspace-override models shared by summaries, enhancement and session titles                                                                       | Requires configuration | Toolkit Settings → AI model                         |
+| Bots                     | Bot chats, memory, routines, teams, skills and tools                                                                                                                 | Off                    | Toolkit Settings → Bots                             |
 
 > [!NOTE]
 > Features that depend on shared models (history summaries, prompt enhancement, smart session titles) do not call any model until an endpoint is configured; the UI tells you it is missing.
@@ -25,10 +25,10 @@
 ## Quick Start
 
 1. **Install**: on the daemon host run `paseo plugin install github:lyhu/paseo-plugin-toolkit --ref main`, then confirm `toolkit` is `running` with `paseo plugin ls` (see [Install and Manage](#install-and-manage)).
-2. **Open settings**: go to **Settings → Plugins → toolkit (··· menu) → Toolkit Settings**. Every switch lives here; the Overview tab shows each module's status with quick links.
-3. **Configure a model**: on **AI & Models**, enter an OpenAI Chat Completions–compatible endpoint, API key and model, then run the connection test. This enables history summaries, prompt enhancement and smart session titles.
+2. **Open settings**: go to **Settings → Plugins → toolkit (··· menu) → Toolkit Settings**. Every switch lives here; the Overview tab shows every feature's status with in-place switches and quick links.
+3. **Configure a model**: on **AI model**, enter an OpenAI Chat Completions–compatible endpoint, API key and model, then run the connection test. This enables history summaries, prompt enhancement and smart session titles.
 4. **Try the defaults**: open any agent conversation. Reasoning and tool calls fold into one summary line per turn (compact activity); the current question sticks to the top as you scroll up; **Quick questions**, **Sticky Questions** and **Archive & new** appear above the composer, **Enhance prompt** appears in the composer toolbar, and the right Explorer offers **Sessions**.
-5. **Enable the workbench if you need it**: on one always-online configuration Host, turn on **Workbench → Enable Workbench View**. For project-first navigation, also turn on the **new sidebar** switch on each device and pick the workbench view name in Paseo **Settings → Sidebar → Sidebar view**.
+5. **Enable the workbench if you need it**: on one always-online configuration Host, turn on **Workbench → Enable workbench**. For project-first navigation, also turn on the **new sidebar** switch on each device and pick the workbench view name in Paseo **Settings → Sidebar → Sidebar view**.
 
 ## Requirements and Platform Support
 
@@ -103,7 +103,7 @@ paseo plugin enable toolkit
 
 ### Enable
 
-1. Turn on **Enable Workbench View [Host]** under **Settings → Plugins → toolkit (··· menu) → Toolkit Settings → Workbench**. Workbench is off by default; enable it on one stable configuration Host only. The same switch registers or removes the workbench screen, sidebar entry and themes.
+1. Turn on **Enable workbench** (Host) under **Settings → Plugins → toolkit (··· menu) → Toolkit Settings → Workbench**. Workbench is off by default; enable it on one stable configuration Host only. The same switch registers or removes the workbench screen, sidebar entry and themes.
 2. Connect all devices to that configuration Host; it stores groups, ordering, pins and display preferences.
 3. Optional: change the **Sidebar Tree View Name** on the same tab (default 「我的工作台」; leave empty to restore the default).
 
@@ -115,7 +115,7 @@ Once enabled, browse projects, hosts, names, or groups from the sidebar. Opening
 
 > Mockup: hand-drawn from the current UI structure, not a real screenshot. Colors and details may differ from the actual interface.
 
-**How to enable**: with Workbench on, turn on the **new sidebar** switch (`启用新版侧栏 [设备]`, a device-level setting) under **Toolkit Settings → Workbench**, then select the view named after your workbench in Paseo **Settings → Sidebar → Sidebar view**. The switch is saved per device; without it the classic sidebar below is used.
+**How to enable**: with Workbench on, turn on the **New sidebar** switch (saved on this device) under **Toolkit Settings → Workbench**; the same section can also turn off the **Hover summary card** or **Reset to defaults** the view mode, sorting and collapsed state, then select the view named after your workbench in Paseo **Settings → Sidebar → Sidebar view**. The switch is saved per device; without it the classic sidebar below is used.
 
 **How to use it**:
 
@@ -170,7 +170,7 @@ History search covers explicitly indexed sessions and shows coverage and errors.
 
 Sessions is on by default and reuses the [shared AI models](#shared-ai-models) (workspace override first, otherwise the default model of the session's Host).
 
-**Automatic titles**: controlled under **Toolkit Settings → Smart Features → Smart session titles**. For new sessions with known turn boundaries, Toolkit summarizes and maintains a business title after each of the first 5 completed turns (turns 1–20 and max title length 1–100 are configurable; default 30). Manually edited titles are protected and never overwritten automatically.
+**Automatic titles**: controlled under **Toolkit Settings → Sessions → Smart session titles**. For new sessions with known turn boundaries, Toolkit summarizes and maintains a business title after each of the first 5 completed turns (turns 1–20 and max title length 1–100 are configurable; default 30). Manually edited titles are protected and never overwritten automatically.
 
 **Session list**: the **Sessions** panel in each workspace's right Explorer (also available from the Command Center):
 
@@ -198,7 +198,7 @@ Click the **settings icon** in the top-right corner of the popover (or use the C
 - **Accidental Deletion Protection**: Clicking delete triggers a confirmation prompt with a 2-second countdown.
 - **Explicit Persistence**: Additions, edits, reordering, and deletions are saved to disk only when clicking **Save changes**.
 
-> Quick questions access is governed by two independent switches: a global host-level switch (**Toolkit Settings → System & Environment**) and a workspace-level switch in the maintenance panel.
+> Quick questions access is governed by two independent switches: a global host-level switch (**Toolkit Settings → Conversation & input → Quick questions**) and a workspace-level switch in the maintenance panel.
 
 ### Intelligent Workspace History Summaries
 
@@ -214,7 +214,7 @@ Users can also customize the **Summary prompt** per workspace in the collapsible
 
 ## Shared AI Models
 
-Navigate to **Settings → Plugins → toolkit (··· menu) → Toolkit Settings → AI & Models**, or expand **Model settings** in the quick questions panel.
+Navigate to **Settings → Plugins → toolkit (··· menu) → Toolkit Settings → AI model**, or expand **Model settings** in the quick questions panel.
 
 - **Multi-level Hierarchy**: Configure a host-wide default model shared by history summaries, prompt enhancement and smart session titles. Individual workspaces can override the host default when needed.
 - **OpenAI-Compatible Protocol**: Connect any standard OpenAI Chat Completions endpoint. Supports automatic model list fetching and connectivity validation.
@@ -228,13 +228,13 @@ Navigate to **Settings → Plugins → toolkit (··· menu) → Toolkit Setting
 
 ### Sticky Questions
 
-- **Enable**: on by default; the host-level switch is under **Toolkit Settings → Chat & Interaction**. Each conversation also has a **Sticky Questions** pill (pin icon) above the composer to turn it off or back on for that conversation only.
+- **Enable**: on by default; the host-level switch is under **Toolkit Settings → Conversation & input**. Each conversation also has a **Sticky Questions** pill (pin icon) above the composer to turn it off or back on for that conversation only.
 - **Effect**: while scrolling through long threads, the user question matching the viewport stays pinned at the top of the conversation. Long inputs collapse to 3 lines, with options to expand the full text or copy it with one click.
 - Web and desktop only.
 
 ### Read-Only Sent Messages
 
-- **Enable**: on by default; configure under **Toolkit Settings → Chat & Interaction → Readonly Message Protection**.
+- **Enable**: on by default; configure under **Toolkit Settings → Conversation & input → Readonly Message Protection**.
 - **Effect**: hides the revert/rollback action on sent user messages in web and desktop clients, preventing accidental clicks from breaking conversation branches.
 
 ### Compact Activity
@@ -246,7 +246,7 @@ Navigate to **Settings → Plugins → toolkit (··· menu) → Toolkit Setting
 
 > Mockup: hand-drawn illustration; summary text and card styles are indicative only. Not a real screenshot.
 
-**How to enable**: on by default. Under **Toolkit Settings → Chat & Interaction**:
+**How to enable**: on by default. Under **Toolkit Settings → Conversation & input**:
 
 | Setting          | Options                                     | Notes                                                  |
 | ---------------- | ------------------------------------------- | ------------------------------------------------------ |
@@ -263,7 +263,7 @@ Navigate to **Settings → Plugins → toolkit (··· menu) → Toolkit Setting
 
 ### Prompt Enhancement
 
-- **Enable**: on by default; toggle under **Toolkit Settings → Smart Features → Enable Prompt Enhance**. Requires a configured [shared AI model](#shared-ai-models).
+- **Enable**: on by default; toggle under **Toolkit Settings → Conversation & input → Prompt enhancement**. Requires a configured [shared AI model](#shared-ai-models).
 - **Use**: click **Enhance prompt** (✦ icon) in the composer toolbar or run `/enhance <original prompt>`. The button switches in place between enhance / working / restore / retry.
 - **Effect**:
   - Rewrites the draft into a clearer, more specific prompt: the goal, scope, constraints and expected result are made explicit where they follow from the request. Wording stays in the request's language and every technical detail and constraint is kept.
@@ -272,18 +272,19 @@ Navigate to **Settings → Plugins → toolkit (··· menu) → Toolkit Setting
 
 ## Unified Settings Console & Internationalization
 
-All configuration is consolidated into a unified settings dashboard (**Settings → Plugins → toolkit → Toolkit Settings**) with a Master-Detail two-pane layout (left tab navigation, right settings), switching to top tabs on narrow screens:
+All configuration lives in one settings screen (**Settings → Plugins → toolkit → Toolkit Settings**) with tab navigation on the left and settings on the right, switching to top tabs on narrow screens. A status bar at the top shows the Toolkit version, the required Paseo version, the current host and the sync state (synced / saving / failed to load).
 
-- **1. Overview & Controls**: Displays plugin version, active host, submodules status matrix with quick navigation links, and global language preference (Simplified Chinese / English / Follow Client).
-- **2. Chat & Interaction**: Sticky questions, read-only message protection, and compact activity with its display mode and palette.
-- **3. Workbench**: Cross-host workbench master switch `[Host]`, the new sidebar switch `[Device]`, sidebar view name, and usage guidelines.
-- **4. AI & Models**: Host default shared model endpoint and API credentials, connection testing, and workspace-level overrides.
-- **5. Smart Features**: Session title automatic naming controls (master toggle, turns 1~20, max characters 1~100, quick link to model configuration) and prompt enhancement toggle.
-- **6. System & Environment**: Bots and Quick Questions library switches.
+- **Overview**: every feature grouped as Conversation display / Composer tools / File preview / Sessions / Workbench / Bots, with its status (enabled, disabled, needs setup, not supported on this platform, requires parent feature, failed to load). Toggle a switch in place or jump to its tab; the **Needs attention** filter shows only features that need setup or failed to load.
+- **Conversation & input**: compact activity (with layout and palette), sticky questions, read-only message protection, running border; prompt enhancement, quick questions, Archive & new; Markdown find preview.
+- **Sessions**: smart session titles (auto-naming switch, turns 1–20, max title length 1–100), the always-available `/session-title` command, and the session list panel switch.
+- **Workbench**: the workbench switch and view name (Host); this device's sidebar: new sidebar, hover summary card, a summary of the current navigation preferences and **Reset to defaults** (device).
+- **Bots**: the Bots switch (off by default). When on, it shows a summary (bots / routines / teams), an **Open Bots** entry and new-bot defaults. Turning it off asks for confirmation.
+- **AI model**: lists the features that use the shared model and their status, followed by the host default model and workspace overrides.
+- **General**: language (Simplified Chinese / English / Follow client), the state of each settings document with **Reload / Reset to defaults…**, and **Copy diagnostics** (no credentials included).
 - **Global Consistency Standards**:
-  - **Hierarchical Enabling**: Every module card features a top-level master switch; disabling it automatically grays out and locks all descendant settings.
-  - **Explicit Scope Badging**: Clear badges indicating `[Host]`, `[Device]`, or `[Workspace]`.
-  - **Autosave with Instant Validation**: Settings validate and persist immediately on change/blur with informative error alerts.
+  - **Dependency hints**: when a parent feature is off, dependent switches are disabled with a "Turn on … first" hint; features that need the AI model show **Needs setup** with a link when no model is configured.
+  - **Scope badges**: each section title shows where it is saved — `Host` (shared by every device connected to that host), `This device`, or `Host default · per-workspace override`.
+  - **Instant save**: changes apply and save immediately, rolling back with a message on failure; resets ask for confirmation first.
   - **Content & Language Isolation**: Language preferences only affect UI labels and guides, never user prompts, conversations, or generated text.
 
 ## Data Storage and Privacy

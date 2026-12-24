@@ -52,6 +52,7 @@ export function HandoffCard({
       const current = state.state.data?.status?.state ?? card.status.state;
       return current === "running" || current === "permission" ? 3000 : false;
     },
+    refetchIntervalInBackground: false,
   });
   const missing = query.isSuccess && query.data.status === null;
   const state = query.data?.status ?? card.status;

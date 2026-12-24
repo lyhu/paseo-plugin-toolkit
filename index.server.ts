@@ -4,7 +4,7 @@ import { registerModels } from "./server/models/register";
 import { createModelStore } from "./server/models/storage";
 import { chatViewSettings } from "./shared/settings/plugin";
 import { registerEnhance } from "./server/chat-view/enhance";
-import { LocalizedError } from "./shared/i18n";
+import { LocalizedError } from "./shared/i18n-core";
 import { registerProjectTree } from "./server/project-tree/register";
 import { registerWorkbenchAI } from "./server/workbench/register-ai";
 import { registerWorkbenchState } from "./server/workbench/state";

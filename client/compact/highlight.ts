@@ -1,32 +1,4 @@
-// @ts-expect-error -- prismjs does not declare default export for prism-core
-import Prism from "prismjs/components/prism-core";
-import "prismjs/components/prism-markup";
-import "prismjs/components/prism-css";
-import "prismjs/components/prism-clike";
-import "prismjs/components/prism-javascript";
-import "prismjs/components/prism-typescript";
-import "prismjs/components/prism-jsx";
-import "prismjs/components/prism-tsx";
-import "prismjs/components/prism-python";
-import "prismjs/components/prism-json";
-import "prismjs/components/prism-yaml";
-import "prismjs/components/prism-markdown";
-import "prismjs/components/prism-go";
-import "prismjs/components/prism-rust";
 import { useEffect, useState } from "react";
-
-// Lightweight regex grammar for Bash (avoids large stateful prism-bash dependency)
-Prism.languages.bash = {
-  comment: { pattern: /(^|[\t ])#.*/m, lookbehind: true, greedy: true },
-  string: { pattern: /"(?:\\[\s\S]|[^"\\])*"|'[^']*'/, greedy: true },
-  variable: /\$(?:\w+|\{[^}\r\n]*\}|[?$!#@*-])/,
-  keyword:
-    /\b(?:if|then|else|elif|fi|for|while|until|do|done|case|esac|in|function|select|return|export|local)\b/,
-  builtin:
-    /\b(?:test|echo|cd|pwd|ls|cat|mkdir|rm|cp|mv|touch|grep|find|sed|awk|curl|git|node|npm|bun|deno)\b/,
-  operator: /&&|\|\||[|&;<>]/,
-  punctuation: /[(){}[\]]/,
-};
 
 export interface ThemeSyntaxColors {
   foreground: string;
@@ -72,6 +44,151 @@ export interface HighlightToken {
 }
 
 export const MAX_HIGHLIGHT_CHARS = 100_000;
+
+type TokenKind = "comment" | "string" | "keyword" | "number" | "function" | "punctuation" | "plain";
+
+interface TokenRule {
+  kind: TokenKind;
+  pattern: RegExp;
+}
+
+const JS_KEYWORDS =
+  /\b(?:as|async|await|break|case|catch|class|const|continue|debugger|default|delete|do|else|enum|export|extends|false|finally|for|from|function|get|if|implements|import|in|instanceof|interface|keyof|let|namespace|new|null|of|override|private|protected|public|readonly|return|satisfies|set|static|super|switch|this|throw|true|try|type|typeof|undefined|var|void|while|with|yield)\b/y;
+
+const CLIKE_KEYWORDS =
+  /\b(?:auto|bool|break|case|catch|char|class|const|continue|default|delete|do|double|else|enum|extern|false|float|for|goto|if|inline|int|long|namespace|new|null|nullptr|private|protected|public|return|short|signed|sizeof|static|struct|switch|template|this|throw|true|try|typedef|typename|union|unsigned|using|virtual|void|volatile|while)\b/y;
+
+const GO_KEYWORDS =
+  /\b(?:break|case|chan|const|continue|default|defer|else|fallthrough|false|for|func|go|goto|if|import|interface|iota|map|nil|package|range|return|select|struct|switch|true|type|var)\b/y;
+
+const RUST_KEYWORDS =
+  /\b(?:as|async|await|break|const|continue|crate|dyn|else|enum|extern|false|fn|for|if|impl|in|let|loop|match|mod|move|mut|pub|ref|return|self|Self|static|struct|super|trait|true|type|unsafe|use|where|while)\b/y;
+
+const PYTHON_KEYWORDS =
+  /\b(?:and|as|assert|async|await|break|class|continue|def|del|elif|else|except|False|finally|for|from|global|if|import|in|is|lambda|None|nonlocal|not|or|pass|raise|return|True|try|while|with|yield)\b/y;
+
+const NUMBER_RE =
+  /\b(?:0[xX][\da-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\d[\d_]*(?:\.[\d_]+)?(?:[eE][+-]?\d+)?)\b/y;
+const C_LINE_COMMENT = /\/\/[^\r\n]*/y;
+const C_BLOCK_COMMENT = /\/\*[\s\S]*?(?:\*\/|$)/y;
+const DOUBLE_STRING = /"(?:\\[\s\S]|[^"\\\r\n])*"/y;
+const SINGLE_STRING = /'(?:\\[\s\S]|[^'\\\r\n])*'/y;
+const TEMPLATE_STRING = /`(?:\\[\s\S]|[^`\\])*`/y;
+const FUNC_CALL = /[A-Za-z_$][\w$]*(?=\s*\()/y;
+const C_PUNCT = /[{}()[\].,;:?+\-*/%&|^!~<>=]+/y;
+
+function cStyleRules(keywords: RegExp, allowTemplate = true): TokenRule[] {
+  const rules: TokenRule[] = [
+    { kind: "comment", pattern: C_LINE_COMMENT },
+    { kind: "comment", pattern: C_BLOCK_COMMENT },
+    { kind: "string", pattern: DOUBLE_STRING },
+    { kind: "string", pattern: SINGLE_STRING },
+  ];
+  if (allowTemplate) rules.push({ kind: "string", pattern: TEMPLATE_STRING });
+  rules.push(
+    { kind: "keyword", pattern: keywords },
+    { kind: "number", pattern: NUMBER_RE },
+    { kind: "function", pattern: FUNC_CALL },
+    { kind: "punctuation", pattern: C_PUNCT },
+  );
+  return rules;
+}
+
+const JS_RULES = cStyleRules(JS_KEYWORDS, true);
+const CLIKE_RULES = cStyleRules(CLIKE_KEYWORDS, false);
+const GO_RULES = cStyleRules(GO_KEYWORDS, true);
+const RUST_RULES = cStyleRules(RUST_KEYWORDS, false);
+
+const PYTHON_RULES: TokenRule[] = [
+  { kind: "comment", pattern: /#[^\r\n]*/y },
+  { kind: "string", pattern: /"""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)/y },
+  { kind: "string", pattern: DOUBLE_STRING },
+  { kind: "string", pattern: SINGLE_STRING },
+  { kind: "keyword", pattern: PYTHON_KEYWORDS },
+  { kind: "number", pattern: NUMBER_RE },
+  { kind: "function", pattern: FUNC_CALL },
+  { kind: "punctuation", pattern: C_PUNCT },
+];
+
+const JSON_RULES: TokenRule[] = [
+  { kind: "plain", pattern: /"(?:\\[\s\S]|[^"\\\r\n])*"(?=\s*:)/y },
+  { kind: "string", pattern: DOUBLE_STRING },
+  { kind: "keyword", pattern: /\b(?:true|false|null)\b/y },
+  { kind: "number", pattern: /-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y },
+  { kind: "punctuation", pattern: /[{}[\]:,]/y },
+];
+
+const YAML_RULES: TokenRule[] = [
+  { kind: "comment", pattern: /#[^\r\n]*/y },
+  { kind: "string", pattern: DOUBLE_STRING },
+  { kind: "string", pattern: SINGLE_STRING },
+  { kind: "keyword", pattern: /\b(?:true|false|null|yes|no|on|off)\b/iy },
+  { kind: "number", pattern: NUMBER_RE },
+  { kind: "punctuation", pattern: /[:\-[\]{},|>]/y },
+];
+
+const CSS_RULES: TokenRule[] = [
+  { kind: "comment", pattern: C_BLOCK_COMMENT },
+  { kind: "string", pattern: DOUBLE_STRING },
+  { kind: "string", pattern: SINGLE_STRING },
+  { kind: "keyword", pattern: /@[a-zA-Z-]+|!important\b/y },
+  {
+    kind: "number",
+    pattern: /#[\da-fA-F]{3,8}\b|-?\d+(?:\.\d+)?(?:px|em|rem|%|vh|vw|s|ms|deg|fr)?\b/y,
+  },
+  { kind: "function", pattern: /[a-zA-Z-]+(?=\()/y },
+  { kind: "punctuation", pattern: /[{}();:,>~+]/y },
+];
+
+const MARKUP_RULES: TokenRule[] = [
+  { kind: "comment", pattern: /<!--[\s\S]*?(?:-->|$)/y },
+  { kind: "string", pattern: DOUBLE_STRING },
+  { kind: "string", pattern: SINGLE_STRING },
+  { kind: "keyword", pattern: /<\/?[a-zA-Z][\w:-]*/y },
+  { kind: "punctuation", pattern: /\/?>|=/y },
+];
+
+const MARKDOWN_RULES: TokenRule[] = [
+  { kind: "keyword", pattern: /^#{1,6}[^\r\n]*/my },
+  { kind: "string", pattern: /```[\s\S]*?(?:```|$)|`[^`\r\n]+`/y },
+  { kind: "comment", pattern: /^>[^\r\n]*/my },
+  { kind: "function", pattern: /\[[^\]\r\n]+\]\([^)\r\n]+\)/y },
+  { kind: "punctuation", pattern: /[*_~`]/y },
+];
+
+const BASH_RULES: TokenRule[] = [
+  { kind: "comment", pattern: /#[^\r\n]*/y },
+  { kind: "string", pattern: /"(?:\\[\s\S]|[^"\\])*"|'[^']*'/y },
+  { kind: "plain", pattern: /\$(?:\w+|\{[^}\r\n]*\}|[?$!#@*-])/y },
+  {
+    kind: "keyword",
+    pattern:
+      /\b(?:if|then|else|elif|fi|for|while|until|do|done|case|esac|in|function|select|return|export|local)\b/y,
+  },
+  {
+    kind: "function",
+    pattern:
+      /\b(?:test|echo|cd|pwd|ls|cat|mkdir|rm|cp|mv|touch|grep|find|sed|awk|curl|git|node|npm|bun|deno)\b/y,
+  },
+  { kind: "punctuation", pattern: /&&|\|\||[|&;<>(){}[\]]/y },
+];
+
+const GRAMMARS: Record<string, readonly TokenRule[]> = {
+  javascript: JS_RULES,
+  typescript: JS_RULES,
+  jsx: JS_RULES,
+  tsx: JS_RULES,
+  clike: CLIKE_RULES,
+  go: GO_RULES,
+  rust: RUST_RULES,
+  python: PYTHON_RULES,
+  json: JSON_RULES,
+  yaml: YAML_RULES,
+  css: CSS_RULES,
+  markup: MARKUP_RULES,
+  markdown: MARKDOWN_RULES,
+  bash: BASH_RULES,
+};
 
 function parseAnsiToLines(code: string, colors: ThemeSyntaxColors): HighlightToken[][] {
   const lines: HighlightToken[][] = [];
@@ -189,45 +306,19 @@ function parseAnsiToLines(code: string, colors: ThemeSyntaxColors): HighlightTok
   return lines;
 }
 
-function resolveTokenColor(type: string, colors: ThemeSyntaxColors): string {
-  switch (type) {
+function resolveKindColor(kind: TokenKind, colors: ThemeSyntaxColors): string {
+  switch (kind) {
     case "comment":
-    case "prolog":
-    case "doctype":
-    case "cdata":
     case "punctuation":
-    case "operator":
       return colors.foregroundMuted;
-
     case "string":
-    case "char":
-    case "attr-value":
-    case "regex":
-    case "template-string":
       return colors.statusSuccess ?? colors.accent;
-
     case "keyword":
-    case "selector":
-    case "important":
-    case "atrule":
-    case "boolean":
-      return colors.accent;
-
-    case "number":
-    case "constant":
-      return colors.statusWarning ?? colors.accent;
-
     case "function":
-    case "function-variable":
-    case "method":
-    case "builtin":
-    case "class-name":
       return colors.accent;
-
-    case "variable":
-    case "property":
-    case "tag":
-    case "attr-name":
+    case "number":
+      return colors.statusWarning ?? colors.accent;
+    case "plain":
     default:
       return colors.foreground;
   }
@@ -235,46 +326,101 @@ function resolveTokenColor(type: string, colors: ThemeSyntaxColors): string {
 
 function tokenizeToLines(
   code: string,
-  grammar: Prism.Grammar,
+  rules: readonly TokenRule[],
   colors: ThemeSyntaxColors,
 ): HighlightToken[][] {
-  const rawTokens = Prism.tokenize(code, grammar);
   const lines: HighlightToken[][] = [[]];
+  let plainBuffer = "";
 
-  function pushText(content: string, type?: string) {
+  function pushText(content: string, kind: TokenKind) {
+    const color = resolveKindColor(kind, colors);
+    const fontStyle = kind === "comment" ? 1 : undefined;
     const parts = content.split("\n");
     for (let i = 0; i < parts.length; i++) {
       if (i > 0) lines.push([]);
       const part = parts[i];
       if (part && part.length > 0) {
         const currentLine = lines[lines.length - 1];
-        if (currentLine) {
-          currentLine.push({
-            content: part,
-            color: type ? resolveTokenColor(type, colors) : colors.foreground,
-            fontStyle: type === "comment" ? 1 : undefined,
-          });
+        if (currentLine) currentLine.push({ content: part, color, fontStyle });
+      }
+    }
+  }
+
+  function flushPlain() {
+    if (!plainBuffer) return;
+    pushText(plainBuffer, "plain");
+    plainBuffer = "";
+  }
+
+  let index = 0;
+  const length = code.length;
+  while (index < length) {
+    // 跳过连续空白，直接合并到普通文本缓冲区，减少无意义正则尝试。
+    const ch = code.charCodeAt(index);
+    if (ch === 32 || ch === 9 || ch === 10 || ch === 13) {
+      let end = index + 1;
+      while (end < length) {
+        const next = code.charCodeAt(end);
+        if (next !== 32 && next !== 9 && next !== 10 && next !== 13) break;
+        end += 1;
+      }
+      plainBuffer += code.slice(index, end);
+      index = end;
+      continue;
+    }
+
+    let matched = false;
+    for (let i = 0; i < rules.length; i++) {
+      const rule = rules[i]!;
+      rule.pattern.lastIndex = index;
+      const match = rule.pattern.exec(code);
+      if (match && match[0].length > 0) {
+        // Bash 注释仅在行首或空白之后生效，避免把 URL 片段或参数中的 `#` 误判为注释。
+        if (
+          rules === BASH_RULES &&
+          rule.kind === "comment" &&
+          index > 0 &&
+          code.charCodeAt(index - 1) !== 32 &&
+          code.charCodeAt(index - 1) !== 9 &&
+          code.charCodeAt(index - 1) !== 10 &&
+          code.charCodeAt(index - 1) !== 13
+        ) {
+          continue;
         }
+        flushPlain();
+        pushText(match[0], rule.kind);
+        index += match[0].length;
+        matched = true;
+        break;
       }
     }
-  }
-
-  function walk(token: string | Prism.Token | (string | Prism.Token)[], parentType?: string) {
-    if (typeof token === "string") {
-      pushText(token, parentType);
-    } else if (Array.isArray(token)) {
-      for (const item of token) walk(item, parentType);
-    } else if (token && typeof token === "object") {
-      const type = token.type || parentType;
-      if (typeof token.content === "string") {
-        pushText(token.content, type);
+    if (!matched) {
+      // 标识符未命中关键字/函数调用时整体吞入普通文本，避免逐字符反复扫描正则。
+      if ((ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch === 95 || ch === 36) {
+        let end = index + 1;
+        while (end < length) {
+          const next = code.charCodeAt(end);
+          if (
+            !(
+              (next >= 65 && next <= 90) ||
+              (next >= 97 && next <= 122) ||
+              (next >= 48 && next <= 57) ||
+              next === 95 ||
+              next === 36
+            )
+          )
+            break;
+          end += 1;
+        }
+        plainBuffer += code.slice(index, end);
+        index = end;
       } else {
-        walk(token.content, type);
+        plainBuffer += code[index]!;
+        index += 1;
       }
     }
   }
-
-  for (const token of rawTokens) walk(token);
+  flushPlain();
   return lines;
 }
 
@@ -379,7 +525,7 @@ function normalizeLanguage(language: string): string | null {
     xml: "markup",
   };
   const resolved = aliases[normalized] ?? normalized;
-  return resolved in Prism.languages ? resolved : null;
+  return resolved in GRAMMARS ? resolved : null;
 }
 
 export function highlightCodeSync(
@@ -406,9 +552,9 @@ export function highlightCodeSync(
   } else if (normalizedLanguage === "text") {
     tokens = code.split("\n").map((line) => [{ content: line }]);
   } else {
-    const grammar = Prism.languages[normalizedLanguage];
-    if (!grammar) return null;
-    tokens = tokenizeToLines(code, grammar, colors);
+    const rules = GRAMMARS[normalizedLanguage];
+    if (!rules) return null;
+    tokens = tokenizeToLines(code, rules, colors);
   }
 
   cacheTokens(key, tokens, code.length);
