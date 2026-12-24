@@ -25,7 +25,8 @@ export function ModelConfiguration({
   const query = useQuery({
     queryKey: ["toolkit", "models", hostId, workspaceId ?? "host"],
     queryFn: () => read({ workspaceId }),
-    refetchInterval: 5000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
   });
   const [selectedScope, selectScope] = useReducer(
     (_previous: ModelScope | null, next: ModelScope) => next,

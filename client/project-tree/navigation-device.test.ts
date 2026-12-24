@@ -5,11 +5,15 @@ import {
   navigationOptionsKey,
   readNavigationCollapsed,
   readNavigationOptions,
+  readHoverCardEnabled,
   readSidebarTrial,
+  resetNavigationDevicePreferences,
   setNavigationMemoryContext,
+  subscribeNavigationDevice,
   subscribeSidebarTrial,
   writeNavigationCollapsed,
   writeNavigationOptions,
+  writeHoverCardEnabled,
   writeSidebarTrial,
 } from "./navigation-device";
 import { clearFilters } from "./navigation-search";
@@ -100,5 +104,63 @@ describe("navigation device preferences", () => {
     });
     store.set(navigationOptionsKey("host-a"), "{broken");
     expect(readNavigationOptions("host-a").mode).toBe("project");
+  });
+
+  it("常规视图修改通知同一 Host 的摘要", () => {
+    const notify = vi.fn();
+    const off = subscribeNavigationDevice("a", notify);
+    writeNavigationOptions("b", readNavigationOptions("b"));
+    expect(notify).not.toHaveBeenCalled();
+    writeNavigationOptions("a", { ...readNavigationOptions("a"), mode: "group" });
+    expect(notify).toHaveBeenCalledWith("options");
+    off();
+  });
+  it("悬停摘要卡片默认开启，按配置 Host 保存并通知订阅者", () => {
+    expect(readHoverCardEnabled("host-a")).toBe(true);
+    const spy = vi.fn();
+    const off = subscribeNavigationDevice("host-a", spy);
+    writeHoverCardEnabled("host-a", false);
+    expect(readHoverCardEnabled("host-a")).toBe(false);
+    expect(readHoverCardEnabled("host-b")).toBe(true);
+    expect(spy).toHaveBeenCalledTimes(1);
+    off();
+    writeHoverCardEnabled("host-a", true);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("恢复导航默认：重置选项与折叠、清空记忆上下文，不影响新版侧栏开关与悬停卡片", () => {
+    writeSidebarTrial("host-a", true);
+    writeHoverCardEnabled("host-a", false);
+    writeNavigationOptions("host-a", {
+      mode: "group",
+      workspaceSort: "name-asc",
+      sessionSort: "name-desc",
+      includeArchived: true,
+    });
+    writeNavigationCollapsed("host-a", "group", new Set(["g1"]));
+    writeNavigationCollapsed("host-a", "collapsed-workspaces", new Set(["w1"]));
+    setNavigationMemoryContext("host-a", {
+      mode: "group",
+      filters: clearFilters(),
+      scrollAnchorByMode: {},
+    });
+    const spy = vi.fn();
+    const off = subscribeNavigationDevice("host-a", spy);
+
+    resetNavigationDevicePreferences("host-a");
+
+    expect(readNavigationOptions("host-a")).toEqual({
+      mode: "project",
+      workspaceSort: "recent-desc",
+      sessionSort: "recent-desc",
+      includeArchived: false,
+    });
+    expect([...readNavigationCollapsed("host-a", "group")]).toEqual([]);
+    expect([...readNavigationCollapsed("host-a", "collapsed-workspaces")]).toEqual([]);
+    expect(getNavigationMemoryContext("host-a")).toBeUndefined();
+    expect(readSidebarTrial("host-a")).toBe(true);
+    expect(readHoverCardEnabled("host-a")).toBe(false);
+    expect(spy).toHaveBeenCalledOnce();
+    off();
   });
 });

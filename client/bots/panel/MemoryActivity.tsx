@@ -35,6 +35,7 @@ export function useMemoryJournal(botId: string) {
     queryKey: journalKey(botId),
     queryFn: () => journal({ botId }),
     refetchInterval: 20_000,
+    refetchIntervalInBackground: false,
   });
 }
 
@@ -44,6 +45,7 @@ export function useDailyLog(botId: string) {
     queryKey: logKey(botId),
     queryFn: () => log({ botId }),
     refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
   });
 }
 

@@ -9,8 +9,9 @@ declare const window: {
   getComputedStyle(node: Element): { borderTopWidth: string; borderTopStyle: string };
 };
 
-/** 宿主可能重建输入卡片（切换标签、全屏往返、首帧未挂载），运行期间定期校正属性所在节点。 */
-const RESYNC_MS = 3000;
+/** 尚未找到输入卡片时的重试间隔；找到并保持连接后降低为低频校验。 */
+const SEARCH_RESYNC_MS = 3000;
+const CONNECTED_RESYNC_MS = 10_000;
 
 /**
  * 运行中时给宿主输入卡片打上 {@link RUNNING_BORDER_ATTR}，由共享样式画出彩色流动边框；
@@ -49,13 +50,14 @@ export function useHostComposerRunningBorder(
         card.setAttribute(RUNNING_BORDER_ATTR, "");
       }
     };
+    const nextDelay = () => (card && card.isConnected ? CONNECTED_RESYNC_MS : SEARCH_RESYNC_MS);
     const tick = () => {
       if (stopped) return;
       if (!isPageHidden()) sync();
-      cancelPoll = scheduleVisiblePoll(tick, RESYNC_MS);
+      cancelPoll = scheduleVisiblePoll(tick, nextDelay());
     };
     sync();
-    cancelPoll = scheduleVisiblePoll(tick, RESYNC_MS);
+    cancelPoll = scheduleVisiblePoll(tick, nextDelay());
     return () => {
       stopped = true;
       cancelPoll?.();

@@ -29,3 +29,18 @@ it("restores native preferences after a plugin remount and isolates configuratio
   expect(device.readDevicePreference("pro.cache")).toBe("cached projects");
   expect(device.readDevicePreference("mini.cache")).toBeNull();
 });
+
+it("原生客户端重启后恢复新版侧栏、排序、折叠和悬停偏好", async () => {
+  let nav = await import("./navigation-device");
+  nav.writeSidebarTrial("native", true);
+  nav.writeHoverCardEnabled("native", false);
+  nav.writeNavigationOptions("native", { ...nav.readNavigationOptions("native"), mode: "group" });
+  nav.writeNavigationCollapsed("native", "group", new Set(["g"]));
+  vi.resetModules();
+  nav = await import("./navigation-device");
+  await nav.loadNavigationDevice("native");
+  expect(nav.readSidebarTrial("native")).toBe(true);
+  expect(nav.readHoverCardEnabled("native")).toBe(false);
+  expect(nav.readNavigationOptions("native").mode).toBe("group");
+  expect(nav.readNavigationCollapsed("native", "group")).toEqual(new Set(["g"]));
+});

@@ -34,6 +34,7 @@ import { CONTENT_MAX_WIDTH, nativeTokens } from "../../native";
 import { translate, useI18n, useT } from "../../i18n";
 import { canSpeak } from "../../speech";
 import { scrollIntoView } from "../../web";
+import { startVisibleInterval } from "../../../web/visibility";
 import { content, contentLine, ui } from "../../typography";
 import { ToolCallDetailsContent } from "./details";
 import { useRevealedText } from "./reveal";
@@ -1143,8 +1144,7 @@ function LiveElapsed({ colors, startedAt }: { colors: Colors; startedAt: number 
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     setNow(Date.now());
-    const handle = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(handle);
+    return startVisibleInterval(() => setNow(Date.now()), 1000);
   }, [startedAt]);
   return (
     <Text

@@ -4,6 +4,5 @@
   "description": "Workspace tools for Paseo",
   "requirements": {
     "paseo": ">=0.22.1"
-  },
-  "build": [["npm", "ci", "--omit=dev", "--ignore-scripts"]]
+  }
 }
