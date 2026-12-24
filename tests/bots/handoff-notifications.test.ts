@@ -399,7 +399,7 @@ describe("delegation completion notifications", () => {
   });
 
   it("skips re-reading settled receipts during periodic and explicit retries and cleans expired ones", async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["Date"] });
     try {
       const directory = join(temporary, "settled-skip");
       const f = fixture(directory);
@@ -424,7 +424,7 @@ describe("delegation completion notifications", () => {
       expect(readSpy).not.toHaveBeenCalled();
 
       // 推进超过 30 天后周期 retry 触发清理并删除过期回执
-      await vi.advanceTimersByTimeAsync(31 * 86400_000);
+      vi.setSystemTime(Date.now() + 31 * 86400_000);
       await restarted.retry({ periodic: true });
       expect(await readdir(directory)).toEqual([]);
       readSpy.mockRestore();
