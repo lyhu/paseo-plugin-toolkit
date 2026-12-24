@@ -1115,11 +1115,8 @@ const english: Record<string, string> = {
   "当前对话已不可用，请重新打开。": "This conversation is unavailable. Open it again.",
   "快捷提问已停用，请先在功能设置或当前工作区启用。":
     "Quick questions are disabled. Enable them in feature settings or this workspace.",
-  启用新版侧栏: "Enable new sidebar",
   "开启后通过公开侧栏视图提供全部项目优先的四维导航与实时 Agent 状态；请在「设置 → 侧边栏 → 侧边栏视图」选择对应工作台名称。":
     "Enables the public sidebar view with all-projects-first four-dimensional navigation and live agent status; select your Workbench name in Settings → Sidebar → Sidebar View.",
-  "历史智能总结、提示词增强与会话智能命名共用此模型配置，支持 OpenAI Chat Completions 及兼容端点。可为主机设置默认配置，并允许特定工作区单独覆盖。":
-    "History summary, prompt enhancement, and session naming share this model configuration for OpenAI Chat Completions compatible endpoints. Set a host default and override it per workspace when needed.",
   "正在加载设置…": "Loading settings…",
   "设置加载失败或配置无效，请重新加载。":
     "Failed to load settings or the configuration is invalid. Please reload.",
@@ -1177,39 +1174,15 @@ const english: Record<string, string> = {
   "读取失败：{0} · {1}": "Could not read {0} · {1}",
   "问题标识重复，请重新加载。": "Duplicate question IDs. Please reload.",
   "{0}（已自动重试 1 次）": "{0} (retried once automatically)",
-  "Toolkit 功能设置无法读取。": "Could not load Toolkit feature settings.",
   "当前阶段 {0}/{1} · 读取成功 {2} 个对话 · 用户提问 {3} 条 · 失败 {4} 个":
     "Stage {0}/{1} · Read {2} conversations · {3} user questions · {4} failed",
   "Toolkit 设置": "Toolkit Settings",
-  概览与主控: "Overview & Controls",
-  对话交互: "Chat & Interaction",
-  "AI 与模型": "AI & Models",
-  智能辅助: "Smart Features",
-  系统与环境: "System & Environment",
-  功能设置导航: "Settings Navigation",
-  "插件概览、子模块健康度与语言偏好": "Overview, module health and language preferences",
-  "吸顶提问、只读保护与输入框增强":
-    "Sticky questions, readonly protection and composer enhancement",
-  "项目多主机管理、分组视图与别名": "Cross-host projects, group tree and custom alias",
-  "Host 级默认共享模型与工作区覆盖": "Host-level shared model and workspace overrides",
-  会话智能命名与提示词增强: "Smart session naming and prompt enhance",
-  编辑器高亮补丁与快捷提问库: "Editor highlight patch and quick questions library",
-  "补齐 .env、Shell 点文件与 .gitignore 着色（其余语言已原生支持）":
-    "Fill in .env, shell dotfile and .gitignore coloring (other languages are native)",
-  界面语言与多语言: "Language & Localization",
   "Toolkit 语言偏好": "Toolkit Language Preference",
   "选择 Toolkit 界面显示语言，也可跟随 Paseo 客户端默认设置。":
     "Choose display language for Toolkit or follow Paseo client default.",
   跟随客户端语言: "Follow Client Language",
   简体中文: "Simplified Chinese",
-  功能模块状态一览: "Module Status Overview",
   已启用: "Enabled",
-  "版本 v{0} · 需 Paseo 0.16.0 及以上": "Version v{0} · Requires Paseo 0.16.0+",
-  "版本 v{0} · 需 Paseo {1}": "Version v{0} · Requires Paseo {1}",
-  "当前连接主机：{0}。所有子模块配置均在此统一管理，保障全局体验一致。":
-    "Connected host: {0}. All submodules are configured here for a unified experience.",
-  对话渲染与交互增强: "Chat Rendering & Interaction Enhancements",
-  "紧凑活动 [Host]": "Compact activity [Host]",
   "按轮折叠推理与工具调用，关闭后使用 Paseo 原生显示。":
     "Group reasoning and tool calls by turn. Turn off to restore Paseo’s native display.",
   活动显示方式: "Activity layout",
@@ -1219,58 +1192,18 @@ const english: Record<string, string> = {
   鲜明: "Vivid",
   柔和: "Soft",
   高对比度: "High contrast",
-  "吸顶提问 (Sticky Questions)": "Sticky Questions",
-  "在长会话向上滚动时，将当前回答对应的用户提问固定在视口顶部。":
-    "Pin the corresponding user question to viewport top when scrolling up.",
   只读消息保护: "Readonly Message Protection",
-  "在网页界面隐藏已发送消息的撤回/编辑操作，防止误触破坏会话历史。":
-    "Hide edit/recall actions for sent messages in web interface to avoid misclicks.",
-  "跨 Host 工作台总控": "Cross-Host Workbench Controls",
-  启用工作台视图: "Enable Workbench View",
   "提供跨 Host 侧栏导航、项目分组以及知行空间的技能与记忆。":
     "Provides cross-host sidebar navigation, project groups, and Knowledge & Action for skills and memory.",
-  工作台视图外观与命名: "Workbench Appearance & Naming",
-  左侧导航视图名称: "Sidebar Tree View Name",
-  "左侧导航树显示的视图标题名称（留空恢复默认）。":
-    "Display title for the sidebar tree view (empty for default).",
   使用说明: "Usage Notes",
-  "• 建议仅在长期在线的稳定配置 Host 开启工作台，由其统筹保存分组排序与展示偏好。\n• 左侧导航支持通过「工作台视图｜原生视图」按键直接切换，点击工作区保留原生 Agent 与终端标签。\n• 视图选择跟随当前设备独立保存，分组内容在配置 Host 统一同步。":
-    "• Enable workbench on a stable online configuration Host to store grouping and preferences.\n• Switch between Workbench and Native view with sidebar buttons; workspaces retain agent/terminal tabs.\n• View mode is saved per device; groups are synced on the config Host.",
   "AI 共享模型服务": "AI Shared Model Service",
   "Host 默认模型与工作区覆盖": "Host Default Model & Workspace Overrides",
-  "会话智能命名和提示词增强共用此模型配置。支持 OpenAI、Claude 以及兼容端点。可为主机设置默认配置，并允许特定工作区单独覆盖。":
-    "Shared by session title and prompt enhance. Supports OpenAI, Claude, and compatible endpoints.",
-  自动命名业务会话: "Automatically Name Business Sessions",
   "仅对能够确认轮次的新会话生效；人工重命名后自动停止覆盖。":
     "Applies to new sessions with recognized turns; manual renaming stops further updates.",
-  "在前几轮会话中逐步总结提炼标题。":
-    "Progressively summarize titles during initial conversation turns.",
   "标题最大字符数（1–100）": "Max Title Length (1–100)",
   "适用于自动命名、手动生成和归档命名。":
     "Applies to automatic, on-demand and archive title generation.",
-  "智能命名复用 Toolkit 模型服务，若需更换请前往配置":
-    "Smart naming shares Toolkit model service. Go to AI & Models tab to configure.",
   "AI 模型配置": "AI Model Settings",
-  "提示词增强 (Prompt Enhance)": "Prompt Enhance",
-  启用输入框提示词增强: "Enable Prompt Enhance",
-  "在输入框提供提示词增强操作，结合项目上下文改写草稿并支持还原。":
-    "Adds a prompt enhance action to the composer that rewrites drafts with project context and supports restoring the original.",
-  "快捷提问库 (Quick Questions)": "Quick Questions Library",
-  启用快捷提问浮层与话术库: "Enable Quick Questions Floating Layer",
-  "在输入框提供工作区话术浮层、手动维护常用提问、历史总结推荐。":
-    "Floating workspace prompt library in composer with manual edit and history recommendations.",
-  "macOS 编辑器语法高亮增强": "macOS Editor Syntax Highlighting",
-  加载时自动检测并修补: "Check and apply automatically on load",
-  "仅为 Paseo 尚未覆盖的 .env、Shell 点文件与 .gitignore 补充语法着色；INI、TOML、Shell、SQL、Dockerfile 已由 Paseo 0.18 原生提供。升级 Paseo 后重载 Toolkit 即可自动重新修补。":
-    "Adds syntax coloring only for what Paseo still lacks: .env, shell dotfiles and .gitignore. INI, TOML, Shell, SQL and Dockerfile ship natively in Paseo 0.18. Reload Toolkit to re-patch after an upgrade.",
-  环境检测状态: "Environment Detection Status",
-  "检测中…": "Checking…",
-  "正在修补…": "Applying patch…",
-  立即应用高亮补丁: "Apply Highlight Patch",
-  恢复原始安装包: "Restore Original App",
-  "提示：此补丁直接作用于当前 Host 的 /Applications/Paseo.app；远程 Host 无法修改你本地电脑上的应用。应用后请重新加载 Paseo 界面生效。":
-    "Note: Directly patches /Applications/Paseo.app on this Host. Reload Paseo interface to take effect.",
-  "Toolkit 版本 v{0} · 全局统一配置控制台": "Toolkit Version v{0} · Unified Settings Console",
   待确认: "Needs input",
   运行中: "Running",
   空闲: "Idle",
@@ -1317,11 +1250,161 @@ const english: Record<string, string> = {
   "{0} 个项目": "{0} projects",
   机器人: "Bots",
   启用机器人: "Enable Bots",
-  "控制机器人对话、例程和工具。": "Controls bot chats, routines, and tools.",
   全部项目: "All projects",
   "{0} 项结果": "{0} results",
   "全部项目 {0}": "All projects {0}",
   分组: "Groups",
+  需要配置: "Needs setup",
+  不支持此平台: "Not supported on this platform",
+  需先启用上级功能: "Requires parent feature",
+  读取失败: "Failed to load",
+  读取中: "Loading",
+  "打开 {0} 设置": "Open {0} settings",
+  "历史总结依赖 AI 模型，当前 Host 尚未配置":
+    "History summaries need an AI model, which is not configured on this host",
+  "依赖 AI 模型，当前 Host 尚未配置": "Needs an AI model, which is not configured on this host",
+  "历史总结使用 AI 模型": "History summaries use the AI model",
+  "依赖 AI 模型": "Uses the AI model",
+  去配置: "Configure",
+  "（仅 Web / 桌面）": " (Web / desktop only)",
+  对话显示: "Conversation display",
+  输入框工具: "Composer tools",
+  文件预览: "File preview",
+  紧凑活动: "Compact activity",
+  吸顶提问: "Sticky questions",
+  "长会话中把当前回答对应的提问固定在顶部；同时控制机器人输入框的图钉。":
+    "Pins the question for the current answer at the top of long chats; also controls the pin in the bot composer.",
+  "隐藏已发送消息的撤回与编辑操作，防止误触破坏会话历史。":
+    "Hides undo and edit actions on sent messages to protect chat history from accidental changes.",
+  "任务运行时输入框显示流动彩色边框。":
+    "Shows an animated colored border around the composer while a task is running.",
+  提示词增强: "Prompt enhancement",
+  "输入框按钮与 /enhance 命令，结合项目上下文改写草稿并支持还原。":
+    "A composer button and /enhance command that rewrite drafts with project context, with undo.",
+  "输入框话术浮层、工作区提问维护与历史总结推荐。":
+    "Composer prompt overlay, per-workspace questions, and history-based suggestions.",
+  "输入框旁一键提交 /clear 归档当前会话，并在后台生成标题。":
+    "One-click /clear next to the composer archives the current chat and titles it in the background.",
+  "Markdown 查找预览": "Markdown find preview",
+  "在文件面板中提供可页内查找的 Markdown 预览方式。":
+    "Adds a searchable Markdown preview to the file panel.",
+  "在新会话的前几轮自动提炼业务标题；人工重命名后停止覆盖。":
+    "Generates a descriptive title during the first turns of a new chat; stops after a manual rename.",
+  会话列表面板: "Session list panel",
+  "Explorer 中的会话列表与命令中心入口，含重命名与永久删除。":
+    "Session list in the Explorer and the command center entry, with rename and permanent delete.",
+  "跨 Host 侧栏导航、项目分组、知行空间与主题。":
+    "Cross-host sidebar navigation, project groups, knowledge space, and themes.",
+  新版侧栏: "New sidebar",
+  "全部项目优先的四维导航与实时 Agent 状态。":
+    "All-projects-first navigation in four views with live agent status.",
+  悬停摘要卡片: "Hover summary card",
+  "鼠标停留在侧栏工作区或会话上时显示详情。":
+    "Shows details when hovering over a workspace or session in the sidebar.",
+  "机器人对话、记忆、例程、团队、技能与工具。":
+    "Bot chats, memory, routines, teams, skills, and tools.",
+  重新加载: "Reload",
+  设置已同步: "Settings synced",
+  部分设置无法读取: "Some settings could not be loaded",
+  "Toolkit v{0} · 需 Paseo {1} · 主机 {2}": "Toolkit v{0} · requires Paseo {1} · host {2}",
+  "关闭机器人？": "Turn off Bots?",
+  "将停止 {0} 个启用中的例程调度与后台服务，并隐藏机器人入口；聊天记录与记忆文件保留在 Host。":
+    "This stops {0} active routines and background services and hides the Bots entry. Chat history and memory files stay on the host.",
+  "将停止例程调度等后台服务，并隐藏机器人入口；聊天记录与记忆文件保留在 Host。":
+    "This stops routine scheduling and other background services and hides the Bots entry. Chat history and memory files stay on the host.",
+  关闭机器人: "Turn off Bots",
+  "恢复「{0}」为默认值？": 'Reset "{0}" to defaults?',
+  "全部功能开关与语言将恢复默认（机器人默认关闭）。此操作不可撤销。":
+    "All feature switches and the language will be reset (Bots default to off). This cannot be undone.",
+  "该设置文档中的全部选项将恢复默认。此操作不可撤销。":
+    "All options in this settings document will be reset. This cannot be undone.",
+  恢复默认: "Reset to defaults",
+  已恢复默认: "Defaults restored",
+  "恢复默认失败，请重试。": "Reset failed. Please try again.",
+  "Toolkit 功能开关": "Toolkit feature switches",
+  工作台设置: "Workbench settings",
+  会话命名设置: "Session naming settings",
+  诊断信息已复制: "Diagnostics copied",
+  "复制失败，请重试。": "Copy failed. Please try again.",
+  概览: "Overview",
+  全部功能的状态与快捷开关: "Status and quick switches for every feature",
+  对话与输入: "Conversation & input",
+  "对话显示、输入框工具与文件预览": "Conversation display, composer tools, and file preview",
+  会话智能命名与会话列表: "Smart session naming and session list",
+  "跨 Host 工作台与本设备侧栏偏好": "Cross-host workbench and this device's sidebar preferences",
+  机器人启用与新建默认值: "Enable Bots and new-bot defaults",
+  "AI 模型": "AI model",
+  通用: "General",
+  "界面语言、维护与诊断": "Language, maintenance, and diagnostics",
+  "保存在当前 Host，连接该 Host 的设备共享":
+    "Saved on the current host and shared by every device connected to it",
+  本设备: "This device",
+  只保存在本设备: "Saved on this device only",
+  工作区: "Workspace",
+  按工作区分别保存: "Saved per workspace",
+  "Host 默认 · 可按工作区覆盖": "Host default · per-workspace override",
+  "Host 保存默认值，单个工作区可以覆盖":
+    "The host stores the default; individual workspaces can override it",
+  "{0} 个机器人 · {1} 个启用中的例程 · {2} 个团队": "{0} bots · {1} active routines · {2} teams",
+  概况: "Summary",
+  "正在读取…": "Loading…",
+  打开机器人: "Open Bots",
+  "关闭后将隐藏机器人入口并停止例程调度等后台服务；聊天记录与记忆文件保留在 Host。":
+    "Turning this off hides the Bots entry and stops routine scheduling and other background services. Chat history and memory files stay on the host.",
+  "机器人默认关闭。开启后在侧栏活动栏显示机器人入口，并在 Host 上启动例程调度等后台服务。":
+    "Bots are off by default. Turning them on shows the Bots entry in the activity bar and starts routine scheduling and other background services on the host.",
+  "快捷提问的提问列表与总结提示词在工作区面板「快捷提问」中按工作区维护。":
+    "Quick question lists and summary prompts are managed per workspace in the Quick Questions workspace panel.",
+  "正常 · 修订 {0}": "OK · revision {0}",
+  "读取中…": "Loading…",
+  "配置无效：{0}": "Invalid settings: {0}",
+  "读取失败：{0}": "Failed to load: {0}",
+  界面语言: "Language",
+  维护与诊断: "Maintenance & diagnostics",
+  "恢复默认只影响对应的设置文档，不会删除机器人、分组、会话或模型凭据。":
+    "Resetting only affects that settings document; it never deletes bots, groups, sessions, or model credentials.",
+  "恢复默认…": "Reset to defaults…",
+  诊断信息: "Diagnostics",
+  "复制版本、Host、平台与各设置状态，便于反馈问题；不包含任何凭据。":
+    "Copies the version, host, platform, and settings status for bug reports. No credentials are included.",
+  复制诊断信息: "Copy diagnostics",
+  被以下功能使用: "Used by",
+  仅历史总结: "History summaries only",
+  "支持 OpenAI Chat Completions 及兼容端点。可为主机设置默认配置，并允许特定工作区单独覆盖；凭据只保存在 Host。":
+    "Supports OpenAI Chat Completions and compatible endpoints. Set a host default and override it for specific workspaces; credentials are stored only on the host.",
+  "需要处理 {0}": "Needs attention {0}",
+  "所有功能状态正常。": "All features are healthy.",
+  "需先启用「{0}」": 'Turn on "{0}" first',
+  "仅 Web / 桌面端可用": "Web / desktop only",
+  自动命名新会话: "Auto-name new sessions",
+  "在前几轮会话中逐步总结提炼标题；关闭自动命名时不可编辑。":
+    "Refines the title over the first few turns. Not editable while auto-naming is off.",
+  "/session-title 命令": "/session-title command",
+  "在会话中手动生成标题；属于手动操作，始终可用，不受自动命名开关影响。":
+    "Generates a title manually in a chat. Always available, independent of auto-naming.",
+  "Explorer 中的会话列表与命令中心入口，含重命名与永久删除；关闭后这些入口一并隐藏。":
+    "Session list in the Explorer and the command center entry, with rename and permanent delete. Turning this off hides both entries.",
+  项目视图: "Project view",
+  "Host 视图": "Host view",
+  名称视图: "Name view",
+  分组视图: "Group view",
+  最近优先: "Most recent first",
+  最早优先: "Oldest first",
+  "工作区 {0}": "Workspaces {0}",
+  "会话 {0}": "Sessions {0}",
+  搜索含归档: "Search includes archived",
+  搜索不含归档: "Search excludes archived",
+  "恢复本设备侧栏默认偏好？": "Reset this device's sidebar preferences?",
+  "浏览方式、排序、搜索含归档选项与全部折叠状态将恢复默认，不影响分组与置顶。":
+    "View mode, sorting, the archived-search option, and all collapsed states will be reset. Groups and pins are not affected.",
+  启用工作台: "Enable workbench",
+  视图名称: "View name",
+  "侧栏与工作台页面显示的标题（留空恢复默认）。":
+    "Title shown in the sidebar and workbench page (leave empty for the default).",
+  本设备侧栏: "Sidebar on this device",
+  "需先启用工作台。": "Turn on the workbench first.",
+  当前导航偏好: "Current navigation preferences",
+  "保存失败，请重试。": "Save failed. Please try again.",
 };
 export type TranslationValues = Record<string, string | number>;
 function render(template: string, values: TranslationValues) {

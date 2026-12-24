@@ -31,6 +31,7 @@ import {
   sessionTime,
   sessionActionError,
 } from "./sessions";
+import { useSessionUndoDock } from "./undo-dock";
 
 type Filter = "all" | "active" | "archived";
 type NamingStatus = {
@@ -74,6 +75,9 @@ export function SessionTitlePanel(props: PluginWorkspacePanelProps) {
     queryFn: ({ signal }) => readWorkspaceSessions(paseo, props.workspaceId, signal),
     refetchInterval: 15000,
     refetchIntervalInBackground: false,
+  });
+  useSessionUndoDock(() => {
+    void query.refetch();
   });
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -173,6 +177,12 @@ export function SessionTitlePanel(props: PluginWorkspacePanelProps) {
           <Label error>{tr("当前客户端不支持会话导航，请更新 Paseo。")}</Label>
         ) : null}
       </Surface>
+      <View
+        testID="toolkit-session-list-undo-dock"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={{ height: 0 }}
+      />
       <FlatList
         data={sessions}
         keyExtractor={(agent) => agent.id}

@@ -1,34 +1,60 @@
-import { useState, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Icon } from "@getpaseo/plugin/client/react-native";
-import { useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { chatViewSettings, type ChatViewSettings } from "../../shared/settings/plugin";
+import { useQuery } from "@tanstack/react-query";
+import {
+  useRpc,
+  type PluginOpenScreenInput,
+  type PluginSurfaceProps,
+} from "@getpaseo/plugin/client";
+import { copyText, useToast } from "@getpaseo/plugin/client/ui";
+import { readModels } from "../../shared/models/contracts";
 import { projectTreeSettings } from "../../shared/project-tree/contracts";
-import { sessionTitleSettings, type TitleSettings } from "../../shared/session-title/contracts";
-import { resolveLocale } from "../../shared/i18n";
+import { sessionTitleSettings } from "../../shared/session-title/contracts";
+import { toolkitSettings, type ToolkitSettings } from "../../shared/settings/plugin";
 import { PASEO_REQUIREMENT, TOOLKIT_VERSION } from "../../shared/version";
-import { tr, useLocale } from "../i18n";
+import { confirmDialog } from "../bots/native";
+import { currentLocale, tr, useLocale } from "../i18n";
+import {
+  readHoverCardEnabled,
+  readSidebarTrial,
+  subscribeNavigationDevice,
+  subscribeSidebarTrial,
+  writeHoverCardEnabled,
+  writeSidebarTrial,
+} from "../project-tree/navigation-device";
 import { ThemeProvider } from "../ui/primitives";
-import { ScopeBadge } from "./scope-badge";
+import { AnchorContext, type AnchorRegistry } from "./components";
+import {
+  FEATURES,
+  featureSection,
+  featureStatus,
+  tabSummary,
+  type FeatureMeta,
+  type FeatureSnapshot,
+  type SettingsDocId,
+} from "./features";
 import { SETTINGS_TABS, SettingsNav } from "./nav";
-import type { SettingsTabId } from "./types";
-import { OverviewTab } from "./tabs/overview-tab";
-import { ChatTab } from "./tabs/chat-tab";
-import { WorkbenchTab } from "./tabs/workbench-tab";
+import { BotsDetails } from "./tabs/bots-details";
+import { BotsTab, type BotStats } from "./tabs/bots-tab";
+import { ConversationTab } from "./tabs/conversation-tab";
+import { GeneralTab, type MaintainedDoc } from "./tabs/general-tab";
 import { ModelsTab } from "./tabs/models-tab";
-import { SmartTab } from "./tabs/smart-tab";
-import { SystemTab } from "./tabs/system-tab";
-import type { z } from "zod";
+import { OverviewTab } from "./tabs/overview-tab";
+import { SessionsTab } from "./tabs/sessions-tab";
+import { WorkbenchTab } from "./tabs/workbench-tab";
+import type { SettingsTabId } from "./types";
+import { useSettingsDoc } from "./use-settings-doc";
 
-type TreeValues = z.infer<typeof projectTreeSettings.schema>;
+type Theme = PluginSurfaceProps["theme"];
 
 interface SettingsFallbackProps {
   status: string;
-  theme: PluginSurfaceProps["theme"];
+  error?: string | null;
+  theme: Theme;
   onReload: () => void;
 }
 
-function SettingsFallback({ status, theme, onReload }: SettingsFallbackProps) {
+function SettingsFallback({ status, error, theme, onReload }: SettingsFallbackProps) {
   const isLoading = status === "loading" || status === "idle";
   return (
     <View
@@ -44,6 +70,9 @@ function SettingsFallback({ status, theme, onReload }: SettingsFallbackProps) {
       <Text style={{ fontSize: 13, color: theme.colors.foregroundMuted }}>
         {tr(isLoading ? "正在加载设置…" : "设置加载失败或配置无效，请重新加载。")}
       </Text>
+      {!isLoading && error ? (
+        <Text style={{ fontSize: 12, color: theme.colors.statusDanger }}>{error}</Text>
+      ) : null}
       {!isLoading ? (
         <Pressable
           onPress={onReload}
@@ -66,331 +95,440 @@ function SettingsFallback({ status, theme, onReload }: SettingsFallbackProps) {
   );
 }
 
-interface ToolkitSettingsScreenProps extends PluginSurfaceProps {
-  initialTab?: SettingsTabId;
-  onSettingsChange?: (values: ChatViewSettings) => void;
+/** 共享模型 Host 默认值是否已配置；与模型设置页共用同一查询缓存。 */
+function useModelConfigured(hostId: string): boolean | null {
+  const read = useRpc(readModels);
+  const query = useQuery({
+    queryKey: ["toolkit", "models", hostId, "host"],
+    queryFn: () => read({ workspaceId: undefined }),
+    refetchInterval: 60_000,
+  });
+  if (!query.data) return null;
+  const model = query.data.defaultModel;
+  return Boolean(model.baseUrl.trim() && model.model.trim());
 }
 
+/** 本设备侧栏偏好：新版侧栏与悬停摘要卡片。 */
+function useDevicePreferences(hostId: string): FeatureSnapshot["device"] {
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const offTrial = subscribeSidebarTrial(hostId, listener);
+      const offDevice = subscribeNavigationDevice(hostId, listener);
+      return () => {
+        offTrial();
+        offDevice();
+      };
+    },
+    [hostId],
+  );
+  const read = useCallback(
+    () => `${readSidebarTrial(hostId) ? 1 : 0}${readHoverCardEnabled(hostId) ? 1 : 0}`,
+    [hostId],
+  );
+  const key = useSyncExternalStore(subscribe, read, read);
+  return useMemo(() => ({ sidebar: key[0] === "1", hoverCard: key[1] === "1" }), [key]);
+}
+
+function StatusBar({
+  theme,
+  host,
+  state,
+}: {
+  theme: Theme;
+  host: PluginSurfaceProps["host"];
+  state: "synced" | "loading" | "saving" | "error";
+}) {
+  const color = {
+    synced: theme.colors.statusSuccess ?? "#10b981",
+    loading: theme.colors.foregroundMuted,
+    saving: theme.colors.foregroundMuted,
+    error: theme.colors.statusDanger ?? "#ef4444",
+  }[state];
+  const label = {
+    synced: "设置已同步",
+    loading: "正在加载设置…",
+    saving: "正在保存…",
+    error: "部分设置无法读取",
+  }[state];
+  return (
+    <View
+      testID="settings-status-bar"
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        flexWrap: "wrap",
+        gap: 8,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderRadius: 8,
+        backgroundColor: theme.colors.surface1,
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: theme.colors.border,
+      }}
+    >
+      <Text style={{ fontSize: 12, color: theme.colors.foregroundMuted }}>
+        {tr("Toolkit v{0} · 需 Paseo {1} · 主机 {2}", {
+          "0": TOOLKIT_VERSION,
+          "1": PASEO_REQUIREMENT,
+          "2": host.label || host.id,
+        })}
+      </Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }} />
+        <Text style={{ fontSize: 12, color }}>{tr(label)}</Text>
+      </View>
+    </View>
+  );
+}
+
+interface ToolkitSettingsScreenProps extends PluginSurfaceProps {
+  initialTab?: SettingsTabId;
+  onSettingsChange?: (values: ToolkitSettings) => void;
+  onOpenScreen?: (input: PluginOpenScreenInput) => void;
+}
+
+const HIGHLIGHT_MS = 1500;
+
 export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
-  useLocale();
+  const locale = useLocale();
+  const toast = useToast();
+  const { theme, host } = props;
   const [activeTab, setActiveTab] = useState<SettingsTabId>(props.initialTab ?? "overview");
+  const [botStats, setBotStats] = useState<BotStats | null>(null);
 
-  const chat = useSettings(chatViewSettings);
-  const projectTree = useSettings(projectTreeSettings);
-  const sessionTitle = useSettings(sessionTitleSettings);
+  const toolkit = useSettingsDoc(toolkitSettings, props.onSettingsChange);
+  const projectTree = useSettingsDoc(projectTreeSettings);
+  const sessionTitle = useSettingsDoc(sessionTitleSettings);
+  const modelConfigured = useModelConfigured(host.id);
+  const device = useDevicePreferences(host.id);
 
-  const isChatReady = chat.status === "ready";
-  const isTreeReady = projectTree.status === "ready";
-  const isTitleReady = sessionTitle.status === "ready";
-
-  const locale = resolveLocale(isChatReady ? chat.values.language : "auto");
-
-  // 更新 ChatViewSettings
-  const handleUpdateChat = (next: Partial<ChatViewSettings>) => {
-    if (!isChatReady) return;
-    const merged = { ...chat.values, ...next };
-    void chat.save(merged, chat.revision).then((saved) => {
-      if (saved) props.onSettingsChange?.(merged);
-    });
-  };
-
-  // 更新 ProjectTreeSettings
-  const handleUpdateTree = (next: Partial<TreeValues>) => {
-    if (!isTreeReady) return;
-    void projectTree.save({ ...projectTree.values, ...next }, projectTree.revision);
-  };
-
-  // 更新 SessionTitleSettings
-  const handleUpdateTitle = (next: Partial<TitleSettings>) => {
-    if (!isTitleReady) return;
-    void sessionTitle.save({ ...sessionTitle.values, ...next }, sessionTitle.revision);
-  };
-
-  // 模块启用状态映射
-  const moduleStatus = useMemo(
+  const failed = (status: string) => status === "error" || status === "invalid";
+  const snapshot = useMemo<FeatureSnapshot>(
     () => ({
-      sticky: isChatReady ? chat.values.stickyEnabled : false,
-      readonly: isChatReady ? chat.values.readonlyMessagesEnabled : false,
-      workbench: isTreeReady ? projectTree.values.enabled : false,
-      naming: isTitleReady ? sessionTitle.values.enabled : false,
-      models: true, // 共享模型基础设施
+      toolkit: toolkit.values,
+      projectTree: projectTree.values,
+      sessionTitle: sessionTitle.values,
+      device,
+      modelConfigured,
+      platform: props.layout?.platform ?? "web",
+      failed: {
+        toolkit: failed(toolkit.status),
+        projectTree: failed(projectTree.status),
+        sessionTitle: failed(sessionTitle.status),
+      },
     }),
     [
-      isChatReady,
-      isTreeReady,
-      isTitleReady,
-      isChatReady ? chat.values : null,
-      isTreeReady ? projectTree.values : null,
-      isTitleReady ? sessionTitle.values : null,
+      toolkit.values,
+      toolkit.status,
+      projectTree.values,
+      projectTree.status,
+      sessionTitle.values,
+      sessionTitle.status,
+      device,
+      modelConfigured,
+      props.layout?.platform,
     ],
   );
+  const summaries = useMemo(
+    () =>
+      Object.fromEntries(SETTINGS_TABS.map((tab) => [tab.id, tabSummary(tab.id, snapshot)])) as {
+        [K in SettingsTabId]: ReturnType<typeof tabSummary>;
+      },
+    [snapshot],
+  );
 
-  const navStatus = useMemo(
+  // ------------------------------------------------------------ 跳转、滚动定位与高亮
+  const scrollRef = useRef<ScrollView>(null);
+  const tabOffset = useRef(0);
+  const pendingFocus = useRef<string | null>(null);
+  const highlightTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [highlighted, setHighlighted] = useState<string | null>(null);
+  useEffect(() => () => clearTimeout(highlightTimer.current), []);
+
+  const anchors = useMemo<AnchorRegistry>(
     () => ({
-      overview: true,
-      chat:
-        (isChatReady && chat.values.compactEnabled) || moduleStatus.sticky || moduleStatus.readonly,
-      workbench: moduleStatus.workbench,
-      models: true,
-      smart: moduleStatus.naming || (isChatReady ? chat.values.enhanceEnabled : false),
-      system: isChatReady ? chat.values.botsEnabled || chat.values.quickQuestionsEnabled : false,
+      highlighted,
+      register(id, y) {
+        if (pendingFocus.current !== id) return;
+        pendingFocus.current = null;
+        // 父容器 onLayout 可能晚于子节点触发，下一帧再读取分页偏移。
+        setTimeout(() => {
+          scrollRef.current?.scrollTo({
+            y: Math.max(0, tabOffset.current + y - 8),
+            animated: true,
+          });
+          setHighlighted(id);
+          clearTimeout(highlightTimer.current);
+          highlightTimer.current = setTimeout(() => setHighlighted(null), HIGHLIGHT_MS);
+        }, 0);
+      },
     }),
-    [moduleStatus, isChatReady, isChatReady ? chat.values : null],
+    [highlighted],
   );
 
-  const activeMeta = useMemo(
-    () => SETTINGS_TABS.find((t) => t.id === activeTab) ?? SETTINGS_TABS[0]!,
-    [activeTab],
-  );
+  const navigate = (tab: SettingsTabId, section?: string) => {
+    pendingFocus.current = section ?? null;
+    setActiveTab(tab);
+    if (!section) scrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
 
+  // ------------------------------------------------------------ 写入
+  const confirm = (input: { title: string; message: string; confirmLabel: string }) =>
+    confirmDialog({ ...input, cancelLabel: tr("取消") });
+
+  const setBots = async (next: boolean) => {
+    if (!next) {
+      const confirmed = await confirm({
+        title: tr("关闭机器人？"),
+        message: botStats?.routines
+          ? tr(
+              "将停止 {0} 个启用中的例程调度与后台服务，并隐藏机器人入口；聊天记录与记忆文件保留在 Host。",
+              { "0": botStats.routines },
+            )
+          : tr("将停止例程调度等后台服务，并隐藏机器人入口；聊天记录与记忆文件保留在 Host。"),
+        confirmLabel: tr("关闭机器人"),
+      });
+      if (!confirmed) return;
+    }
+    void toolkit.update({ botsEnabled: next });
+  };
+
+  const toggleFeature = (meta: FeatureMeta, next: boolean) => {
+    const source = meta.source;
+    if (meta.id === "bots") {
+      void setBots(next);
+      return;
+    }
+    switch (source.doc) {
+      case "toolkit":
+        void toolkit.update({ [source.key]: next });
+        return;
+      case "projectTree":
+        void projectTree.update({ enabled: next });
+        return;
+      case "sessionTitle":
+        void sessionTitle.update({ enabled: next });
+        return;
+      case "device":
+        if (source.key === "sidebar") writeSidebarTrial(host.id, next);
+        else writeHoverCardEnabled(host.id, next);
+    }
+  };
+
+  const openModels = () => navigate("models", "model-config");
+
+  // ------------------------------------------------------------ 维护与诊断
+  const resetDoc = async (id: SettingsDocId, label: string) => {
+    const confirmed = await confirm({
+      title: tr("恢复「{0}」为默认值？", { "0": label }),
+      message:
+        id === "toolkit"
+          ? tr("全部功能开关与语言将恢复默认（机器人默认关闭）。此操作不可撤销。")
+          : tr("该设置文档中的全部选项将恢复默认。此操作不可撤销。"),
+      confirmLabel: tr("恢复默认"),
+    });
+    if (!confirmed) return;
+    const doc = { toolkit, projectTree, sessionTitle }[id];
+    if (await doc.reset()) {
+      if (id === "toolkit") props.onSettingsChange?.(toolkitSettings.schema.parse({}));
+      toast.show(tr("已恢复默认"), { variant: "success" });
+    } else {
+      toast.error(tr("恢复默认失败，请重试。"));
+    }
+  };
+
+  const docs: MaintainedDoc[] = [
+    { id: "toolkit" as const, label: tr("Toolkit 功能开关"), doc: toolkit },
+    { id: "projectTree" as const, label: tr("工作台设置"), doc: projectTree },
+    { id: "sessionTitle" as const, label: tr("会话命名设置"), doc: sessionTitle },
+  ].map(({ id, label, doc }) => ({
+    id,
+    label,
+    status: doc.status,
+    revision: doc.revision,
+    loadError: doc.loadError,
+    onReload: () => void doc.reload(),
+    onReset: () => void resetDoc(id, label),
+  }));
+
+  const copyDiagnostics = async () => {
+    const lines = [
+      `Paseo Toolkit v${TOOLKIT_VERSION} (Paseo ${PASEO_REQUIREMENT})`,
+      `Host: ${host.label || "-"} (${host.id})`,
+      `Platform: ${snapshot.platform}${props.layout?.compact ? " · compact" : ""}`,
+      `Locale: ${currentLocale()} (preference: ${toolkit.values?.language ?? "-"})`,
+      `Settings: ${docs.map((doc) => `${doc.id}=${doc.status}@${doc.revision ?? "-"}`).join(", ")}`,
+      `Model configured: ${modelConfigured === null ? "unknown" : modelConfigured ? "yes" : "no"}`,
+      `Features: ${FEATURES.map((meta) => `${meta.id}=${featureStatus(meta, snapshot)}`).join(", ")}`,
+    ];
+    try {
+      await copyText(lines.join("\n"));
+      toast.show(tr("诊断信息已复制"), { variant: "success" });
+    } catch {
+      toast.error(tr("复制失败，请重试。"));
+    }
+  };
+
+  // ------------------------------------------------------------ 页面
+  const anyFailed = Object.values(snapshot.failed).some(Boolean);
+  const anyLoading = [toolkit, projectTree, sessionTitle].some((doc) => doc.status === "loading");
+  const anySaving = [toolkit, projectTree, sessionTitle].some((doc) => doc.saving);
+  const barState = anyFailed ? "error" : anyLoading ? "loading" : anySaving ? "saving" : "synced";
+  const activeMeta = SETTINGS_TABS.find((t) => t.id === activeTab) ?? SETTINGS_TABS[0]!;
   const isCompact = props.layout?.compact ?? false;
+  const fallback = (doc: typeof toolkit | typeof projectTree | typeof sessionTitle) => (
+    <SettingsFallback
+      status={doc.status}
+      error={doc.loadError}
+      theme={theme}
+      onReload={() => void doc.reload()}
+    />
+  );
+
+  let content: React.ReactNode = null;
+  switch (activeTab) {
+    case "overview":
+      content = (
+        <OverviewTab
+          theme={theme}
+          snapshot={snapshot}
+          busy={{
+            toolkit: toolkit.saving,
+            projectTree: projectTree.saving,
+            sessionTitle: sessionTitle.saving,
+          }}
+          onToggle={toggleFeature}
+          onOpen={(meta) => navigate(meta.tab, featureSection(meta))}
+        />
+      );
+      break;
+    case "conversation":
+      content = toolkit.values ? (
+        <ConversationTab
+          theme={theme}
+          settings={toolkit.values}
+          saving={toolkit.saving}
+          error={toolkit.error}
+          modelConfigured={modelConfigured}
+          onUpdate={(next) => void toolkit.update(next)}
+          onOpenModels={openModels}
+        />
+      ) : (
+        fallback(toolkit)
+      );
+      break;
+    case "sessions":
+      content =
+        sessionTitle.values && toolkit.values ? (
+          <SessionsTab
+            theme={theme}
+            sessionTitle={sessionTitle.values}
+            sessionTitleSaving={sessionTitle.saving}
+            sessionTitleError={sessionTitle.error}
+            sessionListEnabled={toolkit.values.sessionListEnabled}
+            toolkitSaving={toolkit.saving}
+            toolkitError={toolkit.error}
+            modelConfigured={modelConfigured}
+            onUpdateSessionTitle={(next) => void sessionTitle.update(next)}
+            onUpdateToolkit={(next) => void toolkit.update(next)}
+            onOpenModels={openModels}
+          />
+        ) : (
+          fallback(sessionTitle.values ? toolkit : sessionTitle)
+        );
+      break;
+    case "workbench":
+      content = projectTree.values ? (
+        <WorkbenchTab
+          theme={theme}
+          hostId={host.id}
+          enabled={projectTree.values.enabled}
+          viewName={projectTree.values.viewName}
+          saving={projectTree.saving}
+          saveError={projectTree.error}
+          onUpdate={(next) => void projectTree.update(next)}
+          confirm={confirm}
+        />
+      ) : (
+        fallback(projectTree)
+      );
+      break;
+    case "bots":
+      content = toolkit.values ? (
+        <BotsTab
+          theme={theme}
+          enabled={toolkit.values.botsEnabled}
+          saving={toolkit.saving}
+          error={toolkit.error}
+          stats={botStats}
+          onToggle={(next) => void setBots(next)}
+          onOpenBots={
+            props.onOpenScreen ? () => props.onOpenScreen?.({ screenId: "bots" }) : undefined
+          }
+          defaults={<BotsDetails theme={theme} host={host} onStats={setBotStats} />}
+        />
+      ) : (
+        fallback(toolkit)
+      );
+      break;
+    case "models":
+      content = <ModelsTab theme={theme} host={host} snapshot={snapshot} />;
+      break;
+    case "general":
+      content = (
+        <GeneralTab
+          theme={theme}
+          language={toolkit.values?.language ?? null}
+          languageSaving={toolkit.saving}
+          onSaveLanguage={(language) => void toolkit.update({ language })}
+          docs={docs}
+          onCopyDiagnostics={() => void copyDiagnostics()}
+        />
+      );
+      break;
+  }
 
   return (
-    <ThemeProvider theme={props.theme}>
-      <View
-        style={{
-          flex: 1,
-          backgroundColor: props.theme.colors.surface0,
-        }}
-      >
-        {/* 顶部全局信息卡片 */}
-        <View
-          style={{
-            paddingHorizontal: isCompact ? 12 : 16,
-            paddingTop: 12,
-            paddingBottom: 6,
-          }}
-        >
-          <View
-            style={{
-              padding: isCompact ? 12 : 14,
-              borderRadius: 8,
-              backgroundColor: props.theme.colors.surface1,
-              borderWidth: StyleSheet.hairlineWidth,
-              borderColor: props.theme.colors.border,
-              gap: 8,
-            }}
-          >
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-              }}
-            >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                <View
-                  style={{
-                    width: 32,
-                    height: 32,
-                    borderRadius: 8,
-                    backgroundColor: props.theme.colors.surface2,
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Icon
-                    name="Layers"
-                    size={18}
-                    color={props.theme.colors.accent ?? props.theme.colors.foreground}
-                  />
-                </View>
-                <View>
-                  <Text
-                    style={{
-                      fontSize: 15,
-                      fontWeight: "600",
-                      color: props.theme.colors.foreground,
-                    }}
-                  >
-                    Paseo Toolkit
-                  </Text>
-                  <Text style={{ fontSize: 12, color: props.theme.colors.foregroundMuted }}>
-                    {tr("版本 v{0} · 需 Paseo {1}", {
-                      "0": TOOLKIT_VERSION,
-                      "1": PASEO_REQUIREMENT,
-                    })}
-                  </Text>
-                </View>
-              </View>
-              <ScopeBadge scope="host" theme={props.theme} />
-            </View>
-            <Text
-              style={{
-                fontSize: 13,
-                color: props.theme.colors.foregroundMuted,
-                lineHeight: 18,
-              }}
-            >
-              {tr("当前连接主机：{0}。所有子模块配置均在此统一管理，保障全局体验一致。", {
-                "0": props.host.label || props.host.id,
-              })}
-            </Text>
-          </View>
+    <ThemeProvider theme={theme}>
+      <View key={locale} style={{ flex: 1, backgroundColor: theme.colors.surface0 }}>
+        <View style={{ paddingHorizontal: isCompact ? 12 : 16, paddingTop: 12, paddingBottom: 6 }}>
+          <StatusBar theme={theme} host={host} state={barState} />
         </View>
 
-        {/* 主体区域：左侧导航 + 右侧设置内容 */}
-        <View
-          style={{
-            flex: 1,
-            flexDirection: isCompact ? "column" : "row",
-          }}
-        >
+        <View style={{ flex: 1, flexDirection: isCompact ? "column" : "row" }}>
           <SettingsNav
             activeTab={activeTab}
-            onSelectTab={setActiveTab}
+            onSelectTab={(tab) => navigate(tab)}
             compact={isCompact}
-            theme={props.theme}
-            moduleStatus={navStatus}
+            theme={theme}
+            summaries={summaries}
           />
 
           <ScrollView
+            ref={scrollRef}
             style={{ flex: 1 }}
-            contentContainerStyle={{
-              padding: isCompact ? 14 : 24,
-              maxWidth: 880,
-              gap: 20,
-            }}
+            contentContainerStyle={{ padding: isCompact ? 14 : 24, maxWidth: 880, gap: 20 }}
           >
-            {/* 内容面板标题 */}
             <View style={{ gap: 4, paddingBottom: 8 }}>
-              <Text
-                style={{
-                  fontSize: 20,
-                  fontWeight: "600",
-                  color: props.theme.colors.foreground,
-                }}
-              >
+              <Text style={{ fontSize: 20, fontWeight: "600", color: theme.colors.foreground }}>
                 {tr(activeMeta.labelKey)}
               </Text>
-              <Text style={{ fontSize: 13, color: props.theme.colors.foregroundMuted }}>
+              <Text style={{ fontSize: 13, color: theme.colors.foregroundMuted }}>
                 {tr(activeMeta.descriptionKey)}
               </Text>
             </View>
-
-            {/* 动态渲染对应 Tab */}
-            {activeTab === "overview" ? (
-              <OverviewTab
-                theme={props.theme}
-                host={props.host}
-                locale={locale}
-                chatSettings={
-                  isChatReady ? chat.values : chatViewSettings.schema.parse({ language: "auto" })
-                }
-                saving={chat.saving}
-                onSaveLanguage={(language) => handleUpdateChat({ language })}
-                onNavigateTab={setActiveTab}
-                moduleStatus={moduleStatus}
-              />
-            ) : null}
-
-            {activeTab === "chat" ? (
-              isChatReady ? (
-                <ChatTab
-                  theme={props.theme}
-                  settings={chat.values}
-                  saving={chat.saving}
-                  saveError={chat.saveError ?? undefined}
-                  onUpdate={handleUpdateChat}
-                />
-              ) : (
-                <SettingsFallback status={chat.status} theme={props.theme} onReload={chat.reload} />
-              )
-            ) : null}
-
-            {activeTab === "workbench" ? (
-              isTreeReady ? (
-                <WorkbenchTab
-                  theme={props.theme}
-                  hostId={props.host.id}
-                  enabled={projectTree.values.enabled}
-                  viewName={projectTree.values.viewName}
-                  saving={projectTree.saving}
-                  saveError={projectTree.saveError}
-                  onUpdate={handleUpdateTree}
-                />
-              ) : (
-                <SettingsFallback
-                  status={projectTree.status}
-                  theme={props.theme}
-                  onReload={projectTree.reload}
-                />
-              )
-            ) : null}
-
-            {activeTab === "models" ? <ModelsTab theme={props.theme} host={props.host} /> : null}
-
-            {activeTab === "smart" ? (
-              isTitleReady && isChatReady ? (
-                <SmartTab
-                  theme={props.theme}
-                  sessionTitle={{
-                    enabled: sessionTitle.values.enabled,
-                    rounds: sessionTitle.values.rounds,
-                    maxLength: sessionTitle.values.maxLength,
-                    saving: sessionTitle.saving,
-                    saveError: sessionTitle.saveError,
-                  }}
-                  chatSettings={{
-                    enhanceEnabled: chat.values.enhanceEnabled,
-                    saving: chat.saving,
-                  }}
-                  onUpdateSessionTitle={handleUpdateTitle}
-                  onUpdateChatSettings={handleUpdateChat}
-                  onNavigateTab={setActiveTab}
-                />
-              ) : (
-                <SettingsFallback
-                  status={isTitleReady ? chat.status : sessionTitle.status}
-                  theme={props.theme}
-                  onReload={() => {
-                    sessionTitle.reload();
-                    chat.reload();
-                  }}
-                />
-              )
-            ) : null}
-
-            {activeTab === "system" ? (
-              isChatReady ? (
-                <SystemTab
-                  theme={props.theme}
-                  host={props.host}
-                  chatSettings={{
-                    botsEnabled: chat.values.botsEnabled,
-                    quickQuestionsEnabled: chat.values.quickQuestionsEnabled,
-                    saving: chat.saving,
-                  }}
-                  onUpdateChatSettings={handleUpdateChat}
-                />
-              ) : (
-                <SettingsFallback
-                  status={chat.status}
-                  theme={props.theme}
-                  onReload={() => {
-                    chat.reload();
-                  }}
-                />
-              )
-            ) : null}
+            <AnchorContext.Provider value={anchors}>
+              <View
+                key={activeTab}
+                testID={`settings-panel-${activeTab}`}
+                onLayout={(event) => {
+                  tabOffset.current = event.nativeEvent.layout.y;
+                }}
+              >
+                {content}
+              </View>
+            </AnchorContext.Provider>
           </ScrollView>
-        </View>
-
-        {/* 底部统一步伐与版本说明：固定在页面最底部 */}
-        <View
-          style={{
-            borderTopWidth: StyleSheet.hairlineWidth,
-            borderTopColor: props.theme.colors.border,
-            paddingVertical: 10,
-            paddingHorizontal: 16,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: props.theme.colors.surface0,
-          }}
-        >
-          <Text style={{ fontSize: 12, color: props.theme.colors.foregroundMuted }}>
-            {tr("Toolkit 版本 v{0} · 全局统一配置控制台", { "0": TOOLKIT_VERSION })}
-          </Text>
         </View>
       </View>
     </ThemeProvider>

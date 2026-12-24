@@ -29,9 +29,11 @@ import {
 import { observeAgents } from "../agent-directory";
 import {
   getNavigationMemoryContext,
+  readHoverCardEnabled,
   readNavigationCollapsed,
   readNavigationOptions,
   setNavigationMemoryContext,
+  subscribeNavigationDevice,
   writeNavigationCollapsed,
   writeNavigationOptions,
 } from "./navigation-device";
@@ -571,7 +573,12 @@ export function NavigationView({
 
   // 工作区悬停摘要卡片（仅 Web / 桌面端）。
   const cardRef = useRef<HoverCard | null>(null);
-  if (!cardRef.current) cardRef.current = createHoverCard();
+  const cardHostRef = useRef(configurationHost);
+  cardHostRef.current = configurationHost;
+  if (!cardRef.current)
+    cardRef.current = createHoverCard({
+      isEnabled: () => readHoverCardEnabled(cardHostRef.current),
+    });
   const card = cardRef.current;
   card.setColors({
     surface: colors.surface1,
@@ -584,6 +591,22 @@ export function NavigationView({
   });
   useEffect(() => card.refresh());
   useEffect(() => () => card.hide(), [card]);
+
+  // 设置页修改本设备侧栏偏好：悬停卡片开关立即生效，「恢复默认」重新读取视图、排序与折叠状态。
+  useEffect(
+    () =>
+      subscribeNavigationDevice(configurationHost, () => {
+        if (!readHoverCardEnabled(configurationHost)) card.hide();
+        if (getNavigationMemoryContext(configurationHost)) return;
+        const nextOptions = readNavigationOptions(configurationHost);
+        setNavOptions(nextOptions);
+        setMode(nextOptions.mode);
+        updateFilters(clearFilters());
+        setCollapsed(readNavigationCollapsed(configurationHost, nextOptions.mode));
+        setCollapsedWorkspaces(readNavigationCollapsed(configurationHost, "collapsed-workspaces"));
+      }),
+    [card, configurationHost],
+  );
 
   const trackerRef = useRef(createLiveAgentTracker());
 
@@ -624,7 +647,7 @@ export function NavigationView({
     dismiss,
   });
 
-  // 可见工作区集合（排除系统项目），通过 ref 提供给长生命周期订阅，避免工作区微变重建全 Host 订阅。
+  // 可见工作区集合（排除系统项目），目录和会话可能以任意顺序到达，在展示时取交集。
   const visibleWorkspaces = useMemo(() => {
     const systemIds = new Set(model.projects.filter((p) => p.system).map((p) => p.id));
     const set = new Set<string>();
@@ -636,8 +659,15 @@ export function NavigationView({
     }
     return set;
   }, [snapshot.catalogs, model.projects]);
-  const visibleWorkspacesRef = useRef(visibleWorkspaces);
-  visibleWorkspacesRef.current = visibleWorkspaces;
+  const visibleAgents = useMemo(() => {
+    const result = new Map<string, LiveAgent>();
+    for (const [key, agent] of trackerRef.current.agents) {
+      if (visibleWorkspaces.has(workspaceKey(agent.hostId, agent.workspaceId)))
+        result.set(key, agent);
+    }
+    return result;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleWorkspaces, agentVersion]);
 
   const onlineHostIds = useMemo(
     () => snapshot.hosts.filter((h) => h.status === "online").map((h) => h.serverId),
@@ -645,23 +675,31 @@ export function NavigationView({
   );
   const onlineHostKey = JSON.stringify(onlineHostIds);
 
-  // 订阅每台在线 Host 的实时 Agent 目录（仅随在线 Host 集合变化重建）。
+  // 仅增删发生连接变化的 Host，避免其他 Host 的分页和订阅被重启。
+  const subscriptions = useRef(new Map<string, () => void>());
+  useEffect(
+    () => () => {
+      for (const stop of subscriptions.current.values()) stop();
+      subscriptions.current.clear();
+    },
+    [],
+  );
   useEffect(() => {
-    trackerRef.current = createLiveAgentTracker();
     const onlineSet = new Set(onlineHostIds);
-    for (const host of snapshot.hosts) {
-      if (!onlineSet.has(host.serverId)) {
-        trackerRef.current.clearHost(host.serverId);
-      }
+    for (const [id, stop] of subscriptions.current) {
+      if (onlineSet.has(id)) continue;
+      stop();
+      subscriptions.current.delete(id);
+      trackerRef.current.clearHost(id);
+      setAgentVersion((v) => v + 1);
+      setReadyHosts((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     }
-    setReadyHosts((prev) => {
-      const next = new Set<string>();
-      for (const id of prev) if (onlineSet.has(id)) next.add(id);
-      return next;
-    });
-
-    const cleanups: Array<() => void> = [];
     for (const hostId of onlineHostIds) {
+      if (subscriptions.current.has(hostId)) continue;
       let api: ReturnType<typeof getPaseoClient> | null = null;
       try {
         api = getPaseoClient(hostId);
@@ -670,8 +708,12 @@ export function NavigationView({
       }
       if (!api?.agents?.list) continue;
       const stop = observeAgents(api, {
+        reset() {
+          trackerRef.current.clearHost(hostId);
+          setAgentVersion((v) => v + 1);
+        },
         upsert(agent) {
-          trackerRef.current.upsert(hostId, agent as never, visibleWorkspacesRef.current);
+          trackerRef.current.upsert(hostId, agent);
           setAgentVersion((v) => v + 1);
         },
         remove(id) {
@@ -687,11 +729,8 @@ export function NavigationView({
           });
         },
       });
-      cleanups.push(stop);
+      subscriptions.current.set(hostId, stop);
     }
-    return () => {
-      for (const stop of cleanups) stop();
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onlineHostKey]);
 
@@ -709,13 +748,13 @@ export function NavigationView({
           directory,
           snapshot,
           preferences: model.preferences,
-          agents: trackerRef.current.agents,
+          agents: visibleAgents,
+          confirmedOnly: true,
           readyHosts,
         },
         filters,
       ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [directory, snapshot, model.preferences, agentVersion, readyHosts, filters],
+    [directory, snapshot, model.preferences, visibleAgents, readyHosts, filters],
   );
 
   const hostMap = useMemo(
@@ -770,6 +809,18 @@ export function NavigationView({
   };
 
   const { workspacesByProject, agentsByWorkspace, revealAgents } = searchResult;
+  // 只缓存当前搜索结果和排序方式，折叠再展开时复用。
+  const orderedSessions = useMemo(() => {
+    const cache = new Map<string, LiveAgent[]>();
+    return (key: string) => {
+      let rows = cache.get(key);
+      if (!rows) {
+        rows = sortSessions(agentsByWorkspace.get(key) ?? [], navOptions.sessionSort);
+        cache.set(key, rows);
+      }
+      return rows;
+    };
+  }, [agentsByWorkspace, navOptions.sessionSort]);
   const filtering = hasActiveFilters(filters);
   // 查询期间的手动折叠只影响当前结果，不覆盖浏览偏好。
   const [foldedResults, setFoldedResults] = useState(new Set<string>());
@@ -902,10 +953,19 @@ export function NavigationView({
     pinnedRowSet.has(workspaceKey(ws.serverId, ws.id)) ||
     pinnedProjectIds.has(JSON.stringify([ws.serverId, ws.projectId]));
   const pinnedFoldKey = (branchKey: string) => JSON.stringify(["pinned", branchKey]);
-  const treeWorkspaces = (id: string) =>
-    (workspacesByProject.get(id) ?? []).filter(
-      (ws) => !pinnedRowSet.has(workspaceKey(ws.serverId, ws.id)),
-    );
+  const treeWorkspaces = useMemo(() => {
+    const cache = new Map<string, CatalogWorkspace[]>();
+    return (id: string) => {
+      let rows = cache.get(id);
+      if (!rows) {
+        rows = (workspacesByProject.get(id) ?? []).filter(
+          (ws) => !pinnedRowSet.has(workspaceKey(ws.serverId, ws.id)),
+        );
+        cache.set(id, rows);
+      }
+      return rows;
+    };
+  }, [workspacesByProject, pinnedRowSet]);
   /** 项目有工作区但已全部置顶：原位置不显示该项目，也不显示「暂无工作区」占位。 */
   const allPinned = (id: string) =>
     (workspacesByProject.get(id) ?? []).length > 0 && treeWorkspaces(id).length === 0;
@@ -1143,24 +1203,22 @@ export function NavigationView({
   /** 筛选菜单中的 Provider 选项：来自当前在线 Host 上的会话。 */
   const providers = useMemo(() => {
     const set = new Set<string>();
-    for (const agent of trackerRef.current.agents.values()) {
+    for (const agent of visibleAgents.values()) {
       if (agent.provider) set.add(agent.provider);
     }
     return [...set].sort((a, b) => a.localeCompare(b));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agentVersion]);
+  }, [visibleAgents]);
 
   /** 实时状态条：只取当前侧栏可见工作区中的会话。 */
   const stripAgents = useMemo(
     () =>
       liveStripAgents(
-        [...trackerRef.current.agents.values()].filter((agent) => {
+        [...visibleAgents.values()].filter((agent) => {
           const ws = workspaceLookup.get(workspaceKey(agent.hostId, agent.workspaceId));
           return ws && !isWorkspaceHidden(agent.hostId, agent.workspaceId);
         }),
       ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [agentVersion, workspaceLookup, isWorkspaceHidden],
+    [visibleAgents, workspaceLookup, isWorkspaceHidden],
   );
 
   // 全部折叠 / 全部展开：作用于项目（或 Host、分组）分区与「已置顶」区域；展开时同时展开所有工作区。
@@ -1205,7 +1263,7 @@ export function NavigationView({
     const host = hostMap.get(agent.hostId);
     const online = host?.status === "online";
     const destination = agentById.get(JSON.stringify([agent.hostId, agent.id]));
-    if (online && readyHosts.has(agent.hostId) && destination) {
+    if (online && visibleAgents.has(JSON.stringify([agent.hostId, agent.id])) && destination) {
       navigation.openAgent(destination);
     }
   };
@@ -1680,7 +1738,7 @@ export function NavigationView({
     const hostLabel = hostName(ws.serverId);
     const wsKey = workspaceKey(ws.serverId, ws.id);
     const isActive = active?.workspace?.hostId === ws.serverId && active?.workspace?.id === ws.id;
-    const sessions = sortSessions(agentsByWorkspace.get(wsKey) ?? [], navOptions.sessionSort);
+    const sessions = agentsByWorkspace.get(wsKey) ?? [];
     const hint = hints.get(wsKey);
     const ref = workspaceById.get(wsKey);
     const enabled = hostOnline && snapshot.coverage[ws.serverId] === "ready" && Boolean(ref);
@@ -1783,6 +1841,7 @@ export function NavigationView({
           }
           onOpenMenu={(anchor) => openMenu({ ...workspaceTarget, anchor }, rowKey)}
           onHoverIn={(anchor) => {
+            if (isCollapsed) orderedSessions(wsKey);
             if (menuRow === null) card.enter(rowKey, anchor);
           }}
           onHoverOut={() => card.leave()}
@@ -1879,7 +1938,7 @@ export function NavigationView({
         </WorkspaceLine>
         {!isCollapsed && sessions.length > 0 ? (
           <View style={guideStyle(palette, CHEVRON / 2)}>
-            {sessions.map((agent) =>
+            {orderedSessions(wsKey).map((agent) =>
               renderSession(agent, ws, hostOnline, rowKey, workspaceTarget.coordinate),
             )}
           </View>

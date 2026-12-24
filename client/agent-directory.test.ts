@@ -168,3 +168,54 @@ it("releases subscription only once, isolates listener errors, and auto-reconnec
     vi.useRealTimers();
   }
 });
+
+it("逐页展示只回放当前快照，旧分页和断线不保留会话", async () => {
+  let observer: any;
+  let finish!: (page: unknown) => void;
+  const list = vi
+    .fn()
+    .mockResolvedValueOnce({
+      subscription: {
+        release: vi.fn(),
+        subscribe(next: unknown) {
+          observer = next;
+        },
+      },
+    })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+  const api = { agents: { list } } as never;
+  const rows = new Set<string>();
+  const listener = {
+    reset: () => rows.clear(),
+    upsert: (agent: PaseoAgent) => rows.add(agent.id),
+    remove: (id: string) => rows.delete(id),
+    phase: vi.fn(),
+  };
+  const stop = observeAgents(api, listener);
+  await Promise.resolve();
+  const page = (id: string, nextCursor: string | null = null) => ({
+    entries: [{ agent: { id } }],
+    pageInfo: { nextCursor },
+  });
+  observer.snapshot(page("old"));
+  observer.snapshot(page("new", "more"));
+  expect([...rows]).toEqual(["new"]);
+  expect(listener.phase).toHaveBeenLastCalledWith("loading");
+  const replay = vi.fn();
+  const leave = observeAgents(api, { ...listener, upsert: replay });
+  expect(replay.mock.calls).toEqual([[{ id: "new" }]]);
+  leave();
+  observer.snapshot(page("latest"));
+  finish(page("late"));
+  await Promise.resolve();
+  expect([...rows]).toEqual(["latest"]);
+  expect(listener.phase).toHaveBeenLastCalledWith("ready");
+  observer.error(new Error("断线"));
+  expect(rows.size).toBe(0);
+  stop();
+});
