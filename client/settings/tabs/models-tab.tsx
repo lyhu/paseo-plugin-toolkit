@@ -1,47 +1,62 @@
 import { StyleSheet, Text, View } from "react-native";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { SettingsSection } from "@getpaseo/plugin/client/ui";
 import { ModelConfiguration } from "../../models/settings";
 import { tr } from "../../i18n";
-import { ScopeBadge } from "../scope-badge";
 import { ThemeProvider } from "../../ui/primitives";
+import { Section, StatusChip } from "../components";
+import { featureStatus, modelConsumers, type FeatureSnapshot } from "../features";
 
 interface ModelsTabProps {
   theme: PluginSurfaceProps["theme"];
   host: PluginSurfaceProps["host"];
+  snapshot: FeatureSnapshot;
 }
 
-export function ModelsTab({ theme, host }: ModelsTabProps) {
+/** AI 模型：共享模型配置，以及依赖它的功能清单。 */
+export function ModelsTab({ theme, host, snapshot }: ModelsTabProps) {
   return (
     <ThemeProvider theme={theme}>
       <View style={{ gap: 20 }}>
-        <SettingsSection title={tr("AI 共享模型服务")}>
+        <Section id="consumers" title={tr("被以下功能使用")} theme={theme}>
           <View
             style={{
-              padding: 14,
+              padding: 12,
               borderRadius: 6,
               backgroundColor: theme.colors.surface1,
               borderWidth: StyleSheet.hairlineWidth,
               borderColor: theme.colors.border,
-              gap: 6,
-              marginBottom: 8,
+              gap: 8,
             }}
           >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Text style={{ fontSize: 14, fontWeight: "500", color: theme.colors.foreground }}>
-                {tr("Host 默认模型与工作区覆盖")}
-              </Text>
-              <ScopeBadge scope="workspace" theme={theme} />
-            </View>
-            <Text style={{ fontSize: 13, color: theme.colors.foregroundMuted, lineHeight: 18 }}>
-              {tr(
-                "历史智能总结、提示词增强与会话智能命名共用此模型配置，支持 OpenAI Chat Completions 及兼容端点。可为主机设置默认配置，并允许特定工作区单独覆盖。",
-              )}
-            </Text>
+            {modelConsumers().map((meta) => (
+              <View
+                key={meta.id}
+                style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+                testID={`model-consumer-${meta.id}`}
+              >
+                <Text style={{ flex: 1, fontSize: 13, color: theme.colors.foreground }}>
+                  {tr(meta.title)}
+                  <Text style={{ color: theme.colors.foregroundMuted }}>
+                    {meta.model === "optional" ? ` · ${tr("仅历史总结")}` : ""}
+                  </Text>
+                </Text>
+                <StatusChip status={featureStatus(meta, snapshot)} />
+              </View>
+            ))}
           </View>
+        </Section>
 
+        <Section
+          id="model-config"
+          title={tr("AI 共享模型服务")}
+          scope="hostWorkspace"
+          info={tr(
+            "支持 OpenAI Chat Completions 及兼容端点。可为主机设置默认配置，并允许特定工作区单独覆盖；凭据只保存在 Host。",
+          )}
+          theme={theme}
+        >
           <ModelConfiguration hostId={host.id} />
-        </SettingsSection>
+        </Section>
       </View>
     </ThemeProvider>
   );

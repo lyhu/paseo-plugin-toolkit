@@ -79,8 +79,6 @@ export function registerTitlePills(client: PluginClientContext) {
       },
     },
   );
-  pills.setEnabled(true);
-
   const unobserve = observeAgents(client.paseo, {
     upsert(agent) {
       if (!agent.workspaceId || agent.archivedAt) abortState(agent.id);
@@ -93,6 +91,11 @@ export function registerTitlePills(client: PluginClientContext) {
   });
 
   return {
+    /** 「归档新建」开关：关闭时撤销全部 pill 并中止进行中的归档准备。 */
+    setEnabled(next: boolean) {
+      if (!next) for (const id of states.keys()) abortState(id);
+      pills.setEnabled(next);
+    },
     refresh: () => {
       pills.update({ title: tr("归档新建"), label: tr("归档新建") });
     },

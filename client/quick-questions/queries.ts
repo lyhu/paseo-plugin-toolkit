@@ -40,6 +40,7 @@ export function useQuestions(hostId: string, workspaceId: string) {
     staleTime: 10000,
     gcTime: 60000,
     refetchInterval: 30000,
+    refetchIntervalInBackground: false,
   });
 }
 export function useSummary(hostId: string, workspaceId: string, expanded: boolean) {
@@ -64,5 +65,6 @@ export function useSummary(hostId: string, workspaceId: string, expanded: boolea
     },
     gcTime: 60000,
     refetchInterval: (query) => summaryInterval(query.state.data, expanded),
+    refetchIntervalInBackground: false,
   });
 }

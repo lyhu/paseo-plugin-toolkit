@@ -121,6 +121,7 @@ function CardContent({
       const status = state.state.data?.interaction?.status ?? initial.status;
       return status === "pending" || status === "submitting" ? 3000 : false;
     },
+    refetchIntervalInBackground: false,
   });
   const card = query.data?.interaction ?? initial;
   const { spec } = card;

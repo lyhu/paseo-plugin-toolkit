@@ -58,6 +58,11 @@ export class HandoffNotifications {
     private readonly directory = join(pluginDataPath(), "handoff-notifications"),
   ) {}
 
+  /** 当前是否处于已知无待投递回执的空闲状态，供调度器拉长后台定时器间隔。 */
+  get isIdle(): boolean {
+    return this.idleClean;
+  }
+
   private exclusive<T>(id: string, work: () => Promise<T>): Promise<T> {
     const next = (this.locks.get(id) ?? Promise.resolve()).catch(() => {}).then(work);
     this.locks.set(id, next);

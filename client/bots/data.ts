@@ -113,6 +113,7 @@ export function botChatQuery(host: BotHost, botId: string) {
     enabled: !!host.api,
     // The local host pushes agent updates (useChatInvalidation); other hosts are polled.
     refetchInterval: host.isLocal ? false : 15_000,
+    refetchIntervalInBackground: false,
     queryFn: ({ signal }): Promise<BotChat[]> => listBotChats(host.api!, botId, signal, host.key),
   });
 }

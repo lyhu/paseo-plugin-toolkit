@@ -111,6 +111,7 @@ export function PendingScreen({
     queryKey: ["paseo-bots", "pending"],
     queryFn: () => load({}),
     refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
   });
   const data = query.data;
   const botName = (botId: string) => bots.find((bot) => bot.id === botId)?.name ?? botId;

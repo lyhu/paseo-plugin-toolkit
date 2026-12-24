@@ -52,7 +52,8 @@ import { tr as translateProject } from "../i18n";
 import { SearchField } from "./panel/controls";
 import { contextMenuProps, measureAnchor } from "./ui/Menu";
 import { tooltip } from "../ui/tooltip";
-import { trackSidebarPosition } from "./web";
+import { ensureAnimationVisibilitySync, PAGE_HIDDEN_ANIMATION_ATTR } from "../ui/running-border";
+import { ensureStyle, trackSidebarPosition } from "./web";
 import { mountDragReorder } from "../workbench/reorder";
 import { useT, useI18n, translate } from "./i18n";
 
@@ -1258,6 +1259,38 @@ function StatusBadge({
 // One clock for every ring (status-ring/clock.ts): every ring reads the same value, so
 // rings that mount mid-turn land in phase with the ones already turning.
 const RING_PERIOD_MS = 900;
+const SIDEBAR_ANIMATIONS_STYLE_ID = "pbot-sidebar-animations";
+const SIDEBAR_ANIMATIONS_CSS = `
+@keyframes pbot-ring-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes pbot-skeleton-pulse {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 0.8; }
+}
+[data-pbot-ring-spin] {
+  animation: pbot-ring-spin ${RING_PERIOD_MS}ms steps(24, end) infinite;
+}
+[data-pbot-skeleton-pulse] {
+  animation: pbot-skeleton-pulse 2000ms ease-in-out infinite;
+}
+[${PAGE_HIDDEN_ANIMATION_ATTR}] [data-pbot-ring-spin],
+[${PAGE_HIDDEN_ANIMATION_ATTR}] [data-pbot-skeleton-pulse] {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-pbot-ring-spin],
+  [data-pbot-skeleton-pulse] {
+    animation: none;
+  }
+}`;
+
+function ensureSidebarAnimations(): void {
+  ensureStyle(SIDEBAR_ANIMATIONS_STYLE_ID, SIDEBAR_ANIMATIONS_CSS);
+  ensureAnimationVisibilitySync();
+}
+
 const ringProgress = new Animated.Value(0);
 const ringRotation = ringProgress.interpolate({
   inputRange: [0, 1],
@@ -1266,8 +1299,9 @@ const ringRotation = ringProgress.interpolate({
 let ringUsers = 0;
 let ringLoop: Animated.CompositeAnimation | null = null;
 
-function useRingClock() {
+function useRingClock(enabled: boolean) {
   useEffect(() => {
+    if (!enabled) return;
     ringUsers += 1;
     if (!ringLoop) {
       ringProgress.setValue(0);
@@ -1276,7 +1310,7 @@ function useRingClock() {
           toValue: 1,
           duration: RING_PERIOD_MS,
           easing: Easing.linear,
-          useNativeDriver: Platform.OS !== "web",
+          useNativeDriver: true,
         }),
       );
       ringLoop.start();
@@ -1288,7 +1322,7 @@ function useRingClock() {
         ringLoop = null;
       }
     };
-  }, []);
+  }, [enabled]);
   return ringRotation;
 }
 
@@ -1297,7 +1331,11 @@ function useRingClock() {
  * quarter arc at 0.9 turning every 900ms, in a 14pt frame that knocks out `backdrop`.
  */
 function StatusRing({ color, backdrop }: { color: string; backdrop?: string }) {
-  const rotate = useRingClock();
+  const isWeb = Platform.OS === "web";
+  const rotate = useRingClock(!isWeb);
+  useEffect(() => {
+    if (isWeb) ensureSidebarAnimations();
+  }, [isWeb]);
   const circle = { width: 12, height: 12, borderRadius: 6, borderWidth: 1.5 } as const;
   return (
     <View
@@ -1311,13 +1349,24 @@ function StatusRing({ color, backdrop }: { color: string; backdrop?: string }) {
       }}
     >
       <View style={{ ...circle, position: "absolute", borderColor: color, opacity: 0.3 }} />
-      <Animated.View
-        style={{ position: "absolute", width: 12, height: 12, transform: [{ rotate }] }}
-      >
+      {isWeb ? (
         <View
-          style={{ ...circle, borderColor: "transparent", borderTopColor: color, opacity: 0.9 }}
-        />
-      </Animated.View>
+          {...({ dataSet: { pbotRingSpin: "" } } as object)}
+          style={{ position: "absolute", width: 12, height: 12 }}
+        >
+          <View
+            style={{ ...circle, borderColor: "transparent", borderTopColor: color, opacity: 0.9 }}
+          />
+        </View>
+      ) : (
+        <Animated.View
+          style={{ position: "absolute", width: 12, height: 12, transform: [{ rotate }] }}
+        >
+          <View
+            style={{ ...circle, borderColor: "transparent", borderTopColor: color, opacity: 0.9 }}
+          />
+        </Animated.View>
+      )}
       <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }} />
     </View>
   );
@@ -1328,19 +1377,24 @@ function StatusRing({ color, backdrop }: { color: string; backdrop?: string }) {
 /** Paseo's SidebarAgentListSkeleton rows, pulsing 0.4–0.8 over a second each way. */
 function SkeletonRows({ colors }: { colors: Colors }) {
   const tr = useT();
+  const isWeb = Platform.OS === "web";
   const pulse = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    const native = Platform.OS !== "web";
+    if (isWeb) {
+      ensureSidebarAnimations();
+      return;
+    }
     const animation = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 1000, useNativeDriver: native }),
-        Animated.timing(pulse, { toValue: 0, duration: 1000, useNativeDriver: native }),
+        Animated.timing(pulse, { toValue: 1, duration: 1000, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0, duration: 1000, useNativeDriver: true }),
       ]),
     );
     animation.start();
     return () => animation.stop();
-  }, [pulse]);
+  }, [isWeb, pulse]);
   const opacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.4, 0.8] });
+  const webPulseProps = isWeb ? ({ dataSet: { pbotSkeletonPulse: "" } } as object) : {};
   return (
     <View accessibilityLabel={tr("Loading chats")} style={{ gap: 4 }}>
       {[1, 0.7].map((rowOpacity) => (
@@ -1356,24 +1410,49 @@ function SkeletonRows({ colors }: { colors: Colors }) {
             opacity: rowOpacity,
           }}
         >
-          <Animated.View
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: 4,
-              backgroundColor: colors.surface2,
-              opacity,
-            }}
-          />
-          <Animated.View
-            style={{
-              flex: 1,
-              height: 12,
-              borderRadius: 2,
-              backgroundColor: colors.surface2,
-              opacity,
-            }}
-          />
+          {isWeb ? (
+            <>
+              <View
+                {...webPulseProps}
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: 4,
+                  backgroundColor: colors.surface2,
+                }}
+              />
+              <View
+                {...webPulseProps}
+                style={{
+                  flex: 1,
+                  height: 12,
+                  borderRadius: 2,
+                  backgroundColor: colors.surface2,
+                }}
+              />
+            </>
+          ) : (
+            <>
+              <Animated.View
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: 4,
+                  backgroundColor: colors.surface2,
+                  opacity,
+                }}
+              />
+              <Animated.View
+                style={{
+                  flex: 1,
+                  height: 12,
+                  borderRadius: 2,
+                  backgroundColor: colors.surface2,
+                  opacity,
+                }}
+              />
+            </>
+          )}
         </View>
       ))}
     </View>
