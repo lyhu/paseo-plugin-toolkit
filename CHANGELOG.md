@@ -8,7 +8,7 @@
 
 > **历史记录说明**：`0.4.0` 及更早版本的小节在建立本机制时依据 Git 历史与 `package.json` 的版本变更提交整理。版本归属以版本号变更提交为发布边界，日期取该提交日期；历史上除 `v0.2.1` 外未创建标签，且 `v0.2.1` 的提交不在当前 `main` 的祖先链中，因此历史版本链接指向对应提交或旧标签。`0.1.0`、`0.2.1` 的内容同时参考了 `v0.2.1` 标签保留的旧历史。
 
-## [0.7.0-rc.1] - 2026-12-24
+## [0.7.0] - 2026-12-24
 
 ### 新增
 
@@ -269,7 +269,7 @@
 
 - 首次发布：引入 Paseo Toolkit 插件，提供快捷提问与对话工具基础能力。
 
-[0.7.0-rc.1]: https://github.com/lyhu/paseo-plugin-toolkit/compare/v0.6.0...v0.7.0-rc.1
+[0.7.0]: https://github.com/lyhu/paseo-plugin-toolkit/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/lyhu/paseo-plugin-toolkit/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/lyhu/paseo-plugin-toolkit/compare/dd9ad00...v0.5.0
 [0.4.0]: https://github.com/lyhu/paseo-plugin-toolkit/commit/dd9ad00
