@@ -29,9 +29,11 @@ import {
 import { observeAgents } from "../agent-directory";
 import {
   getNavigationMemoryContext,
+  readHoverCardEnabled,
   readNavigationCollapsed,
   readNavigationOptions,
   setNavigationMemoryContext,
+  subscribeNavigationDevice,
   writeNavigationCollapsed,
   writeNavigationOptions,
 } from "./navigation-device";
@@ -56,6 +58,7 @@ import {
   reorderIds,
 } from "../workbench/groups";
 import { mountDragReorder } from "../workbench/reorder";
+import { startVisibleInterval } from "../web/visibility";
 import { tr } from "../i18n";
 import { eventMenuAnchor } from "./menu-anchor";
 import {
@@ -571,7 +574,12 @@ export function NavigationView({
 
   // 工作区悬停摘要卡片（仅 Web / 桌面端）。
   const cardRef = useRef<HoverCard | null>(null);
-  if (!cardRef.current) cardRef.current = createHoverCard();
+  const cardHostRef = useRef(configurationHost);
+  cardHostRef.current = configurationHost;
+  if (!cardRef.current)
+    cardRef.current = createHoverCard({
+      isEnabled: () => readHoverCardEnabled(cardHostRef.current),
+    });
   const card = cardRef.current;
   card.setColors({
     surface: colors.surface1,
@@ -585,14 +593,27 @@ export function NavigationView({
   useEffect(() => card.refresh());
   useEffect(() => () => card.hide(), [card]);
 
+  // 设置页修改本设备侧栏偏好：悬停卡片开关立即生效，「恢复默认」重新读取视图、排序与折叠状态。
+  useEffect(
+    () =>
+      subscribeNavigationDevice(configurationHost, (change) => {
+        if (!readHoverCardEnabled(configurationHost)) card.hide();
+        if (change !== "reset") return;
+        const nextOptions = readNavigationOptions(configurationHost);
+        setNavOptions(nextOptions);
+        setMode(nextOptions.mode);
+        updateFilters(clearFilters());
+        setCollapsed(readNavigationCollapsed(configurationHost, nextOptions.mode));
+        setCollapsedWorkspaces(readNavigationCollapsed(configurationHost, "collapsed-workspaces"));
+      }),
+    [card, configurationHost],
+  );
+
   const trackerRef = useRef(createLiveAgentTracker());
 
-  // 行尾相对时间每分钟刷新一次。
+  // 行尾相对时间每分钟刷新一次（页面隐藏时暂停，回到前台立即补刷）。
   const [, setAgeTick] = useState(0);
-  useEffect(() => {
-    const timer = setInterval(() => setAgeTick((tick) => tick + 1), 60_000);
-    return () => clearInterval(timer);
-  }, []);
+  useEffect(() => startVisibleInterval(() => setAgeTick((tick) => tick + 1), 60_000), []);
 
   // 同步内存上下文
   useEffect(() => {

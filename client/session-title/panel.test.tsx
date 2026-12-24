@@ -26,6 +26,7 @@ vi.mock("react-native", () => ({
     onPointerLeave,
     accessibilityRole,
     role,
+    testID,
   }: {
     children: ReactNode;
     style?: object;
@@ -33,10 +34,17 @@ vi.mock("react-native", () => ({
     onPointerLeave?(): void;
     accessibilityRole?: string;
     role?: string;
+    testID?: string;
   }) =>
     createElement(
       "div",
-      { style, onPointerEnter, onPointerLeave, role: role ?? accessibilityRole },
+      {
+        style,
+        onPointerEnter,
+        onPointerLeave,
+        role: role ?? accessibilityRole,
+        "data-testid": testID,
+      },
       children,
     ),
   Text: ({ children, style }: { children: ReactNode; style?: object }) =>
@@ -214,12 +222,57 @@ it.each([
     expect(node.textContent).not.toContain("会话摘要");
     expect(node.innerHTML).toContain(dark ? "rgb(238, 238, 238)" : "rgb(17, 17, 17)");
     expect(
+      node.querySelector('[data-testid="toolkit-session-list-undo-dock"]')?.getAttribute("style"),
+    ).toContain("height: 0");
+    expect(
       api.call.mock.calls.every(
         ([method]) => method === "session-title.turns" || method === "session-title.list",
       ),
     ).toBe(true);
   },
 );
+it("归档提示停靠到会话列表，提示结束后立即重读列表", async () => {
+  const { node } = await mount();
+  const dock = node.querySelector('[data-testid="toolkit-session-list-undo-dock"]')!;
+  const rect = (element: Element, top: number, left: number, width: number, height: number) => {
+    Object.defineProperty(element, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({
+        top,
+        left,
+        width,
+        height,
+        right: left + width,
+        bottom: top + height,
+        x: left,
+        y: top,
+        toJSON() {},
+      }),
+    });
+  };
+  rect(dock, 220, 480, 420, 0);
+
+  const toast = document.createElement("div");
+  const outer = document.createElement("div");
+  outer.style.position = "absolute";
+  outer.append(toast);
+  toast.setAttribute("data-testid", "agent-archived-toast");
+  document.body.append(outer);
+  rect(outer, 80, 16, 900, 44);
+  rect(toast, 80, 300, 300, 44);
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  });
+
+  expect(outer.hasAttribute("data-toolkit-session-undo-host")).toBe(true);
+  expect(dock.hasAttribute("data-toolkit-session-undo-active")).toBe(true);
+  const before = api.list.mock.calls.length;
+  outer.remove();
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  });
+  expect(api.list.mock.calls.length).toBeGreaterThan(before);
+});
 it("opens only on double press or the explicit open action, on the selected host", async () => {
   const { node, openAgent } = await mount();
   const row = node.querySelector<HTMLButtonElement>('button[aria-label="订单退款"]')!;

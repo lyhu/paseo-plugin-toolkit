@@ -1,4 +1,4 @@
-import type { ChatViewSettings } from "../../shared/settings/plugin";
+import type { ToolkitSettings } from "../../shared/settings/plugin";
 import type { PaseoAgent } from "../paseo-types";
 
 /**
@@ -6,7 +6,7 @@ import type { PaseoAgent } from "../paseo-types";
  * to attach or detach its contributions, and how to release module-level state on teardown. The
  * controller in `features.ts` holds no knowledge of any individual domain beyond these calls.
  */
-export interface FeatureDomain<TKey extends keyof ChatViewSettings> {
+export interface FeatureDomain<TKey extends keyof ToolkitSettings> {
   /** The host setting this domain reads; the controller uses it to index the settings object. */
   readonly settingKey: TKey;
   /** Attach or detach the domain's host contributions to match a switch value. Must be idempotent. */

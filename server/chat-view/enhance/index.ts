@@ -5,7 +5,7 @@ import {
   runEnhancement,
   type EnvironmentProfile,
 } from "../../../shared/chat-view/enhance";
-import type { ChatViewSettings } from "../../../shared/settings/plugin";
+import type { ToolkitSettings } from "../../../shared/settings/plugin";
 import { collectEnvironmentProfile } from "./probe";
 import { createProvider } from "./provider";
 
@@ -26,7 +26,7 @@ const EMPTY_PROFILE: EnvironmentProfile = {
 
 export function registerEnhance(
   server: PluginServerContext,
-  readSettings: () => Promise<ChatViewSettings>,
+  readSettings: () => Promise<ToolkitSettings>,
   models: ModelStore,
 ): void {
   server.handle(enhancePromptRpc, async (input, context) => {

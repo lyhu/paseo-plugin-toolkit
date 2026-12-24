@@ -1,6 +1,6 @@
 import type { PluginCleanup, PluginRpcContract } from "@getpaseo/plugin";
 import type { PluginSettings } from "@getpaseo/plugin/server";
-import { chatViewSettings } from "../../shared/settings/plugin";
+import { toolkitSettings } from "../../shared/settings/plugin";
 import * as botRpc from "../../shared/bots/rpc";
 import * as interactionRpc from "../../shared/bots/interaction";
 import * as handoffRpc from "../../shared/bots/handoff";
@@ -51,7 +51,7 @@ function isRpc(value: unknown): value is PluginRpcContract {
 
 export default function registerBots(
   server: PluginServerContext,
-  features: PluginSettings<typeof chatViewSettings.schema>,
+  features: PluginSettings<typeof toolkitSettings.schema>,
   options?: { subscribeHostApi?: (listener: (paseo: PaseoApi) => void) => () => void },
 ) {
   const settings = server.registerSettings(botSettings);

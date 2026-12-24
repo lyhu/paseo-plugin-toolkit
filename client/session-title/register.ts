@@ -4,19 +4,25 @@ import { subscribeLocale, tr } from "../i18n";
 import { SessionTitlePanel } from "./panel";
 import { registerTitlePills } from "./pills";
 
+type Cleanup = () => void | Promise<void>;
+
+export interface SessionTitleSwitches {
+  /** 「会话列表」工作区面板与命令中心入口。 */
+  sessionList: boolean;
+  /** 输入框旁的「归档新建」按钮。 */
+  archiveNew: boolean;
+}
+
+/**
+ * 会话相关的客户端贡献点：`/session-title` 命令始终可用（手动操作，不受自动命名开关影响）；
+ * 会话列表面板与归档新建按钮由 Toolkit 设置分别控制，初始均未挂载，等待设置下发。
+ */
 export function registerSessionTitle(client: PluginClientContext) {
   const pills = registerTitlePills(client);
   void client
     .rpc(resumeTitles, {})
     .catch(() => console.error("[Toolkit] Naming recovery could not reach this host"));
-  const register = () => [
-    client.addWorkspacePanel({
-      id: "session-title",
-      title: tr("会话列表"),
-      icon: "MessagesSquare",
-      locations: ["explorer"],
-      Component: SessionTitlePanel,
-    }),
+  const registerCommand = (): Cleanup =>
     client.addSlashCommand({
       name: "session-title",
       description: tr("根据会话内容生成标题"),
@@ -34,6 +40,14 @@ export function registerSessionTitle(client: PluginClientContext) {
           throw new Error(tr("命名失败，请重试。"));
         }
       },
+    });
+  const registerList = (): Cleanup[] => [
+    client.addWorkspacePanel({
+      id: "session-title",
+      title: tr("会话列表"),
+      icon: "MessagesSquare",
+      locations: ["explorer"],
+      Component: SessionTitlePanel,
     }),
     client.addCommandCenterItem({
       id: "session-title",
@@ -45,33 +59,68 @@ export function registerSessionTitle(client: PluginClientContext) {
       },
     }),
   ];
-  let removals = register();
+
+  let commandRemovals: Cleanup[] = [registerCommand()];
+  let listRemovals: Cleanup[] = [];
+  let sessionList = false;
   let disposed = false;
   let queue: Promise<void> = Promise.resolve();
-  const clearRemovals = async () => {
-    const current = removals;
-    removals = [];
-    for (const remove of current) {
+
+  const drain = async (removals: Cleanup[]) => {
+    for (const remove of removals) {
       await remove();
     }
   };
-  const unsubscribe = subscribeLocale(() => {
-    // 串行化异步注销再重注册，避免语言快速切换或卸载期间并发冲突。
+  const clearList = () => {
+    const current = listRemovals;
+    listRemovals = [];
+    return drain(current);
+  };
+  const clearCommand = () => {
+    const current = commandRemovals;
+    commandRemovals = [];
+    return drain(current);
+  };
+  // 串行化异步注销与重注册，避免开关快速切换、语言切换或卸载期间并发冲突。
+  const enqueue = (task: () => Promise<void>) => {
     queue = queue
       .catch(() => {})
       .then(async () => {
         if (disposed) return;
-        pills.refresh();
-        await clearRemovals();
-        if (disposed) return;
-        removals = register();
+        await task();
       });
+  };
+  const syncList = async () => {
+    if (sessionList && listRemovals.length === 0) listRemovals = registerList();
+    else if (!sessionList && listRemovals.length > 0) await clearList();
+  };
+
+  const unsubscribe = subscribeLocale(() => {
+    enqueue(async () => {
+      pills.refresh();
+      await clearCommand();
+      await clearList();
+      if (disposed) return;
+      commandRemovals = [registerCommand()];
+      await syncList();
+    });
   });
-  return async () => {
-    disposed = true;
-    unsubscribe();
-    pills.dispose();
-    await queue.catch(() => {});
-    await clearRemovals();
+
+  return {
+    setEnabled(next: SessionTitleSwitches) {
+      if (disposed) return;
+      pills.setEnabled(next.archiveNew);
+      if (next.sessionList === sessionList) return;
+      sessionList = next.sessionList;
+      enqueue(syncList);
+    },
+    async dispose() {
+      disposed = true;
+      unsubscribe();
+      pills.dispose();
+      await queue.catch(() => {});
+      await clearCommand();
+      await clearList();
+    },
   };
 }

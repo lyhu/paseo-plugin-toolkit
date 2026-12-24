@@ -51,7 +51,7 @@ import {
 import { parseInlineMarkdown, parseReasoningMarkdown } from "../../shared/compact/markdown";
 import { exaToolKind } from "../../shared/compact/exa";
 import { githubToolKind } from "../../shared/compact/github";
-import { chatViewSettings as activitySettings } from "../../shared/settings/plugin";
+import { toolkitSettings as activitySettings } from "../../shared/settings/plugin";
 import { DEFAULT_PALETTE_MODE } from "../../shared/compact/settings";
 import {
   getActivityExpansionState,

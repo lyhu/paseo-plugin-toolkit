@@ -302,7 +302,10 @@ const MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
  * 项目树悬停摘要卡片（工作区、会话共用，仅 Web / 桌面端）。侧栏容器会裁剪溢出内容，且插件拿不到
  * react-dom portal，因此直接在 document.body 上挂一个固定定位的轻量浮层，紧贴悬停行右缘。
  */
-export function createHoverCard() {
+export function createHoverCard(options?: {
+  /** 设置页「悬停摘要卡片」开关；返回 false 时不再弹出卡片。 */
+  isEnabled?: () => boolean;
+}) {
   const supported =
     Platform.OS === "web" && typeof document !== "undefined" && typeof window !== "undefined";
   const getters = new Map<string, () => CardContent | null>();
@@ -540,6 +543,7 @@ export function createHoverCard() {
 
   const show = () => {
     if (!supported || !current || !colors) return;
+    if (options?.isEnabled?.() === false) return hide();
     const content = getters.get(current.key)?.();
     if (!content) return hide();
     const fresh = !card;
@@ -611,6 +615,10 @@ export function createHoverCard() {
     /** 指针进入工作区行：首次延迟显示；卡片已显示或刚隐藏时立即切换。 */
     enter(key: string, anchor: unknown) {
       if (!supported || !anchor) return;
+      if (options?.isEnabled?.() === false) {
+        hide();
+        return;
+      }
       clearTimers();
       current = { key, anchor: anchor as Element };
       if (card || Date.now() - hiddenAt < WARM_WINDOW) show();

@@ -27,6 +27,7 @@ it("prepares a manual clear without archiving the conversation", async () => {
     },
   } as unknown as PluginClientContext;
   const pills = registerTitlePills(client);
+  pills.setEnabled(true);
   const agent = { id: "a", workspaceId: "w", archivedAt: null, status: "idle" } as PaseoAgent;
   listener.upsert(agent);
   expect(contribution).toMatchObject({
@@ -69,7 +70,7 @@ it("blocks duplicate presses while prepareClear is in flight", async () => {
       return { remove: vi.fn(), update };
     },
   } as unknown as PluginClientContext;
-  registerTitlePills(client);
+  registerTitlePills(client).setEnabled(true);
   listener.upsert({ id: "a", workspaceId: "w", archivedAt: null, status: "idle" } as PaseoAgent);
   if (contribution.button.behavior.kind !== "action") throw new Error("expected action");
   const first = contribution.button.behavior.onPress();
@@ -79,4 +80,23 @@ it("blocks duplicate presses while prepareClear is in flight", async () => {
   finish();
   await Promise.all([first, second]);
   expect(update).toHaveBeenLastCalledWith({ disabled: false });
+});
+
+it("registers no pill until enabled and removes pills when the switch turns off", () => {
+  let listener!: { upsert(agent: PaseoAgent): void };
+  state.observe.mockImplementation((_paseo, value) => {
+    listener = value;
+    return vi.fn();
+  });
+  const remove = vi.fn();
+  const addComposerPill = vi.fn(() => ({ remove, update: vi.fn() }));
+  const client = { paseo: {}, rpc: vi.fn(), addComposerPill } as unknown as PluginClientContext;
+  const pills = registerTitlePills(client);
+  listener.upsert({ id: "a", workspaceId: "w", archivedAt: null, status: "idle" } as PaseoAgent);
+  expect(addComposerPill).not.toHaveBeenCalled();
+  pills.setEnabled(true);
+  expect(addComposerPill).toHaveBeenCalledOnce();
+  pills.setEnabled(false);
+  expect(remove).toHaveBeenCalledOnce();
+  pills.dispose();
 });

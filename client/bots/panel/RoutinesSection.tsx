@@ -172,6 +172,7 @@ export function RoutinesSection({
     queryKey: [...ROUTINES_KEY, host.key],
     queryFn: () => status({}),
     refetchInterval: runs ? 3000 : 15_000,
+    refetchIntervalInBackground: false,
     enabled: host.isLocal,
   });
   const hostTimeZone = records.data?.timeZone ?? localTimeZone();

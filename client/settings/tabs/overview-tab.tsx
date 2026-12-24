@@ -1,168 +1,152 @@
-import { useMemo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { Icon } from "@getpaseo/plugin/client/react-native";
-import { SettingsCard, SettingsSection, SettingsSelect } from "@getpaseo/plugin/client/ui";
+import { useState } from "react";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { tr } from "../../i18n";
-import { languageModeSchema, type ChatViewSettings } from "../../../shared/settings/plugin";
-import type { SupportedLocale } from "../../../shared/i18n";
-import { ScopeBadge } from "../scope-badge";
-import type { SettingsTabId } from "../types";
+import { FeatureRow, Section } from "../components";
+import {
+  FEATURE_GROUPS,
+  FEATURES,
+  blockingFeature,
+  featureStatus,
+  bindSwitches,
+  needsAttention,
+  type FeatureMeta,
+  type FeatureSnapshot,
+  type SettingsDocId,
+} from "../features";
 
 interface OverviewTabProps {
   theme: PluginSurfaceProps["theme"];
-  host: PluginSurfaceProps["host"];
-  locale: SupportedLocale;
-  chatSettings: ChatViewSettings;
-  saving: boolean;
-  onSaveLanguage: (lang: ChatViewSettings["language"]) => void;
-  onNavigateTab: (tab: SettingsTabId) => void;
-  moduleStatus: {
-    sticky: boolean;
-    readonly: boolean;
-    workbench: boolean;
-    naming: boolean;
-    models: boolean;
-  };
+  snapshot: FeatureSnapshot;
+  /** 各设置文档是否正在保存；保存期间只锁定同一文档的开关。 */
+  busy: Record<SettingsDocId, boolean>;
+  onToggle(meta: FeatureMeta, next: boolean): void;
+  onOpen(meta: FeatureMeta): void;
 }
 
-const languageChoices: readonly { value: string; labelKey: string }[] = [
-  { value: "auto", labelKey: "跟随客户端语言" },
-  { value: "zh-CN", labelKey: "简体中文" },
-  { value: "en-US", labelKey: "English" },
-];
+type Filter = "all" | "attention";
 
-export function OverviewTab({
+function FilterChip({
+  label,
+  active,
   theme,
-  host: _host,
-  locale: _locale,
-  chatSettings,
-  saving,
-  onSaveLanguage,
-  onNavigateTab,
-  moduleStatus,
-}: OverviewTabProps) {
-  const cards = useMemo(
-    () => [
-      {
-        tabId: "chat" as SettingsTabId,
-        title: "吸顶提问",
-        enabled: moduleStatus.sticky,
-        desc: "在长对话滚动时保留用户问题上下文",
-        scope: "host" as const,
-      },
-      {
-        tabId: "workbench" as SettingsTabId,
-        title: "跨 Host 工作台",
-        enabled: moduleStatus.workbench,
-        desc: "统一项目树、多主机资源总览与场景切换",
-        scope: "host" as const,
-      },
-      {
-        tabId: "smart" as SettingsTabId,
-        title: "会话智能命名",
-        enabled: moduleStatus.naming,
-        desc: "前几轮对话自动提炼简练业务标题",
-        scope: "host" as const,
-      },
-      {
-        tabId: "models" as SettingsTabId,
-        title: "AI 共享模型",
-        enabled: moduleStatus.models,
-        desc: "共用主机模型配置，提供总结与增强能力",
-        scope: "workspace" as const,
-      },
-    ],
-    [moduleStatus],
+  onPress,
+}: {
+  label: string;
+  active: boolean;
+  theme: PluginSurfaceProps["theme"];
+  onPress(): void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      onPress={onPress}
+      style={{
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        borderRadius: 12,
+        backgroundColor: active ? theme.colors.surface2 : "transparent",
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: theme.colors.border,
+      }}
+    >
+      <Text
+        style={{
+          fontSize: 12,
+          fontWeight: active ? "600" : "400",
+          color: active ? theme.colors.foreground : theme.colors.foregroundMuted,
+        }}
+      >
+        {label}
+      </Text>
+    </Pressable>
   );
+}
+
+/** 概览：按分组列出全部功能的状态，可直接切换或跳转到对应分页。 */
+export function OverviewTab({ theme, snapshot, busy, onToggle, onOpen }: OverviewTabProps) {
+  const switchProps = bindSwitches(snapshot, busy, onToggle);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const entries = FEATURES.filter(
+    (meta) =>
+      !query || [meta.title, meta.description].some((key) => tr(key).toLowerCase().includes(query)),
+  ).map((meta) => ({ meta, status: featureStatus(meta, snapshot) }));
+  const attentionCount = entries.filter((entry) => needsAttention(entry.status)).length;
+  const visible = filter === "all" ? entries : entries.filter((e) => needsAttention(e.status));
 
   return (
     <View style={{ gap: 20 }}>
-      {/* 语言设置 */}
-      <SettingsSection title={tr("界面语言与多语言")}>
-        <SettingsCard>
-          <SettingsSelect
-            label={tr("Toolkit 语言偏好")}
-            hint={tr("选择 Toolkit 界面显示语言，也可跟随 Paseo 客户端默认设置。")}
-            value={chatSettings.language}
-            options={languageChoices.map((c) => ({ value: c.value, label: tr(c.labelKey) }))}
-            disabled={saving}
-            onValueChange={(val) => {
-              const parsed = languageModeSchema.safeParse(val);
-              if (parsed.success) onSaveLanguage(parsed.data);
-            }}
-          />
-        </SettingsCard>
-      </SettingsSection>
-
-      {/* 功能状态矩阵 */}
-      <SettingsSection title={tr("功能模块状态一览")}>
-        <View style={{ gap: 10 }}>
-          {cards.map((item, idx) => (
-            <Pressable
-              key={idx}
-              onPress={() => onNavigateTab(item.tabId)}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-                padding: 12,
-                borderRadius: 6,
-                backgroundColor: theme.colors.surface1,
-                borderWidth: StyleSheet.hairlineWidth,
-                borderColor: theme.colors.border,
-              }}
-            >
-              <View style={{ gap: 4, flex: 1, paddingRight: 12 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <Text style={{ fontSize: 14, fontWeight: "500", color: theme.colors.foreground }}>
-                    {tr(item.title)}
-                  </Text>
-                  <ScopeBadge scope={item.scope} theme={theme} />
-                </View>
-                <Text style={{ fontSize: 12, color: theme.colors.foregroundMuted }}>
-                  {tr(item.desc)}
-                </Text>
-              </View>
-
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 6,
-                    paddingHorizontal: 8,
-                    paddingVertical: 3,
-                    borderRadius: 12,
-                    backgroundColor: item.enabled
-                      ? "rgba(16, 185, 129, 0.12)"
-                      : "rgba(156, 163, 175, 0.12)",
-                  }}
-                >
-                  <View
-                    style={{
-                      width: 6,
-                      height: 6,
-                      borderRadius: 3,
-                      backgroundColor: item.enabled ? "#10b981" : "#9ca3af",
-                    }}
+      <TextInput
+        accessibilityLabel={tr("搜索功能")}
+        placeholder={tr("搜索功能")}
+        placeholderTextColor={theme.colors.foregroundMuted}
+        value={search}
+        onChangeText={setSearch}
+        style={{
+          borderWidth: 1,
+          borderColor: theme.colors.border,
+          borderRadius: 6,
+          padding: 10,
+          color: theme.colors.foreground,
+        }}
+      />
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <FilterChip
+          label={tr("全部")}
+          active={filter === "all"}
+          theme={theme}
+          onPress={() => setFilter("all")}
+        />
+        <FilterChip
+          label={tr("需要处理 {0}", { "0": attentionCount })}
+          active={filter === "attention"}
+          theme={theme}
+          onPress={() => setFilter("attention")}
+        />
+      </View>
+      {visible.length === 0 ? (
+        <Text style={{ fontSize: 13, color: theme.colors.foregroundMuted }}>
+          {query ? tr("没有匹配的功能") : tr("所有功能状态正常。")}
+        </Text>
+      ) : null}
+      {FEATURE_GROUPS.map((group) => {
+        const rows = visible.filter((entry) => entry.meta.group === group.id);
+        if (rows.length === 0) return null;
+        return (
+          <Section key={group.id} id={`overview-${group.id}`} title={tr(group.title)} theme={theme}>
+            <View style={{ gap: 8 }}>
+              {rows.map(({ meta, status }) => {
+                const blocker = blockingFeature(meta, snapshot);
+                const hint =
+                  status === "blocked" && blocker
+                    ? tr("需先启用「{0}」", { "0": tr(blocker.title) })
+                    : status === "unsupported"
+                      ? tr("仅 Web / 桌面端可用")
+                      : status === "needsSetup"
+                        ? tr("依赖 AI 模型，当前 Host 尚未配置")
+                        : undefined;
+                const control = switchProps(meta.id);
+                return (
+                  <FeatureRow
+                    key={meta.id}
+                    meta={meta}
+                    status={status}
+                    value={control.value}
+                    disabled={control.disabled}
+                    hint={hint}
+                    theme={theme}
+                    onToggle={control.onValueChange}
+                    onOpen={() => onOpen(meta)}
                   />
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: "500",
-                      color: item.enabled ? "#10b981" : "#9ca3af",
-                    }}
-                  >
-                    {tr(item.enabled ? "已启用" : "已停用")}
-                  </Text>
-                </View>
-                <Icon name="ChevronRight" size={14} color={theme.colors.foregroundMuted} />
-              </View>
-            </Pressable>
-          ))}
-        </View>
-      </SettingsSection>
+                );
+              })}
+            </View>
+          </Section>
+        );
+      })}
     </View>
   );
 }

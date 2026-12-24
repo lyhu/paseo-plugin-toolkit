@@ -12,6 +12,7 @@
 - **英文对照**：`Workbench`
 - **弃用同义词**：`万象工作台`、`Wanxiang Workbench`、`Custom Project Tree`（作为功能名弃用，代码内部模块名仍沿用 `project-tree`）
 - **核心属性**：
+  - **新版侧栏 (New Sidebar)**：工作台按设备启用的导航视图，默认关闭。开启后需在 Paseo 的侧边栏设置中选择工作台视图。恢复导航偏好不会更改新版侧栏开关、悬停卡片、分组或置顶。
   - **视图名称 (View Name)**：侧栏标题、Workspaces 下拉菜单与移动端独立页面的展示文案，默认为「我的工作台」，可在插件设置中自定义。
   - **配置 Host (Configuration Host)**：部署并启用工作台单点管理的主机。工作台全局树结构、节点归属与排序均持久化于此 Host，其他设备与 Host 均作为客户端消费其配置。
   - **工作区 Host (Workspace Host)**：实际运行 Paseo 守护进程、承载项目源码、终端与 Agent 会话的具体目标主机。
