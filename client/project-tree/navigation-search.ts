@@ -21,6 +21,8 @@ export interface SearchInput {
   preferences: WorkbenchPreferences;
   agents: ReadonlyMap<string, LiveAgent>;
   readyHosts: ReadonlySet<string>;
+  /** 输入仅含当前快照已确认的记录，允许分页期间展示，空列表仍须等待完整目录。 */
+  confirmedOnly?: boolean;
 }
 
 export interface Hit {
@@ -104,7 +106,11 @@ export function searchNavigation(input: SearchInput, filters: Filters): SearchOu
   // 按工作区索引可见 Agent
   const agentsByWorkspace = new Map<string, LiveAgent[]>();
   for (const agent of agents.values()) {
-    if (!readyHosts.has(agent.hostId) || hostStatus.get(agent.hostId) !== "online") continue;
+    if (
+      (!input.confirmedOnly && !readyHosts.has(agent.hostId)) ||
+      hostStatus.get(agent.hostId) !== "online"
+    )
+      continue;
     const key = workspaceKey(agent.hostId, agent.workspaceId);
     const list = agentsByWorkspace.get(key) ?? [];
     list.push(agent);
