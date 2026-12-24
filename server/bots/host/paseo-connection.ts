@@ -1,7 +1,7 @@
 import type { PaseoApi } from "../paseo";
 
-// Paseo 只在 RPC handler 与 lifecycle hook 里把 API 交给插件。server 自己持有的 SDK 连接
-// 在没有 app 打开时提供初始 API，插件会话在首次使用时接管。这里只记录当前连接与失败原因。
+// Paseo 只在 RPC handler 与 lifecycle hook 里把 API 交给插件；Toolkit 通过插件入口
+// `index.server.ts` 共享同一份原生宿主 API，并在 `attach` 时广播给监听者。这里只记录当前连接与失败原因。
 
 export type PaseoListener = (paseo: PaseoApi) => void;
 

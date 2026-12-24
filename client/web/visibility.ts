@@ -19,27 +19,51 @@ export function isPageHidden(): boolean {
 
 /**
  * 按页面可见性调度下一次轮询：
- * - 页面可见（或无 document 的 Native 端）时，在 `delayMs` 后执行 `task`；
- * - 页面隐藏时挂起，等待 `visibilitychange` 恢复可见后立即执行一次 `task`。
+ * - 页面可见（或无 document 的 Native 端）时，在 `delayMs` 后检查可见性并执行 `task`；
+ * - 若调度时或定时器到期时页面已隐藏，则挂起并等待 `visibilitychange` 恢复可见后立即执行一次 `task`。
  * 返回取消函数，清理定时器与事件监听。
  */
 export function scheduleVisiblePoll(task: () => void, delayMs: number): () => void {
   const doc = getDocument();
-  if (isPageHidden() && typeof doc?.addEventListener === "function") {
-    let active = true;
-    const onVisible = () => {
-      if (!active || isPageHidden()) return;
-      active = false;
-      doc.removeEventListener?.("visibilitychange", onVisible);
+  let cancelled = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onVisible: (() => void) | undefined;
+
+  const waitUntilVisible = () => {
+    if (cancelled || typeof doc?.addEventListener !== "function") return;
+    onVisible = () => {
+      if (cancelled || isPageHidden()) return;
+      doc.removeEventListener?.("visibilitychange", onVisible!);
+      onVisible = undefined;
       task();
     };
     doc.addEventListener("visibilitychange", onVisible);
-    return () => {
-      if (!active) return;
-      active = false;
-      doc.removeEventListener?.("visibilitychange", onVisible);
-    };
+  };
+
+  if (isPageHidden() && typeof doc?.addEventListener === "function") {
+    waitUntilVisible();
+  } else {
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (cancelled) return;
+      if (isPageHidden() && typeof doc?.addEventListener === "function") {
+        waitUntilVisible();
+        return;
+      }
+      task();
+    }, delayMs);
   }
-  const timer = setTimeout(task, delayMs);
-  return () => clearTimeout(timer);
+
+  return () => {
+    if (cancelled) return;
+    cancelled = true;
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+    if (onVisible) {
+      doc?.removeEventListener?.("visibilitychange", onVisible);
+      onVisible = undefined;
+    }
+  };
 }

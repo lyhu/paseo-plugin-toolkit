@@ -45,24 +45,35 @@ describe("expandProviderSnapshot", () => {
     const expanded = expandProviderSnapshot({
       thinkingSets: [{ options: [{ id: "high", label: "High" }], defaultOptionId: "high" }],
       entries: [
-        { provider: "codex", models: [{ id: "m1", thinkingSet: 0 }, { id: "m2" }] },
-        { provider: "empty" },
+        {
+          provider: "codex",
+          status: "ready",
+          enabled: true,
+          models: [
+            { id: "m1", label: "M1", thinkingSet: 0 },
+            { id: "m2", label: "M2" },
+          ],
+        },
+        { provider: "empty", status: "ready", enabled: true },
       ],
     });
     expect(expanded).toEqual([
       {
         provider: "codex",
+        status: "ready",
+        enabled: true,
         models: [
           {
             provider: "codex",
             id: "m1",
+            label: "M1",
             thinkingOptions: [{ id: "high", label: "High" }],
             defaultThinkingOptionId: "high",
           },
-          { provider: "codex", id: "m2" },
+          { provider: "codex", id: "m2", label: "M2" },
         ],
       },
-      { provider: "empty" },
+      { provider: "empty", status: "ready", enabled: true },
     ]);
   });
 
@@ -70,7 +81,14 @@ describe("expandProviderSnapshot", () => {
     expect(() =>
       expandProviderSnapshot({
         thinkingSets: [],
-        entries: [{ provider: "codex", models: [{ id: "m1", thinkingSet: 0 }] }],
+        entries: [
+          {
+            provider: "codex",
+            status: "ready",
+            enabled: true,
+            models: [{ id: "m1", label: "M1", thinkingSet: 0 }],
+          },
+        ],
       }),
     ).toThrow(RangeError);
   });

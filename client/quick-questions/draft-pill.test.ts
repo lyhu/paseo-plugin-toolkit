@@ -9,6 +9,7 @@ const PILL_SELECTOR = '[data-testid="composer-import-agent-pill"]';
 const TOOLKIT_PILL = "toolkit-quick-questions-pill";
 
 class FakeNode {
+  nodeType = 1;
   style: Record<string, string> = {};
   attributes = new Map<string, string>();
   children: FakeNode[] = [];
@@ -349,4 +350,51 @@ it("highlights a question row while the pointer is over it", async () => {
   expect(item.style.backgroundColor).not.toBe("transparent");
   item.events.get("mouseleave")?.({});
   expect(item.style.backgroundColor).toBe("transparent");
+});
+
+it("skips pure additions while mounted and re-syncs on removals or disconnected anchor", async () => {
+  let mutationCallback:
+    | ((
+        records: Array<{
+          addedNodes?: Array<{ nodeType?: number }>;
+          removedNodes?: Array<{ nodeType?: number }>;
+          target?: unknown;
+        }>,
+      ) => void)
+    | undefined;
+  class FakeMutationObserver {
+    constructor(callback: NonNullable<typeof mutationCallback>) {
+      mutationCallback = callback;
+    }
+    observe() {}
+    disconnect() {}
+  }
+  vi.stubGlobal("MutationObserver", FakeMutationObserver);
+
+  const { body, deck, row, pill } = setup([{ owns: true }]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(toolkitPills(row).length).toBe(1);
+
+  const querySpy = vi.spyOn(body, "querySelectorAll");
+  const streamedNode = new FakeNode();
+  mutationCallback?.([{ target: deck, addedNodes: [streamedNode], removedNodes: [] }]);
+  await vi.advanceTimersByTimeAsync(150);
+  expect(querySpy).not.toHaveBeenCalled();
+
+  // Workspace switch removes old pill container -> must re-sync and unmount button.
+  body.selectorResults.set(PILL_SELECTOR, []);
+  pill.isConnected = false;
+  mutationCallback?.([{ target: deck, addedNodes: [], removedNodes: [pill] }]);
+  await vi.advanceTimersByTimeAsync(150);
+  expect(querySpy).toHaveBeenCalled();
+  expect(toolkitPills(row).length).toBe(0);
+
+  // When disconnected, addedNodes must trigger re-sync and remount button.
+  querySpy.mockClear();
+  body.selectorResults.set(PILL_SELECTOR, [pill]);
+  pill.isConnected = true;
+  mutationCallback?.([{ target: deck, addedNodes: [new FakeNode()], removedNodes: [] }]);
+  await vi.advanceTimersByTimeAsync(150);
+  expect(querySpy).toHaveBeenCalled();
+  expect(toolkitPills(row).length).toBe(1);
 });

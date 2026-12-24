@@ -332,31 +332,21 @@ describe("proposal decisions", () => {
     expect(f.values().bots[0]!.routines).toHaveLength(1);
   });
 
-  it("does not await notification delivery inside lifecycle hooks or retry after cleanup", async () => {
+  it("does not await notification delivery inside retryForAgent or retry after cleanup", async () => {
     const f = fixture(),
       p = await proposal();
-    let after: (event: { agent: { id: string } }, context: { paseo: unknown }) => Promise<void>;
-    const stop = registerProposalNotifications(
-      {
-        addHook: (_name: string, hook: typeof after) => {
-          after = hook;
-        },
-      } as never,
-      f.host,
-    );
+    const handle = registerProposalNotifications(f.host);
     f.send.mockImplementation(async () => {
-      await expect(
-        after!({ agent: { id: "original-chat" } }, { paseo: f.host.requirePaseo() }),
-      ).resolves.toBeUndefined();
+      expect(handle.retryForAgent("original-chat")).toBeUndefined();
     });
     try {
       await decideProposal(p, "accepted", f.actions);
       expect(f.send).toHaveBeenCalledTimes(1);
-      await stop();
-      await after!({ agent: { id: "original-chat" } }, { paseo: f.host.requirePaseo() });
+      await handle.stop();
+      handle.retryForAgent("original-chat");
       expect(f.send).toHaveBeenCalledTimes(1);
     } finally {
-      await stop();
+      await handle.stop();
     }
   });
 
@@ -376,9 +366,9 @@ describe("proposal decisions", () => {
         release = resolve;
       });
     });
-    const stop = registerProposalNotifications({ addHook: () => {} } as never, f.host);
+    const handle = registerProposalNotifications(f.host);
     await checking;
-    const stopping = stop();
+    const stopping = handle.stop();
     release(idle);
     await stopping;
     expect(f.send).toHaveBeenCalledTimes(1);

@@ -264,16 +264,17 @@ it("pauses polling while the page is hidden and refreshes once it is visible aga
   await flush();
   expect(adapter.readHost).toHaveBeenCalledTimes(1);
   page.visibilityState = "hidden";
+  // Hidden before timer fires: does not waste a hidden poll, parks on visibilitychange directly.
   await vi.advanceTimersByTimeAsync(15_000);
-  expect(adapter.readHost).toHaveBeenCalledTimes(2);
-  // Hidden: no timer is scheduled any more, only a visibility listener.
+  expect(adapter.readHost).toHaveBeenCalledTimes(1);
+  expect(listeners.size).toBe(1);
   await vi.advanceTimersByTimeAsync(60_000);
-  expect(adapter.readHost).toHaveBeenCalledTimes(2);
+  expect(adapter.readHost).toHaveBeenCalledTimes(1);
   expect(listeners.size).toBe(1);
   page.visibilityState = "visible";
   for (const listener of listeners) listener();
   await flush();
-  expect(adapter.readHost).toHaveBeenCalledTimes(3);
+  expect(adapter.readHost).toHaveBeenCalledTimes(2);
   expect(listeners.size).toBe(0);
   release();
 });
