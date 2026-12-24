@@ -99,6 +99,7 @@ function SettingsFallback({ status, error, theme, onReload, onReset }: SettingsF
       )}
       {!isLoading ? (
         <Pressable
+          accessibilityRole="button"
           onPress={onReload}
           style={{
             alignSelf: "flex-start",

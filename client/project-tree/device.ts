@@ -9,6 +9,8 @@ interface NativeStorage extends TurboModule {
   multiSet(values: Array<[string, string]>, callback: (errors?: unknown[] | null) => void): void;
 }
 const values = new Map<string, string>();
+// 本次运行中已写入的键：内存值即最新值，晚到的原生加载结果不得覆盖。
+const written = new Set<string>();
 // Paseo 0.12 links AsyncStorage 2.2. Use its native bridge through the host-owned RN runtime;
 // the neutral plugin bundle must not resolve AsyncStorage's browser entry on a phone.
 function nativeStorage() {
@@ -38,8 +40,10 @@ export async function loadDevicePreferences(keys: string[]) {
         reject(new Error("Could not load project tree device preferences."));
         return;
       }
-      for (const [key, value] of result ?? [])
-        if (value !== null) values.set(key.slice("toolkit.project-tree.".length), value);
+      for (const [storedKey, value] of result ?? []) {
+        const key = storedKey.slice("toolkit.project-tree.".length);
+        if (value !== null && !written.has(key)) values.set(key, value);
+      }
       resolve();
     }),
   );
@@ -50,7 +54,10 @@ export function writeDevicePreference(key: string, value: string) {
     return;
   }
   if (key.endsWith(".cache")) values.delete(key);
-  else values.set(key, value);
+  else {
+    values.set(key, value);
+    written.add(key);
+  }
   nativeStorage()?.multiSet([[storageKey(key), value]], (errors) => {
     if (errors?.length) console.warn("[Toolkit project tree] Could not save device preferences.");
   });

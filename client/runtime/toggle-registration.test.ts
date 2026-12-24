@@ -71,3 +71,18 @@ it("refresh 只在已挂载时重建，dispose 后忽略所有调用", async () 
   toggle.refresh();
   expect(register).toHaveBeenCalledTimes(2);
 });
+
+it("refresh 时旧注册清理失败仍重新注册，不会停留在已开启但未注册", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const register = vi
+    .fn()
+    .mockReturnValueOnce(() => Promise.reject(new Error("host gone")))
+    .mockReturnValue(vi.fn());
+  const toggle = createToggleRegistration(register);
+  toggle.setEnabled(true);
+  toggle.refresh();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(register).toHaveBeenCalledTimes(2);
+  await toggle.dispose();
+  log.mockRestore();
+});

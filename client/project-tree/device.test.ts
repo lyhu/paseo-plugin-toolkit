@@ -1,5 +1,7 @@
 import { expect, it, vi } from "vitest";
 const storage = vi.hoisted(() => new Map<string, string>());
+// 为 true 时按调用时刻取值、延迟回调，模拟 AsyncStorage 读取晚于内存写入到达。
+const deferred = vi.hoisted(() => ({ enabled: false, callbacks: [] as Array<() => void> }));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   TurboModuleRegistry: {
@@ -7,11 +9,11 @@ vi.mock("react-native", () => ({
       multiGet: (
         keys: string[],
         callback: (errors: null, result: Array<[string, string | null]>) => void,
-      ) =>
-        callback(
-          null,
-          keys.map((key) => [key, storage.get(key) ?? null]),
-        ),
+      ) => {
+        const result = keys.map((key): [string, string | null] => [key, storage.get(key) ?? null]);
+        if (deferred.enabled) deferred.callbacks.push(() => callback(null, result));
+        else callback(null, result);
+      },
       multiSet: (entries: Array<[string, string]>, callback: (errors: null) => void) => {
         for (const [key, value] of entries) storage.set(key, value);
         callback(null);
@@ -43,4 +45,17 @@ it("原生客户端重启后恢复新版侧栏、排序、折叠和悬停偏好"
   expect(nav.readHoverCardEnabled("native")).toBe(false);
   expect(nav.readNavigationOptions("native").mode).toBe("group");
   expect(nav.readNavigationCollapsed("native", "group")).toEqual(new Set(["g"]));
+});
+
+it("加载期间写入的偏好不会被晚到的原生读取结果覆盖", async () => {
+  vi.resetModules();
+  const device = await import("./device");
+  storage.set("toolkit.project-tree.race.mode", "old");
+  deferred.enabled = true;
+  const loading = device.loadDevicePreferences(["race.mode"]);
+  device.writeDevicePreference("race.mode", "new");
+  deferred.enabled = false;
+  for (const run of deferred.callbacks.splice(0)) run();
+  await loading;
+  expect(device.readDevicePreference("race.mode")).toBe("new");
 });

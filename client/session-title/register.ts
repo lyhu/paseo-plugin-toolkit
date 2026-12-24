@@ -84,10 +84,12 @@ export function registerSessionTitle(client: PluginClientContext) {
   // 串行化异步注销与重注册，避免开关快速切换、语言切换或卸载期间并发冲突。
   const enqueue = (task: () => Promise<void>) => {
     queue = queue
-      .catch(() => {})
       .then(async () => {
         if (disposed) return;
         await task();
+      })
+      .catch((error: unknown) => {
+        console.error("[Toolkit] Session contribution update failed", error);
       });
   };
   const syncList = async () => {
@@ -98,11 +100,16 @@ export function registerSessionTitle(client: PluginClientContext) {
   const unsubscribe = subscribeLocale(() => {
     enqueue(async () => {
       pills.refresh();
-      await clearCommand();
-      await clearList();
-      if (disposed) return;
-      commandRemovals = [registerCommand()];
-      await syncList();
+      // 旧注册注销失败（如宿主连接中断）时仍重建，保证 `/session-title` 始终可用。
+      try {
+        await clearCommand();
+        await clearList();
+      } finally {
+        if (!disposed) {
+          commandRemovals = [registerCommand()];
+          await syncList();
+        }
+      }
     });
   });
 

@@ -67,10 +67,14 @@ export function createFeatureController(
     const started = generation;
     try {
       const result = await client.rpc(settingsRpc(toolkitSettings.id).read, {});
-      if (!stopped && generation === started && result.status === "ready") {
-        const parsed = toolkitSettings.schema.safeParse(result.values);
-        if (parsed.success && (!lastApplied || !settingsEqual(lastApplied, parsed.data))) {
-          apply(parsed.data);
+      if (!stopped && generation === started) {
+        const parsed =
+          result.status === "ready" ? toolkitSettings.schema.safeParse(result.values) : undefined;
+        if (parsed?.success) {
+          if (!lastApplied || !settingsEqual(lastApplied, parsed.data)) apply(parsed.data);
+        } else if (!lastApplied) {
+          // 设置无效时按默认值运行，避免按设置挂载的贡献点永不注册；修复后由设置页或轮询覆盖。
+          apply(toolkitSettings.schema.parse({}));
         }
       }
     } catch {

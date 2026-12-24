@@ -147,3 +147,30 @@ it("第二次版本冲突后停止，不自动重试恢复默认", async () => {
   expect(read).toHaveBeenCalledOnce();
   expect(doc.canRetry).toBe(false);
 });
+it("重放后仍冲突时显示本地化提示，而不是服务端原文", async () => {
+  write.mockResolvedValue({ status: "conflict", error: "Settings changed on another client." });
+  read.mockResolvedValue({ status: "ready", revision: "2", values: remote });
+  await act(async () => {
+    await doc.update(initial);
+  });
+  expect(doc.error).toBe("设置已在其他客户端更改，请重试。");
+  expect(error).toHaveBeenCalledWith("设置已在其他客户端更改，请重试。");
+});
+it("运行时同步抛错时，已持久化的保存仍报告成功", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  write.mockImplementation(async (input) => ({ ...input, status: "saved", revision: "2" }));
+  saved.mockImplementation(() => {
+    throw new Error("apply boom");
+  });
+  let ok: boolean | undefined;
+  await act(async () => {
+    ok = await doc.update({ defaults: { provider: "new", contact: "ask" } });
+  });
+  expect(ok).toBe(true);
+  expect(doc.revision).toBe("2");
+  expect(doc.error).toBeNull();
+  expect(doc.canRetry).toBe(false);
+  expect(error).not.toHaveBeenCalled();
+  expect(log).toHaveBeenCalled();
+  log.mockRestore();
+});

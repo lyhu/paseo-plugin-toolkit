@@ -43,6 +43,9 @@ export function useSettingsDoc<Schema extends ZodType>(
     };
   }, []);
   // SDK 每次渲染都重新解析 values，只在订阅版本或读取状态变化时同步。
+  // 已知取舍：若本地 RPC 已确认更新版本后，SDK 才送达较早一次重新拉取的旧快照，界面会短暂回到旧值；
+  // revision 是内容哈希，无法安全判定新旧（A→B→A 会得到相同 revision），而 SDK 随后的推送或下一次
+  // 写入的冲突重放都会收敛到服务端最新值，因此这里不做过滤。
   useLayoutEffect(() => {
     accept(observed);
   }, [revision, settings.status, observed.loadError]);
@@ -52,6 +55,15 @@ export function useSettingsDoc<Schema extends ZodType>(
       ...(values as object),
       ...(typeof patch === "function" ? patch(values) : patch),
     } as Values;
+  }
+
+  // 运行时同步失败不能把已持久化的保存报告为失败，否则重试只会产生多余的写入。
+  function notifySaved(values: Values) {
+    try {
+      onSaved?.(values);
+    } catch (error) {
+      console.error("[Toolkit] Failed to apply saved settings", error);
+    }
   }
 
   async function execute(operation: Operation) {
@@ -72,7 +84,7 @@ export function useSettingsDoc<Schema extends ZodType>(
           const values = definition.schema.parse(result.values);
           accept({ status: "ready", revision: result.revision, values, loadError: null });
           if (operation.kind === "reload") {
-            onSaved?.(values);
+            notifySaved(values);
             return true;
           }
         }
@@ -97,10 +109,11 @@ export function useSettingsDoc<Schema extends ZodType>(
         mounted.current
       )
         continue;
+      if (result.status === "conflict") throw new Error(tr("设置已在其他客户端更改，请重试。"));
       if (result.status !== "saved") throw new Error(result.error);
       const values = definition.schema.parse(result.values);
       accept({ status: "ready", revision: result.revision, values, loadError: null });
-      onSaved?.(values);
+      notifySaved(values);
       return true;
     }
     return false;

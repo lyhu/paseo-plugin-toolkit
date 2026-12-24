@@ -25,7 +25,7 @@
 ## Quick Start
 
 1. **Install**: on the daemon host run `paseo plugin install github:lyhu/paseo-plugin-toolkit --ref main`, then confirm `toolkit` is `running` with `paseo plugin ls` (see [Install and Manage](#install-and-manage)).
-2. **Open settings**: go to **Settings → Plugins → toolkit (··· menu) → Toolkit Settings**. Every switch lives here; the Overview tab shows every feature's status with in-place switches and quick links.
+2. **Open settings**: go to **Settings → Plugins → toolkit (··· menu) → Toolkit Settings**. Host and per-device switches for every feature live here (quick questions also has a workspace-level switch); the Overview tab shows every feature's status with in-place switches and quick links.
 3. **Configure a model**: on **AI model**, enter an OpenAI Chat Completions–compatible endpoint, API key and model, then run the connection test. This enables history summaries, prompt enhancement and smart session titles.
 4. **Try the defaults**: open any agent conversation. Reasoning and tool calls fold into one summary line per turn (compact activity); the current question sticks to the top as you scroll up; **Quick questions**, **Sticky Questions** and **Archive & new** appear above the composer, **Enhance prompt** appears in the composer toolbar, and the right Explorer offers **Sessions**.
 5. **Enable the workbench if you need it**: on one always-online configuration Host, turn on **Workbench → Enable workbench**. For project-first navigation, also turn on the **new sidebar** switch on each device and pick the workbench view name in Paseo **Settings → Sidebar → Sidebar view**.

@@ -134,3 +134,21 @@ it("createSerialQueue 严格串行化异步任务并隔离单次异常", async (
   expect(errorSpy).toHaveBeenCalledOnce();
   errorSpy.mockRestore();
 });
+
+it("启动时设置无效则按默认值运行，之后读到的有效设置正常覆盖", async () => {
+  const changed = { ...defaults, stickyEnabled: !defaults.stickyEnabled };
+  const rpc = vi
+    .fn(async () => ready(changed))
+    .mockResolvedValueOnce({ status: "invalid", revision: "1", error: "bad" } as never);
+  const onSettingsChange = vi.fn();
+  const controller = createFeatureController({ rpc } as never, onSettingsChange);
+
+  await Promise.resolve();
+  expect(onSettingsChange).toHaveBeenCalledTimes(1);
+  expect(onSettingsChange).toHaveBeenLastCalledWith(defaults);
+
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(onSettingsChange).toHaveBeenCalledTimes(2);
+  expect(stickyState.setEnabled).toHaveBeenLastCalledWith(changed.stickyEnabled);
+  controller.cleanup();
+});

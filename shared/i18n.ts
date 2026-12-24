@@ -971,6 +971,7 @@ const english: Record<string, string> = {
   "需先启用工作台。": "Turn on the workbench first.",
   当前导航偏好: "Current navigation preferences",
   "保存失败，请重试。": "Save failed. Please try again.",
+  "设置已在其他客户端更改，请重试。": "Settings changed on another client. Please try again.",
 };
 export type TranslationValues = Record<string, string | number>;
 function render(template: string, values: TranslationValues) {

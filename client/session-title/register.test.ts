@@ -133,3 +133,24 @@ it("serializes async unregister before re-registering on locale changes", async 
   expect(order).toEqual(["register-1", "remove-start-1", "remove-end-1", "register-2"]);
   await registration.dispose();
 });
+
+it("re-registers /session-title on locale changes even if the old command fails to unregister", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const addSlashCommand = vi
+    .fn()
+    .mockReturnValueOnce(() => Promise.reject(new Error("host gone")))
+    .mockReturnValue(async () => {});
+  const registration = registerSessionTitle({
+    rpc: vi.fn().mockResolvedValue({ resumed: 0 }),
+    addWorkspacePanel: () => async () => {},
+    addCommandCenterItem: () => async () => {},
+    addSlashCommand,
+  } as unknown as PluginClientContext);
+
+  localeState.listener?.();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(addSlashCommand).toHaveBeenCalledTimes(2);
+  expect(log).toHaveBeenCalled();
+  await registration.dispose();
+  log.mockRestore();
+});

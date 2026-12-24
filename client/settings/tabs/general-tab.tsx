@@ -42,7 +42,8 @@ interface GeneralTabProps {
 export function docStatusText(doc: MaintainedDoc): string {
   switch (doc.status) {
     case "ready":
-      return tr("正常 · 修订 {0}", { "0": doc.revision ?? "-" });
+      // revision 为 64 位哈希，界面只显示前 8 位；诊断信息保留完整值。
+      return tr("正常 · 修订 {0}", { "0": doc.revision?.slice(0, 8) ?? "-" });
     case "loading":
       return tr("读取中…");
     case "invalid":

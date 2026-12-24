@@ -139,10 +139,6 @@ const STATUS_STYLE: Record<FeatureStatus, { label: string; color: string; bg: st
   loading: { label: "读取中", color: "#9ca3af", bg: "rgba(156, 163, 175, 0.08)" },
 };
 
-export function statusLabel(status: FeatureStatus): string {
-  return tr(STATUS_STYLE[status].label);
-}
-
 export function StatusChip({ status }: { status: FeatureStatus }) {
   const style = STATUS_STYLE[status];
   return (
@@ -216,7 +212,11 @@ export function FeatureRow({
         </Text>
       </Pressable>
       {status === "error" ? (
-        <Pressable accessibilityRole="button" onPress={onOpen}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={tr("打开 {0} 设置", { "0": tr(meta.title) })}
+          onPress={onOpen}
+        >
           <StatusChip status={status} />
         </Pressable>
       ) : (
@@ -229,7 +229,12 @@ export function FeatureRow({
         theme={theme}
         onValueChange={onToggle}
       />
-      <Pressable accessibilityRole="button" onPress={onOpen} hitSlop={8}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={tr("打开 {0} 设置", { "0": tr(meta.title) })}
+        onPress={onOpen}
+        hitSlop={8}
+      >
         <Icon name="ChevronRight" size={14} color={theme.colors.foregroundMuted} />
       </Pressable>
     </View>
