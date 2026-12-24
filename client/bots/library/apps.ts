@@ -15,6 +15,7 @@ export function useAppsStatus() {
     queryFn: () => status({}),
     staleTime: 5_000,
     refetchInterval: (query) => (query.state.data?.login ? 2_000 : false),
+    refetchIntervalInBackground: false,
   });
 }
 
@@ -37,6 +38,7 @@ export function useAppsAccounts(enabled: boolean, polling = false) {
     enabled,
     staleTime: 30_000,
     refetchInterval: polling ? 4_000 : false,
+    refetchIntervalInBackground: false,
   });
 }
 

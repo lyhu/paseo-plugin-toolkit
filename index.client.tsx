@@ -7,6 +7,7 @@ import { registerProjectTree } from "./client/project-tree/register";
 import { registerQuickQuestions } from "./client/quick-questions/register";
 import { registerRunningBorder } from "./client/running-border/register";
 import { createFeatureController, createSerialQueue } from "./client/runtime/feature-controller";
+import { createToggleRegistration } from "./client/runtime/toggle-registration";
 import { registerSessionTitle } from "./client/session-title/register";
 import { ToolkitSettingsScreen } from "./client/settings";
 import { installTooltips } from "./client/ui/tooltip";
@@ -23,9 +24,11 @@ export default function contribute(client: PluginClientContext) {
   // 全局安装 Tooltip：即使 botsEnabled === false，项目侧栏等处仍正常生效。
   const removeTooltips = installTooltips();
   const removeProjectTree = registerProjectTree(client);
-  const removeMarkdownFindPanel = registerMarkdownFindPanel(client);
-  const removeRunningBorder = registerRunningBorder(client);
+  // 以下贡献点均由 Toolkit 设置中的开关控制，初始未挂载，等待设置下发。
+  const markdownFind = createToggleRegistration(() => registerMarkdownFindPanel(client));
+  const runningBorder = createToggleRegistration(() => registerRunningBorder(client));
   const questions = registerQuickQuestions(client);
+  const titles = registerSessionTitle(client);
   const lifecycleQueue = createSerialQueue();
   let disposed = false;
   let disposeBots: ReturnType<typeof registerBots> | undefined;
@@ -33,6 +36,12 @@ export default function contribute(client: PluginClientContext) {
   const features = createFeatureController(client, (values) => {
     if (disposed) return;
     questions.setEnabled(values.quickQuestionsEnabled);
+    markdownFind.setEnabled(values.markdownFindEnabled);
+    runningBorder.setEnabled(values.runningBorderEnabled);
+    titles.setEnabled({
+      sessionList: values.sessionListEnabled,
+      archiveNew: values.archiveNewEnabled,
+    });
     lifecycleQueue.enqueue(() => {
       if (disposed) return;
       if (values.botsEnabled) {
@@ -53,7 +62,11 @@ export default function contribute(client: PluginClientContext) {
   });
 
   const SettingsComponent = (props: PluginSurfaceProps) => (
-    <ToolkitSettingsScreen {...props} onSettingsChange={features.apply} />
+    <ToolkitSettingsScreen
+      {...props}
+      onSettingsChange={features.apply}
+      onOpenScreen={(input) => client.openScreen(input)}
+    />
   );
 
   const addSettings = () =>
@@ -67,6 +80,9 @@ export default function contribute(client: PluginClientContext) {
   let removeSettings: (() => void | Promise<void>) | undefined = addSettings();
   const unsubscribeLocale = subscribeLocale(() => {
     if (disposed) return;
+    // 注册期文案（文件面板标题等）随语言重建。
+    markdownFind.refresh();
+    runningBorder.refresh();
     lifecycleQueue.enqueue(() => {
       if (disposed) return;
       const previous = removeSettings;
@@ -81,8 +97,6 @@ export default function contribute(client: PluginClientContext) {
     });
   });
 
-  const removeTitles = registerSessionTitle(client);
-
   return async () => {
     if (disposed) return;
     disposed = true;
@@ -95,13 +109,13 @@ export default function contribute(client: PluginClientContext) {
     const pendingBots = disposeBots;
     disposeBots = undefined;
     await pendingBots?.();
-    await removeTitles();
+    await titles.dispose();
     const pendingSettings = removeSettings;
     removeSettings = undefined;
     await pendingSettings?.();
     await removeProjectTree();
-    await removeMarkdownFindPanel();
-    await removeRunningBorder();
+    await markdownFind.dispose();
+    await runningBorder.dispose();
     await questions.dispose();
     removeTooltips();
   };

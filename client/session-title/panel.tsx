@@ -31,6 +31,8 @@ import {
   sessionTime,
   sessionActionError,
 } from "./sessions";
+import { startVisibleInterval } from "../web/visibility";
+import { useSessionUndoDock } from "./undo-dock";
 
 type Filter = "all" | "active" | "archived";
 type NamingStatus = {
@@ -61,19 +63,19 @@ export function SessionTitlePanel(props: PluginWorkspacePanelProps) {
     queryKey: statusKey,
     queryFn: async (): Promise<NamingStatus[]> => listStatus({ workspaceId: props.workspaceId }),
     refetchInterval: (query) =>
-      query.state.data?.some((entry) => busyPhase(entry.phase)) ? 600 : 3000,
+      query.state.data?.some((entry) => busyPhase(entry.phase)) ? 1000 : 15000,
     refetchIntervalInBackground: false,
   });
   const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30000);
-    return () => clearInterval(timer);
-  }, []);
+  useEffect(() => startVisibleInterval(() => setNow(Date.now()), 30000), []);
   const query = useQuery({
     queryKey: ["toolkit", "workspace-sessions", props.host.id, props.workspaceId],
     queryFn: ({ signal }) => readWorkspaceSessions(paseo, props.workspaceId, signal),
     refetchInterval: 15000,
     refetchIntervalInBackground: false,
+  });
+  useSessionUndoDock(() => {
+    void query.refetch();
   });
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -173,6 +175,12 @@ export function SessionTitlePanel(props: PluginWorkspacePanelProps) {
           <Label error>{tr("当前客户端不支持会话导航，请更新 Paseo。")}</Label>
         ) : null}
       </Surface>
+      <View
+        testID="toolkit-session-list-undo-dock"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={{ height: 0 }}
+      />
       <FlatList
         data={sessions}
         keyExtractor={(agent) => agent.id}

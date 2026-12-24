@@ -26,11 +26,13 @@ it("loads sticky questions and sent-message protection while preserving native u
   });
   const save = vi.fn(async () => true);
   const saveProjectTree = vi.fn(async () => true);
-  // 本用例验证显式关闭后的开关切换，固定关闭紧凑活动与提示词增强以隔离默认值变化。
+  // 本用例验证显式关闭后的开关切换，固定关闭紧凑活动与提示词增强以隔离默认值变化；
+  // 机器人默认关闭，这里显式开启以覆盖其注册与卸载。
   const savedValues = {
     ...chatViewSettings.schema.parse({}),
     compactEnabled: false,
     enhanceEnabled: false,
+    botsEnabled: true,
   };
   const enabledValues = { ...savedValues };
   const switches: Array<{
@@ -52,6 +54,7 @@ it("loads sticky questions and sent-message protection while preserving native u
     zod,
     "@getpaseo/plugin": Plugin,
     "@getpaseo/plugin/client/ui": {
+      useToast: () => ({ show: vi.fn(), error: vi.fn() }),
       SettingsSection: container,
       SettingsCard: container,
       SettingsRow: container,
@@ -189,7 +192,10 @@ it("loads sticky questions and sent-message protection while preserving native u
     addSlashCommand,
     addComposerItem,
   });
-  await Promise.resolve();
+  const flushAsync = () => new Promise<void>((resolve) => setImmediate(resolve));
+  // Markdown 查找预览、归档新建等受开关控制的贡献点在设置下发后才挂载。
+  await flushAsync();
+  await flushAsync();
   expect(addFilePanel).toHaveBeenCalledWith(
     expect.objectContaining({ id: "markdown-find", title: "Markdown 查找预览" }),
   );
@@ -221,22 +227,23 @@ it("loads sticky questions and sent-message protection while preserving native u
       layout: { compact: false },
     }),
   );
-  expect(markup).toContain(`Toolkit 版本 v${TOOLKIT_VERSION}`);
-  expect(markup).toContain("Paseo Toolkit");
-  expect(markup).toContain("概览与主控");
-  expect(markup).toContain("功能设置导航");
+  expect(markup).toContain(`Toolkit v${TOOLKIT_VERSION}`);
+  expect(markup).toContain("概览");
+  expect(markup).toContain("全部功能的状态与快捷开关");
 
-  // 渲染对话交互 Tab
+  // 渲染对话与输入 Tab
   const chatMarkup = renderToStaticMarkup(
     React.createElement(SettingsPage, {
       theme: { colors: { foreground: "white", foregroundMuted: "gray", statusDanger: "red" } },
       host: { id: "host", label: "Local" },
       layout: { compact: false },
-      initialTab: "chat",
+      initialTab: "conversation",
     }),
   );
-  expect(chatMarkup).toContain("吸顶提问 (Sticky Questions)");
+  expect(chatMarkup).toContain("吸顶提问");
   expect(chatMarkup).toContain("只读消息保护");
+  expect(chatMarkup).toContain("运行中边框");
+  expect(chatMarkup).toContain("Markdown 查找预览");
   expect(chatMarkup).not.toContain("紧凑活动总开关");
   expect(chatMarkup).not.toContain("Mermaid 交互图表");
 
@@ -256,7 +263,6 @@ it("loads sticky questions and sent-message protection while preserving native u
   expect(remove).toHaveBeenCalledOnce();
   page.props.onSettingsChange(enabledValues);
   expect(addComposerPill).toHaveBeenCalledTimes(2);
-  const flushAsync = () => new Promise<void>((resolve) => setImmediate(resolve));
   page.props.onSettingsChange({ ...enabledValues, enhanceEnabled: true });
   await flushAsync();
   expect(addComposerPill).toHaveBeenCalledTimes(2);
@@ -272,13 +278,12 @@ it("loads sticky questions and sent-message protection while preserving native u
   expect(addSlashCommand).toHaveBeenCalledWith(expect.objectContaining({ name: "learn" }));
   expect(addSlashCommand).toHaveBeenCalledWith(expect.objectContaining({ name: "session-title" }));
   const removedItemsBefore = removeComposerItem.mock.calls.length;
+  const addedItemsBefore = addComposerItem.mock.calls.length;
   page.props.onSettingsChange({ ...enabledValues, enhanceEnabled: false });
   await flushAsync();
+  // 提示词增强的输入框项常驻，开关只切换其内部可见性，不重复注册或卸载。
   expect(removeComposerItem).toHaveBeenCalledTimes(removedItemsBefore);
-  expect(addComposerItem).toHaveBeenLastCalledWith({
-    id: "enhance-prompt",
-    Component: expect.any(Function),
-  });
+  expect(addComposerItem).toHaveBeenCalledTimes(addedItemsBefore);
   expect(addComposerPill).toHaveBeenCalledTimes(2);
   // Everything registered in the old language is registered again in the new one: the settings
   // screen's title, the composer pill and the slash command.

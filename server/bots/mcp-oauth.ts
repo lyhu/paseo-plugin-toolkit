@@ -3,16 +3,14 @@ import { join } from "node:path";
 import {
   auth,
   extractWWWAuthenticateParams,
-  type OAuthClientProvider,
-  type OAuthDiscoveryState,
-} from "@modelcontextprotocol/sdk/client/auth.js";
-import {
   OAuthClientInformationSchema,
   OAuthMetadataSchema,
   OAuthProtectedResourceMetadataSchema,
   OAuthTokensSchema,
-} from "@modelcontextprotocol/sdk/shared/auth.js";
-import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
+  type FetchLike,
+  type OAuthClientProvider,
+  type OAuthDiscoveryState,
+} from "./mcp-oauth-client";
 import { z } from "zod";
 import type { LibraryMcpServer, McpServerConfig } from "../../shared/bots/bot";
 import type { McpOAuthStatus } from "../../shared/bots/mcp-oauth";
