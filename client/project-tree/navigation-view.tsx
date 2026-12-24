@@ -29,9 +29,11 @@ import {
 import { observeAgents } from "../agent-directory";
 import {
   getNavigationMemoryContext,
+  readHoverCardEnabled,
   readNavigationCollapsed,
   readNavigationOptions,
   setNavigationMemoryContext,
+  subscribeNavigationDevice,
   writeNavigationCollapsed,
   writeNavigationOptions,
 } from "./navigation-device";
@@ -571,7 +573,12 @@ export function NavigationView({
 
   // 工作区悬停摘要卡片（仅 Web / 桌面端）。
   const cardRef = useRef<HoverCard | null>(null);
-  if (!cardRef.current) cardRef.current = createHoverCard();
+  const cardHostRef = useRef(configurationHost);
+  cardHostRef.current = configurationHost;
+  if (!cardRef.current)
+    cardRef.current = createHoverCard({
+      isEnabled: () => readHoverCardEnabled(cardHostRef.current),
+    });
   const card = cardRef.current;
   card.setColors({
     surface: colors.surface1,
@@ -584,6 +591,22 @@ export function NavigationView({
   });
   useEffect(() => card.refresh());
   useEffect(() => () => card.hide(), [card]);
+
+  // 设置页修改本设备侧栏偏好：悬停卡片开关立即生效，「恢复默认」重新读取视图、排序与折叠状态。
+  useEffect(
+    () =>
+      subscribeNavigationDevice(configurationHost, () => {
+        if (!readHoverCardEnabled(configurationHost)) card.hide();
+        if (getNavigationMemoryContext(configurationHost)) return;
+        const nextOptions = readNavigationOptions(configurationHost);
+        setNavOptions(nextOptions);
+        setMode(nextOptions.mode);
+        updateFilters(clearFilters());
+        setCollapsed(readNavigationCollapsed(configurationHost, nextOptions.mode));
+        setCollapsedWorkspaces(readNavigationCollapsed(configurationHost, "collapsed-workspaces"));
+      }),
+    [card, configurationHost],
+  );
 
   const trackerRef = useRef(createLiveAgentTracker());
 

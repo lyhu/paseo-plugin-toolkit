@@ -1,23 +1,74 @@
 // @vitest-environment jsdom
 import { act, createElement, type ReactNode } from "react";
 import { createRequire } from "node:module";
-import { describe, expect, it, vi } from "vitest";
-import { WorkbenchTab } from "./workbench-tab";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { navigationSummary, WorkbenchTab } from "./workbench-tab";
 
 const { createRoot } = createRequire(import.meta.url)("react-dom/client") as {
   createRoot(node: Element): { render(node: ReactNode): void; unmount(): void };
 };
 
-vi.mock("../../i18n", () => ({ tr: (key: string) => key }));
-vi.mock("../../project-tree/navigation-device", () => ({
-  readSidebarTrial: () => false,
-  subscribeSidebarTrial: () => () => {},
+const device = vi.hoisted(() => ({
+  trial: false,
+  hoverCard: true,
   writeSidebarTrial: vi.fn(),
+  writeHoverCardEnabled: vi.fn(),
+  resetNavigationDevicePreferences: vi.fn(),
+}));
+
+vi.mock("../../i18n", () => ({
+  tr: (key: string, params?: Record<string, string>) =>
+    params ? key.replace(/\{(\w+)\}/g, (_, name: string) => params[name] ?? "") : key,
+}));
+vi.mock("../../project-tree/navigation-device", () => ({
+  readSidebarTrial: () => device.trial,
+  subscribeSidebarTrial: () => () => {},
+  writeSidebarTrial: device.writeSidebarTrial,
+  readHoverCardEnabled: () => device.hoverCard,
+  writeHoverCardEnabled: device.writeHoverCardEnabled,
+  subscribeNavigationDevice: () => () => {},
+  resetNavigationDevicePreferences: device.resetNavigationDevicePreferences,
+  readNavigationOptions: () => ({
+    mode: "project",
+    workspaceSort: "recent-desc",
+    sessionSort: "recent-desc",
+    includeArchived: false,
+  }),
+}));
+vi.mock("../components", () => ({
+  Section: ({ children }: { children?: ReactNode }) => <section>{children}</section>,
+  InlineError: () => null,
+  platformHint: (description: string) => description,
 }));
 vi.mock("@getpaseo/plugin/client/ui", () => ({
   SettingsCard: "div",
-  SettingsSection: "div",
-  SettingsSwitch: () => null,
+  SettingsSwitch: ({
+    testID,
+    value,
+    disabled,
+    onValueChange,
+  }: {
+    testID: string;
+    value: boolean;
+    disabled?: boolean;
+    onValueChange: (next: boolean) => void;
+  }) =>
+    createElement("input", {
+      type: "checkbox",
+      "data-testid": testID,
+      checked: value,
+      disabled,
+      onChange: () => onValueChange(!value),
+    }),
+  SettingsAction: ({
+    testID,
+    disabled,
+    onPress,
+  }: {
+    testID: string;
+    disabled?: boolean;
+    onPress: () => void;
+  }) => createElement("button", { "data-testid": testID, disabled, onClick: onPress }),
   SettingsRow: ({ label, children }: { label: string; children?: ReactNode }) => (
     <div>
       <label>{label}</label>
@@ -48,33 +99,98 @@ vi.mock("react-native", () => ({
     }),
 }));
 
+const theme = {
+  colors: {
+    foreground: "#111",
+    foregroundMuted: "#666",
+    border: "#ddd",
+    surface1: "#fff",
+    surface2: "#eee",
+    statusDanger: "#dc2626",
+  },
+} as never;
+
+function baseProps() {
+  return {
+    theme,
+    hostId: "h1",
+    enabled: true,
+    viewName: "初始名称",
+    saving: false,
+    onUpdate: vi.fn(),
+  };
+}
+
+async function mount(element: ReactNode) {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const node = document.createElement("main");
+  const root = createRoot(node);
+  await act(async () => root.render(element));
+  return { node, root };
+}
+
+const byTestId = (node: Element, id: string) =>
+  node.querySelector(`[data-testid="${id}"]`) as HTMLInputElement | HTMLButtonElement;
+
 describe("WorkbenchTab", () => {
-  it("labels viewName as Host scope and syncs controlled input when viewName prop updates", async () => {
-    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-    const node = document.createElement("main");
-    const root = createRoot(node);
-    const props = {
-      theme: {
-        colors: {
-          foreground: "#111",
-          foregroundMuted: "#666",
-          border: "#ddd",
-          surface1: "#fff",
-          surface2: "#eee",
-          statusDanger: "#dc2626",
-        },
-      } as never,
-      hostId: "h1",
-      enabled: true,
-      viewName: "初始名称",
-      saving: false,
-      onUpdate: vi.fn(),
-    };
-    await act(async () => root.render(<WorkbenchTab {...props} />));
-    expect(node.querySelector("label")?.textContent).toBe("左侧导航视图名称 [Host]");
-    expect(node.querySelector("input")?.value).toBe("初始名称");
+  beforeEach(() => {
+    device.trial = false;
+    device.hoverCard = true;
+    vi.clearAllMocks();
+  });
+
+  it("视图名称输入框跟随 viewName 属性同步", async () => {
+    const props = baseProps();
+    const { node, root } = await mount(<WorkbenchTab {...props} />);
+    expect(node.querySelector("label")?.textContent).toBe("视图名称");
+    expect((node.querySelector("input:not([type])") as HTMLInputElement).value).toBe("初始名称");
     await act(async () => root.render(<WorkbenchTab {...props} viewName="远端新名称" />));
-    expect(node.querySelector("input")?.value).toBe("远端新名称");
+    expect((node.querySelector("input:not([type])") as HTMLInputElement).value).toBe("远端新名称");
     await act(async () => root.unmount());
+  });
+
+  it("悬停摘要卡片依赖新版侧栏：侧栏关闭时禁用", async () => {
+    const { node, root } = await mount(<WorkbenchTab {...baseProps()} />);
+    expect(byTestId(node, "switch-sidebar").disabled).toBe(false);
+    expect(byTestId(node, "switch-hoverCard").disabled).toBe(true);
+    await act(async () => root.unmount());
+
+    device.trial = true;
+    const second = await mount(<WorkbenchTab {...baseProps()} />);
+    const hover = byTestId(second.node, "switch-hoverCard");
+    expect(hover.disabled).toBe(false);
+    await act(async () => hover.click());
+    expect(device.writeHoverCardEnabled).toHaveBeenCalledWith("h1", false);
+    await act(async () => second.root.unmount());
+  });
+
+  it("工作台关闭时禁用本设备侧栏开关与重置", async () => {
+    device.trial = true;
+    const { node, root } = await mount(<WorkbenchTab {...baseProps()} enabled={false} />);
+    expect(byTestId(node, "switch-sidebar").disabled).toBe(true);
+    expect(byTestId(node, "switch-hoverCard").disabled).toBe(true);
+    expect(byTestId(node, "reset-navigation").disabled).toBe(true);
+    await act(async () => root.unmount());
+  });
+
+  it("恢复默认需二次确认", async () => {
+    const confirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const { node, root } = await mount(<WorkbenchTab {...baseProps()} confirm={confirm} />);
+    await act(async () => byTestId(node, "reset-navigation").click());
+    expect(device.resetNavigationDevicePreferences).not.toHaveBeenCalled();
+    await act(async () => byTestId(node, "reset-navigation").click());
+    expect(device.resetNavigationDevicePreferences).toHaveBeenCalledWith("h1");
+    await act(async () => root.unmount());
+  });
+
+  it("导航偏好摘要", () => {
+    expect(
+      navigationSummary({
+        mode: "group",
+        workspaceSort: "name-asc",
+        sessionSort: "recent-desc",
+        includeArchived: true,
+      } as never),
+    ).toBe("分组视图 · 工作区 名称 A→Z · 会话 最近优先 · 搜索含归档");
   });
 });
