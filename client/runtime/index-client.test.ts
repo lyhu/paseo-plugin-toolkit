@@ -109,9 +109,12 @@ vi.mock("../agent-directory", () => ({
   observeAgents: vi.fn(() => mocks.unobserveAgents),
 }));
 vi.mock("../project-tree/register", () => ({
-  registerProjectTree: vi.fn(() => () => {
-    mocks.events.push("project-tree-dispose");
-  }),
+  registerProjectTree: vi.fn(() => ({
+    applySettings: vi.fn(),
+    dispose: () => {
+      mocks.events.push("project-tree-dispose");
+    },
+  })),
 }));
 vi.mock("../quick-questions/register", () => ({
   registerQuickQuestions: vi.fn(() => ({
@@ -122,9 +125,12 @@ vi.mock("../quick-questions/register", () => ({
   })),
 }));
 vi.mock("../session-title/register", () => ({
-  registerSessionTitle: vi.fn(() => () => {
-    mocks.events.push("session-title-dispose");
-  }),
+  registerSessionTitle: vi.fn(() => ({
+    setEnabled: vi.fn(),
+    dispose: () => {
+      mocks.events.push("session-title-dispose");
+    },
+  })),
 }));
 vi.mock("../markdown/register", () => ({
   registerMarkdownFindPanel: vi.fn(() => vi.fn()),
@@ -266,4 +272,46 @@ it("串行化异步 botsEnabled 切换与语言变更重建设置页，并在 di
   ]);
   expect(mocks.registerBots).toHaveBeenCalledTimes(2);
   expect(mocks.addSettingsScreen).toHaveBeenCalledTimes(2);
+});
+
+it("按 Toolkit 开关挂载 / 卸载 Markdown 查找预览、运行中边框与会话标题贡献点", async () => {
+  const { registerMarkdownFindPanel } = await import("../markdown/register");
+  const { registerRunningBorder } = await import("../running-border/register");
+  const { registerSessionTitle } = await import("../session-title/register");
+  const dispose = contribute({
+    paseo: {},
+    addSettingsScreen: mocks.addSettingsScreen,
+  } as never);
+  // 设置下发前不挂载任何受开关控制的贡献点。
+  expect(registerMarkdownFindPanel).not.toHaveBeenCalled();
+  expect(registerRunningBorder).not.toHaveBeenCalled();
+
+  const defaults = chatViewSettings.schema.parse({});
+  mocks.getSettingsCallback()?.(defaults);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(registerMarkdownFindPanel).toHaveBeenCalledOnce();
+  expect(registerRunningBorder).toHaveBeenCalledOnce();
+  const titles = vi.mocked(registerSessionTitle).mock.results[0]!.value as {
+    setEnabled: ReturnType<typeof vi.fn>;
+  };
+  expect(titles.setEnabled).toHaveBeenLastCalledWith({ sessionList: true, archiveNew: true });
+  // 机器人默认关闭。
+  expect(mocks.registerBots).not.toHaveBeenCalled();
+
+  const removeMarkdown = vi.mocked(registerMarkdownFindPanel).mock.results[0]!.value as () => void;
+  const removeBorder = vi.mocked(registerRunningBorder).mock.results[0]!.value as () => void;
+  mocks.getSettingsCallback()?.({
+    ...defaults,
+    markdownFindEnabled: false,
+    runningBorderEnabled: false,
+    sessionListEnabled: false,
+    archiveNewEnabled: false,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(removeMarkdown).toHaveBeenCalledOnce();
+  expect(removeBorder).toHaveBeenCalledOnce();
+  expect(titles.setEnabled).toHaveBeenLastCalledWith({ sessionList: false, archiveNew: false });
+
+  await dispose();
+  expect(registerMarkdownFindPanel).toHaveBeenCalledOnce();
 });

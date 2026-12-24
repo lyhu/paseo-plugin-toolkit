@@ -81,6 +81,7 @@ export function ProjectsSection({ colors, bot, localHost, onPatch }: PanelProps)
     queryKey: listKey(bot.id),
     queryFn: () => list({ botId: bot.id }),
     refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
     enabled: host.isLocal,
   });
   const [open, setOpen] = useState<string | null>(null);

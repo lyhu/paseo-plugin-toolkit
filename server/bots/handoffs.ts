@@ -338,19 +338,42 @@ export interface HandoffsHandle {
   ) => Promise<void>;
 }
 
+const HANDOFF_ACTIVE_RETRY_MS = 30_000;
+const HANDOFF_IDLE_RETRY_MS = 300_000;
+
 export function registerHandoffs(server: PluginServerContext, host: BotsHost): HandoffsHandle {
   const notifications = new HandoffNotifications(host);
-  const retry = (options?: { periodic?: boolean }) => {
-    if (host.paseo)
-      void notifications
-        .retry(options)
-        .catch((error: unknown) =>
-          console.error("paseo-bots: could not retry bot completion updates", error),
-        );
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const clearTimer = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
   };
-  const detach = host.onAttach(() => retry());
-  const timer = setInterval(() => retry({ periodic: true }), 30_000);
-  timer.unref();
+  const schedule = () => {
+    clearTimer();
+    if (stopped) return;
+    const waitMs = notifications.isIdle ? HANDOFF_IDLE_RETRY_MS : HANDOFF_ACTIVE_RETRY_MS;
+    timer = setTimeout(() => {
+      timer = null;
+      if (stopped) return;
+      void retry({ periodic: true }).finally(() => schedule());
+    }, waitMs);
+    timer.unref();
+  };
+  const retry = (options?: { periodic?: boolean }): Promise<void> => {
+    if (!host.paseo) return Promise.resolve();
+    return notifications
+      .retry(options)
+      .catch((error: unknown) =>
+        console.error("paseo-bots: could not retry bot completion updates", error),
+      );
+  };
+  const detach = host.onAttach(() => {
+    void retry().finally(() => schedule());
+  });
+  schedule();
   const onTurnAfter = async (
     event: import("@getpaseo/plugin/server").PluginHookEvents["agent.turn.after"],
     paseo: PaseoApi,
@@ -360,7 +383,7 @@ export function registerHandoffs(server: PluginServerContext, host: BotsHost): H
       .catch((error: unknown) =>
         console.error("paseo-bots: could not notify the requesting chat", error),
       );
-    retry();
+    void retry().finally(() => schedule());
   };
   server.handle(handoffStatusRpc, async ({ requesterAgentId, targetAgentId }, context) => {
     host.attach(context.paseo);
@@ -368,7 +391,8 @@ export function registerHandoffs(server: PluginServerContext, host: BotsHost): H
   });
   return {
     stop: async () => {
-      clearInterval(timer);
+      stopped = true;
+      clearTimer();
       detach();
       await notifications.stop();
     },

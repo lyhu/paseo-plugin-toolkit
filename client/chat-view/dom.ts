@@ -70,7 +70,7 @@ export interface Window {
 }
 
 export interface MutationObserverApi {
-  observe(element: Element, options: Record<string, boolean>): void;
+  observe(element: Element, options: Record<string, boolean | string[]>): void;
   disconnect(): void;
 }
 

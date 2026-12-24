@@ -49,6 +49,7 @@ function RoutinesContent({
     queryKey: ["paseo-bots", "routines"],
     queryFn: () => inspect({}),
     refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
   });
   const [selected, setSelected] = useState(params.botId ?? "");
   const [query, setQuery] = useState("");

@@ -1,4 +1,4 @@
-// 向后兼容导出：共享国际化主入口已收敛至 shared/i18n.ts。
+// 向后兼容导出：共享国际化核心已收敛至 shared/i18n-core.ts。
 export {
   LocalizedError,
   decodeLocalizedMessage,
@@ -14,4 +14,4 @@ export {
   type SupportedLocale,
   type TranslationKey,
   type TranslationParams,
-} from "../i18n";
+} from "../i18n-core";

@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Animated, Easing, Platform, View } from "react-native";
+import { ensureStyle } from "../bots/web/dom";
+import { ensureAnimationVisibilitySync, PAGE_HIDDEN_ANIMATION_ATTR } from "../ui/running-border";
 import { LIVE_STATE_ORDER, type LiveAgent, type LiveState } from "./agent-state";
 
 /** 状态点使用的颜色集合，由侧栏调色板与主题成功色组合而成。 */
@@ -20,8 +22,28 @@ export function topLiveState(agents: Iterable<Pick<LiveAgent, "state">>): LiveSt
 
 const SPINNER_SIZE = 12;
 
-/** 运行中的蓝色转圈动画：Web 用 SVG + CSS 动画（尊重减少动态效果偏好），原生用 Animated。 */
+// 全页共享一份转圈样式，避免每个运行中的项目/工作区/会话行都插入重复的 <style> 节点触发 CSSOM 重算；
+// 使用 steps(24, end) 节流到约 26fps 并在页面隐藏时暂停动画，降低 GPU 合成唤醒。
+const RUNNING_DOT_CSS = `
+@keyframes toolkit-running-spin { to { transform: rotate(360deg); } }
+[data-toolkit-running-dot] .toolkit-running-arc {
+  transform-origin: 6px 6px;
+  animation: toolkit-running-spin 0.9s steps(24, end) infinite;
+}
+[${PAGE_HIDDEN_ANIMATION_ATTR}] [data-toolkit-running-dot] .toolkit-running-arc {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-toolkit-running-dot] .toolkit-running-arc { animation-duration: 2.4s; }
+}`;
+
+/** 运行中的蓝色转圈动画：Web 用 SVG + 共享 CSS 动画（尊重减少动态效果偏好），原生用 Animated。 */
 export function RunningDot({ color }: { color: string }) {
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    ensureAnimationVisibilitySync();
+    ensureStyle("toolkit-running-dot", RUNNING_DOT_CSS);
+  }, []);
   if (Platform.OS === "web") {
     return (
       <View style={{ width: SPINNER_SIZE, height: SPINNER_SIZE }}>
@@ -34,16 +56,6 @@ export function RunningDot({ color }: { color: string }) {
           viewBox="0 0 12 12"
           style={{ display: "block", pointerEvents: "none" }}
         >
-          <style>{`
-            @keyframes toolkit-running-spin { to { transform: rotate(360deg); } }
-            [data-toolkit-running-dot] .toolkit-running-arc {
-              transform-origin: 6px 6px;
-              animation: toolkit-running-spin 0.9s linear infinite;
-            }
-            @media (prefers-reduced-motion: reduce) {
-              [data-toolkit-running-dot] .toolkit-running-arc { animation-duration: 2.4s; }
-            }
-          `}</style>
           <circle
             cx="6"
             cy="6"

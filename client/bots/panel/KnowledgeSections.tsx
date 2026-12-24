@@ -220,6 +220,7 @@ export function MemorySection({ colors, bot, localHost }: PanelProps) {
     queryKey: ["paseo-bots", "memory", bot.id],
     queryFn: () => list({ botId: bot.id }),
     refetchInterval: 20_000,
+    refetchIntervalInBackground: false,
   });
   const journal = useMemoryJournal(bot.id);
   const log = useDailyLog(bot.id);

@@ -1,4 +1,4 @@
-import { readDevicePreference, writeDevicePreference } from "./device";
+import { loadDevicePreferences, readDevicePreference, writeDevicePreference } from "./device";
 import type { Mode } from "./navigation";
 import type { Filters } from "./navigation-search";
 import {
@@ -114,15 +114,17 @@ export function readNavigationOptions(configurationHost: string): NavigationOpti
   }
 }
 
-export function writeNavigationOptions(
-  configurationHost: string,
-  options: NavigationOptions,
-): void {
+function persistOptions(configurationHost: string, options: NavigationOptions): void {
   try {
     writeDevicePreference(navigationOptionsKey(configurationHost), JSON.stringify(options));
   } catch {
     /* 设备存储不可用时保留内存状态 */
   }
+}
+
+export function writeNavigationOptions(host: string, options: NavigationOptions) {
+  persistOptions(host, options);
+  notifyDevice(host, "options");
 }
 
 export interface NavigationMemoryContext {
@@ -149,4 +151,94 @@ export function setNavigationMemoryContext(
 export function clearNavigationMemoryContext(configurationHost?: string): void {
   if (configurationHost) sessionContexts.delete(configurationHost);
   else sessionContexts.clear();
+}
+
+// ---------------------------------------------------------------- 本设备侧栏偏好（设置页）
+
+type DeviceListener = (change: "options" | "hover" | "reset" | "loaded") => void;
+const deviceListeners = new Map<string, Set<DeviceListener>>();
+
+function notifyDevice(configurationHost: string, change: Parameters<DeviceListener>[0]): void {
+  const listeners = deviceListeners.get(configurationHost);
+  if (!listeners) return;
+  for (const listener of listeners) listener(change);
+}
+
+/** 订阅本设备侧栏偏好（悬停摘要卡片、导航偏好重置）的变化。 */
+export function subscribeNavigationDevice(
+  configurationHost: string,
+  listener: DeviceListener,
+): () => void {
+  let set = deviceListeners.get(configurationHost);
+  if (!set) {
+    set = new Set();
+    deviceListeners.set(configurationHost, set);
+  }
+  set.add(listener);
+  return () => {
+    set?.delete(listener);
+    if (set && set.size === 0) deviceListeners.delete(configurationHost);
+  };
+}
+
+export function hoverCardKey(configurationHost: string): string {
+  return JSON.stringify([configurationHost, "sidebar-v2", "hover-card"]);
+}
+
+/** 侧栏悬停摘要卡片是否开启；默认开启，只有显式保存为关闭时才停用。 */
+export function readHoverCardEnabled(configurationHost: string): boolean {
+  try {
+    return readDevicePreference(hoverCardKey(configurationHost)) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+export function writeHoverCardEnabled(configurationHost: string, enabled: boolean): void {
+  try {
+    writeDevicePreference(hoverCardKey(configurationHost), enabled ? "true" : "false");
+  } catch {
+    /* 设备存储不可用时保持内存通知 */
+  }
+  notifyDevice(configurationHost, "hover");
+}
+
+const COLLAPSED_SCOPES: readonly CollapsedScope[] = [
+  "project",
+  "host",
+  "name",
+  "group",
+  "collapsed-workspaces",
+];
+
+/** 把本设备的浏览方式、排序、含归档选项与全部折叠状态恢复为默认值。 */
+export function resetNavigationDevicePreferences(configurationHost: string): void {
+  persistOptions(configurationHost, defaultNavigationOptions());
+  for (const scope of COLLAPSED_SCOPES) {
+    writeNavigationCollapsed(configurationHost, scope, new Set());
+  }
+  clearNavigationMemoryContext(configurationHost);
+  notifyDevice(configurationHost, "reset");
+}
+
+// 原生设备的同步读取依赖内存缓存；设置页和侧栏共享同一次初始化。
+const loading = new Map<string, Promise<void>>();
+export function loadNavigationDevice(host: string) {
+  const existing = loading.get(host);
+  if (existing) return existing;
+  const task = loadDevicePreferences([
+    sidebarTrialKey(host),
+    hoverCardKey(host),
+    navigationOptionsKey(host),
+    ...COLLAPSED_SCOPES.map((scope) => navigationCollapsedKey(host, scope)),
+  ])
+    .then(() => {
+      for (const listener of trialListeners.get(host) ?? []) listener();
+      notifyDevice(host, "loaded");
+    })
+    .catch(() => {
+      loading.delete(host);
+    });
+  loading.set(host, task);
+  return task;
 }

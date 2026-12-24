@@ -67,3 +67,29 @@ export function scheduleVisiblePoll(task: () => void, delayMs: number): () => vo
     }
   };
 }
+
+/**
+ * 可见性感知的周期调度器：替代在页面隐藏时仍持续唤醒主线程的 `setInterval`。
+ * 页面可见时按 `intervalMs` 周期触发；页面隐藏时挂起，恢复可见时立即补跑一次再恢复周期。
+ */
+export function startVisibleInterval(task: () => void, intervalMs: number): () => void {
+  let stopped = false;
+  let cancelCurrent: (() => void) | null = null;
+
+  const schedule = () => {
+    if (stopped) return;
+    cancelCurrent = scheduleVisiblePoll(() => {
+      cancelCurrent = null;
+      if (stopped) return;
+      task();
+      schedule();
+    }, intervalMs);
+  };
+
+  schedule();
+  return () => {
+    stopped = true;
+    cancelCurrent?.();
+    cancelCurrent = null;
+  };
+}

@@ -75,6 +75,7 @@ export function ProposalCard({
         ? 3000
         : false;
     },
+    refetchIntervalInBackground: false,
   });
   const proposal = query.data?.proposal;
 

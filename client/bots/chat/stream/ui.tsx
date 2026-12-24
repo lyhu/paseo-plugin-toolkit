@@ -17,6 +17,10 @@ import { useT } from "../../i18n";
 import { speak, stopSpeaking, useSpeaking } from "../../speech";
 import { ui } from "../../typography";
 import { tooltip } from "../../../ui/tooltip";
+import {
+  ensureAnimationVisibilitySync,
+  PAGE_HIDDEN_ANIMATION_ATTR,
+} from "../../../ui/running-border";
 import { ensureStyle } from "../../web";
 
 type Colors = PluginTheme["colors"];
@@ -51,8 +55,16 @@ const SHIMMER_CSS = `
   -webkit-text-fill-color: transparent;
   animation-name: pbot-toolcall-shimmer;
   animation-duration: 1.6s;
-  animation-timing-function: linear;
+  animation-timing-function: steps(32, end);
   animation-iteration-count: infinite;
+}
+[${PAGE_HIDDEN_ANIMATION_ATTR}] [data-pbot-shimmer] {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-pbot-shimmer] {
+    animation: none;
+  }
 }`;
 
 /** message.tsx computeShimmerMetrics: a sweep slower for longer labels. */
@@ -76,6 +88,7 @@ function useShimmer(
     if (!active) return;
     if (isWeb) {
       ensureStyle("pbot-toolcall-shimmer", SHIMMER_CSS);
+      ensureAnimationVisibilitySync();
       return;
     }
     const loop = Animated.loop(

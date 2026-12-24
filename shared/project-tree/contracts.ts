@@ -23,6 +23,9 @@ export const projectTreeSettings = defineSettings({
   version: 2,
   schema: z.object({
     enabled: z.boolean().default(false),
+    /**
+     * @deprecated 仅经典侧栏读取，设置页不再提供入口；为兼容已保存的配置保留字段与默认值。
+     */
     showSessionsByDefault: z.boolean().default(false),
     viewName: viewNameSchema,
   }),

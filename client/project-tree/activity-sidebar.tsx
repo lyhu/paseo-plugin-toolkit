@@ -2,7 +2,7 @@ import { useSettings, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
-import { chatViewSettings } from "../../shared/settings/plugin";
+import { toolkitSettings } from "../../shared/settings/plugin";
 import { BotsSurface } from "../bots/BotsSurface";
 import { attachBotSidebar } from "../bots/sidebar-state";
 import { tooltip } from "../ui/tooltip";
@@ -40,7 +40,7 @@ export function ActivitySidebar(props: Props) {
     local,
     theme: { colors },
   } = props;
-  const settings = useSettings(chatViewSettings);
+  const settings = useSettings(toolkitSettings);
   const enabled = settings.status === "ready" && settings.values.botsEnabled;
   const key = JSON.stringify([local.id, "activity"]);
   const [current, setCurrent] = useState(() => readDevicePreference(key) ?? "projects");
