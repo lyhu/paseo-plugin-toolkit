@@ -117,13 +117,17 @@ export function createTitleService(options: {
     blocked.add(id);
   }
   let clearedInterrupted = false;
-  function clearInterruptedJobs() {
+  function clearInterruptedJobs(states: TitleState[]) {
     if (clearedInterrupted) return;
     clearedInterrupted = true;
     // 普通请求在插件重载后无法安全重放；只有可持久化的归档意图可以恢复。
-    for (const state of options.store.list()) {
+    for (const state of states) {
       const id = state.agentId ?? state.result?.agentId;
-      if (!id || state.deleting || blocked.has(id)) continue;
+      if (state.deleting && id) {
+        markBlocked(id);
+        continue;
+      }
+      if (!id || blocked.has(id)) continue;
       for (const job of state.jobs)
         if (working(job) && state.archiveRequest?.jobId !== job.id) {
           job.phase = "error";
@@ -612,9 +616,10 @@ export function createTitleService(options: {
   }
   async function recover(paseo: PaseoApi) {
     if (disposed) return { resumed: 0 };
-    clearInterruptedJobs();
+    const states = options.store.list();
+    clearInterruptedJobs(states);
     let resumed = 0;
-    for (const state of options.store.list()) {
+    for (const state of states) {
       const id = state.agentId;
       if (
         !id ||

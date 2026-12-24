@@ -409,14 +409,15 @@ export class InteractionStore {
 
 export const interactions = new InteractionStore();
 
+export interface InteractionsHandle {
+  stop: () => void;
+  recover: (agentId: string) => void;
+}
+
 export function registerInteractions(
   server: PluginServerContext,
   host: BotsHost,
-  options?: {
-    registerHooks?: boolean;
-    onRecover?: (recover: (agentId: string) => void) => void;
-  },
-): () => void {
+): InteractionsHandle {
   server.handle(interactionGetRpc, async ({ id, agentId, restore }, context) => {
     if (restore) {
       host.attach(context.paseo);
@@ -433,32 +434,16 @@ export function registerInteractions(
     return { interaction: await interactions.respond(id, agentId, response, host) };
   });
   let stopped = false;
-  // Native chat sessions resume without mounting Bots. Rebuild their card
-  // projection around turns too; only the persisted answer is ever republished.
-  const recover = async ({ agent }: { agent: { id: string } }, context: { paseo: PaseoApi }) => {
-    host.attach(context.paseo);
-    // send() may await this hook while respond owns the card lock. Recovery
-    // must be detached from that send, or the two operations wait on each other.
-    if (!stopped)
-      void host
-        .botIdOf(agent.id)
-        .then((botId) => (botId && !stopped ? interactions.restore(agent.id, host) : undefined))
-        .catch((error: unknown) =>
-          console.error("paseo-bots: could not restore interactive cards", error),
-        );
-  };
-  options?.onRecover?.((agentId) => {
+  // send() may await lifecycle hooks while respond owns the card lock. Recovery
+  // must stay detached from that send, or the two operations wait on each other.
+  const recover = (agentId: string) => {
     if (stopped) return;
     void interactions
       .restore(agentId, host)
       .catch((error: unknown) =>
         console.error("paseo-bots: could not restore interactive cards", error),
       );
-  });
-  if (options?.registerHooks !== false) {
-    server.addHook("agent.turn.before", recover);
-    server.addHook("agent.turn.after", recover);
-  }
+  };
   let observedUpdate = false;
   // A settings update is authoritative only when it parsed successfully. Archived
   // bots remain in this set because restoring them also restores their pending cards.
@@ -482,8 +467,11 @@ export function registerInteractions(
     .catch((error: unknown) =>
       console.error("paseo-bots: could not read bots for card retention", error),
     );
-  return () => {
-    stopped = true;
-    unsubscribe();
+  return {
+    stop: () => {
+      stopped = true;
+      unsubscribe();
+    },
+    recover,
   };
 }

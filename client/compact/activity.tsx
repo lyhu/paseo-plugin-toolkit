@@ -1,7 +1,7 @@
 import type { PluginTimelineItemProps } from "@getpaseo/plugin/client";
 import { useSettings } from "@getpaseo/plugin/client";
 import { Icon, ScrollView, useRevealedText } from "@getpaseo/plugin/client/react-native";
-import type { ToolCallDetail } from "../../shared/paseo-helpers";
+import type { ToolCallDetail } from "@getpaseo/protocol/agent-types";
 import React, {
   useCallback,
   useEffect,

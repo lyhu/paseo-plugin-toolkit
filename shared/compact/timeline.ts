@@ -1,4 +1,4 @@
-import type { AgentTimelineItem } from "../paseo-helpers";
+import type { AgentTimelineItem } from "@getpaseo/protocol/agent-types";
 import { z } from "zod";
 import {
   formatError,

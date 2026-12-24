@@ -5,7 +5,7 @@ import type { PluginHookEvents, PluginSessionOpenRequest } from "@getpaseo/plugi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { McpOAuth } from "../../server/bots/mcp-oauth";
 import { McpOAuthProxy } from "../../server/bots/mcp-oauth-proxy";
-import { allowsOAuthTool, registerMcpOAuthLifecycle } from "../../server/bots/mcp-oauth-lifecycle";
+import { allowsOAuthTool, applyOAuthOpenMounts } from "../../server/bots/mcp-oauth-lifecycle";
 import { probeMcpServer } from "../../server/bots/mcp-probe";
 import { Relay } from "../../server/bots/relay";
 import { buildAgentConfig, type LibraryMcpServer } from "../../shared/bots/bot";
@@ -574,16 +574,6 @@ describe("OAuth proxy and persistence", () => {
 
 describe("public Paseo launch and permission hooks", () => {
   it("injects OAuth only at session open, keeps unrelated contributions, and avoids saved-name collisions", async () => {
-    const hooks = new Map<string, (...args: never[]) => Promise<unknown>>();
-    registerMcpOAuthLifecycle(
-      {
-        addHook: (name: string, handler: (...args: never[]) => Promise<unknown>) => {
-          hooks.set(name, handler);
-        },
-      } as never,
-      host,
-      proxy,
-    );
     const bot = (await host.values())!.bots[0]!;
     const saved = buildAgentConfig(bot, (await host.values())!.library!, "model", "");
     expect(saved.mcpServers).toBeUndefined();
@@ -593,11 +583,7 @@ describe("public Paseo launch and permission hooks", () => {
       purpose: "interactive",
       mcpServers: { other: { type: "http", url: "https://other.example/mcp" } },
     } as unknown as PluginSessionOpenRequest;
-    const open = hooks.get("agent.open.before")! as (
-      event: { request: PluginSessionOpenRequest },
-      context: { paseo: unknown },
-    ) => Promise<PluginSessionOpenRequest | undefined>;
-    const result = await open({ request }, { paseo: {} });
+    const result = await applyOAuthOpenMounts(request, bot.id, proxy);
     expect(Object.keys(result!.mcpServers)).toEqual(["other", "fixture"]);
     expect(result!.mcpServers.fixture).toMatchObject({
       type: "http",
@@ -605,16 +591,20 @@ describe("public Paseo launch and permission hooks", () => {
     });
     expect(request.mcpServers).not.toHaveProperty("fixture");
     await expect(
-      open(
-        { request: { ...request, mcpServers: { fixture: request.mcpServers.other! } } },
-        { paseo: {} },
+      applyOAuthOpenMounts(
+        { ...request, mcpServers: { fixture: request.mcpServers.other! } },
+        bot.id,
+        proxy,
       ),
     ).rejects.toThrow("conflicts with another plugin");
     expect(
-      await open({ request: { ...request, purpose: "history" } }, { paseo: {} }),
+      await applyOAuthOpenMounts({ ...request, purpose: "history" }, bot.id, proxy),
     ).toBeUndefined();
+    expect(await applyOAuthOpenMounts(request, null, proxy)).toBeUndefined();
     libraryServer.enabled = false;
-    expect((await open({ request }, { paseo: {} }))!.mcpServers).not.toHaveProperty("fixture");
+    expect((await applyOAuthOpenMounts(request, bot.id, proxy))!.mcpServers).not.toHaveProperty(
+      "fixture",
+    );
   });
 
   it("honors only exact Claude grants for currently enabled assigned OAuth servers", async () => {

@@ -13,7 +13,7 @@ declare const window: {
 const RESYNC_MS = 3000;
 
 /**
- * 运行中时给宿主输入卡片打上 {@link RUNNING_BORDER_ATTR}，由共享样式画出彩色呼吸边框；
+ * 运行中时给宿主输入卡片打上 {@link RUNNING_BORDER_ATTR}，由共享样式画出彩色流动边框；
  * 结束或卸载时移除属性，恢复原边框。`locateRoot` 返回宿主 `message-input-root`，
  * 找不到或无法确定归属时返回 null。仅 Web / 桌面端生效。
  */

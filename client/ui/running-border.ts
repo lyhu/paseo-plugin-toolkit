@@ -33,12 +33,11 @@ export function isRunningStatus(status: string | null | undefined): boolean {
 
 const glow = (rgb: string) => `0 0 14px -2px rgba(${rgb}, 0.55)`;
 
-// 卡片自带 1px 边框；伪元素以内边距盒为基准向外扩 1px，沿用卡片圆角。
-// 静态圆锥渐变光环配合纯 opacity 呼吸动效（仅走 GPU 合成线程），避免每帧重绘 box-shadow 与 @property 渐变。
+// 卡片自带 1px 边框；伪元素以内边距盒为基准向外扩 1px，沿用卡片圆角，不给宿主卡片加 overflow: hidden 以免裁切弹窗。
+// 静态完整色相环 conic-gradient 配合纯 GPU 合成层 hue-rotate(360deg) 旋转，实现平滑彩色流动且避免每帧主线程 repaint 与 @property 动画。
 const RUNNING_BORDER_CSS = `
-@keyframes pbot-running-breathe {
-  0%, 100% { opacity: 0.6; }
-  50% { opacity: 1; }
+@keyframes pbot-running-flow {
+  to { filter: hue-rotate(360deg); }
 }
 [${RUNNING_BORDER_ATTR}] {
   box-shadow: ${glow("99, 102, 241")};
@@ -56,15 +55,16 @@ const RUNNING_BORDER_CSS = `
   background: conic-gradient(${RUNNING_BORDER_COLORS.join(", ")});
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  will-change: opacity;
-  animation: pbot-running-breathe ${RUNNING_BORDER_PERIOD_MS}ms ease-in-out infinite;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  will-change: filter;
+  animation: pbot-running-flow ${RUNNING_BORDER_PERIOD_MS}ms linear infinite;
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
   [${RUNNING_BORDER_ATTR}]::after {
     animation: none;
-    opacity: 0.9;
+    filter: none;
   }
 }`;
 

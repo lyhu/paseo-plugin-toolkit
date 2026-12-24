@@ -45,7 +45,7 @@ export class BotChatIndex {
     labels: Record<string, string>,
     title?: string | null,
   ): string | null {
-    const botId = labels[BOT_LABEL] ?? null;
+    const botId = labels[BOT_LABEL] || null;
     this.rememberBotId(agentId, botId);
     if (botId && title !== undefined) {
       this.chatInfos.set(agentId, {
@@ -80,7 +80,7 @@ export class BotChatIndex {
     const task = inspectBotChat(paseo, agentId)
       .then((chat): BotChatInfo | null => {
         if (!chat) return null;
-        const botId = chat.labels[BOT_LABEL] ?? null;
+        const botId = chat.labels[BOT_LABEL] || null;
         this.rememberBotId(agentId, botId);
         if (!botId) return null;
         const info: BotChatInfo = {

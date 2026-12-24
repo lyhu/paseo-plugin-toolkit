@@ -342,7 +342,7 @@ function SessionRow({
       onPointerEnter={() => hover(true)}
       onPointerLeave={() => hover(false)}
       style={{
-        marginBottom: 6,
+        marginBottom: 2,
         borderWidth: 1,
         borderRadius: 8,
         borderColor: selected || hovered ? colors.accent : colors.border,
