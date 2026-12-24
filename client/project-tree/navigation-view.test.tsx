@@ -4,6 +4,7 @@ import { act } from "react";
 // @ts-expect-error @types/react-dom is not installed in this repo
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
+import * as sorting from "./navigation-sort";
 import { NavigationView } from "./navigation-view";
 import { navigationFixture } from "./navigation-fixture";
 import { clearNavigationMemoryContext } from "./navigation-device";
@@ -17,6 +18,9 @@ const bEmptyProjectRef = { hostId: "b", id: "empty" };
 const { sample } = navigationFixture();
 
 const mocks = vi.hoisted(() => ({
+  list: vi.fn(),
+  slowHost: "",
+  observers: new Map<string, any>(),
   copyText: vi.fn(async (_text: string) => undefined),
   toast: { show: vi.fn(), error: vi.fn() },
   createTerminal: vi.fn(async () => ({ id: "t-1" })),
@@ -130,17 +134,25 @@ vi.mock("@getpaseo/plugin/client", () => ({
       },
     },
     agents: {
-      list: async () => ({
-        subscription: {
-          release: vi.fn(),
-          subscribe(observer: any) {
-            const entries = sample.agents
-              .filter((a) => a.hostId === hostId)
-              .map((agent) => ({ agent }));
-            observer.snapshot({ entries, pageInfo: { nextCursor: null } });
+      list: async ({ page }: any) => {
+        mocks.list(hostId, page.cursor);
+        if (page.cursor) return new Promise(() => {});
+        return {
+          subscription: {
+            release: vi.fn(),
+            subscribe(observer: any) {
+              mocks.observers.set(hostId, observer);
+              const entries = sample.agents
+                .filter((a) => a.hostId === hostId)
+                .map((agent) => ({ agent }));
+              observer.snapshot({
+                entries,
+                pageInfo: { nextCursor: hostId === mocks.slowHost ? "more" : null },
+              });
+            },
           },
-        },
-      }),
+        };
+      },
     },
   }),
 }));
@@ -170,7 +182,11 @@ const theme = {
 } as any;
 
 describe("NavigationView", () => {
-  async function renderView(pinnedWorkspaces: string[] = [], extraPrefs: object = {}) {
+  async function renderView(
+    pinnedWorkspaces: string[] = [],
+    extraPrefs: object = {},
+    delayed = false,
+  ) {
     clearNavigationMemoryContext();
     const { snapshot, projects, prefs } = navigationFixture();
     const navigation = {
@@ -212,21 +228,24 @@ describe("NavigationView", () => {
     document.body.appendChild(container);
     const root = createRoot(container);
 
-    await act(async () => {
-      root.render(
-        <NavigationView
-          configurationHost="a"
-          model={model}
-          snapshot={snapshot}
-          client={client}
-          theme={theme}
-          navigation={navigation as any}
-          active={{ workspace: aWsRef as any, agent: null }}
-          layout={{ compact: false, platform: "web" }}
-          dismiss={vi.fn()}
-        />,
-      );
-    });
+    const render = async (pending: boolean) =>
+      act(async () => {
+        root.render(
+          <NavigationView
+            configurationHost="a"
+            model={model}
+            snapshot={pending ? { ...snapshot, catalogs: {} } : snapshot}
+            client={client}
+            theme={theme}
+            navigation={navigation as any}
+            active={{ workspace: aWsRef as any, agent: null }}
+            layout={{ compact: false, platform: "web" }}
+            dismiss={vi.fn()}
+          />,
+        );
+      });
+    await render(delayed);
+    if (delayed) await render(false);
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
@@ -299,6 +318,52 @@ describe("NavigationView", () => {
   }
 
   const projectKey = JSON.stringify(["project", "linked", "repo-tom"]);
+
+  it("目录晚到且下一页仍在等待时可打开首批会话，重复展开不重读", async () => {
+    mocks.slowHost = "b";
+    mocks.list.mockClear();
+    const { clickButton, navigation, dispose } = await renderView([], {}, true);
+    try {
+      await clickButton("接口文档 · 空闲");
+      await clickButton("展开/折叠：release");
+      await clickButton("展开/折叠：release");
+      await clickButton("验证发布包 · 运行中");
+      expect(navigation.openAgent.mock.calls).toEqual([[localAgentRef], [miniAgentRef]]);
+      expect(mocks.list.mock.calls.filter(([host]) => host === "b")).toEqual([
+        ["b", undefined],
+        ["b", "more"],
+      ]);
+    } finally {
+      mocks.slowHost = "";
+      await dispose();
+    }
+  });
+
+  it("折叠时更新会话不排序，悬停预排一次，重复展开命中缓存", async () => {
+    const { clickButton, button, hover, dispose } = await renderView();
+    const sort = vi.spyOn(sorting, "sortSessions");
+    const calls = () => sort.mock.calls.filter(([rows]) => (rows[0] as any)?.hostId === "b");
+    try {
+      await clickButton("展开/折叠：release");
+      const agent = sample.agents.find((entry) => entry.hostId === "b")!;
+      await act(async () =>
+        mocks.observers.get("b").update({
+          type: "agent_update",
+          payload: { kind: "upsert", agent: { ...agent, title: "新版发布包" } },
+        }),
+      );
+      expect(calls()).toHaveLength(0);
+      await hover("展开/折叠：release");
+      expect(calls()).toHaveLength(1);
+      for (let i = 0; i < 3; i++) await clickButton("展开/折叠：release");
+      expect(calls()).toHaveLength(1);
+      expect(button("新版发布包 · 运行中")).not.toBeNull();
+      expect(button("验证发布包 · 运行中")).toBeNull();
+    } finally {
+      sort.mockRestore();
+      await dispose();
+    }
+  });
 
   it("从标题栏原地新建分组，无需打开工作台页面", async () => {
     const { button, clickButton, client, model, dispose } = await renderView();

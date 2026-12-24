@@ -5,6 +5,8 @@ export type AgentDirectoryPhase = "loading" | "ready" | "error";
 export interface Listener {
   upsert(agent: PaseoAgent): void;
   remove(id: string): void;
+  /** 逐页展示的消费者在新快照或断连时清空旧数据，只回放本轮确认的记录。 */
+  reset?(): void;
   phase?(value: AgentDirectoryPhase): void;
 }
 const directories = new WeakMap<PaseoApi, ReturnType<typeof createDirectory>>();
@@ -18,6 +20,7 @@ function createDirectory(paseo: PaseoApi) {
   let lifetime = new AbortController();
   let generation = 0;
   let currentPhase: AgentDirectoryPhase = "loading";
+  let confirmed: Set<string> | undefined;
   let changes: Map<string, PaseoAgent | null> | undefined;
   let activeSubscription: { release(): void } | undefined;
   let subscriptionReleased = false;
@@ -55,10 +58,12 @@ function createDirectory(paseo: PaseoApi) {
     notify((listener) => listener.phase?.(next));
   };
   const upsert = (agent: PaseoAgent) => {
+    confirmed?.add(agent.id);
     agents.set(agent.id, agent);
     notify((listener) => listener.upsert(agent));
   };
   const remove = (id: string) => {
+    confirmed?.delete(id);
     agents.delete(id);
     notify((listener) => listener.remove(id));
   };
@@ -78,6 +83,8 @@ function createDirectory(paseo: PaseoApi) {
     generation++;
     changes = undefined;
     releaseSubscription();
+    confirmed = undefined;
+    notify((listener) => listener.reset?.());
     setPhase("error");
     scheduleReconnect();
   };
@@ -115,8 +122,12 @@ function createDirectory(paseo: PaseoApi) {
             const overrides = new Map<string, PaseoAgent | null>();
             changes = overrides;
             const seen = new Set<string>();
+            confirmed = seen;
+            notify((listener) => {
+              listener.reset?.();
+              if (listener.reset && currentPhase === "ready") listener.phase?.("loading");
+            });
             for (const { agent } of snapshot.entries) {
-              seen.add(agent.id);
               upsert(agent);
             }
             const remaining = async () => {
@@ -134,7 +145,6 @@ function createDirectory(paseo: PaseoApi) {
                 });
                 if (disposed || attemptController.signal.aborted || current !== generation) return;
                 for (const { agent } of page.entries) {
-                  seen.add(agent.id);
                   if (!overrides.has(agent.id)) upsert(agent);
                 }
                 const next = page.pageInfo.nextCursor;
@@ -142,14 +152,15 @@ function createDirectory(paseo: PaseoApi) {
                 cursor = next;
               }
               if (disposed || attemptController.signal.aborted || current !== generation) return;
-              for (const [id, agent] of overrides) {
-                if (agent) seen.add(id);
-                else seen.delete(id);
-              }
               for (const id of agents.keys()) if (!seen.has(id)) remove(id);
               changes = undefined;
+              confirmed = undefined;
               reconnectAttempt = 0;
-              setPhase("ready");
+              if (currentPhase === "ready") {
+                notify((listener) => {
+                  if (listener.reset) listener.phase?.("ready");
+                });
+              } else setPhase("ready");
             };
             void remaining().catch((error) => {
               if (
@@ -200,8 +211,12 @@ function createDirectory(paseo: PaseoApi) {
         connect();
       }
       try {
-        listener.phase?.(currentPhase);
-        for (const agent of agents.values()) listener.upsert(agent);
+        listener.phase?.(listener.reset && confirmed ? "loading" : currentPhase);
+        for (const agent of agents.values()) {
+          if (listener.reset && !(confirmed ? confirmed.has(agent.id) : currentPhase === "ready"))
+            continue;
+          listener.upsert(agent);
+        }
       } catch (error) {
         console.error("[Toolkit] Agent directory listener failed", error);
       }
