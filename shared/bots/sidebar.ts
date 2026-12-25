@@ -102,6 +102,13 @@ export interface OrderableChat {
   activityAt?: string;
 }
 
+/** 会话最后操作时间：按最后活动排序与侧栏行尾时间共用同一口径。 */
+export function chatActivityAt(
+  chat: Pick<OrderableChat, "activityAt" | "lastUserMessageAt" | "createdAt">,
+): string {
+  return chat.activityAt ?? chat.lastUserMessageAt ?? chat.createdAt;
+}
+
 /**
  * Chat order within a bot. "manual" starts from newest-created first and
  * applies the stored order, so rows don't jump when a chat gets a reply;
@@ -113,8 +120,7 @@ export function orderChats<T extends OrderableChat>(
   storedOrder: readonly string[] = [],
 ): T[] {
   if (sort === "activity") {
-    const at = (chat: T) =>
-      Date.parse(chat.activityAt ?? chat.lastUserMessageAt ?? chat.createdAt) || 0;
+    const at = (chat: T) => Date.parse(chatActivityAt(chat)) || 0;
     return [...chats].sort(
       (a, b) =>
         at(b) - at(a) ||

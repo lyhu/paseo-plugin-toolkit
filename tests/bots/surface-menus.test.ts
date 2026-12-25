@@ -257,6 +257,48 @@ describe("Bots surface menus", () => {
     expect(toast.error).toHaveBeenCalledWith("Chat path not available");
   });
 
+  it("toggles chat pins from the row shortcut", () => {
+    const bot = makeBot();
+    const chat = { id: "chat-1" } as PaseoAgent;
+    const { menus, updateUi } = setup();
+    menus.toggleChatPin(bot, chat, false);
+    const pin = updateUi.mock.calls[0]![0] as (current: BotListUi) => BotListUi;
+    expect(pin(ui()).pinnedChats).toEqual([{ botId: bot.id, chatId: "chat-1" }]);
+
+    menus.toggleChatPin(bot, chat, true);
+    const unpin = updateUi.mock.calls[1]![0] as (current: BotListUi) => BotListUi;
+    expect(unpin(ui({ pinnedChats: [{ botId: bot.id, chatId: "chat-1" }] })).pinnedChats).toEqual(
+      [],
+    );
+  });
+
+  it("confirms before archiving a chat from the row shortcut", async () => {
+    const bot = makeBot();
+    const chat = { id: "chat-1", title: "[Atlas] 设计方案" } as PaseoAgent;
+    const archive = vi.fn(async () => undefined);
+    const invalidateQueries = vi.fn(async () => undefined);
+    const { menus, opened, updateUi } = setup({
+      resolveHost: () => ({
+        key: "host-1",
+        online: true,
+        api: { agents: { ref: () => ({ archive }) } } as never,
+      }),
+      queryClient: { getQueryData: () => [], invalidateQueries } as never,
+    });
+    const anchor = { x: 1, y: 2, width: 3, height: 4 };
+    menus.confirmArchiveChat(bot, chat, anchor, true);
+    expect(archive).not.toHaveBeenCalled();
+    expect(opened[0]).toMatchObject({ anchor, heading: "设计方案", title: "Archive chat?" });
+    expect(labels(opened[0]!.entries)).toEqual(["Archive"]);
+
+    await item(opened[0]!.entries, "Archive")!.onSelect();
+    expect(archive).toHaveBeenCalledOnce();
+    expect(updateUi).toHaveBeenCalledOnce();
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["paseo-bots", "chats", "host-1", bot.id],
+    });
+  });
+
   it("reflects display preferences and only offers routines with openScreen", () => {
     const { menus, opened, updateUi } = setup({
       archivedCount: 3,

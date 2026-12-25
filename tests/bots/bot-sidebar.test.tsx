@@ -41,7 +41,14 @@ vi.mock("../../client/bots/data", () => ({
   useBotHost: () => ({ online: true, key: "remote" }),
   useBotChats: () => ({
     data: [
-      { id: "regular", title: "普通会话", provider: "claude", status: "idle" },
+      {
+        id: "regular",
+        title: "普通会话",
+        provider: "claude",
+        status: "idle",
+        createdAt: new Date(Date.now() - 3 * 24 * 3_600_000).toISOString(),
+        activityAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+      },
       { id: "pinned", title: "置顶会话", provider: "opencode", status: "error" },
     ],
   }),
@@ -127,6 +134,43 @@ it("点击机器人行切换折叠状态，点击加号打开对话草稿", () =
   }
 });
 
+it("会话行尾显示最后操作时间，悬停时换成置顶 / 归档 / 更多快捷操作", () => {
+  const props = { ...sidebarProps(), touch: false };
+  props.onToggleChatPin = vi.fn();
+  props.onArchiveChat = vi.fn();
+  let tree!: ReactTestRenderer;
+  act(() => {
+    tree = create(<BotSidebar {...props} />);
+  });
+  try {
+    const row = () => tree.root.findByProps({ testID: "bot-chat-regular" });
+    const texts = () =>
+      row()
+        .findAll((node) => (node.type as unknown) === "Text")
+        .map((node) => node.props.children);
+    const button = (label: string) =>
+      row().findAll(
+        (node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === label,
+      );
+    expect(texts()).toContain("2h");
+    expect(button("Pin to top")).toHaveLength(0);
+    expect(button("Chat actions")).toHaveLength(0);
+
+    act(() => row().props.onPointerEnter());
+    expect(texts()).not.toContain("2h");
+    expect(button("Archive chat")).toHaveLength(1);
+    expect(button("Chat actions")).toHaveLength(1);
+    act(() => button("Pin to top")[0]!.props.onPress());
+    expect(props.onToggleChatPin).toHaveBeenCalledExactlyOnceWith(
+      props.bots[0],
+      expect.objectContaining({ id: "regular" }),
+      false,
+    );
+  } finally {
+    act(() => tree.unmount());
+  }
+});
+
 it("普通会话在机器人名下缩进，置顶会话独立显示，图标与状态保持对应", () => {
   const props = sidebarProps();
   props.ui = { ...props.ui, pinnedChats: [{ botId: "bot-1", chatId: "pinned" }] };
@@ -146,7 +190,21 @@ it("普通会话在机器人名下缩进，置顶会话独立显示，图标与�
       const row = tree.root.findByProps({ testID: `bot-chat-${id}` });
       const icon = row.find((node) => (node.type as unknown) === "ProviderIcon");
       expect(icon.props).toMatchObject({ provider, hostId: "remote" });
-      expect(row.findByType(SessionStatusDot).props.state).toBe(id === "pinned" ? "error" : "idle");
+      const dots = row.findAllByType(SessionStatusDot);
+      const ages = row.findAll(
+        (node) =>
+          (node.type as unknown) === "Text" &&
+          String(node.props.accessibilityLabel ?? "").startsWith("Last activity"),
+      );
+      if (id === "pinned") {
+        // 非已读状态：行尾只显示状态点，不显示时间。
+        expect(dots.map((dot) => dot.props.state)).toEqual(["error"]);
+        expect(ages).toHaveLength(0);
+      } else {
+        // 已读（idle）：不显示灰点，只保留最后操作时间。
+        expect(dots).toHaveLength(0);
+        expect(ages).toHaveLength(1);
+      }
     }
   } finally {
     act(() => tree.unmount());

@@ -91,6 +91,7 @@ const english: Record<string, string> = {
   "智能命名：{0}": "Generate title: {0}",
   "会话操作：{0}": "Session actions: {0}",
   "更多：{0}": "More: {0}",
+  "归档会话：{0}": "Archive session: {0}",
   关闭更多菜单: "Close session menu",
   生成标题: "Generate title",
   "正在生成标题...": "Generating title...",

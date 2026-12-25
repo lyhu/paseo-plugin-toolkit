@@ -450,13 +450,16 @@ describe("NavigationView", () => {
       button("申请迁移 · 待确认")?.querySelector('[data-provider-icon="claude"]'),
     ).not.toBeNull();
     expect(button("接口文档 · 空闲")?.querySelector("[data-provider-icon]")).toBeNull();
-    // 运行中的会话用蓝色转圈动画，且不拦截点击。
+    // 运行中的会话用蓝色转圈动画（位于行尾、会话按钮之外），且不拦截点击。
     const spinners = [
       ...container.querySelectorAll<SVGSVGElement>("svg[data-toolkit-running-dot]"),
     ].filter((svg) => !svg.closest('[data-testid="nav-live-strip"]'));
     expect(spinners).toHaveLength(3);
     for (const spinner of spinners) {
-      expect(spinner.closest("button")?.getAttribute("aria-label")).toMatch(
+      expect(spinner.closest("button")).toBeNull();
+      let row = spinner.parentElement;
+      while (row && !row.querySelector("button[aria-label]")) row = row.parentElement;
+      expect(row?.querySelector("button[aria-label]")?.getAttribute("aria-label")).toMatch(
         /^(构建前端|验证发布包|检查路由) · 运行中$/,
       );
       expect(spinner.getAttribute("aria-hidden")).toBe("true");
@@ -741,13 +744,18 @@ describe("NavigationView", () => {
     await dispose();
   });
 
-  it("会话悬停只显示「…」，菜单中可复制 agentId", async () => {
+  it("会话悬停同时显示归档图标与「…」，菜单中可复制 agentId", async () => {
     mocks.copyText.mockClear();
     mocks.toast.show.mockClear();
     const { button, hover, clickButton, dispose } = await renderView();
+    expect(button("归档会话：验证发布包")).toBeNull();
     expect(button("更多：验证发布包")).toBeNull();
     expect(button("复制 agentId")).toBeNull();
     await hover("验证发布包 · 运行中");
+    expect(button("归档会话：验证发布包")).not.toBeNull();
+    expect(button("更多：验证发布包")?.previousElementSibling?.getAttribute("aria-label")).toBe(
+      "归档会话：验证发布包",
+    );
     expect(button("复制 agentId")).toBeNull();
     await clickButton("更多：验证发布包");
     expect(button("重命名会话")).not.toBeNull();
@@ -761,7 +769,46 @@ describe("NavigationView", () => {
     expect(mocks.toast.show).toHaveBeenCalledWith("已复制 agentId", { variant: "success" });
     expect(button("复制 agentId")).toBeNull();
     await hover("验证发布包 · 运行中", false);
+    expect(button("归档会话：验证发布包")).toBeNull();
     expect(button("更多：验证发布包")).toBeNull();
+    await dispose();
+  });
+
+  it("键盘聚焦会话行时显示归档图标与「…」", async () => {
+    const { button, dispose } = await renderView();
+    const session = button("验证发布包 · 运行中")!;
+    expect(button("归档会话：验证发布包")).toBeNull();
+    await act(async () => session.focus());
+    expect(button("归档会话：验证发布包")).not.toBeNull();
+    expect(button("更多：验证发布包")).not.toBeNull();
+    await act(async () => session.blur());
+    expect(button("归档会话：验证发布包")).toBeNull();
+    expect(button("更多：验证发布包")).toBeNull();
+    await dispose();
+  });
+
+  it("点击会话归档图标先进入确认，不会打开会话或直接归档", async () => {
+    const { button, container, hover, clickButton, client, navigation, dispose } =
+      await renderView();
+    await hover("接口文档 · 空闲");
+    await clickButton("归档会话：接口文档");
+    expect(container.textContent).toContain("归档会话？");
+    expect(container.textContent).toContain("可在归档会话列表中恢复");
+    expect(button("重命名会话")).toBeNull();
+    expect(button("归档会话")?.disabled).toBe(false);
+    expect(client.rpc).not.toHaveBeenCalled();
+    expect(navigation.openAgent).not.toHaveBeenCalled();
+    await clickButton("取消");
+    expect(client.rpc).not.toHaveBeenCalled();
+
+    await clickButton("归档会话：接口文档");
+    expect(button("归档会话")?.disabled).toBe(false);
+    await clickButton("归档会话");
+    expect(client.rpc).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "session-title.archive" }),
+      { agentId: "2" },
+    );
+    expect(navigation.openAgent).not.toHaveBeenCalled();
     await dispose();
   });
 
@@ -945,11 +992,15 @@ describe("NavigationView", () => {
   it("工作区与会话行尾显示最后交互的相对时间（项目行不显示），悬停时让位给操作按钮", async () => {
     const agent = sample.agents.find((a) => a.hostId === "a" && a.id === "2") as any;
     agent.updatedAt = new Date(Date.now() - 3 * 3_600_000 - 60_000).toISOString();
+    const running = sample.agents.find((a) => a.hostId === "b" && a.id === "1") as any;
+    running.updatedAt = agent.updatedAt;
     try {
       const { container, button, hover, dispose } = await renderView();
       const rowOf = (label: string) => button(label)!.parentElement!;
       const session = rowOf("接口文档 · 空闲");
       expect(session.textContent).toMatch(/接口文档.*3h$/);
+      // 非已读状态（如运行中）行尾只显示状态点，不显示时间。
+      expect(rowOf("验证发布包 · 运行中").textContent).not.toContain("3h");
       expect(rowOf("main (api/main) · 170").textContent).toMatch(/3h$/);
       const branch = byTestId(container, "nav-branch-" + projectKey)!;
       // 项目行不显示最后交互时间。
@@ -962,6 +1013,7 @@ describe("NavigationView", () => {
       await dispose();
     } finally {
       delete agent.updatedAt;
+      delete running.updatedAt;
     }
   });
 

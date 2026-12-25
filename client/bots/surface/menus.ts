@@ -130,6 +130,10 @@ export interface SurfaceMenus {
   ): void;
   openDisplayMenu(anchor: LayoutRectangle): void;
   openBotMenuFromPane(bot: Bot, chat?: PaseoAgent): void;
+  /** 会话行快捷操作：置顶 / 取消置顶。 */
+  toggleChatPin(bot: Bot, chat: PaseoAgent, pinned: boolean): void;
+  /** 会话行快捷操作：在按钮处弹出确认菜单后归档会话。 */
+  confirmArchiveChat(bot: Bot, chat: PaseoAgent, anchor: LayoutRectangle, pinned: boolean): void;
 }
 
 /** 构造五个菜单工厂。调用方每次渲染重建，保持与原来的内联闭包一致。 */
@@ -283,6 +287,63 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
       ],
     });
 
+  const unpinChat = (chatId: string) => (current: BotListUi) => ({
+    ...current,
+    pinnedChats: current.pinnedChats.filter((pin) => pin.chatId !== chatId),
+  });
+
+  const toggleChatPin = (bot: Bot, chat: PaseoAgent, pinned: boolean) =>
+    updateUi((current) =>
+      pinned
+        ? unpinChat(chat.id)(current)
+        : {
+            ...current,
+            pinnedChats: [...current.pinnedChats, { botId: bot.id, chatId: chat.id }],
+          },
+    );
+
+  const archiveChat = async (bot: Bot, chat: PaseoAgent, pinned: boolean) => {
+    const botHost = resolveHost(bot.hostId);
+    if (!botHost.api) {
+      toast.error(tr("Host is not connected"));
+      return;
+    }
+    try {
+      await botHost.api.agents.ref(chat.id).archive();
+      if (selection?.chatId === chat.id && selectionRef.current === selectionKey)
+        dispatch({ type: "SET_SELECTION", selection: { botId: bot.id, chatId: null } });
+      if (pinned) updateUi(unpinChat(chat.id));
+      await queryClient.invalidateQueries({
+        queryKey: ["paseo-bots", "chats", botHost.key, bot.id],
+      });
+    } catch (error) {
+      toast.error(tr("Failed to archive chat: {{error}}", { error: errorText(error) }));
+    }
+  };
+
+  const confirmArchiveChat = (
+    bot: Bot,
+    chat: PaseoAgent,
+    anchor: LayoutRectangle,
+    pinned: boolean,
+  ) =>
+    menu.open({
+      anchor,
+      align: "end",
+      width: 200,
+      title: tr("Archive chat?"),
+      heading: displayTitle(chat.title),
+      entries: [
+        {
+          label: tr("Archive"),
+          icon: "Archive",
+          destructive: true,
+          pendingLabel: tr("Archiving..."),
+          onSelect: () => archiveChat(bot, chat, pinned),
+        },
+      ],
+    });
+
   const openChatMenu = (
     bot: Bot,
     chat: PaseoAgent,
@@ -301,10 +362,6 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
             }))
         : undefined;
     };
-    const unpin = (current: BotListUi) => ({
-      ...current,
-      pinnedChats: current.pinnedChats.filter((pin) => pin.chatId !== chat.id),
-    });
     const openAgent = navigation?.openAgent;
     menu.open({
       anchor,
@@ -343,38 +400,14 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
               );
             }
           },
-          onTogglePin: () =>
-            updateUi((current) =>
-              context.pinned
-                ? unpin(current)
-                : {
-                    ...current,
-                    pinnedChats: [...current.pinnedChats, { botId: bot.id, chatId: chat.id }],
-                  },
-            ),
+          onTogglePin: () => toggleChatPin(bot, chat, context.pinned),
           move:
             context.pinned || listUi.chatSort !== "manual" ? null : { up: move(-1), down: move(1) },
           onOpenInPaseo:
             openAgent && botHost.online
               ? () => openAgent({ agentId: chat.id, serverId: botHost.key })
               : undefined,
-          onArchive: async () => {
-            if (!botHost.api) {
-              toast.error(tr("Host is not connected"));
-              return;
-            }
-            try {
-              await botHost.api.agents.ref(chat.id).archive();
-              if (selection?.chatId === chat.id && selectionRef.current === selectionKey)
-                dispatch({ type: "SET_SELECTION", selection: { botId: bot.id, chatId: null } });
-              if (context.pinned) updateUi(unpin);
-              await queryClient.invalidateQueries({
-                queryKey: ["paseo-bots", "chats", botHost.key, bot.id],
-              });
-            } catch (error) {
-              toast.error(tr("Failed to archive chat: {{error}}", { error: errorText(error) }));
-            }
-          },
+          onArchive: () => archiveChat(bot, chat, context.pinned),
         }),
         tr,
       ),
@@ -433,5 +466,13 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
       ),
     );
 
-  return { openBotMenu, openTeamMenu, openChatMenu, openDisplayMenu, openBotMenuFromPane };
+  return {
+    openBotMenu,
+    openTeamMenu,
+    openChatMenu,
+    openDisplayMenu,
+    openBotMenuFromPane,
+    toggleChatPin,
+    confirmArchiveChat,
+  };
 }

@@ -75,6 +75,7 @@ export type NavigationMenuTarget = {
   | {
       kind: "session";
       coordinate: string;
+      confirmArchive?: boolean;
       hostId: string;
       workspaceId: string;
       agentId: string;

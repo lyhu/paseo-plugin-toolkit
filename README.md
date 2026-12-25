@@ -130,7 +130,7 @@ Once enabled, browse projects, hosts, names, or groups from the sidebar. Opening
   - Project: **Pin project**, **Rename project**, **Manage group membership**;
   - Group: rename, delete (deletes only the group, never projects, workspaces or sessions);
   - Workspace: pin, rename, copy path, archive (confirmed; unpins on success);
-  - Session (hover shows only "…"): rename, generate title, **Copy agentId** (with a toast), archive, permanently delete (confirmed). Running or initializing sessions block rename, generate title, archive and delete; Copy agentId is always available.
+  - Session (hover or keyboard focus shows an archive icon to the left of "…"): the archive icon and the menu item open the same confirmation; rename, generate title, **Copy agentId** (with a toast), permanently delete (confirmed). Running or initializing sessions block rename, generate title, archive and delete; Copy agentId is always available.
 - **Rename project** changes the display name in plugin navigation. Clear it to restore the original.
 - **Archived**: the **Archived** section at the bottom of the sidebar starts collapsed. Expanded, it lists archived sessions from online hosts by project → workspace (the latest 5 per workspace, with **Show more**); each session's "…" menu offers **Restore session**, **Copy agentId** and **Delete permanently** (confirmed). Turn on **Include archived in search** under **Sort & view** to match archived session titles while searching. Archived workspaces cannot yet be listed or restored through the public SDK; use Paseo's native UI for them.
 - **Header**: The **Manage groups** icon to the left of **Locate current** opens the sidebar group menu.

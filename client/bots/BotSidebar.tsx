@@ -7,6 +7,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -26,6 +27,7 @@ import type { TeamTab } from "../../shared/bots/groups";
 import {
   aggregateBuckets,
   BUCKET_LABELS,
+  chatActivityAt,
   chatBucket,
   orderChats,
   SIDEBAR_GROUP_LIMIT,
@@ -48,6 +50,8 @@ import {
 } from "../project-tree/navigation-controls";
 import { bucket as projectSessionState } from "../project-tree/agent-state";
 import { SessionStatusDot } from "../project-tree/tree-status";
+import { shortAge } from "../project-tree/relative-time";
+import { startVisibleInterval } from "../web/visibility";
 import { tr as translateProject } from "../i18n";
 import { SearchField } from "./panel/controls";
 import { contextMenuProps, measureAnchor } from "./ui/Menu";
@@ -93,7 +97,7 @@ interface BotSidebarProps {
   localHost: LocalHost;
   /** Touch devices have no hover: row actions stay visible. */
   touch: boolean;
-  /** Phone layout: with no bots at all, show the Paseo Bots splash instead of the empty state. */
+  /** Phone layout: with no bots at all, show the bots splash instead of the empty state. */
   splash?: boolean;
   /** The home indicator: Paseo's mobile sidebar pads its panel by the bottom safe area. */
   bottomInset: number;
@@ -112,6 +116,10 @@ interface BotSidebarProps {
     source: MenuSource,
     context: ChatMenuContext,
   ): void;
+  /** 会话行悬停快捷操作：置顶 / 取消置顶。缺省时不显示该按钮。 */
+  onToggleChatPin?(bot: Bot, chat: PaseoAgent, pinned: boolean): void;
+  /** 会话行悬停快捷操作：归档（由调用方在 anchor 处确认）。缺省时不显示该按钮。 */
+  onArchiveChat?(bot: Bot, chat: PaseoAgent, anchor: LayoutRectangle, pinned: boolean): void;
   onDisplayMenu(anchor: LayoutRectangle): void;
   onEditTeam(group: BotGroup): void;
   onTeamMap(): void;
@@ -617,6 +625,8 @@ function PinnedChatRow({
   touch,
   onSelect,
   onChatMenu,
+  onToggleChatPin,
+  onArchiveChat,
 }: PinnedProps & { bot: Bot; chatId: string }) {
   const host = useBotHost(bot.hostId, localHost);
   const chats = useBotChats(host, bot.id);
@@ -629,12 +639,15 @@ function PinnedChatRow({
       bot={bot}
       hostId={host.key}
       hoisted
+      pinned
       touch={touch}
       selected={selection?.botId === bot.id && selection.chatId === chat.id}
       onPress={() => onSelect({ botId: bot.id, chatId: chat.id })}
       onMenu={(anchor, source) =>
         onChatMenu(bot, chat, anchor, source, { siblings: [], pinned: true })
       }
+      onTogglePin={onToggleChatPin ? () => onToggleChatPin(bot, chat, true) : undefined}
+      onArchive={onArchiveChat ? (anchor) => onArchiveChat(bot, chat, anchor, true) : undefined}
     />
   );
 }
@@ -660,6 +673,8 @@ function BotGroup(props: GroupProps) {
     pinnedIds,
     onSelect,
     onChatMenu,
+    onToggleChatPin,
+    onArchiveChat,
   } = props;
   const host = useBotHost(bot.hostId, localHost);
   const chats = useBotChats(host, bot.id);
@@ -693,11 +708,16 @@ function BotGroup(props: GroupProps) {
               chat={chat}
               bot={bot}
               hostId={host.key}
+              pinned={false}
               touch={touch}
               selected={botSelected && selection?.chatId === chat.id}
               onPress={() => onSelect({ botId: bot.id, chatId: chat.id })}
               onMenu={(anchor, source) =>
                 onChatMenu(bot, chat, anchor, source, { siblings, pinned: false })
+              }
+              onTogglePin={onToggleChatPin ? () => onToggleChatPin(bot, chat, false) : undefined}
+              onArchive={
+                onArchiveChat ? (anchor) => onArchiveChat(bot, chat, anchor, false) : undefined
               }
             />
           ))}
@@ -911,11 +931,86 @@ interface ChatRowProps {
   touch: boolean;
   /** Pinned rows sit outside their bot, so they lead with its avatar and name it underneath. */
   hoisted?: boolean;
+  /** 会话是否已置顶：决定悬停图钉的含义与颜色。 */
+  pinned: boolean;
   onPress(): void;
   onMenu(anchor: LayoutRectangle, source: MenuSource): void;
+  onTogglePin?(): void;
+  onArchive?(anchor: LayoutRectangle): void;
 }
 
-/** 机器人会话沿用项目区的会话行样式。 */
+// 行尾相对时间共用一个分钟时钟：页面隐藏时暂停，回到前台立即补刷；
+// 没有订阅者时停止调度。
+let minuteTick = 0;
+let stopMinuteClock: (() => void) | null = null;
+const minuteListeners = new Set<() => void>();
+
+function subscribeMinuteClock(listener: () => void): () => void {
+  minuteListeners.add(listener);
+  stopMinuteClock ??= startVisibleInterval(() => {
+    minuteTick += 1;
+    for (const notify of minuteListeners) notify();
+  }, 60_000);
+  return () => {
+    minuteListeners.delete(listener);
+    if (minuteListeners.size > 0) return;
+    stopMinuteClock?.();
+    stopMinuteClock = null;
+  };
+}
+
+function useMinuteClock(): number {
+  return useSyncExternalStore(
+    subscribeMinuteClock,
+    () => minuteTick,
+    () => minuteTick,
+  );
+}
+
+/** 行尾最后操作时间（now / 3m / 3h / 3d），与项目区会话行一致。 */
+function AgeText({ value, color }: { value?: string; color: string }) {
+  const { locale } = useI18n();
+  useMinuteClock();
+  const age = shortAge(value);
+  if (!age) return null;
+  return (
+    <Text
+      numberOfLines={1}
+      accessibilityLabel={translate(locale, "Last activity: {{age}}", { age })}
+      style={{
+        color,
+        fontSize: navMetrics.font.meta,
+        paddingHorizontal: navMetrics.space.xs,
+        fontVariant: ["tabular-nums"],
+      }}
+    >
+      {age}
+    </Text>
+  );
+}
+
+/** 项目区置顶图钉（navigation-actions 的 WorkspacePin）：倾斜 45°。 */
+function PinGlyph({ color }: { color: string }) {
+  return (
+    <View style={{ transform: [{ rotate: "45deg" }] }}>
+      <Icon name="Pin" size={15} color={color} />
+    </View>
+  );
+}
+
+/** 行尾快捷操作按钮尺寸，与项目区 rowActionStyle 一致。 */
+const chatActionStyle = {
+  width: 22,
+  height: navMetrics.height.session - 4,
+  alignItems: "center",
+  justifyContent: "center",
+} as const;
+
+/**
+ * 机器人会话沿用项目区的会话行样式：已读会话行尾显示最后操作时间，未读等其他
+ * 状态在同一位置显示状态点（不显示时间）；悬停时换成置顶 / 归档 / 更多快捷操作。
+ * 触摸设备没有悬停，保留行尾时间/状态点与「更多」按钮。
+ */
 const ChatRow = memo(function ChatRow({
   colors,
   chat,
@@ -924,12 +1019,17 @@ const ChatRow = memo(function ChatRow({
   selected,
   touch,
   hoisted,
+  pinned,
   onPress,
   onMenu,
+  onTogglePin,
+  onArchive,
 }: ChatRowProps) {
   const tr = useT();
   const [hovered, setHovered] = useState(false);
   const kebabRef = useRef<View>(null);
+  const archiveRef = useRef<View>(null);
+  const pinLabel = pinned ? tr("Unpin") : tr("Pin to top");
   const state = projectSessionState(chat);
   const palette = navigationPalette(colors.surface0);
   const title = displayTitle(chat.title);
@@ -1006,32 +1106,63 @@ const ChatRow = memo(function ChatRow({
             </Text>
           ) : null}
         </View>
-        <SessionStatusDot
-          state={state}
-          colors={{
-            running: palette.running,
-            permission: palette.permission,
-            error: palette.error,
-            finished: colors.statusSuccess ?? "#3fb950",
-            idle: colors.foregroundMuted,
-          }}
-        />
       </NavButton>
+      {hovered ? null : state === "idle" ? (
+        <AgeText value={chatActivityAt(chat)} color={colors.foregroundMuted} />
+      ) : (
+        // 未读（绿点）/ 运行中 / 待授权 / 出错时，行尾只显示状态点，不再显示时间；
+        // 已读（idle）不显示灰点，只保留最后操作时间。
+        <View style={{ paddingHorizontal: navMetrics.space.xs }}>
+          <SessionStatusDot
+            state={state}
+            colors={{
+              running: palette.running,
+              permission: palette.permission,
+              error: palette.error,
+              finished: colors.statusSuccess ?? "#3fb950",
+              idle: colors.foregroundMuted,
+            }}
+          />
+        </View>
+      )}
+      {hovered && onTogglePin ? (
+        <NavButton
+          palette={palette}
+          accessibilityRole="button"
+          accessibilityLabel={pinLabel}
+          {...tooltip(pinLabel, "bottom")}
+          onPress={onTogglePin}
+          style={chatActionStyle}
+        >
+          <PinGlyph color={pinned ? palette.blue : colors.foregroundMuted} />
+        </NavButton>
+      ) : null}
+      {hovered && onArchive ? (
+        <NavButton
+          ref={archiveRef}
+          palette={palette}
+          accessibilityRole="button"
+          accessibilityLabel={tr("Archive chat")}
+          {...tooltip(tr("Archive chat"), "bottom")}
+          onPress={() =>
+            void measureAnchor(archiveRef).then((anchor) => anchor && onArchive(anchor))
+          }
+          style={chatActionStyle}
+        >
+          <Icon name="Archive" size={15} color={colors.foregroundMuted} />
+        </NavButton>
+      ) : null}
       {showKebab ? (
         <NavButton
           ref={kebabRef}
           palette={palette}
           accessibilityRole="button"
           accessibilityLabel={tr("Chat actions")}
+          {...tooltip(tr("Chat actions"), "bottom")}
           onPress={() =>
             void measureAnchor(kebabRef).then((anchor) => anchor && onMenu(anchor, "kebab"))
           }
-          style={{
-            width: navMetrics.height.action,
-            height: navMetrics.height.session - 4,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
+          style={chatActionStyle}
         >
           <Icon name="MoreHorizontal" size={15} color={colors.foregroundMuted} />
         </NavButton>

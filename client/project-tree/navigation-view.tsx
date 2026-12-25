@@ -19,7 +19,12 @@ import {
   type Mode,
   workspaceHints,
 } from "./navigation";
-import { createLiveAgentTracker, type LiveAgent, workspaceKey } from "./agent-state";
+import {
+  createLiveAgentTracker,
+  type LiveAgent,
+  type LiveState,
+  workspaceKey,
+} from "./agent-state";
 import {
   clearFilters,
   type Filters,
@@ -424,6 +429,9 @@ function SessionLine({
   palette,
   muted,
   lastActiveAt,
+  state,
+  statusColors,
+  onArchive,
   onOpenMenu,
   menuOpen,
   onHoverIn,
@@ -436,6 +444,10 @@ function SessionLine({
   palette: Palette;
   muted: string;
   lastActiveAt?: string;
+  /** 会话状态：已读（idle）行尾只显示最后交互时间，其他状态只显示状态点。 */
+  state: LiveState;
+  statusColors: StatusColors;
+  onArchive: (anchor: NavigationMenuAnchor) => void;
   onOpenMenu: (anchor: NavigationMenuAnchor) => void;
   menuOpen?: boolean;
   /** 指针进入 / 离开行：用于显示会话悬停摘要卡片，参数为行节点。 */
@@ -477,7 +489,26 @@ function SessionLine({
       }}
     >
       {children}
-      {!over ? <AgeText value={lastActiveAt} color={muted} /> : null}
+      {over ? null : state === "idle" ? (
+        <AgeText value={lastActiveAt} color={muted} />
+      ) : (
+        // 未读（绿点）/ 运行中 / 待授权 / 出错时，行尾只显示状态点，不再显示时间；
+        // 已读（idle）不显示灰点，只保留最后交互时间。
+        <View style={{ paddingHorizontal: navMetrics.space.xs }}>
+          <SessionStatusDot state={state} colors={statusColors} />
+        </View>
+      )}
+      {over && (
+        <NavButton
+          palette={palette}
+          accessibilityRole="button"
+          accessibilityLabel={tr("归档会话：{0}", { "0": label })}
+          onPress={(event) => onArchive(eventMenuAnchor(event))}
+          style={{ ...rowActionStyle, height: navMetrics.height.session - 4 }}
+        >
+          <Icon name="Archive" size={15} color={muted} />
+        </NavButton>
+      )}
       {over && (
         <NavButton
           palette={palette}
@@ -1673,7 +1704,10 @@ export function NavigationView({
         palette={palette}
         muted={colors.foregroundMuted}
         lastActiveAt={agent.lastActiveAt}
+        state={agent.state}
+        statusColors={statusColors}
         menuOpen={menuRow === row}
+        onArchive={(anchor) => openMenu({ ...sessionTarget, confirmArchive: true, anchor }, row)}
         onOpenMenu={(anchor) => openMenu({ ...sessionTarget, anchor }, row)}
         onHoverIn={(anchor) => {
           if (menuRow === null) card.enter(row, anchor);
@@ -1721,7 +1755,6 @@ export function NavigationView({
           >
             {sessionLabel}
           </Text>
-          <SessionStatusDot state={agent.state} colors={statusColors} />
         </NavButton>
       </SessionLine>
     );

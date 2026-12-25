@@ -488,37 +488,44 @@ function BotsSurfaceContent({
     }
   };
 
-  const { openBotMenu, openTeamMenu, openChatMenu, openDisplayMenu, openBotMenuFromPane } =
-    createSurfaceMenus({
-      menu,
-      queryClient,
-      dispatch,
-      resolveHost,
-      navigation,
-      listUi,
-      archivedCount,
-      openScreen,
-      toast,
-      tr,
-      updateUi,
-      updateBot,
-      flush,
-      commit,
-      select,
-      openPanel,
-      duplicate,
-      removeBot: remove,
-      deleteTeam,
-      moveBot,
-      copy,
-      paneRef,
-      selectionRef,
-      selectionKey,
-      selection,
-      onGenerateChatTitle: generateChatTitle,
-      onRenameChat: (bot, chat) => setChatRename({ bot, chat }),
-      canEditChatTitle: (bot) => resolveHost(bot.hostId).key === host.id,
-    });
+  const {
+    openBotMenu,
+    openTeamMenu,
+    openChatMenu,
+    openDisplayMenu,
+    openBotMenuFromPane,
+    toggleChatPin,
+    confirmArchiveChat,
+  } = createSurfaceMenus({
+    menu,
+    queryClient,
+    dispatch,
+    resolveHost,
+    navigation,
+    listUi,
+    archivedCount,
+    openScreen,
+    toast,
+    tr,
+    updateUi,
+    updateBot,
+    flush,
+    commit,
+    select,
+    openPanel,
+    duplicate,
+    removeBot: remove,
+    deleteTeam,
+    moveBot,
+    copy,
+    paneRef,
+    selectionRef,
+    selectionKey,
+    selection,
+    onGenerateChatTitle: generateChatTitle,
+    onRenameChat: (bot, chat) => setChatRename({ bot, chat }),
+    canEditChatTitle: (bot) => resolveHost(bot.hostId).key === host.id,
+  });
 
   const tabProps = openTab
     ? {
@@ -561,6 +568,8 @@ function BotsSurfaceContent({
       onNewBot={() => dispatch({ type: "OPEN_NEW_BOT" })}
       onBotMenu={openBotMenu}
       onChatMenu={openChatMenu}
+      onToggleChatPin={toggleChatPin}
+      onArchiveChat={confirmArchiveChat}
       onDisplayMenu={openDisplayMenu}
       onEditTeam={(team) => dispatch({ type: "EDIT_TEAM", team })}
       onTeamMap={() =>

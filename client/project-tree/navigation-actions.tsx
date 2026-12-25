@@ -70,7 +70,11 @@ export function NavigationActionMenu({
   const toast = useToast();
   const [menuStep, setStep] = useState<MenuStep>("menu");
   const step: MenuStep =
-    target?.kind === "workspace" && target.confirmArchive ? "archive-workspace" : menuStep;
+    target?.kind === "workspace" && target.confirmArchive
+      ? "archive-workspace"
+      : target?.kind === "session" && target.confirmArchive
+        ? "archive-session"
+        : menuStep;
   const [membership, setMembership] = useState<Record<string, boolean>>({});
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);

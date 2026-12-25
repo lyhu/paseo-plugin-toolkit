@@ -406,6 +406,26 @@ describe("NavigationActionMenu", () => {
     expect(view.client.rpc.mock.calls[0]![1]).toEqual({ agentId: "agent-1" });
   });
 
+  it("从行内归档图标直接进入会话归档确认", async () => {
+    const view = renderMenu({ ...sessionTarget, confirmArchive: true });
+    expect(view.button("重命名会话")).toBeNull();
+    expect(view.container.textContent).toContain("归档会话？");
+    expect(view.container.textContent).toContain("可在归档会话列表中恢复");
+    await view.click("归档会话");
+    expect(view.client.rpc.mock.calls[0]![0]).toMatchObject({ name: "session-title.archive" });
+    expect(view.client.rpc.mock.calls[0]![1]).toEqual({ agentId: "agent-1" });
+  });
+
+  it("行内归档确认仍遵守执行中与离线限制", () => {
+    const busy = renderMenu({ ...sessionTarget, confirmArchive: true, busy: true });
+    expect(busy.button("归档会话")?.disabled).toBe(true);
+    expect(busy.container.textContent).toContain("请等待会话执行完成后再操作");
+
+    const offline = renderMenu({ ...sessionTarget, confirmArchive: true, enabled: false });
+    expect(offline.button("归档会话")?.disabled).toBe(true);
+    expect(offline.container.textContent).toContain("当前 Host 离线，暂不可操作");
+  });
+
   it("confirms and permanently deletes a session through the title service", async () => {
     const view = renderMenu(sessionTarget);
     await view.click("删除会话");
