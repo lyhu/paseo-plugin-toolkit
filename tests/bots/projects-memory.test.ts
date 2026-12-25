@@ -120,6 +120,19 @@ describe("generated project memory", () => {
     await expect(readFile(topic())).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("replaces a copy generated under the old marker and leaves no trace of the old name", async () => {
+    const { createHash } = await import("node:crypto");
+    const body = legacy;
+    const old = `<!-- paseo-bots:projects ${createHash("sha256").update(body).digest("hex")} -->\n${body}`;
+    await writeFile(topic(), old);
+    expect(await readMemory(botId, "projects.md")).toMatchObject({ readOnly: true });
+    expect(await writeProjectsTopic(botId, generated)).toBe(true);
+    const text = await readFile(topic(), "utf8");
+    expect(text).toBe(generated);
+    expect(text).not.toContain("paseo-bots");
+    await expect(readFile(fallback())).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it.each([legacy, generated + "personal edits\n"])(
     "leaves legacy and edited copies intact (%#)",
     async (original) => {

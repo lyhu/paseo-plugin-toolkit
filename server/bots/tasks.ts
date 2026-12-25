@@ -227,14 +227,14 @@ export class Tasks {
       const parsed = TaskSchema.safeParse(value);
       if (!parsed.success) {
         console.warn(
-          `paseo-bots: skipped invalid task in ${this.tasksPath} at index ${index}: ${parsed.error.message}`,
+          `toolkit-bots: skipped invalid task in ${this.tasksPath} at index ${index}: ${parsed.error.message}`,
         );
         continue;
       }
       // A task can never hold more attempts than it allows; a row that does is corrupt.
       if (parsed.data.attempts.length > parsed.data.maxAttempts) {
         console.warn(
-          `paseo-bots: skipped task ${parsed.data.taskId} in ${this.tasksPath} at index ${index}: more attempts than its limit`,
+          `toolkit-bots: skipped task ${parsed.data.taskId} in ${this.tasksPath} at index ${index}: more attempts than its limit`,
         );
         continue;
       }
@@ -245,7 +245,7 @@ export class Tasks {
       const parsed = ReceiptSchema.safeParse(value);
       if (!parsed.success) {
         console.warn(
-          `paseo-bots: skipped invalid receipt in ${this.tasksPath} at index ${index}: ${parsed.error.message}`,
+          `toolkit-bots: skipped invalid receipt in ${this.tasksPath} at index ${index}: ${parsed.error.message}`,
         );
         continue;
       }
@@ -266,7 +266,7 @@ export class Tasks {
       const parsed = InboxDeliverySchema.safeParse(value);
       if (!parsed.success) {
         console.warn(
-          `paseo-bots: skipped invalid delivery in ${this.inboxPath} at index ${index}: ${parsed.error.message}`,
+          `toolkit-bots: skipped invalid delivery in ${this.inboxPath} at index ${index}: ${parsed.error.message}`,
         );
         continue;
       }

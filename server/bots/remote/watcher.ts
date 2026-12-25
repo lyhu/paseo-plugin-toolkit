@@ -183,7 +183,9 @@ export class RemoteWatcher {
     }
     const entry = { promise: Promise.resolve(), active: true };
     entry.promise = this.loop(id, entry)
-      .catch((error: unknown) => console.error(`paseo-bots: watching dispatch ${id} failed`, error))
+      .catch((error: unknown) =>
+        console.error(`toolkit-bots: watching dispatch ${id} failed`, error),
+      )
       .finally(() => {
         entry.active = false;
         if (this.loops.get(id) === entry) this.loops.delete(id);
@@ -377,7 +379,7 @@ export class RemoteWatcher {
           },
         ])
         .catch((error: unknown) =>
-          console.error("paseo-bots: couldn't record dispatch activity", error),
+          console.error("toolkit-bots: couldn't record dispatch activity", error),
         );
     }
     if (["dispatched", "running"].includes(after.state)) {
@@ -414,7 +416,7 @@ export class RemoteWatcher {
           // The same id was already accepted: the report is there.
           if (classifyRemoteError(error) === "key_conflict") delivered.add(notice.messageId);
           else {
-            console.error(`paseo-bots: couldn't deliver a report for ${row.id}`, error);
+            console.error(`toolkit-bots: couldn't deliver a report for ${row.id}`, error);
             break;
           }
         }
@@ -442,7 +444,7 @@ export class RemoteWatcher {
     this.ticking = this.reconcile()
       .catch((error: unknown) => {
         if (classifyRemoteError(error) !== "local_disconnected")
-          console.error("paseo-bots: dispatch reconcile failed", error);
+          console.error("toolkit-bots: dispatch reconcile failed", error);
       })
       .finally(() => {
         this.ticking = null;

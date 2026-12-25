@@ -47,13 +47,13 @@ export async function turnEnded(
     await scheduler
       .finished(chat.routineId, agent.id, outcome, items ? reply : null)
       .catch((error: unknown) =>
-        console.error("paseo-bots: couldn't record a routine run's result", error),
+        console.error("toolkit-bots: couldn't record a routine run's result", error),
       );
   }
   await journal
     .end(botId, { id: agent.id, title })
     .catch((error: unknown) =>
-      console.error("paseo-bots: couldn't journal a turn's memory changes", error),
+      console.error("toolkit-bots: couldn't journal a turn's memory changes", error),
     );
   if (outcome.kind === "canceled") return;
   const line = logLine({
@@ -65,7 +65,7 @@ export async function turnEnded(
   });
   if (line)
     await appendDailyLog(botId, line).catch((error: unknown) =>
-      console.error("paseo-bots: couldn't add a line to the daily log", error),
+      console.error("toolkit-bots: couldn't add a line to the daily log", error),
     );
 }
 

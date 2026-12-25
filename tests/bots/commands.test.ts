@@ -36,6 +36,46 @@ describe("allowed commands", () => {
     await expect(commands.add("bot-a", "ls", "/work/../etc")).rejects.toThrow("absolute path");
   });
 
+  it("keeps rules saved under an earlier data folder name working for the bot's folder", async () => {
+    const { CommandAllowlist } = await import("../../server/bots/commands");
+    const commands = new CommandAllowlist();
+    const root = join(home, "plugin-data");
+    const current = join(root, "toolkit-bots", "shared", "Bots", "bot-a");
+    // 改名前批准的规则记录的是旧目录（迁移后旧目录是指向新目录的链接）。
+    const rule = await commands.add(
+      "bot-a",
+      "npm run build",
+      join(root, "paseo-bots", "shared", "Bots", "bot-a"),
+    );
+    expect(await commands.matches("bot-a", "npm run build", current)).toBe(true);
+    // 新规则在旧路径下运行的旧聊天中同样生效。
+    const fresh = await commands.add("bot-a", "npm run lint", current);
+    expect(
+      await commands.matches(
+        "bot-a",
+        "npm run lint",
+        join(root, "paseo-bot", "shared", "Bots", "bot-a"),
+      ),
+    ).toBe(true);
+    // 只是前缀相同的其他文件夹不算同一位置。
+    expect(
+      await commands.matches(
+        "bot-a",
+        "npm run build",
+        join(root, "toolkit-bots-other", "shared", "Bots", "bot-a"),
+      ),
+    ).toBe(false);
+    expect(
+      await commands.matches(
+        "bot-a",
+        "npm run build",
+        join(root, "toolkit-bots", "shared", "Bots", "bot-b"),
+      ),
+    ).toBe(false);
+    await commands.remove("bot-a", rule.id);
+    await commands.remove("bot-a", fresh.id);
+  });
+
   it("reads the command and folder of a shell approval", () => {
     expect(shellCommand({ detail: { type: "shell", command: "git status" } }, "/chat")).toEqual({
       command: "git status",

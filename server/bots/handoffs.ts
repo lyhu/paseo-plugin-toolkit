@@ -303,7 +303,7 @@ export async function publishHandoff(paseo: PaseoApi, card: HandoffCard): Promis
       data: { ...data },
     });
   } catch (error) {
-    console.error("paseo-bots: could not display a bot handoff", error);
+    console.error("toolkit-bots: could not display a bot handoff", error);
   }
 }
 
@@ -367,7 +367,7 @@ export function registerHandoffs(server: PluginServerContext, host: BotsHost): H
     return notifications
       .retry(options)
       .catch((error: unknown) =>
-        console.error("paseo-bots: could not retry bot completion updates", error),
+        console.error("toolkit-bots: could not retry bot completion updates", error),
       );
   };
   const detach = host.onAttach(() => {
@@ -381,7 +381,7 @@ export function registerHandoffs(server: PluginServerContext, host: BotsHost): H
     await notifications
       .finished(event, paseo)
       .catch((error: unknown) =>
-        console.error("paseo-bots: could not notify the requesting chat", error),
+        console.error("toolkit-bots: could not notify the requesting chat", error),
       );
     void retry().finally(() => schedule());
   };

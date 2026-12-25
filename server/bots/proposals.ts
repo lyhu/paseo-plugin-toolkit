@@ -311,7 +311,7 @@ export async function retryProposalNotifications(
           : null;
     if (status)
       await completeProposal(proposal.id, status, host, options.stopped).catch((error: unknown) =>
-        console.error("paseo-bots: couldn't finish a proposal decision", error),
+        console.error("toolkit-bots: couldn't finish a proposal decision", error),
       );
   }
 }
@@ -338,7 +338,8 @@ export function registerProposalNotifications(host: BotsHost): ProposalNotificat
     // send() invokes lifecycle hooks; never await delivery from inside such a hook.
     if (stopped) return Promise.resolve();
     const task = retryProposalNotifications(host, { ...options, stopped: () => stopped }).catch(
-      (error: unknown) => console.error("paseo-bots: couldn't retry proposal notifications", error),
+      (error: unknown) =>
+        console.error("toolkit-bots: couldn't retry proposal notifications", error),
     );
     tasks.add(task);
     void task.finally(() => tasks.delete(task));

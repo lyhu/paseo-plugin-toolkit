@@ -25,7 +25,7 @@ description: 在多个 Paseo Bot 之间分派任务、等待 worker 回执、核
 协调器（Lead Bot 或它运行的脚本）按同一顺序重复，每次只推进能推进的任务：
 
 1. **取可派任务。** `list_tasks`（或 RPC `bots.tasks.list`）筛选 `ready`，再自行确认 `dependsOn` 都已是 `completed` 且 `acceptance` 非空、没有未解决的 Gate、attempt 未用尽；存储会在派发时再校验依赖并拒绝未满足的任务。任务创建时直接进入 `ready`。不要从聊天历史推断状态。
-2. **派发。** `dispatch_task`（RPC `bots.tasks.dispatch`）为本次派发生成新的 `dispatchId`，并把任务写入 `dispatched`。实际投递用 `ask_bot` 携带 `task_id`；派发序言会带上 `taskId`、`dispatchId`、完成条件、证据要求和 `report_done` 说明，并给 worker 聊天打上 `paseo-bots.task-worker` 标签。`retry_of` 只能指向同一任务的旧 attempt，不能指向当前活动 attempt；它只用于标注重试来源，不改变 `requestKey`。同一个 `requestKey` 重试只会复用同一任务，不会新建。
+2. **派发。** `dispatch_task`（RPC `bots.tasks.dispatch`）为本次派发生成新的 `dispatchId`，并把任务写入 `dispatched`。实际投递用 `ask_bot` 携带 `task_id`；派发序言会带上 `taskId`、`dispatchId`、完成条件、证据要求和 `report_done` 说明，并给 worker 聊天打上任务 worker 标签。`retry_of` 只能指向同一任务的旧 attempt，不能指向当前活动 attempt；它只用于标注重试来源，不改变 `requestKey`。同一个 `requestKey` 重试只会复用同一任务，不会新建。
 3. **等待。** `bots.tasks.watch` 带 `taskIds`、`kinds`、`timeoutMs`（默认 15 分钟，最大 15 分钟）。它先返回匹配且未 ack 的投递，再等新投递；不自动 ack。常用 `kinds: ["worker_done", "escalation", "question", "heartbeat", "gate_resolved"]`。处理完并 `inbox_ack` 后再次 watch；未 ack 的投递会重复返回。超时是正常返回，不是失败。`worker_done` 是回执，`escalation` 表示 attempt 已用尽、需要人接手，`question` 是 worker 新建的 Gate，`heartbeat` 表示长任务仍在跑，`gate_resolved` 表示 Gate 已被回答。
 4. **校验证据。** 用 `get_task` 读取任务、attempt、Gate、回执与 `acceptance`。逐项核对 `evidence` 里的命令、测试名、URL、文件路径与说明。成功的 `report_done`（或 agent 结束后的兜底结算）会把任务置 `completed`，但这只是“worker 已结算”，不是验收通过。
 5. **验收。** 证据充分时调用 `accept_task`（RPC `bots.tasks.accept`），记录验收人、证据与备注；accept 使用最新 receipt 的 evidence，并合并协调器补充的自己核实的 evidence，两者都为空时会被拒绝。重复 accept 是幂等的。证据不足就不要 accept：任务保持 `completed` 但 `acceptance` 为空，依赖它的任务无法派发；补做的工作另建任务并引用原任务号，不要伪造验收。
@@ -47,7 +47,7 @@ description: 在多个 Paseo Bot 之间分派任务、等待 worker 回执、核
 
 长任务按派发序言给出的间隔调用 `heartbeat`（带同一组 `task_id`、`dispatch_id`），让协调器区分“在跑”和“失联”。需要人决定时用 `gate_create` 提问并结束本轮，不要在原聊天里空等；一个任务可以有多道 Gate，全部解决后才会回到 `ready`。用户在卡片上回答或 dismiss 后，服务端会按 interactionId 自动兑现 Gate（value 取 text/selected/action，dismiss 记为 `dismissed`），不需要协调器再调一次 RPC；回答不会发回这个聊天，也不会唤醒本轮 worker，协调器会重新派发，新 attempt 的序言带入所有已 resolved Gate 的决策。`question` 投递只是通知。不要在 `report_done` 里夹带未决问题。
 
-**防递归限制。** 被派发的 worker 聊天带 `paseo-bots.task-worker` 标签，任何 `ask_bot` 委派聊天带 `paseo-bots.asked-by` 标签；这类聊天不能调用 `create_task`、`dispatch_task`、`block_task`、`unblock_task` 或 `ask_bot`，只能 `report_done`、`heartbeat`、`gate_create` 以及 `list_tasks`、`get_task` 读取。收件箱工具 `inbox_list` / `inbox_ack` 仅协调者（非 worker、`contactBots` 非 off）可用，worker 不能读取或 ack。需要再分派时，把方案写进回执交回协调器，由上层决定。
+**防递归限制。** 被派发的 worker 聊天带任务 worker 标签，任何 `ask_bot` 委派聊天带委派来源标签；这类聊天不能调用 `create_task`、`dispatch_task`、`block_task`、`unblock_task` 或 `ask_bot`，只能 `report_done`、`heartbeat`、`gate_create` 以及 `list_tasks`、`get_task` 读取。收件箱工具 `inbox_list` / `inbox_ack` 仅协调者（非 worker、`contactBots` 非 off）可用，worker 不能读取或 ack。需要再分派时，把方案写进回执交回协调器，由上层决定。
 
 ## 证据门槛
 

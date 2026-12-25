@@ -59,7 +59,7 @@ async function fetchText(url: string, limit = MAX_FILE_BYTES): Promise<string> {
     const response = await fetch(url, {
       signal: controller.signal,
       redirect: "error",
-      headers: { "User-Agent": "paseo-bots", Accept: "application/vnd.github+json" },
+      headers: { "User-Agent": "toolkit-bots", Accept: "application/vnd.github+json" },
     });
     if (!response.ok) throw new Error(`${url} answered ${response.status}.`);
     if (!response.body) throw new Error(`${url} returned an empty response.`);
@@ -304,7 +304,7 @@ export async function migrateBotSkills(): Promise<void> {
         await mkdir(librarySkillsPath(), { recursive: true });
         await rename(join(skillsDir, skill.name), target);
       } catch (error) {
-        console.error(`paseo-bots: skipped migrating skill ${bot.name}/${skill.name}`, error);
+        console.error(`toolkit-bots: skipped migrating skill ${bot.name}/${skill.name}`, error);
       }
     }
   }

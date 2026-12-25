@@ -66,7 +66,7 @@ export function registerBotsLifecycle(server: PluginServerContext, deps: BotsLif
         .ref(agent.id)
         .respondToPermission({ requestId: request.id, response: { behavior: "allow" } })
         .catch((error: unknown) =>
-          console.error("paseo-bots: couldn't approve an allowed command", error),
+          console.error("toolkit-bots: couldn't approve an allowed command", error),
         );
     }
   });
@@ -76,7 +76,7 @@ export function registerBotsLifecycle(server: PluginServerContext, deps: BotsLif
     const botId = await host.botIdOf(event.agent.id);
     if (!botId) return;
     await onTurnStarted(event).catch((error: unknown) =>
-      console.error("paseo-bots: couldn't check memory before a turn", error),
+      console.error("toolkit-bots: couldn't check memory before a turn", error),
     );
     recoverInteractions(event.agent.id);
   });
@@ -87,11 +87,11 @@ export function registerBotsLifecycle(server: PluginServerContext, deps: BotsLif
     if (!botId) return;
     host.invalidateChatInfo(event.agent.id);
     await onTurnEnded(event).catch((error: unknown) =>
-      console.error("paseo-bots: couldn't record a turn", error),
+      console.error("toolkit-bots: couldn't record a turn", error),
     );
     recoverInteractions(event.agent.id);
     await notifyHandoff(event, context.paseo).catch((error: unknown) =>
-      console.error("paseo-bots: could not notify the requesting chat", error),
+      console.error("toolkit-bots: could not notify the requesting chat", error),
     );
     retryProposals(event.agent.id);
   });

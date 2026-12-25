@@ -308,7 +308,7 @@ export class McpOAuth {
     const provider: OAuthClientProvider = {
       redirectUrl: login?.redirectUrl ?? entry.redirectUrl,
       clientMetadata: {
-        client_name: "Paseo Bots",
+        client_name: "Paseo Toolkit Bots",
         redirect_uris: [login?.redirectUrl ?? entry.redirectUrl!],
         grant_types: ["authorization_code", "refresh_token"],
         response_types: ["code"],
@@ -485,7 +485,7 @@ export class McpOAuth {
                   params: {
                     protocolVersion: "2025-06-18",
                     capabilities: {},
-                    clientInfo: { name: "paseo-bots", version: PLUGIN_VERSION },
+                    clientInfo: { name: "toolkit-bots", version: PLUGIN_VERSION },
                   },
                 }),
               }

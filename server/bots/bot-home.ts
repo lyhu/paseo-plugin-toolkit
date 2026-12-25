@@ -1,7 +1,7 @@
 import { lstatSync, renameSync, symlinkSync } from "node:fs";
 import { lstat, mkdir, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 
 // The plugin SDK has no data-directory API; other plugins use
 // `$PASEO_HOME/plugin-data/<plugin-id>`, so this follows that convention.
@@ -9,32 +9,39 @@ function pluginDataRoot(): string {
   return join(process.env.PASEO_HOME || join(homedir(), ".paseo"), "plugin-data");
 }
 
+const DATA_FOLDER = "toolkit-bots";
+/** 数据目录用过的旧名称，越新越靠前。 */
+const LEGACY_DATA_FOLDERS = ["paseo-bots", "paseo-bot"] as const;
+
 export function pluginDataPath(): string {
-  return join(pluginDataRoot(), "paseo-bots");
+  return join(pluginDataRoot(), DATA_FOLDER);
 }
 
 /**
- * The plugin was called paseo-bot before. Move its data (bots' folders, the
- * skill library, the Composio key) to the new name and leave a link behind,
- * so chats started in the old folders keep their working directory. Runs
- * once, synchronously, before anything reads the data folder.
+ * 数据目录曾用过其他名称。把最新的旧目录（各 Bot 的文件夹、技能库、Composio
+ * 密钥）移到当前名称下，并在原位置留下链接，让在旧目录中启动的聊天保持原工作
+ * 目录。在任何代码读取数据目录之前同步执行一次。
  */
 export function migrateRenamedPluginData(): void {
-  const legacy = join(pluginDataRoot(), "paseo-bot");
   const target = pluginDataPath();
-  try {
-    if (!lstatSync(legacy).isDirectory()) return;
-  } catch {
+  for (const name of LEGACY_DATA_FOLDERS) {
+    const legacy = join(pluginDataRoot(), name);
+    try {
+      // 之前迁移留下的链接在这里不是目录，直接跳过。
+      if (!lstatSync(legacy).isDirectory()) continue;
+    } catch {
+      continue;
+    }
+    try {
+      lstatSync(target);
+      return;
+    } catch {
+      // 当前名称下还没有数据：把旧目录移过来。
+    }
+    renameSync(legacy, target);
+    symlinkSync(target, legacy, "junction");
     return;
   }
-  try {
-    lstatSync(target);
-    return;
-  } catch {
-    // No data under the new name yet: move the old folder over.
-  }
-  renameSync(legacy, target);
-  symlinkSync(target, legacy, "junction");
 }
 
 /**
@@ -45,6 +52,28 @@ export function migrateRenamedPluginData(): void {
 export function botsHomePath(): string {
   // Nested because macOS folders are case-insensitive and "bots" held per-bot folders in v0.1.
   return join(pluginDataPath(), "shared", "Bots");
+}
+
+/** Bots 目录用过的所有路径，当前路径在前：Paseo 可能仍把旧路径列为项目。 */
+export function botsHomePaths(): string[] {
+  return [
+    botsHomePath(),
+    ...LEGACY_DATA_FOLDERS.map((name) => join(pluginDataRoot(), name, "shared", "Bots")),
+  ];
+}
+
+/**
+ * 把位于旧数据目录下的路径改写为当前数据目录下的同一位置；其他路径原样返回。
+ * 迁移后旧目录只是指向当前目录的链接，两者是同一个文件夹，因此按旧路径保存的
+ * 记录（如命令白名单的工作目录）可据此与新聊天的路径比较。
+ */
+export function currentDataPath(path: string): string {
+  for (const name of LEGACY_DATA_FOLDERS) {
+    const legacy = join(pluginDataRoot(), name);
+    if (path === legacy || path.startsWith(legacy + sep))
+      return pluginDataPath() + path.slice(legacy.length);
+  }
+  return path;
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -72,7 +101,9 @@ function migrateLegacyHome(): Promise<void> {
     await mkdir(join(target, ".."), { recursive: true });
     await rename(legacy, target);
     await symlink(target, legacy, "dir");
-  })().catch((error: unknown) => console.error("paseo-bots: couldn't move the bots folder", error));
+  })().catch((error: unknown) =>
+    console.error("toolkit-bots: couldn't move the bots folder", error),
+  );
   return migration;
 }
 
@@ -107,7 +138,7 @@ export async function ensureBotsHome() {
   await mkdir(path, { recursive: true });
   await writeFile(
     join(path, "README.md"),
-    "paseo-bots: one folder per bot, each the working folder of that bot's workspace.\n",
+    "Bots: one folder per bot, each the working folder of that bot's workspace.\n",
     { flag: "w" },
   );
   await writeFile(join(path, "icon.svg"), PROJECT_ICON, { flag: "w" });

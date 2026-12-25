@@ -251,7 +251,7 @@ describe("task orchestration tools", () => {
       task.attempts.find((attempt) => attempt.dispatchId === dispatched.dispatchId)?.state,
     ).toBe("succeeded");
     const raw = JSON.parse(
-      await readFile(join(home, "plugin-data", "paseo-bots", "tasks.json"), "utf8"),
+      await readFile(join(home, "plugin-data", "toolkit-bots", "tasks.json"), "utf8"),
     ) as { receipts: { dispatchId: string; reported: boolean }[] };
     expect(
       raw.receipts.find((receipt) => receipt.dispatchId === dispatched.dispatchId)?.reported,

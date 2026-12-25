@@ -127,7 +127,7 @@ describe("Composio browser sign-in", () => {
       loginError: null,
     });
     expect(JSON.stringify(status)).not.toContain(key);
-    const file = join(home, "plugin-data", "paseo-bots", "composio.json");
+    const file = join(home, "plugin-data", "toolkit-bots", "composio.json");
     expect(JSON.parse(await readFile(file, "utf8")).apiKey).toBe(key);
     expect((await stat(file)).mode & 0o077).toBe(0);
     expect((await composio.session()).headers).toEqual(auth);

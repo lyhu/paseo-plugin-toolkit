@@ -146,7 +146,7 @@ export async function systemPrompt(
   const projectsText =
     local && projects
       ? await projects(bot).catch((error: unknown) => {
-          console.error("paseo-bots: couldn't build the Projects prompt", error);
+          console.error("toolkit-bots: couldn't build the Projects prompt", error);
           return null;
         })
       : null;

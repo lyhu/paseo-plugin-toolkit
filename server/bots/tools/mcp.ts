@@ -91,7 +91,7 @@ export async function answerMcp(
       return ok({
         protocolVersion: requested,
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "paseo-bots", version: PLUGIN_VERSION },
+        serverInfo: { name: "toolkit-bots", version: PLUGIN_VERSION },
       });
     }
     case "ping":

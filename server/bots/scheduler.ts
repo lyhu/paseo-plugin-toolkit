@@ -247,7 +247,7 @@ export class RoutineScheduler {
       if (this.stopped || options.autoStart === false) return;
       // Whatever the last process owed the results chats is delivered before new work.
       void this.resume().catch((error: unknown) =>
-        console.error("paseo-bots: couldn't resume routine delivery", error),
+        console.error("toolkit-bots: couldn't resume routine delivery", error),
       );
       if (this.timer) return;
       const tick = () => {
@@ -480,7 +480,7 @@ export class RoutineScheduler {
         reply,
         capturedAt: new Date().toISOString(),
       }).catch((saveError: unknown) =>
-        console.error("paseo-bots: couldn't save a routine completion event", saveError),
+        console.error("toolkit-bots: couldn't save a routine completion event", saveError),
       );
       throw error;
     }
@@ -536,7 +536,7 @@ export class RoutineScheduler {
         await rm(path, { force: true });
       } catch (error) {
         hadRemaining = true;
-        console.error("paseo-bots: couldn't apply a saved routine completion", error);
+        console.error("toolkit-bots: couldn't apply a saved routine completion", error);
       }
     }
     this.lastFinishesScanAt = Date.now();
@@ -803,9 +803,9 @@ export class RoutineScheduler {
         if (current.status !== "running")
           await this.settleDelivery(routine.id, run.id, "failed", attempts, error).catch(
             (settleError: unknown) =>
-              console.error("paseo-bots: couldn't record a failed routine card", settleError),
+              console.error("toolkit-bots: couldn't record a failed routine card", settleError),
           );
-        console.error("paseo-bots: couldn't post a routine result", error);
+        console.error("toolkit-bots: couldn't post a routine result", error);
       }
     });
     this.projections.set(key, task);
@@ -950,11 +950,11 @@ export class RoutineScheduler {
         }
       }
     } catch (error) {
-      console.error("paseo-bots: routine tick failed", error);
+      console.error("toolkit-bots: routine tick failed", error);
     } finally {
       // Cards whose last write failed are retried on the same slow cadence.
       const replayedFinish = await this.replayFinishes(true).catch((error: unknown) => {
-        console.error("paseo-bots: couldn't apply a saved routine completion", error);
+        console.error("toolkit-bots: couldn't apply a saved routine completion", error);
         return false;
       });
       const prefetched =
@@ -962,7 +962,7 @@ export class RoutineScheduler {
           ? { bots: prefetchedBots, records: prefetchedRecords }
           : undefined;
       await this.replayDeliveries(false, prefetched).catch((error: unknown) =>
-        console.error("paseo-bots: couldn't retry routine delivery", error),
+        console.error("toolkit-bots: couldn't retry routine delivery", error),
       );
       this.ticking = false;
     }

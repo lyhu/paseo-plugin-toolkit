@@ -363,7 +363,7 @@ describe("the routine scheduler", () => {
         expect((await restarted.runNow("bot-r", "rt-receipt", "same-request")).run.id).toBe(
           first.id,
         );
-        const path = join(home, "plugin-data", "paseo-bots", "routines.json");
+        const path = join(home, "plugin-data", "toolkit-bots", "routines.json");
         const records = JSON.parse(await readFile(path, "utf8"));
         records["rt-receipt"].runs = [];
         await writeFile(path, JSON.stringify(records));
@@ -585,7 +585,7 @@ describe("the routine scheduler", () => {
 
   it("retains active runs when recording missed scheduled occurrences", async () => {
     const f = await fixture("rt-retain-missed");
-    const path = join(home, "plugin-data", "paseo-bots", "routines.json");
+    const path = join(home, "plugin-data", "toolkit-bots", "routines.json");
     const old = new Date(Date.now() - 48 * 3_600_000).toISOString();
     const own = (await f.host.bot("bot-r"))!.routines[0]!;
     own.schedule = { kind: "interval", minutes: 5 };
@@ -651,7 +651,7 @@ describe("the routine scheduler", () => {
 
   it("fails closed on corrupted state without overwriting the saved history", async () => {
     const f = await fixture("rt-corruption");
-    const path = join(home, "plugin-data", "paseo-bots", "routines.json");
+    const path = join(home, "plugin-data", "toolkit-bots", "routines.json");
     const before = await readFile(path, "utf8");
     try {
       await writeFile(path, '{"unfinished":');

@@ -72,7 +72,7 @@ export class ActivityObserver {
     this.running = this.scan()
       .catch((error: unknown) => {
         if (classifyRemoteError(error) !== "local_disconnected")
-          console.error("paseo-bots: project activity scan failed", error);
+          console.error("toolkit-bots: project activity scan failed", error);
       })
       .finally(() => {
         this.running = null;

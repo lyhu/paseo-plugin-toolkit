@@ -14,7 +14,7 @@ import { canRecoverLost } from "./states";
 import { pluginDataPath } from "../bot-home";
 import { DocumentStore, readJsonDocument, writeJsonDocument } from "../document-store";
 
-// Three single-writer documents under plugin-data/paseo-bots/projects/:
+// Three single-writer documents under plugin-data/toolkit-bots/projects/:
 // links (which bot owns which project copy on which host), the dispatch ledger,
 // and the activity feed the memory and prompt are built from. Rows that no
 // longer parse are skipped rather than failing the whole file.

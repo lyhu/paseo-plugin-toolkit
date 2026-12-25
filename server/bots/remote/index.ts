@@ -158,7 +158,7 @@ export class RemoteServices {
     const prune = (state: Awaited<ReturnType<BotsHost["settings"]["read"]>>) => {
       if (this.started && state.status === "ready") {
         void this.prune(state.values.bots).catch((error) =>
-          console.error("paseo-bots: couldn't prune project links", error),
+          console.error("toolkit-bots: couldn't prune project links", error),
         );
       }
     };
@@ -171,14 +171,16 @@ export class RemoteServices {
       .then((state) => {
         if (!observed) prune(state);
       })
-      .catch((error) => console.error("paseo-bots: couldn't load bots for project links", error));
+      .catch((error) => console.error("toolkit-bots: couldn't load bots for project links", error));
     // The first pass waits for a Paseo API (fallback or borrowed).
     this.first = setTimeout(
       () =>
         void this.watcher
           .resume()
           .then(() => this.observer.tick())
-          .catch((error) => console.error("paseo-bots: couldn't resume remote dispatches", error)),
+          .catch((error) =>
+            console.error("toolkit-bots: couldn't resume remote dispatches", error),
+          ),
       5_000,
     );
     this.first.unref?.();
@@ -217,7 +219,7 @@ export class RemoteServices {
     const timer = setTimeout(() => {
       this.memoryTimers.delete(botId);
       void this.writeMemory(botId).catch((error: unknown) =>
-        console.error(`paseo-bots: couldn't update memory/projects.md for ${botId}`, error),
+        console.error(`toolkit-bots: couldn't update memory/projects.md for ${botId}`, error),
       );
     }, 1_500);
     timer.unref?.();
@@ -455,7 +457,7 @@ export class RemoteServices {
     if (!removed) throw new RemoteError("NOT_LINKED", `No link ${linkId} for ${bot.name}.`);
     if (!(await this.links.forBot(bot.id)).length) {
       await cleanProjectsTopic(bot.id).catch((error) =>
-        console.error("paseo-bots: couldn't clean project memory", error),
+        console.error("toolkit-bots: couldn't clean project memory", error),
       );
     }
     await this.activity.change((state) => {

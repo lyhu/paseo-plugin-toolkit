@@ -146,13 +146,13 @@ function startBots(
   try {
     migrateRenamedPluginData();
   } catch (error) {
-    console.error("paseo-bots: couldn't move the data of the old paseo-bot plugin", error);
+    console.error("toolkit-bots: couldn't move the bots data out of its old folder", error);
   }
   // Moves the old folder if needed and writes the Bots project icon.
   const prepareHome = ensureBotsHome()
     .then(migrateBotSkills)
     .catch((error: unknown) =>
-      console.error("paseo-bots: couldn't prepare the Bots folder", error),
+      console.error("toolkit-bots: couldn't prepare the Bots folder", error),
     );
   const host = new BotsHost(settings);
   const unsubscribeHostApi = subscribeHostApi?.((paseo) => host.attach(paseo));
@@ -170,7 +170,7 @@ function startBots(
   const oauthProxy = new McpOAuthProxy(host, relay, oauth);
   const startRelay = relay
     .start()
-    .catch((error: unknown) => console.error("paseo-bots: couldn't start the relay", error));
+    .catch((error: unknown) => console.error("toolkit-bots: couldn't start the relay", error));
   // Settles dispatches whose worker chat ended without a report.
   const stopTaskRuntime = startTaskRuntime(host);
   const scheduler = new RoutineScheduler(host, relay);

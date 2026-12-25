@@ -220,12 +220,12 @@ function parseExport(json: string): z.infer<typeof ExportV2Schema> {
   try {
     raw = JSON.parse(json);
   } catch {
-    throw new Error("That isn't a paseo-bots export.");
+    throw new Error("That isn't a bot export.");
   }
   const v2 = ExportV2Schema.safeParse(raw);
   if (v2.success) return validateFiles(v2.data);
   const v1 = ExportV1Schema.safeParse(raw);
-  if (!v1.success) throw new Error("That isn't a paseo-bots export.");
+  if (!v1.success) throw new Error("That isn't a bot export.");
   const { mcpServers, skills, ...bot } = v1.data.bot;
   return validateFiles({
     format: FORMAT,

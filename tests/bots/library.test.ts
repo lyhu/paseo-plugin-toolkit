@@ -188,6 +188,44 @@ describe("server library", () => {
     expect(await readlink(legacy)).toBe(pluginDataPath());
   });
 
+  it("moves the paseo-bots data folder to toolkit-bots and keeps old paths working", async () => {
+    const { migrateRenamedPluginData, pluginDataPath, botsHomePaths } =
+      await import("../../server/bots/bot-home");
+    const { mkdir, readlink, readFile, symlink } = await import("node:fs/promises");
+    const previous = process.env.PASEO_HOME;
+    const own = await mkdtemp(join(tmpdir(), "toolkit-bots-rename-"));
+    process.env.PASEO_HOME = own;
+    try {
+      const root = join(own, "plugin-data");
+      const legacy = join(root, "paseo-bots");
+      const older = join(root, "paseo-bot");
+      await mkdir(join(legacy, "shared", "Bots", "bot-a"), { recursive: true });
+      await writeFile(join(legacy, "shared", "Bots", "bot-a", "MEMORY.md"), "remember");
+      // 更早一次迁移留下的链接。
+      await symlink(legacy, older);
+      migrateRenamedPluginData();
+      expect(pluginDataPath()).toBe(join(root, "toolkit-bots"));
+      expect(await readlink(legacy)).toBe(pluginDataPath());
+      expect(
+        await readFile(join(pluginDataPath(), "shared", "Bots", "bot-a", "MEMORY.md"), "utf8"),
+      ).toBe("remember");
+      // 在任一旧目录中启动的聊天仍能访问自己的文件。
+      expect(await readFile(join(older, "shared", "Bots", "bot-a", "MEMORY.md"), "utf8")).toBe(
+        "remember",
+      );
+      expect(botsHomePaths()).toEqual([
+        join(root, "toolkit-bots", "shared", "Bots"),
+        join(root, "paseo-bots", "shared", "Bots"),
+        join(root, "paseo-bot", "shared", "Bots"),
+      ]);
+      migrateRenamedPluginData();
+      expect(await readlink(legacy)).toBe(pluginDataPath());
+    } finally {
+      process.env.PASEO_HOME = previous;
+      await rm(own, { recursive: true, force: true });
+    }
+  });
+
   it("only gives bots skills whose SKILL.md is what the user reviewed", async () => {
     const { writeSkill, sha256 } = await import("../../server/bots/library");
     const { promptContext } = await import("../../server/bots/prompt");

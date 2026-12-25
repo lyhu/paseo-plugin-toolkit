@@ -252,7 +252,7 @@ export function projectLogLine(entry: Activity): string {
 export async function logActivity(entries: readonly Activity[]): Promise<void> {
   for (const entry of entries) {
     await appendDailyLog(entry.botId, projectLogLine(entry), new Date(entry.at)).catch(
-      (error: unknown) => console.error("paseo-bots: couldn't write a project log line", error),
+      (error: unknown) => console.error("toolkit-bots: couldn't write a project log line", error),
     );
   }
 }

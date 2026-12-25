@@ -7,7 +7,7 @@ import {
   type ProjectCandidate,
   type ProjectLink,
 } from "../../../shared/bots/projects";
-import { botsHomePath } from "../bot-home";
+import { botsHomePaths } from "../bot-home";
 import type { PaseoApi } from "../paseo";
 import { RemoteError, type HostEntry, type RemoteHosts } from "./hosts";
 
@@ -96,11 +96,11 @@ export async function readHostProjects(
     api.projects.list(),
     visibleWorkspaces(api),
   ]);
-  const botsRoot = self ? normalize(botsHomePath()) : null;
+  const botsRoots = self ? new Set(botsHomePaths().map((path) => normalize(path))) : null;
   return {
     projects: (projects as RawProject[]).filter(
       (project) =>
-        project.projectId && (!botsRoot || normalize(project.projectRootPath) !== botsRoot),
+        project.projectId && (!botsRoots || !botsRoots.has(normalize(project.projectRootPath))),
     ),
     workspaces,
   };

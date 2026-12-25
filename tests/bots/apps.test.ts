@@ -488,7 +488,7 @@ describe("Composio client and relay", () => {
     await expect(composio.setKey({ key: "ak_bad" })).rejects.toThrow("Invalid API key");
     await composio.setKey({ key: "ak_test" });
     expect(await composio.status()).toMatchObject({ configured: true, keyHint: "ak_…test" });
-    const info = await stat(join(home, "plugin-data", "paseo-bots", "composio.json"));
+    const info = await stat(join(home, "plugin-data", "toolkit-bots", "composio.json"));
     expect(info.mode & 0o077).toBe(0);
   });
 

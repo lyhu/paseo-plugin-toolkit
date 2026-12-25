@@ -94,7 +94,7 @@ export class InteractionStore {
           } catch (error) {
             // Leave the file in place. Direct access fails closed; an idempotent
             // create cannot overwrite a record the owner may need to recover.
-            console.error(`paseo-bots: could not read interactive card ${name}`, error);
+            console.error(`toolkit-bots: could not read interactive card ${name}`, error);
             return null;
           }
         }),
@@ -134,7 +134,7 @@ export class InteractionStore {
   /** A failed projection must never make a successfully delivered answer look unsent. */
   private async publishQuietly(card: Interaction, paseo: PaseoApi): Promise<void> {
     await this.publish(card, paseo).catch((error: unknown) =>
-      console.error("paseo-bots: could not update an interactive card", error),
+      console.error("toolkit-bots: could not update an interactive card", error),
     );
   }
 
@@ -397,12 +397,12 @@ export class InteractionStore {
         await taskStore().resolveGate({ gateId: gate.gate.gateId, value, note, by: "user" });
       } catch (error) {
         console.error(
-          `paseo-bots: could not resolve gate ${gate.gate.gateId} after its card was answered`,
+          `toolkit-bots: could not resolve gate ${gate.gate.gateId} after its card was answered`,
           error,
         );
       }
     } catch (error) {
-      console.error("paseo-bots: could not look up task gates for an answered card", error);
+      console.error("toolkit-bots: could not look up task gates for an answered card", error);
     }
   }
 }
@@ -441,7 +441,7 @@ export function registerInteractions(
     void interactions
       .restore(agentId, host)
       .catch((error: unknown) =>
-        console.error("paseo-bots: could not restore interactive cards", error),
+        console.error("toolkit-bots: could not restore interactive cards", error),
       );
   };
   let observedUpdate = false;
@@ -452,7 +452,7 @@ export function registerInteractions(
     void interactions
       .pruneDeletedBots(new Set(state.values.bots.map((bot) => bot.id)))
       .catch((error: unknown) =>
-        console.error("paseo-bots: could not prune deleted bots' interactive cards", error),
+        console.error("toolkit-bots: could not prune deleted bots' interactive cards", error),
       );
   };
   const unsubscribe = host.settings.subscribe((state) => {
@@ -465,7 +465,7 @@ export function registerInteractions(
       if (!observedUpdate) prune(state);
     })
     .catch((error: unknown) =>
-      console.error("paseo-bots: could not read bots for card retention", error),
+      console.error("toolkit-bots: could not read bots for card retention", error),
     );
   return {
     stop: () => {

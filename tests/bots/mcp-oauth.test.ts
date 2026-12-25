@@ -20,7 +20,7 @@ let proxy: McpOAuthProxy;
 let relay: Relay;
 let libraryServer: LibraryMcpServer;
 let host: ReturnType<typeof fakeHost>;
-const file = () => join(directory, "plugin-data/paseo-bots/mcp-oauth.json");
+const file = () => join(directory, "plugin-data/toolkit-bots/mcp-oauth.json");
 beforeEach(async () => {
   const root = process.env.HS_TEMP || join(process.env.HOME!, "Temp");
   await mkdir(root, { recursive: true });

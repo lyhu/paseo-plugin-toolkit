@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { isAbsolute, join } from "node:path";
 import { redactSecrets } from "../../shared/bots/activity";
-import { pluginDataPath } from "./bot-home";
+import { currentDataPath, pluginDataPath } from "./bot-home";
 import { atomicWrite, missingFile } from "./files";
 
 // OpenMausBot's command allowlist: an exact command in an exact folder that a
@@ -100,8 +100,11 @@ export class CommandAllowlist {
 
   /** Exact command and folder only: a longer command or another folder still asks. */
   async matches(botId: string, command: string, cwd: string): Promise<boolean> {
+    // 数据目录改名后，旧路径与新路径指向同一文件夹，按改名后的位置比较。
+    const folder = currentDataPath(cwd);
     return (await this.load()).some(
-      (rule) => rule.botId === botId && rule.command === command && rule.cwd === cwd,
+      (rule) =>
+        rule.botId === botId && rule.command === command && currentDataPath(rule.cwd) === folder,
     );
   }
 }

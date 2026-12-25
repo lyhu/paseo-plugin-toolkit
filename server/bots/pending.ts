@@ -72,7 +72,7 @@ async function listPermissions(host: BotsHost, bots: readonly Bot[]): Promise<Pe
       }
     } catch (error) {
       ok = false;
-      console.error(`paseo-bots: could not read pending permissions for bot ${bot.id}`, error);
+      console.error(`toolkit-bots: could not read pending permissions for bot ${bot.id}`, error);
     }
   }
   return { items, ok };
@@ -96,7 +96,7 @@ export async function listPendingWork(host: BotsHost, botId?: string): Promise<P
     proposals = await listPendingProposals();
   } catch (error) {
     proposalsOk = false;
-    console.error("paseo-bots: could not read pending proposals", error);
+    console.error("toolkit-bots: could not read pending proposals", error);
   }
 
   let interactionsOk = true;
@@ -105,7 +105,7 @@ export async function listPendingWork(host: BotsHost, botId?: string): Promise<P
     cards = await interactions.listPending();
   } catch (error) {
     interactionsOk = false;
-    console.error("paseo-bots: could not read pending interactive cards", error);
+    console.error("toolkit-bots: could not read pending interactive cards", error);
   }
 
   // 任务编排关闭时这里就是完整的空集合，和 tasks.list 的行为保持一致。
@@ -115,7 +115,7 @@ export async function listPendingWork(host: BotsHost, botId?: string): Promise<P
     tasks = tasksEnabled() ? await taskStore().list() : [];
   } catch (error) {
     tasksOk = false;
-    console.error("paseo-bots: could not read pending tasks and gates", error);
+    console.error("toolkit-bots: could not read pending tasks and gates", error);
   }
 
   // 已删除 Bot 的待处理事项没有可回的聊天，统一在 shared 策略里剔除；

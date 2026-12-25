@@ -29,7 +29,7 @@ type Notify = (method: string) => Promise<void>;
 const initializeParams = {
   protocolVersion: PROTOCOL_VERSION,
   capabilities: {},
-  clientInfo: { name: "paseo-bots", version: PLUGIN_VERSION },
+  clientInfo: { name: "toolkit-bots", version: PLUGIN_VERSION },
 };
 
 async function listTools(request: Request, notify: Notify): Promise<McpTool[]> {

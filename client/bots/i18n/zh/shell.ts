@@ -132,8 +132,8 @@ export const shell: Record<string, string> = {
   "Provider, model and permissions for new bots": "新 Bot 的提供商、模型和权限",
   Configure: "配置",
   Import: "导入",
-  "Paste a bot or team file from paseo-bots. Routines arrive paused, skills need a review and secrets must be filled in again.":
-    "粘贴来自 paseo-bots 的 Bot 或团队文件。例程会以暂停状态导入，技能需要复查，密钥需重新填写。",
+  "Paste an exported bot or team file. Routines arrive paused, skills need a review and secrets must be filled in again.":
+    "粘贴导出的 Bot 或团队文件。例程会以暂停状态导入，技能需要复查，密钥需重新填写。",
   "Bot or team file": "Bot 或团队文件",
   "Importing...": "导入中...",
 
@@ -154,7 +154,7 @@ export const shell: Record<string, string> = {
   "Create {{name}}": "创建{{name}}",
 
   // Splash
-  "paseo-bots on GitHub": "GitHub 上的 paseo-bots",
+  "Toolkit on GitHub": "GitHub 上的 Toolkit",
 
   // NewBotDefaults
   "The agent a new bot starts with, whether it starts blank, from a role or from a preset. Change it per bot under Model and Permissions.":

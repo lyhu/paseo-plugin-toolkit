@@ -185,7 +185,7 @@ describe("the bots MCP server", () => {
           params: { protocolVersion: "2025-06-18" },
         })
       ).json()) as { result: { serverInfo: { name: string } } };
-      expect(init.result.serverInfo.name).toBe("paseo-bots");
+      expect(init.result.serverInfo.name).toBe("toolkit-bots");
       expect((await post({ jsonrpc: "2.0", method: "notifications/initialized" })).status).toBe(
         202,
       );

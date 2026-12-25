@@ -163,7 +163,7 @@ export function NewBotDialog({
         <SettingsSection
           title={tr("Import")}
           info={tr(
-            "Paste a bot or team file from paseo-bots. Routines arrive paused, skills need a review and secrets must be filled in again.",
+            "Paste an exported bot or team file. Routines arrive paused, skills need a review and secrets must be filled in again.",
           )}
         >
           <FormTextArea

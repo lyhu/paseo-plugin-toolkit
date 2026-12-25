@@ -264,7 +264,7 @@ export class HandoffNotifications {
           await rm(this.path(id), { force: true });
         } catch (error) {
           allSettled = false;
-          console.error("paseo-bots: could not recover a bot completion event", error);
+          console.error("toolkit-bots: could not recover a bot completion event", error);
         }
         continue;
       }
@@ -292,7 +292,7 @@ export class HandoffNotifications {
         if (!this.knownSettled.has(id)) allSettled = false;
       }).catch((error: unknown) => {
         allSettled = false;
-        console.error("paseo-bots: could not deliver a bot completion update", error);
+        console.error("toolkit-bots: could not deliver a bot completion update", error);
       });
     }
     if (!this.stopped && allSettled && this.scanGeneration === startGeneration) {
