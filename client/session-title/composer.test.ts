@@ -218,6 +218,31 @@ it("submits through the send action of the pill's own composer, not another pane
   expect(input.value).toBe("/clear");
 });
 
+it("waits for the host to swap the empty-input voice button for the send button", async () => {
+  const { dom, input } = deepFixture();
+  const actions = dom.window.document.querySelector("#pane .actions")!;
+  actions.innerHTML = '<button role="button" aria-label="Voice mode"></button>';
+  const clicks: string[] = [];
+  input.addEventListener("input", () => {
+    // 模拟宿主在 React 提交 hasText 状态后才渲染发送按钮。
+    setTimeout(() => {
+      actions.innerHTML = '<button role="button" aria-label="Send message"></button>';
+      actions.querySelector("button")!.addEventListener("click", () => clicks.push(input.value));
+    }, 60);
+  });
+  expect(await getTitleComposer("a")!.submitClear(new AbortController().signal)).toBe(true);
+  expect(clicks).toEqual(["/clear"]);
+});
+
+it("gives up instead of borrowing another pane's send button when its own never renders", async () => {
+  const { dom } = deepFixture();
+  dom.window.document.querySelector("#pane .actions button")!.remove();
+  const click = vi.fn();
+  dom.window.document.querySelector("#other-pane button")!.addEventListener("click", click);
+  expect(await getTitleComposer("a")!.submitClear(new AbortController().signal)).toBe(false);
+  expect(click).not.toHaveBeenCalled();
+});
+
 it("targets the composer the plugin API focused", () => {
   const { input } = deepFixture();
   input.focus();

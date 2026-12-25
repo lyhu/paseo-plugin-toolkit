@@ -39,6 +39,14 @@ const SEND_BUTTON_SELECTOR = SEND_BUTTON_LABELS.map(
 const TITLE_MARKER_SELECTOR = '[data-testid^="session-title-composer-"]';
 /** 标题标记与输入框之间最多向上查找的层级上限，避免异常 DOM 结构下无限攀升。 */
 const PANE_SEARCH_DEPTH = 64;
+/** 输入框到其卡片容器（承载附件托盘与发送按钮）的最大向上查找层级。 */
+const CARD_SEARCH_DEPTH = 8;
+/**
+ * 写入 `/clear` 后等待宿主渲染出可用发送按钮的最长时间与轮询间隔。
+ * 输入框为空时宿主显示语音按钮而非发送按钮，需等 React 提交 hasText 状态后发送按钮才会出现。
+ */
+const SEND_BUTTON_WAIT_MS = 1000;
+const SEND_BUTTON_POLL_MS = 25;
 
 export interface ComposerAccess {
   read(): string;
@@ -126,13 +134,29 @@ function paneComposer(marker: Element): { input: Element; owner: Element } | und
   return inputs.length === 1 ? { input: inputs[0]!, owner: pane } : undefined;
 }
 
-/** 向上查找同时承载附件托盘与发送按钮的输入框卡片容器。 */
+/**
+ * 向上查找同时承载附件托盘与发送按钮的输入框卡片容器。
+ * 宿主在输入框为空且空闲时以语音按钮替代发送按钮，因此必须在每次使用时重新查找，
+ * 且一旦祖先节点包含其他可见输入框就停止，避免误用相邻面板的发送按钮。
+ */
 function composerCard(input: Element): Element | undefined {
   let scope = input.parentElement;
-  for (let depth = 0; scope && depth < 8; depth += 1, scope = scope.parentElement) {
+  for (let depth = 0; scope && depth < CARD_SEARCH_DEPTH; depth += 1, scope = scope.parentElement) {
+    const foreign = Array.from(scope.querySelectorAll(COMPOSER_INPUT_SELECTOR)).some(
+      (node) => node !== input && visibleNode(node),
+    );
+    if (foreign) return undefined;
     if (scope.querySelector(SEND_BUTTON_SELECTOR)) return scope;
   }
-  return input.parentElement ?? undefined;
+  return undefined;
+}
+
+function enabledSendButton(card: Element | undefined): Element | undefined {
+  const send = card?.querySelector(SEND_BUTTON_SELECTOR) ?? undefined;
+  if (!send) return undefined;
+  if (send.getAttribute("aria-disabled") === "true" || send.getAttribute("disabled") !== null)
+    return undefined;
+  return send;
 }
 
 function titleComposerAccess(
@@ -142,7 +166,6 @@ function titleComposerAccess(
 ): TitleComposer | undefined {
   const access = createComposerAccess(input);
   if (!access) return undefined;
-  const card = composerCard(input) ?? owner;
   const current = () => {
     if (!visibleNode(input)) return false;
     if (options.requireFocus && document.activeElement !== input) return false;
@@ -152,7 +175,9 @@ function titleComposerAccess(
     );
     return !switched;
   };
-  const hasAttachments = () => !!card.querySelector('[data-testid="composer-attachment-tray"]');
+  // 存在附件时宿主必定渲染发送按钮，找不到卡片即说明当前没有附件。
+  const hasAttachments = () =>
+    !!composerCard(input)?.querySelector('[data-testid="composer-attachment-tray"]');
   return {
     read: access.read,
     write(text) {
@@ -165,17 +190,16 @@ function titleComposerAccess(
       if (hasAttachments()) throw new Error(tr("当前输入框包含附件，请移除后重试归档新建。"));
       if (!access.write("/clear"))
         throw new Error(tr("无法写入 /clear，请确认当前输入框可编辑后重试。"));
-      // 等待宿主提交输入更新，再通过原生发送按钮触发。
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      if (signal.aborted || !current() || hasAttachments() || access.read() !== "/clear")
-        return false;
-      const send = card.querySelector(SEND_BUTTON_SELECTOR);
-      if (
-        !send ||
-        send.getAttribute("aria-disabled") === "true" ||
-        send.getAttribute("disabled") !== null
-      )
-        return false;
+      // 等待宿主提交输入更新并渲染出可用的发送按钮，再通过原生发送按钮触发。
+      let send: Element | undefined;
+      for (let waited = 0; ; waited += SEND_BUTTON_POLL_MS) {
+        await new Promise((resolve) => setTimeout(resolve, waited === 0 ? 0 : SEND_BUTTON_POLL_MS));
+        if (signal.aborted || !current() || hasAttachments() || access.read() !== "/clear")
+          return false;
+        send = enabledSendButton(composerCard(input));
+        if (send) break;
+        if (waited >= SEND_BUTTON_WAIT_MS) return false;
+      }
       send.dispatchEvent(
         new MouseEvent("click", {
           bubbles: true,
@@ -209,7 +233,5 @@ export function getFocusedComposer(): TitleComposer | undefined {
   const focused = document.activeElement;
   const input = focused?.closest(COMPOSER_INPUT_SELECTOR) ?? undefined;
   if (!input || !visibleNode(input)) return undefined;
-  const card = composerCard(input);
-  if (!card) return undefined;
-  return titleComposerAccess(input, card, { requireFocus: true });
+  return titleComposerAccess(input, input.parentElement ?? input, { requireFocus: true });
 }
