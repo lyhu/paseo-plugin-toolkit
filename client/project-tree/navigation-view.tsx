@@ -63,7 +63,6 @@ import {
   reorderIds,
 } from "../workbench/groups";
 import { mountDragReorder } from "../workbench/reorder";
-import { startVisibleInterval } from "../web/visibility";
 import { tr } from "../i18n";
 import { eventMenuAnchor } from "./menu-anchor";
 import {
@@ -81,7 +80,9 @@ import { WorkbenchTheme } from "../workbench/components";
 import { orderedHosts } from "../workbench/host-order";
 import { GroupSort } from "./group-sort";
 import { useWorkspaceCreate } from "./workspace-create";
-import { latestTime, shortAge } from "./relative-time";
+import { latestTime } from "./relative-time";
+import { useRowActivity } from "./row-activity";
+import { RowAge } from "./row-age";
 import { createHoverCard, sessionContent, workspaceContent, type HoverCard } from "./hover-card";
 
 /**
@@ -92,22 +93,7 @@ const HOVER_ONLY_ACTIONS = Platform.OS === "web";
 
 /** 行尾最后交互时间（如 3m / 3h / 3d）。 */
 function AgeText({ value, color }: { value?: string; color: string }) {
-  const age = shortAge(value);
-  if (!age) return null;
-  return (
-    <Text
-      numberOfLines={1}
-      accessibilityLabel={tr("最后交互：{0}", { "0": age })}
-      style={{
-        color,
-        fontSize: navMetrics.font.meta,
-        paddingHorizontal: navMetrics.space.xs,
-        fontVariant: ["tabular-nums"],
-      }}
-    >
-      {age}
-    </Text>
-  );
+  return <RowAge value={value} color={color} label={(age) => tr("最后交互：{0}", { "0": age })} />;
 }
 
 export interface NavigationViewProps extends PluginSidebarViewProps {
@@ -118,12 +104,6 @@ export interface NavigationViewProps extends PluginSidebarViewProps {
 }
 
 type Palette = ReturnType<typeof navigationPalette>;
-
-interface FocusEventLike {
-  currentTarget?: unknown;
-  relatedTarget?: unknown;
-  nativeEvent?: { relatedTarget?: unknown };
-}
 
 interface MenuEventLike {
   preventDefault?(): void;
@@ -136,31 +116,6 @@ function isLegacyProjectBranchKey(key: string): boolean {
   } catch {
     return false;
   }
-}
-
-/** 指针悬停或键盘焦点位于行内时显示行内操作按钮，保证键盘用户也能使用。 */
-/**
- * 行的悬停 / 焦点状态。menuOpen 表示该行的操作菜单正打开：保持悬停高亮与行内按钮，
- * 让用户明确菜单作用于哪一行。
- */
-function useRowActivity(menuOpen = false) {
-  const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const props = {
-    onPointerEnter: (event: { nativeEvent: { pointerType?: string } }) => {
-      if (event.nativeEvent.pointerType !== "touch") setHovered(true);
-    },
-    onPointerLeave: () => setHovered(false),
-    onFocus: () => setFocused(true),
-    onBlur: (blur: unknown) => {
-      const event = blur as FocusEventLike;
-      const next = event.relatedTarget ?? event.nativeEvent?.relatedTarget;
-      const row = event.currentTarget as { contains?: (node: unknown) => boolean } | undefined;
-      if (next && row?.contains?.(next)) return;
-      setFocused(false);
-    },
-  };
-  return { active: hovered || focused || menuOpen, hovered: hovered || menuOpen, menuOpen, props };
 }
 
 /**
@@ -641,10 +596,6 @@ export function NavigationView({
   );
 
   const trackerRef = useRef(createLiveAgentTracker());
-
-  // 行尾相对时间每分钟刷新一次（页面隐藏时暂停，回到前台立即补刷）。
-  const [, setAgeTick] = useState(0);
-  useEffect(() => startVisibleInterval(() => setAgeTick((tick) => tick + 1), 60_000), []);
 
   // 同步内存上下文
   useEffect(() => {

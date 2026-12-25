@@ -156,7 +156,7 @@ it("会话行尾显示最后操作时间，悬停时换成置顶 / 归档 / 更�
     expect(button("Pin to top")).toHaveLength(0);
     expect(button("Chat actions")).toHaveLength(0);
 
-    act(() => row().props.onPointerEnter());
+    act(() => row().props.onPointerEnter({ nativeEvent: { pointerType: "mouse" } }));
     expect(texts()).not.toContain("2h");
     expect(button("Archive chat")).toHaveLength(1);
     expect(button("Chat actions")).toHaveLength(1);
@@ -166,6 +166,18 @@ it("会话行尾显示最后操作时间，悬停时换成置顶 / 归档 / 更�
       expect.objectContaining({ id: "regular" }),
       false,
     );
+    act(() => row().props.onPointerLeave());
+    expect(texts()).toContain("2h");
+    expect(button("Archive chat")).toHaveLength(0);
+
+    // 键盘聚焦行内时同样显示快捷操作，焦点离开行后恢复行尾时间。
+    act(() => row().props.onFocus());
+    expect(button("Pin to top")).toHaveLength(1);
+    expect(button("Archive chat")).toHaveLength(1);
+    expect(texts()).not.toContain("2h");
+    act(() => row().props.onBlur({}));
+    expect(button("Archive chat")).toHaveLength(0);
+    expect(texts()).toContain("2h");
   } finally {
     act(() => tree.unmount());
   }

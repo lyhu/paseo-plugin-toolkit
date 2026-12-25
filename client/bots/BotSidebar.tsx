@@ -7,7 +7,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  useSyncExternalStore,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -50,8 +49,8 @@ import {
 } from "../project-tree/navigation-controls";
 import { bucket as projectSessionState } from "../project-tree/agent-state";
 import { SessionStatusDot } from "../project-tree/tree-status";
-import { shortAge } from "../project-tree/relative-time";
-import { startVisibleInterval } from "../web/visibility";
+import { useRowActivity } from "../project-tree/row-activity";
+import { RowAge } from "../project-tree/row-age";
 import { tr as translateProject } from "../i18n";
 import { SearchField } from "./panel/controls";
 import { contextMenuProps, measureAnchor } from "./ui/Menu";
@@ -939,56 +938,6 @@ interface ChatRowProps {
   onArchive?(anchor: LayoutRectangle): void;
 }
 
-// 行尾相对时间共用一个分钟时钟：页面隐藏时暂停，回到前台立即补刷；
-// 没有订阅者时停止调度。
-let minuteTick = 0;
-let stopMinuteClock: (() => void) | null = null;
-const minuteListeners = new Set<() => void>();
-
-function subscribeMinuteClock(listener: () => void): () => void {
-  minuteListeners.add(listener);
-  stopMinuteClock ??= startVisibleInterval(() => {
-    minuteTick += 1;
-    for (const notify of minuteListeners) notify();
-  }, 60_000);
-  return () => {
-    minuteListeners.delete(listener);
-    if (minuteListeners.size > 0) return;
-    stopMinuteClock?.();
-    stopMinuteClock = null;
-  };
-}
-
-function useMinuteClock(): number {
-  return useSyncExternalStore(
-    subscribeMinuteClock,
-    () => minuteTick,
-    () => minuteTick,
-  );
-}
-
-/** 行尾最后操作时间（now / 3m / 3h / 3d），与项目区会话行一致。 */
-function AgeText({ value, color }: { value?: string; color: string }) {
-  const { locale } = useI18n();
-  useMinuteClock();
-  const age = shortAge(value);
-  if (!age) return null;
-  return (
-    <Text
-      numberOfLines={1}
-      accessibilityLabel={translate(locale, "Last activity: {{age}}", { age })}
-      style={{
-        color,
-        fontSize: navMetrics.font.meta,
-        paddingHorizontal: navMetrics.space.xs,
-        fontVariant: ["tabular-nums"],
-      }}
-    >
-      {age}
-    </Text>
-  );
-}
-
 /** 项目区置顶图钉（navigation-actions 的 WorkspacePin）：倾斜 45°。 */
 function PinGlyph({ color }: { color: string }) {
   return (
@@ -1008,7 +957,7 @@ const chatActionStyle = {
 
 /**
  * 机器人会话沿用项目区的会话行样式：已读会话行尾显示最后操作时间，未读等其他
- * 状态在同一位置显示状态点（不显示时间）；悬停时换成置顶 / 归档 / 更多快捷操作。
+ * 状态在同一位置显示状态点（不显示时间）；悬停或键盘聚焦时换成置顶 / 归档 / 更多快捷操作。
  * 触摸设备没有悬停，保留行尾时间/状态点与「更多」按钮。
  */
 const ChatRow = memo(function ChatRow({
@@ -1026,14 +975,16 @@ const ChatRow = memo(function ChatRow({
   onArchive,
 }: ChatRowProps) {
   const tr = useT();
-  const [hovered, setHovered] = useState(false);
+  const row = useRowActivity();
+  const hovered = row.hovered;
+  const actionsVisible = row.active;
   const kebabRef = useRef<View>(null);
   const archiveRef = useRef<View>(null);
   const pinLabel = pinned ? tr("Unpin") : tr("Pin to top");
   const state = projectSessionState(chat);
   const palette = navigationPalette(colors.surface0);
   const title = displayTitle(chat.title);
-  const showKebab = hovered || touch;
+  const showKebab = actionsVisible || touch;
   const background = selected
     ? hovered
       ? palette.selectedHover
@@ -1044,8 +995,7 @@ const ChatRow = memo(function ChatRow({
   return (
     <View
       testID={`bot-chat-${chat.id}`}
-      onPointerEnter={() => setHovered(true)}
-      onPointerLeave={() => setHovered(false)}
+      {...row.props}
       style={[
         {
           minHeight: navMetrics.height.session,
@@ -1107,8 +1057,12 @@ const ChatRow = memo(function ChatRow({
           ) : null}
         </View>
       </NavButton>
-      {hovered ? null : state === "idle" ? (
-        <AgeText value={chatActivityAt(chat)} color={colors.foregroundMuted} />
+      {actionsVisible ? null : state === "idle" ? (
+        <RowAge
+          value={chatActivityAt(chat)}
+          color={colors.foregroundMuted}
+          label={(age) => tr("Last activity: {{age}}", { age })}
+        />
       ) : (
         // 未读（绿点）/ 运行中 / 待授权 / 出错时，行尾只显示状态点，不再显示时间；
         // 已读（idle）不显示灰点，只保留最后操作时间。
@@ -1125,7 +1079,7 @@ const ChatRow = memo(function ChatRow({
           />
         </View>
       )}
-      {hovered && onTogglePin ? (
+      {actionsVisible && onTogglePin ? (
         <NavButton
           palette={palette}
           accessibilityRole="button"
@@ -1137,7 +1091,7 @@ const ChatRow = memo(function ChatRow({
           <PinGlyph color={pinned ? palette.blue : colors.foregroundMuted} />
         </NavButton>
       ) : null}
-      {hovered && onArchive ? (
+      {actionsVisible && onArchive ? (
         <NavButton
           ref={archiveRef}
           palette={palette}
