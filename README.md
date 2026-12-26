@@ -111,9 +111,9 @@ Once enabled, browse projects, hosts, names, or groups from the sidebar. Opening
 
 ### Project-first navigation (new sidebar)
 
-![Project-first navigation mockup](docs/images/project-navigation.svg)
+![Project-first navigation sidebar in English](assets/screenshot-en.png)
 
-> Mockup: hand-drawn from the current UI structure, not a real screenshot. Colors and details may differ from the actual interface.
+> Interface screenshot: rendered from the current project-first sidebar in English with sample projects, workspaces, and sessions. No real user data is shown.
 
 **How to enable**: with Workbench on, turn on the **New sidebar** switch (saved on this device) under **Toolkit Settings → Workbench**; the same section can also turn off the **Hover summary card** or **Reset to defaults** the view mode, sorting and collapsed state, then select the view named after your workbench in Paseo **Settings → Sidebar → Sidebar view**. The switch is saved per device; without it the classic sidebar below is used.
 

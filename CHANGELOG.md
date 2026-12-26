@@ -12,7 +12,7 @@
 
 ### 变更
 
-- 市场展示补入英文新版项目侧栏截图 `assets/screenshot-en.png`，并在 `paseo-plugin.json` 的 `media` 中声明；后续发布包会包含 `assets/` 目录与展示图。
+- 市场展示补入英文新版项目侧栏截图 `assets/screenshot-en.png`，并在 `paseo-plugin.json` 的 `media` 中声明；中英文 README 的「项目优先导航」章节同步改用该真实界面截图，后续发布包会包含 `assets/` 目录与展示图。
 
 ## [0.7.1] - 2026-12-26
 
