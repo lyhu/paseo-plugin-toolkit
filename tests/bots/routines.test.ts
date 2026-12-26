@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { migrateV1, pushHistory, toolGrants, type Bot, type Routine } from "../../shared/bots/bot";
-import { decide, describeSchedule, latestDue, nextRun } from "../../shared/bots/routines";
+import {
+  decide,
+  describeSchedule,
+  latestDue,
+  nextRun,
+  routineAttention,
+} from "../../shared/bots/routines";
 
 const at = (text: string) => new Date(text);
 
@@ -84,6 +90,40 @@ describe("decide", () => {
     expect(decide(routine({ enabled: false }), null, at("2026-09-26T10:01:00")).action).toBe(
       "wait",
     );
+  });
+});
+
+describe("例程关注提示", () => {
+  const failed = { status: "failed" } as const;
+  const hourly = routine({});
+
+  it("只对连续失败至少三次的例程提示，保留从旧到新的运行记录", () => {
+    const failures = Object.freeze([{ status: "succeeded" } as const, failed, failed, failed]);
+    expect(routineAttention(hourly)).toBeNull();
+    expect(routineAttention(hourly, failures.slice(0, -1))).toBeNull();
+    expect(routineAttention(hourly, failures)).toBe("3 failures in a row");
+    expect(routineAttention(hourly, [...failures, failed])).toBe("4 failures in a row");
+    expect(routineAttention(hourly, [...failures, { status: "succeeded" }])).toBeNull();
+  });
+
+  it("忙碌跳过和重试中不计失败也不清除提示，主动停止或暂停例程后不提示", () => {
+    const busy = { status: "skipped-busy" } as const;
+    const failures = [failed, busy, failed, failed];
+    expect(routineAttention(hourly, [busy, busy, busy])).toBeNull();
+    expect(routineAttention(hourly, [...failures, { status: "running" }, busy])).toBe(
+      "3 failures in a row",
+    );
+    expect(routineAttention(hourly, [...failures, { status: "canceled" }])).toBeNull();
+    expect(routineAttention(routine({ enabled: false }), failures)).toBeNull();
+  });
+
+  it("错过执行即提示，恢复成功后解除，后续连续失败时优先提示新故障", () => {
+    const missed = { status: "skipped-missed" } as const;
+    expect(routineAttention(hourly, [missed])).toBe("Missed run");
+    expect(routineAttention(hourly, [missed, failed])).toBe("Missed run");
+    expect(routineAttention(hourly, [missed, { status: "succeeded" }])).toBeNull();
+    expect(routineAttention(hourly, [missed, failed, failed, failed])).toBe("3 failures in a row");
+    expect(routineAttention(routine({ enabled: false }), [missed])).toBeNull();
   });
 });
 

@@ -139,6 +139,59 @@ it("shows the panel as the source of manual links", async () => {
   ).toHaveLength(1);
 });
 
+it("先筛选项目动态再分页，按来源和主机、工作区、摘要关键词找回较早的人工操作", async () => {
+  const entry = ActivitySchema.parse({
+    id: "manual",
+    botId: link.botId,
+    linkId: link.id,
+    serverId: link.serverId,
+    hostLabel: "dev-box",
+    env: "dev",
+    projectName: "Acme",
+    workspaceName: "Release",
+    title: "人工检查",
+    summary: "空间充足 token=sensitive",
+    kind: "agent_finished",
+    source: "direct",
+    at: NOW,
+  });
+  list.data.activity = [
+    ...Array.from({ length: 15 }, (_, index) => ({
+      ...entry,
+      id: String(index),
+      source: "bot" as const,
+      title: "自动检查",
+    })),
+    entry,
+    { ...entry, id: "other", workspaceName: "other", title: "另一项" },
+  ];
+  await act(async () => {
+    root = create(panel());
+  });
+  const screen = () =>
+    root.root
+      .findAllByType("Text" as never)
+      .map((node) => node.props.children)
+      .join(" ");
+  expect(screen()).not.toContain("人工检查");
+  await press("Show more");
+  expect(screen()).toContain("人工检查");
+  await press("On host");
+  expect(screen()).not.toContain("自动检查");
+  expect(screen()).toContain("另一项");
+  const search = (value: string) =>
+    act(async () => control("Search recent activity").props.onChangeText(value));
+  await search("DEV-box release 空间");
+  expect(screen()).toContain("人工检查");
+  expect(screen()).not.toContain("另一项");
+  expect(screen()).not.toContain("sensitive");
+  await search("sensitive");
+  expect(root.root.findByProps({ text: "No matching activity" })).toBeTruthy();
+  await search("");
+  await press("All sources");
+  expect(screen()).toContain("自动检查");
+});
+
 it("saves only edits against their opening values after a background refresh", async () => {
   await act(async () => {
     root = create(panel());

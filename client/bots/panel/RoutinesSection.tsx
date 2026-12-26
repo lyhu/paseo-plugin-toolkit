@@ -26,6 +26,7 @@ import {
   formatLocalDateTime,
   nextRun,
   parseLocalDateTime,
+  routineAttention,
   scheduleToCron,
   upcomingRuns,
   validateCron,
@@ -79,9 +80,11 @@ function formatNextRun(next: Date, tr: Translate, now: number = Date.now()): str
 function routineState(
   routine: Routine,
   next: Date | null,
+  attention: string | null,
   tr: Translate,
 ): { label: string; variant: BadgeVariant } {
   if (!routine.enabled) return { label: tr("Paused"), variant: "muted" };
+  if (attention) return { label: tr("Needs attention"), variant: "warning" };
   // A webhook routine has no next time but stays ready to run.
   if (!next && routine.schedule.kind !== "webhook")
     return { label: tr("Finished"), variant: "muted" };
@@ -93,10 +96,12 @@ function routineMeta(
   routine: Routine,
   run: RoutineRun | undefined,
   next: Date | null,
+  attention: string | null,
   tr: Translate,
   locale: string,
 ): string {
   const parts = [describeSchedule(routine.schedule, tr)];
+  if (attention && run?.status !== "skipped-missed") parts.unshift(attention);
   const when = formatRelativeTime(run?.startedAt, locale);
   if (!run) parts.push(tr("Never run"));
   else if (run.status === "failed")
@@ -349,7 +354,8 @@ export function RoutinesSection({
               new Date(record?.lastRunAt ?? routine.createdAt),
               now,
             );
-            const badge = routineState(routine, next, tr);
+            const attention = routineAttention(routine, record?.runs, tr);
+            const badge = routineState(routine, next, attention, tr);
             return (
               <PressableRow
                 key={routine.id}
@@ -362,7 +368,7 @@ export function RoutinesSection({
                     <RowText
                       colors={colors}
                       label={routine.name || tr("Untitled routine")}
-                      hint={routineMeta(routine, record?.runs.at(-1), next, tr, locale)}
+                      hint={routineMeta(routine, record?.runs.at(-1), next, attention, tr, locale)}
                       hintLines={2}
                     />
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>

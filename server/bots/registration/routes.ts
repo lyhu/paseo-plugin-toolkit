@@ -54,9 +54,9 @@ export function registerSimpleRoutes(
   server.handle(skillDeleteRpc, deleteSkill);
 
   // 跨 Bot 待处理列表
-  server.handle(pendingListRpc, ({ botId }, context) => {
+  server.handle(pendingListRpc, ({ botId, includeWork }, context) => {
     attach(context);
-    return listPendingWork(host, botId);
+    return listPendingWork(host, botId, includeWork);
   });
 
   // 提案查询与决策

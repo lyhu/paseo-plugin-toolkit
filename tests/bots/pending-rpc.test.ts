@@ -3,9 +3,18 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOT_LABEL } from "../../shared/bots/bot";
-import { TaskSchema } from "../../shared/bots/tasks";
+import {
+  ASKED_BY_LABEL,
+  ASKED_IN_LABEL,
+  HANDOFF_REQUEST_METADATA,
+} from "../../shared/bots/handoff";
+import { DispatchSchema } from "../../shared/bots/projects";
+import { pendingListRpc } from "../../shared/bots/rpc/pending";
+import { TASK_WORKER_LABEL, TaskSchema } from "../../shared/bots/tasks";
 import { pluginDataPath } from "../../server/bots/bot-home";
 import { listPendingWork } from "../../server/bots/pending";
+import { RemoteServices } from "../../server/bots/remote";
+import { resetTaskStore } from "../../server/bots/tasks";
 import { fakeHost, makeBot } from "./helpers";
 
 let home: string;
@@ -20,6 +29,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  resetTaskStore();
   delete process.env.PASEO_BOTS_TASKS;
   if (previousHome === undefined) delete process.env.PASEO_HOME;
   else process.env.PASEO_HOME = previousHome;
@@ -90,6 +100,209 @@ async function writeProposals(proposals: ReturnType<typeof proposalRecord>[]): P
 }
 
 describe("pending list RPC data", () => {
+  it("跨页重复的委派仅采用最新会话的权限，不把其他机器人的卡片算作待输入", async () => {
+    const host = fakeHost([makeBot({ id: "lead" }), makeBot({ id: "ops" })]);
+    host.attachRemote(new RemoteServices(host));
+    const worker = {
+      id: "worker",
+      status: "running",
+      labels: { [BOT_LABEL]: "ops", [ASKED_BY_LABEL]: "lead", [ASKED_IN_LABEL]: "original" },
+      updatedAt: "2026-09-27T04:00:00.000Z",
+      pendingPermissions: [],
+    };
+    const old = {
+      ...worker,
+      updatedAt: "2026-09-27T03:00:00.000Z",
+      pendingPermissions: [{ id: "resolved", name: "Run" }],
+    };
+    const list = vi.fn(async ({ filter, page }) => {
+      if (filter.labels[BOT_LABEL] !== "ops") return { entries: [] };
+      if (!page.cursor)
+        return { entries: [{ agent: old }], pageInfo: { hasMore: true, nextCursor: "next" } };
+      return { entries: [{ agent: worker }, { agent: old }] };
+    });
+    host.attach({ agents: { list } } as never);
+    await writeInteraction(interactionCard("i-123456789012345678901234", "lead", "worker"));
+    const result = await listPendingWork(host, undefined, true);
+    expect(result.items.map((item) => item.kind)).toEqual(["interaction"]);
+    expect(result.work?.items).toMatchObject([{ id: "worker", state: "running" }]);
+  });
+
+  it("任务编排开启后区分完成、验收和阻塞，账本不可用也保留其余工作项", async () => {
+    const host = fakeHost([makeBot()]);
+    host.attach(fakePaseo({ "bot-1": [{ id: "worker", pendingPermissions: [] }] }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const at = "2026-09-27T04:00:00.000Z";
+    const task = TaskSchema.parse({
+      taskId: "t-aaaaaaaaaaaa",
+      objective: "Run tests",
+      status: "completed",
+      targetBotId: "bot-1",
+      requester: { kind: "user" },
+      requestKey: null,
+      activeDispatchId: null,
+      result: { summary: "PASS", evidence: ["log"], files: [] },
+      createdAt: at,
+      updatedAt: at,
+      attempts: [
+        {
+          taskId: "t-aaaaaaaaaaaa",
+          dispatchId: "d-aaaaaaaaaaaa",
+          index: 1,
+          agentId: "worker",
+          placement: { kind: "bot-home" },
+          state: "succeeded",
+          retryOf: null,
+          startedAt: at,
+          settledAt: at,
+          heartbeatAt: null,
+        },
+      ],
+    });
+    await mkdir(pluginDataPath(), { recursive: true });
+    await writeFile(
+      join(pluginDataPath(), "tasks.json"),
+      JSON.stringify([
+        task,
+        {
+          ...task,
+          taskId: "t-bbbbbbbbbbbb",
+          attempts: [],
+          acceptance: { at, by: "lead", evidence: [], note: null },
+        },
+        {
+          ...task,
+          taskId: "t-cccccccccccc",
+          attempts: [],
+          status: "blocked",
+          result: null,
+          blockedReason: "token=private",
+        },
+      ]),
+    );
+    delete process.env.PASEO_BOTS_TASKS;
+    expect((await listPendingWork(host, undefined, true)).work?.items).toEqual([]);
+    process.env.PASEO_BOTS_TASKS = "1";
+    const { work } = pendingListRpc.output.parse(await listPendingWork(host, undefined, true));
+    expect(work?.dispatchesOk).toBe(false);
+    expect(work?.items).toMatchObject([
+      { kind: "task", state: "blocked", detail: "token=[redacted]" },
+      { kind: "task", state: "completed", agentId: "worker", detail: "PASS" },
+      { kind: "task", state: "accepted", agentId: null },
+    ]);
+  });
+
+  it("远端派发只投影本机负责人的坐标和进度，审批仍在目标节点，报告不进待办", async () => {
+    const host = fakeHost([makeBot(), makeBot({ id: "old", archived: true })]);
+    const remote = new RemoteServices(host);
+    host.attachRemote(remote);
+    host.attach(fakePaseo({ "bot-1": [{ id: "origin", pendingPermissions: [] }] }));
+    const at = new Date().toISOString();
+    const row = DispatchSchema.parse({
+      id: "dsp_0123456789abcdef",
+      botId: "bot-1",
+      chatId: "origin",
+      serverId: "node-2",
+      agentId: "worker",
+      workspaceId: "w",
+      workspaceName: "release",
+      projectName: "shop",
+      env: "prod",
+      title: "部署检查",
+      state: "needs_input",
+      pendingPermission: { id: "p1", title: "token=private" },
+      digest: "private",
+      idempotencyKey: "private",
+      linkId: null,
+      lastReply: "private",
+      task: "private",
+      createdAt: at,
+      updatedAt: at,
+    });
+    await remote.dispatches.change((rows) =>
+      rows.push(
+        row,
+        { ...row, id: "dsp_0000000000000000", botId: "old" },
+        { ...row, id: "dsp_1111111111111111", purpose: "bootstrap" },
+        { ...row, id: "dsp_2222222222222222", state: "host_offline", chatId: "missing" },
+        { ...row, id: "dsp_3333333333333333", state: "pending", pendingPermission: null },
+        { ...row, id: "dsp_4444444444444444", state: "running", pendingPermission: null },
+      ),
+    );
+    const result = pendingListRpc.output.parse(await listPendingWork(host, undefined, true));
+    expect(result.items).toEqual([]);
+    expect(result.work?.items.map((item) => item.state)).toEqual([
+      "needs_input",
+      "host_offline",
+      "running",
+      "pending",
+    ]);
+    expect(result.work?.items[0]).toMatchObject({
+      kind: "dispatch",
+      id: row.id,
+      state: "needs_input",
+      botId: "bot-1",
+      origin: { botId: "bot-1", agentId: "origin" },
+      remote: {
+        serverId: "node-2",
+        agentId: "worker",
+        location: "shop@prod · node-2 · release",
+        requestId: "p1",
+      },
+    });
+    expect(result.work?.items[1]).toMatchObject({
+      state: "host_offline",
+      origin: null,
+      remote: { requestId: null },
+    });
+    expect(JSON.stringify(result.work)).not.toContain("private");
+    expect((await remote.dispatches.get(row.id))?.pendingPermission?.id).toBe("p1");
+  });
+
+  it("仅按需汇总普通委派，沿用续聊来源和侧栏状态，排除普通聊天与任务执行会话", async () => {
+    const host = fakeHost([makeBot({ id: "lead" }), makeBot({ id: "ops" })]);
+    host.attachRemote(new RemoteServices(host));
+    const requester = { requesterBotId: "lead", requesterAgentId: "current", notify: true };
+    const worker = {
+      labels: { [BOT_LABEL]: "ops", [ASKED_BY_LABEL]: "lead", [ASKED_IN_LABEL]: "old" },
+      metadata: { [HANDOFF_REQUEST_METADATA]: requester },
+      updatedAt: "2026-09-27T04:00:00.000Z",
+      title: "Check staging token=private",
+      status: "idle",
+    };
+    const list = vi.fn(async ({ filter }: { filter: { labels: Record<string, string> } }) => ({
+      entries: (filter.labels[BOT_LABEL] === "lead"
+        ? [{ id: "current", labels: { [BOT_LABEL]: "lead" } }]
+        : [
+            { ...worker, id: "unread", requiresAttention: true },
+            { ...worker, id: "busy", status: "running" },
+            { ...worker, id: "question" },
+            { ...worker, id: "archived", archivedAt: worker.updatedAt },
+            { ...worker, id: "task", labels: { ...worker.labels, [TASK_WORKER_LABEL]: "t-1" } },
+          ]
+      ).map((agent) => ({ agent })),
+      pageInfo: { hasMore: false, nextCursor: null },
+    }));
+    host.attach({ agents: { list } } as never);
+    await writeInteraction(interactionCard("i-123456789012345678901234", "ops", "question"));
+    expect((await listPendingWork(host)).work).toBeUndefined();
+    list.mockClear();
+    const result = await listPendingWork(host, undefined, true);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(result.work?.items.map((item) => [item.id, item.state])).toEqual([
+      ["question", "needs_input"],
+      ["busy", "running"],
+      ["unread", "attention"],
+    ]);
+    expect(result.work?.items[0]).toMatchObject({
+      kind: "handoff",
+      botId: "ops",
+      agentId: "question",
+      origin: { botId: "lead", agentId: "current" },
+    });
+    expect(JSON.stringify(result.work)).not.toContain("private");
+  });
+
   it("collects pending permissions, proposals and interactions with full coverage", async () => {
     const host = fakeHost([
       makeBot({ id: "bot-1", name: "Inbox" }),

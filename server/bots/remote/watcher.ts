@@ -1,4 +1,5 @@
 import { foldText } from "../../../shared/bots/activity";
+import { BOT_LABEL } from "../../../shared/bots/bot";
 import {
   DISPATCH_LABEL,
   ORIGIN_LABEL,
@@ -80,6 +81,7 @@ export async function waitForTurn(
 
 export class RemoteWatcher {
   private readonly steering = new Map<string, Promise<void>>();
+  private readonly deliveries = new Map<string, Promise<void>>();
   private readonly loops = new Map<string, { promise: Promise<void>; active: boolean }>();
   private readonly loopRuns = new Set<Promise<void>>();
   /** Dispatches whose create call is still in flight in this process: their tool call owns them. */
@@ -392,8 +394,22 @@ export class RemoteWatcher {
     return after;
   }
 
-  /** Sends the row's unsent reports to its bot chat; a gone or archived chat orphans them. */
+  /** 等待循环和定期对账可能读到同一份未发送快照。按派发串行投递，轮到时重读账本。 */
   async deliver(row: Dispatch): Promise<void> {
+    if (!row.notices.some((notice) => !notice.sent && !notice.orphaned)) return;
+    const previous = this.deliveries.get(row.id) ?? Promise.resolve();
+    const next = previous.catch(() => {}).then(() => this.deliverPending(row.id));
+    this.deliveries.set(row.id, next);
+    try {
+      await next;
+    } finally {
+      if (this.deliveries.get(row.id) === next) this.deliveries.delete(row.id);
+    }
+  }
+
+  private async deliverPending(id: string): Promise<void> {
+    const row = await this.deps.dispatches.get(id);
+    if (!row) return;
     const unsent = row.notices.filter((notice) => !notice.sent && !notice.orphaned);
     if (unsent.length === 0) return;
     const paseo = this.deps.host.paseo;
@@ -403,7 +419,10 @@ export class RemoteWatcher {
       .refresh()
       .catch(() => undefined);
     if (chat === undefined) return; // unreachable now; the next pass retries
-    const orphaned = chat === null || Boolean(chat.agent.archivedAt);
+    const orphaned =
+      chat === null ||
+      Boolean(chat.agent.archivedAt) ||
+      chat.agent.labels?.[BOT_LABEL] !== row.botId;
     const delivered = new Set<string>();
     if (!orphaned) {
       for (const notice of unsent) {
