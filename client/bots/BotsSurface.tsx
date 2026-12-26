@@ -639,11 +639,15 @@ function BotsSurfaceContent({
   const pane = pendingView ? (
     <PendingScreen
       colors={colors}
+      hostId={host.id}
+      visible={surfaceVisibility.visible}
       bots={allBots}
       compact={layout.compact}
       bottomInset={bottomInset}
       onBack={layout.compact ? () => dispatch({ type: "CLOSE_PENDING" }) : undefined}
       onOpen={(item) => select({ botId: item.botId, chatId: item.agentId })}
+      onOpenRemote={navigation ? (target) => navigation.openAgent(target) : undefined}
+      onOpenProjects={(bot) => openPanel(bot, "projects")}
     />
   ) : teamMap ? (
     <TeamMap

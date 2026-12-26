@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { BOT_LABEL, isBotActive } from "../../../shared/bots/bot";
+import { BOT_LABEL, isBotActive, isBotLocal } from "../../../shared/bots/bot";
 import { ASKED_BY_LABEL } from "../../../shared/bots/handoff";
 import { TASK_ID_PATTERN, TASK_WORKER_LABEL } from "../../../shared/bots/tasks";
 import { askPrompt, describeHandoffChat, HANDOFF_WAIT_MS, readHandoffChat } from "../handoffs";
+import { allEntries } from "../remote/discovery";
 import { dispatchTask } from "../task-dispatch";
 import { taskStore, tasksEnabled } from "../tasks";
 import { defineTool, type ToolCaller } from "./mcp";
@@ -12,27 +13,64 @@ import { defineTool, type ToolCaller } from "./mcp";
 export { ASKED_BY_LABEL } from "../../../shared/bots/handoff";
 export { askPrompt };
 
+/** 按状态一次分页查询所有候选，不读取时间线或返回对话明细。 */
+async function activeChatCounts({ host }: ToolCaller) {
+  const paseo = host.requirePaseo();
+  const entries = await allEntries((page) =>
+    paseo.agents.list({
+      filter: {
+        includeArchived: false,
+        includeBackground: true,
+        statuses: ["initializing", "running"],
+      },
+      page,
+    }),
+  );
+  const counts = new Map<string, number>();
+  for (const { agent } of entries) {
+    const id = agent.labels?.[BOT_LABEL];
+    if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return counts;
+}
+
 export const listBots = defineTool({
   name: "list_bots",
   description:
     "List the other bots on this Paseo host: id, name, what each does. Use it before asking another bot for help.",
-  input: z.object({}),
-  async run(_args, { bot, host }) {
+  input: z.object({
+    include_workload: z
+      .boolean()
+      .optional()
+      .describe(
+        "Before delegating, include ask_bot availability and counts of local running or initializing chats. Normal approval rules still apply.",
+      ),
+  }),
+  async run({ include_workload }, caller) {
+    const { bot, host } = caller;
     const others = (await host.bots()).filter((entry) => entry.id !== bot.id && isBotActive(entry));
     if (others.length === 0) return "There are no other bots.";
+    const canAsk = include_workload && others.some(isBotLocal) && (await mayAsk(caller, true));
+    const counts = canAsk ? await activeChatCounts(caller).catch(() => null) : null;
     return others
       .map((entry) => {
         const about = [entry.title, entry.description].filter((part) => part.trim()).join(" — ");
-        return `- ${entry.name} (id: ${entry.id})${about ? `: ${about}` : ""}`;
+        const line = `- ${entry.name} (id: ${entry.id})${about ? `: ${about}` : ""}`;
+        if (!include_workload) return line;
+        if (entry.hostId || !canAsk)
+          return `${line} · ask_bot: unavailable (${entry.hostId ? "another host" : "this chat"}) · active chats: unknown`;
+        return `${line} · ask_bot: available · active chats: ${counts ? (counts.get(entry.id) ?? 0) : "unknown"}`;
       })
       .join("\n");
   },
 });
 
 /** Bots answering another bot don't ask further, and a dispatched worker must not fan out again. */
-async function mayAsk({ bot, agentId, host }: ToolCaller): Promise<boolean> {
+async function mayAsk({ bot, agentId, host }: ToolCaller, requireOwner = false): Promise<boolean> {
   if (bot.contactBots === "off") return false;
   const chat = await host.chatOf(agentId);
+  // 查询其他机器人的负载时必须确认发起对话的归属，保留原有 ask_bot 的可用性判定。
+  if (requireOwner && (!isBotLocal(bot) || chat?.botId !== bot.id)) return false;
   if (chat?.labels[ASKED_BY_LABEL]) return false;
   // Only the task feature marks workers; after it is turned off, old worker
   // chats behave like any other bot chat again.

@@ -372,6 +372,13 @@ export const botPanel: Record<string, string> = {
   "Stop active agents or wait for them to finish before unlinking.":
     "请先停止运行中的 Agent，或等它们完成后再取消关联。",
   "Project activity": "项目动态",
+  "Search recent activity": "搜索近期动态",
+  "Search the latest 60 events by project, host, workspace or keyword.":
+    "按项目、主机、工作区或关键词搜索最近 60 条动态。",
+  "All sources": "全部来源",
+  "On host": "主机操作",
+  Panel: "面板操作",
+  "No matching activity": "没有符合条件的动态",
   "Activity in linked projects from the bot, the settings panel, or people working directly on the hosts. It also goes into the bot's daily log and project memory.":
     "记录关联项目中由 Bot 发起、用户在设置面板中操作或直接在主机上进行的活动。也会写入 Bot 的每日日志和项目记忆。",
   "Nothing recorded yet": "暂无记录",
