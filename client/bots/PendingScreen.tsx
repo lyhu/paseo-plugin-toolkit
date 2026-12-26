@@ -2,6 +2,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import type { Bot } from "../../shared/bots/bot";
 import { PENDING_KINDS, type PendingItem, type PendingKind } from "../../shared/bots/pending";
@@ -11,6 +12,7 @@ import { translate, useI18n, useT } from "./i18n";
 import { formatRelativeTime } from "./i18n/format";
 import { ui } from "./typography";
 import { tooltip } from "../ui/tooltip";
+import { WorkItems, type WorkNavigation } from "./WorkItems";
 
 type Colors = PluginTheme["colors"];
 
@@ -91,25 +93,32 @@ export function PendingScreen({
   compact,
   hostHeader = false,
   bottomInset,
+  hostId,
+  visible = true,
   onBack,
   onOpen,
-}: {
+  onOpenRemote,
+  onOpenProjects,
+}: WorkNavigation & {
   colors: Colors;
   bots: readonly Bot[];
   compact: boolean;
   hostHeader?: boolean;
   /** The home indicator on phones. */
   bottomInset: number;
+  hostId?: string;
+  visible?: boolean;
   onBack?: () => void;
-  onOpen(item: PendingItem): void;
 }) {
   const tokens = nativeTokens(colors);
   const tr = useT();
   const { locale } = useI18n();
   const load = useRpc(pendingListRpc);
+  const [showWork, setShowWork] = useState(false);
   const query = useQuery({
-    queryKey: ["paseo-bots", "pending"],
-    queryFn: () => load({}),
+    queryKey: ["paseo-bots", "pending", hostId, showWork],
+    enabled: visible,
+    queryFn: () => load(showWork ? { includeWork: true } : {}),
     refetchInterval: 15_000,
     refetchIntervalInBackground: false,
   });
@@ -119,7 +128,11 @@ export function PendingScreen({
     ? new Date(query.dataUpdatedAt).toLocaleTimeString()
     : null;
   const missing = data ? PENDING_KINDS.filter((kind) => !data.coverage[COVERAGE_KEYS[kind]]) : [];
-  const nothingPending = data !== undefined && data.items.length === 0 && missing.length === 0;
+  const count = showWork ? data?.work?.items.length : data?.items.length;
+  const incomplete = missing.map((kind) => translate(locale, KIND_LABELS[kind]));
+  if (showWork && data && !data.work?.dispatchesOk) incomplete.push(tr("Remote agents"));
+  if (showWork && data && !data.coverage.permissions) incomplete.push(tr("Bot handoffs"));
+  const nothingPending = !showWork && count === 0 && incomplete.length === 0;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface0 }}>
@@ -149,24 +162,45 @@ export function PendingScreen({
             <Icon name="ArrowLeft" size={20} color={colors.foregroundMuted} />
           </Pressable>
         ) : null}
-        {hostHeader ? null : (
-          <Text style={{ fontSize: ui(14), fontWeight: "300", color: colors.foreground }}>
-            {tr("Inbox")}
-          </Text>
-        )}
-        {compact ? null : (
+        {[tr("Inbox"), tr("Work items")].map((label, index) => {
+          const selected = showWork === (index === 1);
+          return (
+            <Pressable
+              key={index}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              onPress={() => setShowWork(index === 1)}
+              style={{
+                justifyContent: "center",
+                alignSelf: "stretch",
+                paddingHorizontal: 8,
+                borderBottomWidth: 2,
+                borderBottomColor: selected ? colors.accent : "transparent",
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: ui(14),
+                  fontWeight: selected ? "500" : "400",
+                  color: selected ? colors.foreground : colors.foregroundMuted,
+                }}
+              >
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
+        <View style={{ flex: 1 }} />
+        {data && count !== undefined ? (
           <Text
             numberOfLines={1}
-            style={{ flexShrink: 1, minWidth: 0, fontSize: ui(14), color: colors.foregroundMuted }}
+            style={{ flexShrink: 1, fontSize: ui(12), color: colors.foregroundMuted }}
           >
-            {tr("Everything waiting on your answer, across bots")}
-          </Text>
-        )}
-        <View style={{ flex: 1 }} />
-        {data ? (
-          <Text numberOfLines={1} style={{ fontSize: ui(12), color: colors.foregroundMuted }}>
-            {data.items.length} {translate(locale, data.items.length === 1 ? "item" : "items")} ·{" "}
-            {tr("updated {{when}}", { when: formatRelativeTime(data.generatedAt, locale) })}
+            {count} {translate(locale, count === 1 ? "item" : "items")}
+            {compact
+              ? null
+              : " · " +
+                tr("updated {{when}}", { when: formatRelativeTime(data.generatedAt, locale) })}
           </Text>
         ) : null}
       </View>
@@ -180,7 +214,7 @@ export function PendingScreen({
         }}
       >
         <View style={{ width: "100%", maxWidth: CONTENT_MAX_WIDTH, gap: 16 }}>
-          {query.isError || missing.length > 0 || (data?.remoteSkipped ?? 0) > 0 ? (
+          {query.isError || incomplete.length > 0 || (data?.remoteSkipped ?? 0) > 0 ? (
             <View
               style={{ padding: 12, borderRadius: 10, backgroundColor: colors.surface1, gap: 4 }}
             >
@@ -192,24 +226,26 @@ export function PendingScreen({
                     : ""}
                 </Text>
               ) : null}
-              {missing.length > 0 ? (
+              {incomplete.length > 0 ? (
                 <Text style={{ fontSize: ui(12), color: colors.statusWarning }}>
                   {tr("These sources couldn't be read: {{kinds}}. The list is incomplete.", {
-                    kinds: missing.map((kind) => translate(locale, KIND_LABELS[kind])).join(", "),
+                    kinds: incomplete.join(", "),
                   })}
                 </Text>
               ) : null}
               {(data?.remoteSkipped ?? 0) > 0 ? (
                 <Text style={{ fontSize: ui(12), color: colors.foregroundMuted }}>
-                  {data!.remoteSkipped === 1
-                    ? tr(
-                        "{{count}} bot runs on another host, so its permissions aren't included here.",
-                        { count: data!.remoteSkipped },
-                      )
-                    : tr(
-                        "{{count}} bots run on another host, so its permissions aren't included here.",
-                        { count: data!.remoteSkipped },
-                      )}
+                  {showWork
+                    ? tr("Only bots running on this host and their dispatches are included.")
+                    : data!.remoteSkipped === 1
+                      ? tr(
+                          "{{count}} bot runs on another host, so its permissions aren't included here.",
+                          { count: data!.remoteSkipped },
+                        )
+                      : tr(
+                          "{{count}} bots run on another host, so its permissions aren't included here.",
+                          { count: data!.remoteSkipped },
+                        )}
                 </Text>
               ) : null}
             </View>
@@ -250,39 +286,53 @@ export function PendingScreen({
             </View>
           ) : null}
 
-          {PENDING_KINDS.map((kind) => {
-            const items = (data?.items ?? []).filter((item) => item.kind === kind);
-            if (items.length === 0) return null;
-            return (
-              <View key={kind} style={{ gap: 8 }}>
-                <Text
-                  style={{ fontSize: ui(12), fontWeight: "500", color: colors.foregroundMuted }}
-                >
-                  {translate(locale, KIND_LABELS[kind])}
-                </Text>
-                <View
-                  style={{
-                    borderRadius: 12,
-                    overflow: "hidden",
-                    borderWidth: 1,
-                    borderColor: colors.border,
-                  }}
-                >
-                  {items.map((item, index) => (
-                    <PendingRow
-                      key={`${item.kind}:${item.requestId}`}
-                      colors={colors}
-                      item={item}
-                      botName={botName(item.botId)}
-                      locale={locale}
-                      divider={index > 0}
-                      onPress={() => onOpen(item)}
-                    />
-                  ))}
+          {showWork && data?.work ? (
+            <WorkItems
+              colors={colors}
+              bots={bots}
+              compact={compact}
+              hostId={hostId}
+              items={data.work.items}
+              complete={incomplete.length === 0}
+              onOpen={onOpen}
+              onOpenRemote={onOpenRemote}
+              onOpenProjects={onOpenProjects}
+            />
+          ) : null}
+          {!showWork &&
+            PENDING_KINDS.map((kind) => {
+              const items = (data?.items ?? []).filter((item) => item.kind === kind);
+              if (items.length === 0) return null;
+              return (
+                <View key={kind} style={{ gap: 8 }}>
+                  <Text
+                    style={{ fontSize: ui(12), fontWeight: "500", color: colors.foregroundMuted }}
+                  >
+                    {translate(locale, KIND_LABELS[kind])}
+                  </Text>
+                  <View
+                    style={{
+                      borderRadius: 12,
+                      overflow: "hidden",
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                    }}
+                  >
+                    {items.map((item, index) => (
+                      <PendingRow
+                        key={`${item.botId}:${item.agentId}:${item.kind}:${item.requestId}`}
+                        colors={colors}
+                        item={item}
+                        botName={botName(item.botId)}
+                        locale={locale}
+                        divider={index > 0}
+                        onPress={() => onOpen(item)}
+                      />
+                    ))}
+                  </View>
                 </View>
-              </View>
-            );
-          })}
+              );
+            })}
         </View>
       </ScrollView>
     </View>

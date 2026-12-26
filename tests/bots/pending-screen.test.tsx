@@ -7,10 +7,11 @@ import type { Bot } from "../../shared/bots/bot";
 import type { PendingWork } from "../../server/bots/pending";
 
 const loadPending = vi.hoisted(() => vi.fn());
-// 整个页面只允许一次 pendingListRpc；若还有别的 RPC（例如 tasks.list），这里会得到同一个 mock，
-// 但任务与 Gate 已经由 server 聚合，不应再发第二次查询。
+// 每次列表刷新只使用 pendingListRpc。用户主动展开单项时才查询验收依据。
+const loadTask = vi.hoisted(() => vi.fn());
 vi.mock("@getpaseo/plugin/client", () => ({
-  useRpc: () => loadPending,
+  useHosts: () => [{ serverId: "srv-2", status: "online" }],
+  useRpc: ({ name }: { name: string }) => (name === "bots.tasks.get" ? loadTask : loadPending),
   defineTranslations: (definition: { resources: { en: Record<string, unknown> } }) => ({
     resources: definition.resources,
     message: (key: string) => key,
@@ -19,9 +20,12 @@ vi.mock("@getpaseo/plugin/client", () => ({
 }));
 vi.mock("@getpaseo/plugin/client/ui", () => ({
   Icon: "Icon",
+  TextInput: "TextInput",
+  SettingsSelect: "SettingsSelect",
   ScrollView: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
   ActivityIndicator: "ActivityIndicator",
   Pressable: ({
     children,
@@ -106,6 +110,7 @@ function flatten(node: unknown): string {
 let root: ReactTestRenderer | undefined;
 beforeEach(() => {
   loadPending.mockReset();
+  loadTask.mockReset();
 });
 afterEach(async () => {
   if (root) await act(async () => root!.unmount());
@@ -145,6 +150,188 @@ async function render(next: PendingWork, props: Partial<Parameters<typeof Pendin
 }
 
 describe("pending work list", () => {
+  it("仅展开指定任务时查看依赖、产物和验收依据，不触发验收", async () => {
+    const id = "t-aaaaaaaaaaaa";
+    const screen = await render({
+      ...work,
+      work: {
+        dispatchesOk: true,
+        items: [
+          {
+            kind: "task",
+            id,
+            state: "completed",
+            title: "Verify service",
+            botId: bot.id,
+            agentId: null,
+            updatedAt: work.generatedAt,
+            origin: null,
+          },
+        ],
+      },
+    });
+    await act(async () =>
+      root!.root.findAll((node) => node.props.accessibilityRole === "tab")[1]!.props.onPress(),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.text()).toContain("Awaiting acceptance");
+    expect(loadTask).not.toHaveBeenCalled();
+    loadTask.mockResolvedValue({
+      task: {
+        taskId: id,
+        targetBotId: bot.id,
+        dependsOn: ["t-000000000000"],
+        attempts: [{}],
+        acceptance: null,
+        result: { files: ["checks.md"], evidence: ["test: passed token=private"] },
+      },
+      receipts: [],
+    });
+    await act(async () =>
+      screen
+        .rows()
+        .find((node) => node.props.accessibilityLabel === "Task details")!
+        .props.onPress(),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(loadTask).toHaveBeenCalledWith({ taskId: id });
+    expect(screen.text()).toContain("t-000000000000");
+    expect(screen.text()).toContain("checks.md");
+    expect(screen.text()).toContain("test: passed");
+    expect(screen.text()).not.toContain("private");
+    expect(loadPending).toHaveBeenCalledTimes(2);
+  });
+
+  it("客户端未连接目标主机时不跳转，只提供项目记录，明确提示部分数据不可用", async () => {
+    const onOpenProjects = vi.fn();
+    const screen = await render(
+      {
+        ...work,
+        work: {
+          dispatchesOk: false,
+          items: [
+            {
+              kind: "dispatch",
+              id: "dsp_111",
+              state: "done",
+              title: "Check host",
+              botId: bot.id,
+              agentId: null,
+              updatedAt: work.generatedAt,
+              origin: null,
+              remote: {
+                serverId: "missing",
+                agentId: "worker",
+                location: "shop@prod",
+                requestId: null,
+                orphaned: true,
+              },
+            },
+          ],
+        },
+      },
+      { onOpenRemote: vi.fn(), onOpenProjects },
+    );
+    await act(async () =>
+      root!.root.findAll((node) => node.props.accessibilityRole === "tab")[1]!.props.onPress(),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.text()).toContain("The list is incomplete");
+    expect(screen.text()).not.toContain("Remote session");
+    expect(screen.text()).toContain("This device is not connected to the target host.");
+    expect(screen.text()).toContain("Report could not reach the original chat");
+    await act(async () =>
+      screen
+        .rows()
+        .find((node) => node.props.accessibilityLabel === "Bot projects")!
+        .props.onPress(),
+    );
+    expect(onOpenProjects).toHaveBeenCalledWith(bot);
+  });
+
+  it("在工作项按节点及机器人筛选，发起对话和远端执行会话使用各自的 Host 坐标", async () => {
+    const onOpenRemote = vi.fn();
+    const screen = await render(
+      {
+        ...work,
+        work: {
+          dispatchesOk: true,
+          items: [
+            {
+              kind: "dispatch",
+              id: "dsp_111",
+              state: "needs_input",
+              title: "Build store",
+              botId: bot.id,
+              agentId: null,
+              updatedAt: work.generatedAt,
+              origin: { botId: bot.id, agentId: "lead-chat" },
+              remote: {
+                serverId: "srv-2",
+                agentId: "worker",
+                location: "store@prod · east",
+                requestId: "p1",
+                orphaned: false,
+              },
+            },
+            {
+              kind: "handoff",
+              id: "handoff",
+              agentId: "handoff",
+              state: "running",
+              title: "Check logs",
+              botId: "ops",
+              origin: null,
+              updatedAt: work.generatedAt,
+            },
+          ],
+        },
+      },
+      { compact: true, bots: [bot, { ...bot, id: "ops", name: "Operator" }], onOpenRemote },
+    );
+    expect(screen.text()).not.toContain("Build store");
+    const tabs = () => root!.root.findAll((node) => node.props.accessibilityRole === "tab");
+    await act(async () => tabs()[1]!.props.onPress());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(loadPending).toHaveBeenLastCalledWith({ includeWork: true });
+    expect(screen.text()).toContain("Build store");
+    expect(screen.text()).toContain("Check logs");
+    expect(screen.text()).toContain("p1");
+    expect(screen.text()).not.toContain("Ship the release?");
+    const search = (query: string) =>
+      act(async () => root!.root.findByType("TextInput" as never).props.onChangeText(query));
+    await search("PROD east");
+    expect(screen.text()).not.toContain("Check logs");
+    const click = async (label: string) => {
+      const button = screen.rows().find((node) => node.props.accessibilityLabel === label);
+      await act(async () => button!.props.onPress());
+    };
+    await click("Original chat");
+    expect(screen.onOpen).toHaveBeenCalledWith({ botId: bot.id, agentId: "lead-chat" });
+    await click("Remote session");
+    expect(onOpenRemote).toHaveBeenCalledWith({ serverId: "srv-2", agentId: "worker" });
+    await search("");
+    await act(async () =>
+      root!.root.findByType("SettingsSelect" as never).props.onValueChange("ops"),
+    );
+    expect(screen.text()).not.toContain("Build store");
+    await click("Worker chat");
+    expect(screen.onOpen).toHaveBeenCalledWith({ botId: "ops", agentId: "handoff" });
+    await act(async () => tabs()[0]!.props.onPress());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.text()).toContain("Ship the release?");
+  });
+
   it("renders every server-aggregated kind and opens the chat recorded on the item", async () => {
     const screen = await render(work);
     expect(screen.text()).toContain("Run the test suite");

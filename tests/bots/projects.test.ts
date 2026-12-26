@@ -1365,6 +1365,77 @@ describe("project tools", () => {
     return { ...env, lead: caller(LEAD, "chat-lead"), builder: caller(BUILDER, "chat-builder") };
   }
 
+  it("项目动态先按负责人、项目、来源、日期和关键词过滤，再取最新记录并隐藏凭据", async () => {
+    const { lead, services } = callers();
+    await tool("link_projects").run({ query: "shop" }, lead);
+    const dev = await services.resolveBotLink(LEAD.id, "shop@dev");
+    const prod = await services.resolveBotLink(LEAD.id, "shop@prod");
+    const event = {
+      botId: LEAD.id,
+      linkId: dev.id,
+      serverId: dev.serverId,
+      hostLabel: dev.hostLabel,
+      projectName: "shop",
+      env: "dev",
+      workspaceId: "ws",
+      workspaceName: "Feature-X",
+      agentId: null,
+      source: "direct" as const,
+      kind: "agent_finished" as const,
+      title: "普通检查",
+      summary: "磁盘正常 token=private-value",
+      at: "2026-12-24T12:00:00.000Z",
+    };
+    await services.activity.add([
+      { ...event, title: "很久以前", at: "2026-11-01T12:00:00.000Z" },
+      event,
+      { ...event, title: "另一个来源", source: "panel" },
+      { ...event, title: "另一个项目", linkId: prod.id },
+      { ...event, title: "另一个负责人", botId: OPS.id },
+      { ...event, title: "另一个工作区", workspaceName: "other" },
+      { ...event, title: "另一个主题", summary: "内存正常" },
+    ]);
+    const activity = tool("project_activity");
+    const args = {
+      project: "shop@dev",
+      source: "direct",
+      query: "DEV-box feature-x 磁盘",
+      since: "2026-12-01",
+    };
+    const result = await activity.run(activity.input.parse({ ...args, limit: 1 }), lead);
+    expect(result).toContain("普通检查");
+    expect(result).toContain(event.at);
+    expect(result).toContain("direct");
+    expect(result).toContain("[redacted]");
+    expect(result).not.toContain("private-value");
+    expect(result).not.toContain("另一个");
+    const all = await activity.run(activity.input.parse(args), lead);
+    expect(all).not.toContain("很久以前");
+    expect(all).not.toContain("另一个");
+    expect(await activity.run({ query: "private-value" }, lead)).not.toContain("普通检查");
+  });
+
+  it("项目动态限制结果总长并说明截断，错误时间范围不会被当作无匹配", async () => {
+    const { lead, services } = callers();
+    await tool("link_projects").run({ query: "shop" }, lead);
+    const [{ id: _id, ...linked }] = await services.activity.forBot(LEAD.id);
+    await services.activity.add(
+      Array.from({ length: 30 }, (_, index) => ({
+        ...linked,
+        title: `记录 ${index}`,
+        summary: "长".repeat(800),
+      })),
+    );
+    const activity = tool("project_activity");
+    const reply = await activity.run({ limit: 100 }, lead);
+    expect(reply.length).toBeLessThanOrEqual(12_000);
+    expect(reply).toContain("记录 29");
+    expect(reply).toContain("truncated");
+    expect(activity.input.safeParse({ since: "2026-02-30" }).success).toBe(false);
+    expect(activity.input.safeParse({ source: "remote" }).success).toBe(false);
+    expect(activity.input.safeParse({ since: "24h" }).success).toBe(true);
+  });
+
   it("keeps older active dispatches in list_my_agents past 40 newer results", async () => {
     const { lead, services } = callers();
     const updatedAt = new Date().toISOString();
@@ -2552,6 +2623,21 @@ describe("acceptance review regressions", () => {
     await services.watcher.tick();
     expect(chatTexts(world, "state: failed")).toHaveLength(0);
     expect(chatTexts(world, "recovered")).toHaveLength(1);
+  });
+
+  it("对账与等待循环并发投递同一报告时只发一次，过期快照不会重发", async () => {
+    const { services, world } = setup();
+    const now = new Date().toISOString();
+    const finished = withReport(
+      row({ state: "done", updatedAt: now, lastReply: "one result" }),
+      "state",
+      now,
+    );
+    await services.dispatches.change((rows) => rows.push(finished));
+    await Promise.all([services.watcher.deliver(finished), services.watcher.tick()]);
+    await services.watcher.deliver(finished);
+    expect(chatTexts(world, "one result")).toHaveLength(1);
+    expect((await services.dispatches.get(finished.id))?.notices[0]?.sent).toBe(true);
   });
 
   it("hands an inline timeout back to the watcher for exactly one later report", async () => {

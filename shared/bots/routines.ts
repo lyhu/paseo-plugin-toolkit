@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Routine, RoutineSchedule } from "./bot";
+import type { RoutineRun } from "./rpc/routines";
 import {
   calendarMinute,
   dayOffsets,
@@ -22,6 +23,24 @@ export { localTimeZone, validTimeZone } from "./routine-time";
 
 /** A run missed by more than this is skipped instead of caught up (OpenMausBot uses 12 hours). */
 const CATCH_UP_MS = 12 * 60 * 60 * 1000;
+
+/** 从最新记录向前看。成功或主动停止结束关注，尚未得出结果的重试不清除提示。 */
+export function routineAttention(
+  routine: Routine,
+  runs: readonly Pick<RoutineRun, "status">[] = [],
+  localize: Translate = identity,
+): string | null {
+  if (!routine.enabled) return null;
+  let count = 0;
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const status = runs[i]!.status;
+    if (status === "running" || status === "skipped-busy") continue;
+    if (status === "skipped-missed" && count < 3) return localize("Missed run");
+    if (status !== "failed") break;
+    count++;
+  }
+  return count >= 3 ? localize("{{count}} failures in a row", { count }) : null;
+}
 
 /**
  * The most recent scheduled time at or before `now` that hasn't run yet, or
