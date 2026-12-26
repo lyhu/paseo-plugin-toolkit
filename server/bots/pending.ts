@@ -1,16 +1,14 @@
 import { BOT_LABEL, isBotLocal, type Bot } from "../../shared/bots/bot";
-import {
-  pendingItems,
-  type PendingCoverage,
-  type PendingItem,
-  type PendingPermissionInput,
-} from "../../shared/bots/pending";
+import { pendingItems, type PendingPermissionInput } from "../../shared/bots/pending";
+import type { pendingListRpc } from "../../shared/bots/rpc/pending";
+import type { z } from "zod";
 import type { Task } from "../../shared/bots/tasks";
 import type { BotsHost } from "./host";
 import { interactions } from "./interactions";
 import type { PaseoApi } from "./paseo";
 import { listPendingProposals } from "./proposals";
 import { taskStore, tasksEnabled } from "./tasks";
+import { WorkIndex } from "./work-items";
 
 // 只读聚合：宿主 pending permission、插件 pending proposal、等待回答的 interaction，
 // 以及任务编排里需要关注的任务和等待回答的 Gate。
@@ -19,19 +17,14 @@ import { taskStore, tasksEnabled } from "./tasks";
 const PAGE = 100;
 type AgentListPage = Awaited<ReturnType<PaseoApi["agents"]["list"]>>;
 
-export interface PendingWork {
-  generatedAt: string;
-  coverage: PendingCoverage;
-  remoteSkipped: number;
-  items: PendingItem[];
-}
+export type PendingWork = z.infer<typeof pendingListRpc.output>;
 
 interface PermissionRead {
   items: PendingPermissionInput[];
   ok: boolean;
 }
 
-async function listPermissions(host: BotsHost, bots: readonly Bot[]): Promise<PermissionRead> {
+async function listPermissions(host: BotsHost, bots: readonly Bot[], work?: WorkIndex): Promise<PermissionRead> {
   const items: PendingPermissionInput[] = [];
   const paseo = host.paseo;
   // 没有本地 Bot 时，这个空的权限范围本身就是完整的。
@@ -51,6 +44,7 @@ async function listPermissions(host: BotsHost, bots: readonly Bot[]): Promise<Pe
           page: { limit: PAGE, ...(cursor ? { cursor } : {}) },
         });
         for (const { agent } of page.entries) {
+          work?.observe(bot.id, agent);
           for (const permission of agent.pendingPermissions ?? []) {
             items.push({
               botId: bot.id,
@@ -64,8 +58,7 @@ async function listPermissions(host: BotsHost, bots: readonly Bot[]): Promise<Pe
         }
         if (!page.pageInfo?.hasMore) break;
         const next = page.pageInfo.nextCursor;
-        if (!next) break;
-        if (cursors.has(next))
+        if (!next || cursors.has(next))
           throw new Error("The chat list did not advance while reading pending permissions.");
         cursors.add(next);
         cursor = next;
@@ -82,13 +75,14 @@ async function listPermissions(host: BotsHost, bots: readonly Bot[]): Promise<Pe
  * 返回当前安装的待处理事项。`botId` 可选，用于只看一个 Bot。
  * 远端 Bot（`hostId !== null`）无法从本机枚举聊天，计入 `remoteSkipped`，不静默丢弃。
  */
-export async function listPendingWork(host: BotsHost, botId?: string): Promise<PendingWork> {
+export async function listPendingWork(host: BotsHost, botId?: string, includeWork = false): Promise<PendingWork> {
   const generatedAt = new Date().toISOString();
   const bots = (await host.bots()).filter((bot) => !botId || bot.id === botId);
   const local = bots.filter(isBotLocal);
   const remoteSkipped = bots.filter((bot) => bot.hostId !== null).length;
 
-  const permissions = await listPermissions(host, local);
+  const work = includeWork ? new WorkIndex() : undefined;
+  const permissions = await listPermissions(host, local, work);
 
   let proposalsOk = true;
   let proposals: Awaited<ReturnType<typeof listPendingProposals>> = [];
@@ -121,6 +115,10 @@ export async function listPendingWork(host: BotsHost, botId?: string): Promise<P
   // 已删除 Bot 的待处理事项没有可回的聊天，统一在 shared 策略里剔除；
   // 这里只提供当前安装的 Bot 集合与可选单 Bot 过滤。
   const known = new Set(bots.map((bot) => bot.id));
+  const items = pendingItems(
+    { permissions: permissions.items, proposals, interactions: cards, tasks },
+    { knownBots: known, botId },
+  );
   return {
     generatedAt,
     coverage: {
@@ -131,9 +129,7 @@ export async function listPendingWork(host: BotsHost, botId?: string): Promise<P
       gates: tasksOk,
     },
     remoteSkipped,
-    items: pendingItems(
-      { permissions: permissions.items, proposals, interactions: cards, tasks },
-      { knownBots: known, botId },
-    ),
+    items,
+    ...(work ? { work: { items: work.items(items) } } : {}),
   };
 }

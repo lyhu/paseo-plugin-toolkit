@@ -1,8 +1,9 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { buildAgentConfig, EMPTY_LIBRARY } from "../../shared/bots/bot";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { BOT_LABEL, buildAgentConfig, EMPTY_LIBRARY } from "../../shared/bots/bot";
+import { ASKED_BY_LABEL } from "../../shared/bots/handoff";
 import {
   BOT_TOOL_NAMES,
   botToolName,
@@ -10,6 +11,7 @@ import {
   supportsToolGrants,
 } from "../../shared/bots/bot-tools";
 import { BOT_TOOLS } from "../../server/bots/tools/index";
+import { listBots } from "../../server/bots/tools/bots";
 import { withPluginCommands } from "../../client/bots/chat/composer/logic";
 import { proposalIdOf } from "../../shared/bots/proposals";
 import { expandLearn, sanitizeSkillName } from "../../shared/bots/skills";
@@ -141,6 +143,92 @@ describe("tool names and grants", () => {
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
     );
   });
+});
+
+describe("list_bots 委派前查询", () => {
+  it("按需汇总本机机器人各页的活跃对话数，不暴露对话内容", async () => {
+    const bot = makeBot({ id: "lead" });
+    const host = fakeHost([
+      bot,
+      makeBot({ id: "ops", name: "Ops", title: "运维" }),
+      makeBot({ id: "dev", name: "Dev" }),
+      makeBot({ id: "old", name: "Archived", archived: true }),
+    ]);
+    const chat = (id: string, status: string) => ({
+      agent: { id, labels: { [BOT_LABEL]: "ops" }, status, title: "私密标题" },
+    });
+    const list = vi.fn(async ({ page }: { page: { cursor?: string } }) =>
+      page.cursor === "next"
+        ? { entries: [chat("two", "initializing")], pageInfo: { hasMore: false } }
+        : { entries: [chat("one", "running")], pageInfo: { hasMore: true, nextCursor: "next" } },
+    );
+    host.attach({ agents: { list } } as never);
+    host.rememberFromLabels("chat", { [BOT_LABEL]: bot.id }, "协调");
+    const caller = { bot, host, agentId: "chat", relay: null as never };
+    expect(await listBots.run({}, caller)).toBe("- Ops (id: ops): 运维\n- Dev (id: dev)");
+    expect(list).not.toHaveBeenCalled();
+    const input = listBots.input.parse({ include_workload: true });
+    expect(await listBots.run(input, caller)).toBe(
+      "- Ops (id: ops): 运维 · ask_bot: available · active chats: 2\n" +
+        "- Dev (id: dev) · ask_bot: available · active chats: 0",
+    );
+    expect(list).toHaveBeenCalledWith(
+      expect.objectContaining({
+        filter: expect.objectContaining({
+          includeArchived: false,
+          includeBackground: true,
+          statuses: expect.arrayContaining(["running", "initializing"]),
+        }),
+      }),
+    );
+  });
+
+  it("分页不完整时保留职责并标明负载未知，异地机器人不可委派", async () => {
+    const bot = makeBot({ id: "lead" });
+    const host = fakeHost([
+      bot,
+      makeBot({ id: "ops", name: "Ops", title: "运维" }),
+      makeBot({ id: "remote", name: "Remote", hostId: "other" }),
+    ]);
+    host.attach({
+      agents: {
+        list: async () => ({
+          entries: [{ agent: { id: "one", status: "running", labels: { [BOT_LABEL]: "ops" } } }],
+          pageInfo: { hasMore: true, nextCursor: "stuck" },
+        }),
+      },
+    } as never);
+    host.rememberFromLabels("chat", { [BOT_LABEL]: bot.id }, "协调");
+    const caller = { bot, host, agentId: "chat", relay: null as never };
+    expect(await listBots.run({ include_workload: true }, caller)).toBe(
+      "- Ops (id: ops): 运维 · ask_bot: available · active chats: unknown\n" +
+        "- Remote (id: remote) · ask_bot: unavailable (another host) · active chats: unknown",
+    );
+  });
+
+  it.each(["off", "delegated", "unknown", "other"])(
+    "当前对话不可委派或归属未确认时不查询其他机器人负载（%s）",
+    async (mode) => {
+      const bot = makeBot({ id: "lead", contactBots: mode === "off" ? "off" : "allow" });
+      const host = fakeHost([bot, makeBot({ id: "ops", name: "Ops" })]);
+      const list = vi.fn();
+      host.attach({ agents: { list, ref: () => ({ refresh: async () => null }) } } as never);
+      if (mode !== "unknown")
+        host.rememberFromLabels(
+          "chat",
+          {
+            [BOT_LABEL]: mode === "other" ? "other" : bot.id,
+            ...(mode === "delegated" ? { [ASKED_BY_LABEL]: "boss" } : {}),
+          },
+          "协调",
+        );
+      const caller = { bot, host, agentId: "chat", relay: null as never };
+      expect(await listBots.run({ include_workload: true }, caller)).toBe(
+        "- Ops (id: ops) · ask_bot: unavailable (this chat) · active chats: unknown",
+      );
+      expect(list).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("the bots MCP server", () => {

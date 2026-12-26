@@ -3,9 +3,11 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOT_LABEL } from "../../shared/bots/bot";
-import { TaskSchema } from "../../shared/bots/tasks";
+import { ASKED_BY_LABEL, ASKED_IN_LABEL, HANDOFF_REQUEST_METADATA } from "../../shared/bots/handoff";
+import { TASK_WORKER_LABEL, TaskSchema } from "../../shared/bots/tasks";
 import { pluginDataPath } from "../../server/bots/bot-home";
 import { listPendingWork } from "../../server/bots/pending";
+import { RemoteServices } from "../../server/bots/remote";
 import { fakeHost, makeBot } from "./helpers";
 
 let home: string;
@@ -90,6 +92,45 @@ async function writeProposals(proposals: ReturnType<typeof proposalRecord>[]): P
 }
 
 describe("pending list RPC data", () => {
+  it("仅按需汇总普通委派，沿用续聊来源和侧栏状态，排除普通聊天与任务执行会话", async () => {
+    const host = fakeHost([makeBot({ id: "lead" }), makeBot({ id: "ops" })]);
+    host.attachRemote(new RemoteServices(host));
+    const requester = { requesterBotId: "lead", requesterAgentId: "current", notify: true };
+    const worker = {
+      labels: { [BOT_LABEL]: "ops", [ASKED_BY_LABEL]: "lead", [ASKED_IN_LABEL]: "old" },
+      metadata: { [HANDOFF_REQUEST_METADATA]: requester },
+      updatedAt: "2026-09-27T04:00:00.000Z",
+      title: "Check staging token=private",
+      status: "idle",
+    };
+    const list = vi.fn(async ({ filter }: { filter: { labels: Record<string, string> } }) => ({
+      entries: (filter.labels[BOT_LABEL] === "lead"
+        ? [{ id: "current", labels: { [BOT_LABEL]: "lead" } }]
+        : [
+            { ...worker, id: "unread", requiresAttention: true },
+            { ...worker, id: "busy", status: "running" },
+            { ...worker, id: "question" },
+            { ...worker, id: "archived", archivedAt: worker.updatedAt },
+            { ...worker, id: "task", labels: { ...worker.labels, [TASK_WORKER_LABEL]: "t-1" } },
+          ]).map((agent) => ({ agent })),
+      pageInfo: { hasMore: false, nextCursor: null },
+    }));
+    host.attach({ agents: { list } } as never);
+    await writeInteraction(interactionCard("i-123456789012345678901234", "ops", "question"));
+    expect((await listPendingWork(host)).work).toBeUndefined();
+    list.mockClear();
+    const result = await listPendingWork(host, undefined, true);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(result.work?.items.map((item) => [item.id, item.state])).toEqual([
+      ["question", "needs_input"], ["busy", "running"], ["unread", "attention"],
+    ]);
+    expect(result.work?.items[0]).toMatchObject({
+      kind: "handoff", botId: "ops", agentId: "question",
+      origin: { botId: "lead", agentId: "current" },
+    });
+    expect(JSON.stringify(result.work)).not.toContain("private");
+  });
+
   it("collects pending permissions, proposals and interactions with full coverage", async () => {
     const host = fakeHost([
       makeBot({ id: "bot-1", name: "Inbox" }),

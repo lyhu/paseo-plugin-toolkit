@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { matchesAll, redactSecrets } from "./activity";
 
 // Project links and remote dispatches: a bot owns a project that lives on one or
 // more Paseo hosts (dev, test, prod...). The links, the dispatch ledger and the
@@ -201,6 +202,34 @@ export const ActivitySchema = z.object({
   at: z.string(),
 });
 export type Activity = z.infer<typeof ActivitySchema>;
+
+/** 面板和工具仅搜索会展示的脱敏文本，避免通过查询结果推测凭据。 */
+export function searchProjectActivity(
+  entries: readonly Activity[],
+  source?: Activity["source"],
+  query = "",
+) {
+  const words = query.toLowerCase().trim().split(/\s+/);
+  const clean = (text: string) =>
+    redactSecrets(text.replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/gu, " "));
+  return entries
+    .filter((entry) => !source || entry.source === source)
+    .map((entry) => {
+      const host = entry.hostLabel || entry.serverId;
+      const where = `${entry.projectName || "?"}@${entry.env || host}`;
+      const title = [where, entry.env && host, entry.workspaceName, entry.title]
+        .filter(Boolean)
+        .join(" · ");
+      return {
+        id: entry.id,
+        at: entry.at,
+        source: entry.source,
+        title: clean(title),
+        summary: clean(entry.summary),
+      };
+    })
+    .filter((entry) => matchesAll(`${entry.title} ${entry.summary}`, words));
+}
 
 // ---------------------------------------------------------------- discovery
 

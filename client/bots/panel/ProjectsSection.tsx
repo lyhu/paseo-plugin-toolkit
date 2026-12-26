@@ -13,6 +13,7 @@ import { Text, View } from "react-native";
 import {
   isActiveDispatch,
   linkLabel,
+  searchProjectActivity,
   type Activity,
   type Dispatch,
   type ProjectLink,
@@ -219,9 +220,9 @@ export function ProjectsSection({ colors, bot, localHost, onPatch }: PanelProps)
           {query.data && activity.length === 0 ? (
             <CardNote colors={colors} text={tr("Nothing recorded yet")} />
           ) : null}
-          {activity.slice(0, 15).map((entry) => (
-            <ActivityRow key={entry.id} colors={colors} entry={entry} />
-          ))}
+          {activity.length ? (
+            <ProjectActivity key={bot.id} colors={colors} entries={activity} />
+          ) : null}
         </SettingsCard>
       </SettingsSection>
 
@@ -318,20 +319,81 @@ function statusLabel(status: ProjectLink["status"]): string {
   return { ok: "Online", offline: "Offline", missing: "Missing", unverified: "Unchecked" }[status];
 }
 
-function ActivityRow({ colors, entry }: { colors: Colors; entry: Activity }) {
+function ProjectActivity({ colors, entries }: { colors: Colors; entries: Activity[] }) {
+  const tr = useT();
+  const [query, setQuery] = useState("");
+  const [source, setSource] = useState<Activity["source"]>();
+  const [limit, setLimit] = useState(15);
+  const matches = searchProjectActivity(entries, source, query);
+  const sources = [
+    [undefined, tr("All sources")],
+    ["direct", tr("On host")],
+    ["bot", tr("Bot")],
+    ["panel", tr("Panel")],
+  ] as const;
+  return (
+    <>
+      <InputField
+        colors={colors}
+        label={tr("Search recent activity")}
+        hint={tr("Search the latest 60 events by project, host, workspace or keyword.")}
+        maxLength={200}
+        autoCapitalize="none"
+        autoCorrect={false}
+        onChangeText={(value) => {
+          setQuery(value);
+          setLimit(15);
+        }}
+      />
+      <View style={{ flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 12, gap: 4 }}>
+        {sources.map(([value, label]) => (
+          <Button
+            key={value ?? "all"}
+            colors={colors}
+            label={label}
+            size="xs"
+            variant={source === value ? "secondary" : "ghost"}
+            onPress={() => {
+              setSource(value);
+              setLimit(15);
+            }}
+          />
+        ))}
+      </View>
+      {!matches.length ? <CardNote colors={colors} text={tr("No matching activity")} /> : null}
+      {matches.slice(0, limit).map((entry) => (
+        <ActivityRow key={entry.id} colors={colors} entry={entry} />
+      ))}
+      {matches.length > limit ? (
+        <Button
+          colors={colors}
+          variant="ghost"
+          label={tr("Show more")}
+          onPress={() => setLimit(limit + 15)}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function ActivityRow({
+  colors,
+  entry,
+}: {
+  colors: Colors;
+  entry: ReturnType<typeof searchProjectActivity>[number];
+}) {
   const { locale } = useI18n();
   const source = {
     panel: "by the user in the panel",
     bot: "by the bot",
     direct: "directly on the host",
   }[entry.source];
-  const where = `${entry.projectName || "?"}@${entry.env || entry.hostLabel}`;
   return (
     <View style={{ paddingVertical: 10, paddingHorizontal: 16, gap: 2 }}>
-      <Text
-        style={{ fontSize: ui(13), color: colors.foreground }}
-        numberOfLines={2}
-      >{`${where} · ${entry.title}`}</Text>
+      <Text style={{ fontSize: ui(13), color: colors.foreground }} numberOfLines={2}>
+        {entry.title}
+      </Text>
       <Text style={{ fontSize: ui(12), color: colors.foregroundMuted }} numberOfLines={2}>
         {[formatRelativeTime(entry.at, locale), translate(locale, source), entry.summary]
           .filter(Boolean)
