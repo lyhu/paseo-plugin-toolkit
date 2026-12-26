@@ -5,6 +5,22 @@ export const chat: Record<string, string> = {
   "Back to conversation": "返回对话",
   "Saved messages": "已保存的消息",
   "Show bot settings": "显示 Bot 设置",
+  "Add an example to your draft": "选择示例，添加到草稿",
+  "Project update": "项目进展",
+  "Summarize the last 24 hours of linked project activity by host and environment. Include manual changes, blockers and pending decisions.":
+    "请按主机和环境汇总关联项目最近 24 小时的进展，列出人工操作、阻塞原因和待确认事项。",
+  "Fleet overview": "机群概览",
+  "List the Paseo hosts, their connection status, project copies and responsible bots. Flag missing coverage without changing anything.":
+    "请列出各 Paseo 主机的连接状态、项目副本和负责的 Bot，标明无人负责的项目和无法确认的信息，只查看，不做变更。",
+  "Operations check": "运维巡检",
+  "Check recent reports for host load and disk usage. Ask an available operations bot for a read-only check only if needed. Include collection times and flag missing data.":
+    "请先从近期报告查找主机负载和磁盘占用。数据缺失或过期时，再请可用的运维 Bot 只读采集。标明采集时间和缺失数据。",
+  "Review a draft": "审阅草稿",
+  "Review my draft for unclear claims and missing evidence. Suggest specific edits that preserve my intent.":
+    "请审阅我的草稿，指出表述不清或缺少依据的地方，并在保留原意的前提下给出具体修改建议。",
+  "Make a plan": "制定计划",
+  "Help me define the goal, then propose prioritized steps and a way to verify each one. Wait for my confirmation before starting.":
+    "请先帮我明确目标，再按优先级列出步骤和每一步的验证方法。等我确认后再执行。",
 
   // 附件
   "Open image attachment": "打开图片附件",

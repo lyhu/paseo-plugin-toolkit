@@ -1,6 +1,6 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useSettings } from "@getpaseo/plugin/client";
-import { AgentChat, Icon, useToast } from "@getpaseo/plugin/client/ui";
+import { AgentChat, Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View, type LayoutRectangle } from "react-native";
 import type { toWire } from "../../shared/bots/attachments";
@@ -18,7 +18,7 @@ import {
   requestBookmarkReveal,
   takeBookmarkReveal,
 } from "./chat/bookmark-reveal";
-import { insertDraftText, useDraftStore } from "./chat/composer/drafts";
+import { insertDraftText, useDraftCreationPending, useDraftStore } from "./chat/composer/drafts";
 import { composerDraftKey } from "./chat/composer/logic";
 import type { BotHost } from "./data";
 import { errorText, nativeTokens } from "./native";
@@ -28,6 +28,7 @@ import { useT } from "./i18n";
 import { listenForFind } from "./web";
 import type { ChatState } from "./useChat";
 import { HeaderButton } from "./ui/HeaderButton";
+import { tooltip } from "../ui/tooltip";
 
 type Colors = PluginTheme["colors"];
 
@@ -172,8 +173,15 @@ export function ChatPane({
           }
         />
       ) : chatId === null || (empty && !revealBookmark) ? (
-        <View
-          style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 24 }}
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{
+            flexGrow: 1,
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 12,
+            padding: 24,
+          }}
         >
           <Avatar avatar={bot.avatar} size={56} />
           <Text style={{ color: colors.foreground, fontSize: ui(18), fontWeight: "500" }}>
@@ -191,7 +199,17 @@ export function ChatPane({
               {bot.description}
             </Text>
           ) : null}
-        </View>
+          {chatId === null && !(layout.compact && keyboardOpen) ? (
+            <DraftExamples
+              colors={colors}
+              bot={bot}
+              host={host}
+              compact={layout.compact}
+              drafts={draftStore}
+              onInsert={applyDraft}
+            />
+          ) : null}
+        </ScrollView>
       ) : (
         <ChatStream
           key={chatId}
@@ -269,6 +287,95 @@ export function ChatPane({
         />
       ) : null}
     </View>
+  );
+}
+
+function DraftExamples({
+  colors,
+  bot,
+  host,
+  compact,
+  drafts,
+  onInsert,
+}: {
+  colors: Colors;
+  bot: Bot;
+  host: BotHost;
+  compact: boolean;
+  drafts: ReturnType<typeof useDraftStore>;
+  onInsert(text: string): void;
+}) {
+  const tr = useT();
+  const key = composerDraftKey(host.key, bot.id, null);
+  if (useDraftCreationPending(drafts, key)) return null;
+  const examples = [];
+  if (host.isLocal) {
+    examples.push({
+      label: tr("Project update"),
+      text: tr(
+        "Summarize the last 24 hours of linked project activity by host and environment. Include manual changes, blockers and pending decisions.",
+      ),
+    });
+    if (bot.fleetAdmin) {
+      examples.push({
+        label: tr("Fleet overview"),
+        text: tr(
+          "List the Paseo hosts, their connection status, project copies and responsible bots. Flag missing coverage without changing anything.",
+        ),
+      });
+    } else if (bot.contactBots !== "off") {
+      examples.push({
+        label: tr("Operations check"),
+        text: tr(
+          "Check recent reports for host load and disk usage. Ask an available operations bot for a read-only check only if needed. Include collection times and flag missing data.",
+        ),
+      });
+    }
+  } else {
+    examples.push({
+      label: tr("Review a draft"),
+      text: tr(
+        "Review my draft for unclear claims and missing evidence. Suggest specific edits that preserve my intent.",
+      ),
+    });
+  }
+  examples.push({
+    label: tr("Make a plan"),
+    text: tr(
+      "Help me define the goal, then propose prioritized steps and a way to verify each one. Wait for my confirmation before starting.",
+    ),
+  });
+  return (
+    <>
+      <Text style={{ color: colors.foregroundMuted, fontSize: ui(12), marginTop: 8 }}>
+        {tr("Add an example to your draft")}
+      </Text>
+      <View style={{ flexDirection: "row", justifyContent: "center", flexWrap: "wrap", gap: 8 }}>
+        {examples.map(({ label, text }) => (
+          <Pressable
+            key={label}
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            accessibilityHint={text}
+            {...tooltip(text)}
+            onPress={() => {
+              if (!drafts.isCreationPending(key)) onInsert(text);
+            }}
+            style={({ pressed }) => ({
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: colors.border,
+              backgroundColor: pressed ? colors.surface2 : colors.surface1,
+              paddingHorizontal: 12,
+              minHeight: compact ? 44 : 32,
+              justifyContent: "center",
+            })}
+          >
+            <Text style={{ color: colors.foreground, fontSize: ui(13) }}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </>
   );
 }
 

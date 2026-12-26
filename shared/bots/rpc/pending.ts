@@ -1,6 +1,7 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 import { PendingCoverageSchema, PendingItemSchema } from "../pending";
+import { WorkItemSchema } from "../work-items";
 
 /**
  * 跨 Bot 的只读待处理列表：宿主 pending permission、插件 pending proposal、
@@ -10,11 +11,15 @@ import { PendingCoverageSchema, PendingItemSchema } from "../pending";
  */
 export const pendingListRpc = defineRpc({
   name: "bots.pending.list",
-  input: z.object({ botId: z.string().min(1).max(200).optional() }),
+  input: z.object({
+    botId: z.string().min(1).max(200).optional(),
+    includeWork: z.boolean().optional(),
+  }),
   output: z.object({
     generatedAt: z.string(),
     coverage: PendingCoverageSchema,
     remoteSkipped: z.number().int().nonnegative(),
     items: z.array(PendingItemSchema),
+    work: z.object({ items: z.array(WorkItemSchema), dispatchesOk: z.boolean() }).optional(),
   }),
 });
