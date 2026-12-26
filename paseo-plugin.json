@@ -2,6 +2,7 @@
   "id": "toolkit",
   "name": "Paseo Toolkit",
   "description": "Workspace tools for Paseo",
+  "media": ["assets/screenshot-en.png"],
   "requirements": {
     "paseo": ">=0.22.1"
   }

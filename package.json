@@ -8,6 +8,7 @@
     "OVERVIEW.md",
     "README.md",
     "README_zh.md",
+    "assets/",
     "index.client.tsx",
     "index.server.ts",
     "LICENSE.bots",
