@@ -17,7 +17,7 @@
 | Compact activity         | Folds reasoning and tool calls per turn or shows them as cards, three palettes (based on [compact-agent-activity](https://github.com/cnaron/compact-agent-activity)) | On                     | Automatic; Toolkit Settings → Conversation & input  |
 | Prompt enhancement       | Rewrites a draft into a clearer, more executable prompt using project context, with restore                                                                          | On                     | Composer "Enhance prompt", `/enhance`               |
 | Shared models            | Host-default and workspace-override models shared by summaries, enhancement and session titles                                                                       | Requires configuration | Toolkit Settings → AI model                         |
-| Bots                     | Bot chats, memory, routines, teams, skills and tools                                                                                                                 | Off                    | Toolkit Settings → Bots                             |
+| Bots                     | [Bot chats](README_zh.md#机器人对话), memory, routines, teams, skills and tools                                                                                      | Off                    | Toolkit Settings → Bots                             |
 
 > [!NOTE]
 > Features that depend on shared models (history summaries, prompt enhancement, smart session titles) do not call any model until an endpoint is configured; the UI tells you it is missing.
