@@ -15,6 +15,7 @@ import type { WorkbenchModel, WorkbenchProject } from "../workbench/types";
 import {
   browse,
   formatProjectCoordinate,
+  hiddenProjectRecords,
   type Branch,
   type Mode,
   workspaceHints,
@@ -78,6 +79,8 @@ import { ArchivedSection } from "./archived";
 import { ProjectPickerDialog } from "../workbench/project-picker";
 import { WorkbenchTheme } from "../workbench/components";
 import { orderedHosts } from "../workbench/host-order";
+import { HistorySearch } from "./history-search";
+import { SnapshotManager } from "./snapshot-manager";
 import { GroupSort } from "./group-sort";
 import { useWorkspaceCreate } from "./workspace-create";
 import { latestTime } from "./relative-time";
@@ -107,15 +110,6 @@ type Palette = ReturnType<typeof navigationPalette>;
 
 interface MenuEventLike {
   preventDefault?(): void;
-}
-
-function isLegacyProjectBranchKey(key: string): boolean {
-  try {
-    const parsed: unknown = JSON.parse(key);
-    return Array.isArray(parsed) && parsed[0] === "project";
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -538,6 +532,7 @@ export function NavigationView({
     updateFilters(nextMemory?.filters ? normalizeFilters(nextMemory.filters) : clearFilters());
     setCollapsed(readNavigationCollapsed(configurationHost, nextMode));
     setSortTarget(null);
+    setPanel(null);
     setLocateNotice(null);
     setActionMenu(null);
     setMenuRow(null);
@@ -545,6 +540,7 @@ export function NavigationView({
   const [locateNotice, setLocateNotice] = useState<"filtered" | "missing" | null>(null);
   const [agentVersion, setAgentVersion] = useState(0);
   const [readyHosts, setReadyHosts] = useState<Set<string>>(new Set());
+  const [panel, setPanel] = useState<"history" | "snapshots" | null>(null);
   const [pickerGroup, setPickerGroup] = useState<string | null>(null);
   const [sortTarget, setSortTarget] = useState<
     { kind: "groups" | "project" | "host" } | { kind: "group-projects"; id: string } | null
@@ -758,19 +754,18 @@ export function NavigationView({
       aliveRef.current = false;
     };
   }, []);
-  const hiddenKeys = useMemo(
-    () => new Set(model.preferences.hiddenProjects ?? []),
-    [model.preferences.hiddenProjects],
+  const hiddenRecords = useMemo(
+    () => hiddenProjectRecords(snapshot, model.projects, model.preferences.hiddenProjects ?? []),
+    [snapshot, model.projects, model.preferences.hiddenProjects],
   );
+  const hiddenKeys = useMemo(() => new Set(hiddenRecords.values()), [hiddenRecords]);
   const hiddenProjects = useMemo(
     () => model.projects.filter((project) => !project.system && hiddenKeys.has(project.id)),
     [model.projects, hiddenKeys],
   );
-  // ADR-0001：不在当前已加载目录中的项目 ID 隐藏记录视为失效记录，展示以便手动清除；
-  // 旧版三段式分支键（["project", ...]）升级后自动忽略，不作为失效记录提示。
   const staleHiddenKeys = useMemo(() => {
     const known = new Set(model.projects.map((project) => project.id));
-    return [...hiddenKeys].filter((key) => !known.has(key) && !isLegacyProjectBranchKey(key));
+    return [...hiddenKeys].filter((key) => !known.has(key));
   }, [model.projects, hiddenKeys]);
   const hiddenCount = hiddenProjects.length + staleHiddenKeys.length;
   const restoreProject = async (id: string) => {
@@ -779,7 +774,9 @@ export function NavigationView({
     setRestoringProject(true);
     setRestoreError(false);
     try {
-      await model.savePreferences({ hiddenProjects: [...hiddenKeys].filter((key) => key !== id) });
+      await model.savePreferences({
+        hiddenProjects: [...hiddenRecords.keys()].filter((key) => hiddenRecords.get(key) !== id),
+      });
     } catch {
       if (aliveRef.current) setRestoreError(true);
     } finally {
@@ -930,7 +927,7 @@ export function NavigationView({
   const pinnedRowSet = useMemo(() => new Set(pinnedRows), [pinnedRows]);
   /** 工作区在「已置顶」区域中的位置：单独置顶，或位于已置顶项目内。 */
   const inPinnedArea = (ws: CatalogWorkspace) =>
-    pinnedRowSet.has(workspaceKey(ws.serverId, ws.id)) ||
+    pinSet.has(workspaceKey(ws.serverId, ws.id)) ||
     pinnedProjectIds.has(JSON.stringify([ws.serverId, ws.projectId]));
   const pinnedFoldKey = (branchKey: string) => JSON.stringify(["pinned", branchKey]);
   const treeWorkspaces = useMemo(() => {
@@ -1496,12 +1493,12 @@ export function NavigationView({
   }, [locateKey]);
 
   /** 展开「已置顶」区域及工作区所在的置顶项目节点（一次写入，避免连续切换互相覆盖）。 */
-  const revealPinned = (ws: CatalogWorkspace) => {
+  const revealPinned = (ws: CatalogWorkspace, clear = false) => {
     const owner = projectBranches.byId.get(JSON.stringify([ws.serverId, ws.projectId]));
     const keys = ["pinned", ...(owner && projectPinned(owner) ? [pinnedFoldKey(owner.key)] : [])];
-    const hidden = keys.filter((key) => folded.has(key));
+    const hidden = keys.filter((key) => (clear ? collapsed : folded).has(key));
     if (!hidden.length) return;
-    if (filtering) {
+    if (filtering && !clear) {
       setFoldedResults((prev) => {
         const next = new Set(prev);
         for (const key of hidden) next.delete(key);
@@ -1528,13 +1525,6 @@ export function NavigationView({
     const ownerKey = JSON.stringify([ws.serverId, ws.projectId]);
     setLocateNotice(null);
     const wsKey = wsKeyCandidate;
-    // 置顶工作区（或已置顶项目内的工作区）只在「已置顶」区域出现，直接定位到该行。
-    if (inPinnedArea(ws) && (!filtering || workspacesByProject.get(ownerKey)?.includes(ws))) {
-      revealPinned(ws);
-      if (activeAgent && workspaceCollapsed(wsKey)) toggleWorkspace(wsKey);
-      setLocateKey(JSON.stringify(["pinned", wsKey]));
-      return;
-    }
     if (!clear && filtering) {
       const wsMatched = Boolean(workspacesByProject.get(ownerKey)?.includes(ws));
       const agentHidden = Boolean(
@@ -1547,6 +1537,14 @@ export function NavigationView({
       if (!wsMatched || agentHidden) return setLocateNotice("filtered");
     }
     if (clear) setFilters(clearFilters());
+    if (inPinnedArea(ws) && projectLookup.has(ownerKey)) {
+      revealPinned(ws, clear);
+      if (activeAgent && clear && collapsedWorkspaces.has(wsKey))
+        saveCollapsedWorkspaces(toggleKey(collapsedWorkspaces, wsKey));
+      else if (activeAgent && !clear && workspaceCollapsed(wsKey)) toggleWorkspace(wsKey);
+      setLocateKey(JSON.stringify(["pinned", wsKey]));
+      return;
+    }
     const targetGroupBranchKey =
       !clear && mode === "group" && filters.groupId
         ? JSON.stringify(["group", filters.groupId])
@@ -1890,7 +1888,18 @@ export function NavigationView({
                 </Text>
               ) : null}
             </Text>
-            {/* 分支、Host 等辅助信息移入悬停摘要卡片，行上只保留离线状态。 */}
+            {options.foldKey === "pinned" && options.projectName && (
+              <Text
+                numberOfLines={1}
+                style={{
+                  color: colors.foregroundMuted,
+                  fontSize: navMetrics.font.meta,
+                  maxWidth: "30%",
+                }}
+              >
+                {hostLabel}
+              </Text>
+            )}
             {!hostOnline ? (
               <Text
                 numberOfLines={1}
@@ -2277,6 +2286,7 @@ export function NavigationView({
           .concat({ id: "ungrouped", label: tr("未分组") })}
         hasActiveTarget={Boolean(active?.workspace || active?.agent)}
         searchInputRef={searchInputRef}
+        onHistory={() => setPanel("history")}
         onResetAll={() => {
           setFilters(clearFilters());
           changeOptions({ ...navOptions, mode: "project" });
@@ -2300,7 +2310,10 @@ export function NavigationView({
               name: tr("管理分组"),
               enabled: model.editable,
               anchor: { x: anchor.x - 200, y: anchor.y + 8 },
-              groupItems: [sortGroupsItem],
+              groupItems: [
+                sortGroupsItem,
+                { label: "展示快照", icon: "History", run: () => setPanel("snapshots") },
+              ],
             },
             "group-tools",
           );
@@ -2645,6 +2658,27 @@ export function NavigationView({
         )}
       </ScrollView>
 
+      {panel && (
+        <WorkbenchTheme.Provider value={theme} key={configurationHost}>
+          {panel === "history" ? (
+            <HistorySearch
+              model={model}
+              agents={visibleAgents}
+              query={filters.text}
+              onClose={() => setPanel(null)}
+              onOpen={(agent) => {
+                if (!agentById.has(JSON.stringify([agent.hostId, agent.id])))
+                  throw new Error(tr("会话不可用，请刷新后重试。"));
+                openAgentRow(agent);
+                setPanel(null);
+                locateAgent(agent);
+              }}
+            />
+          ) : (
+            <SnapshotManager model={model} client={client} onClose={() => setPanel(null)} />
+          )}
+        </WorkbenchTheme.Provider>
+      )}
       {pickerTab && (
         <WorkbenchTheme.Provider value={theme}>
           <ProjectPickerDialog

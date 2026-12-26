@@ -258,3 +258,33 @@ it("drops a focused composer as soon as focus leaves it", () => {
   expect(focused.write("/clear")).toBe(false);
   expect(input.value).toBe("");
 });
+
+it.each(["readonly", "disabled"])("不可编辑输入框 %s 不写入也不提交", async (attr) => {
+  const { input } = fixture();
+  input.setAttribute(attr, "");
+  expect(getTitleComposer("a")!.write("/clear")).toBe(false);
+  expect(input.value).toBe("");
+});
+it("不点击隐藏邻栏的按钮且超时恢复草稿", async () => {
+  const { input, dom } = fixture();
+  input.value = "草稿";
+  dom.window.document.querySelector("button")!.remove();
+  const old = dom.window.document.createElement("section");
+  old.hidden = true;
+  old.innerHTML =
+    '<textarea data-composer-input></textarea><button role="button" aria-label="Send message"></button>';
+  dom.window.document.querySelector("main")!.appendChild(old);
+  const click = vi.fn();
+  old.querySelector("button")!.addEventListener("click", click);
+  expect(await getTitleComposer("a")!.submitClear(new AbortController().signal)).toBe(false);
+  expect(click).not.toHaveBeenCalled();
+  expect(input.value).toBe("草稿");
+});
+it("等待中用户修改草稿时不回滚用户输入", async () => {
+  const { input } = fixture();
+  input.addEventListener("input", () => {
+    input.value = "继续编辑";
+  });
+  expect(await getTitleComposer("a")!.submitClear(new AbortController().signal)).toBe(false);
+  expect(input.value).toBe("继续编辑");
+});

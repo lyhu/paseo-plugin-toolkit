@@ -4,6 +4,11 @@ import { act } from "react";
 // @ts-expect-error @types/react-dom is not installed in this repo
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  renameMaxLength,
+  isRenameDraftValid,
+  renameValidationMessage,
+} from "./navigation-action-runner";
 import { NavigationActionMenu, type NavigationMenuTarget } from "./navigation-actions";
 
 const api = vi.hoisted(() => ({
@@ -645,4 +650,27 @@ describe("NavigationActionMenu", () => {
       pinnedWorkspaces: [otherKey],
     });
   });
+});
+
+it("会话标题与提交校验共用 UTF-16 上限", () => {
+  const target = { kind: "session" } as NavigationMenuTarget;
+  expect(renameMaxLength(target, "rename")).toBe(200);
+  for (const length of [199, 200, 201]) {
+    const value = "a".repeat(length - 2) + "🙂";
+    expect(isRenameDraftValid(target, "rename", value)).toBe(length <= 200);
+    expect(renameValidationMessage(target, "rename", value) === "").toBe(length <= 200);
+  }
+});
+
+it("粘贴超长标题保留原文并显示限制，修正后允许提交", async () => {
+  const view = renderMenu(sessionTarget);
+  await view.click("重命名会话");
+  const title = "a".repeat(199) + "🙂";
+  await view.change(title);
+  expect(view.container.querySelector("input")?.value).toBe(title);
+  expect(view.container.textContent).toContain("200");
+  expect(view.button("保存")?.disabled).toBe(true);
+  await view.change(title.slice(1));
+  await view.click("保存");
+  expect(view.client.rpc.mock.calls[0]![1].title).toBe(title.slice(1));
 });

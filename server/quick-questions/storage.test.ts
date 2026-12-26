@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -107,4 +108,41 @@ describe("workspace storage", () => {
     ).toThrow("quickQuestions.error.duplicateQuestions");
     expect(storage.read("a").revision).toBe(0);
   });
+});
+
+it("拒绝 200 条各 7500 字的超限词库并保留旧库", () => {
+  const { root, storage } = fixture();
+  const questions = Array.from({ length: 200 }, (_, i) => ({
+    ...question,
+    id: String(i),
+    text: `${i}:`.padEnd(7500, "题"),
+    sources: [],
+  }));
+  const saved = storage.save("w", 0, (x) => ({ ...x, questions: questions.slice(0, 1) }));
+  expect(() => storage.save("w", 1, (x) => ({ ...x, questions }))).toThrow("上限");
+  expect(createStorage(root).read("w")).toEqual(saved);
+  const original = JSON.stringify({ ...saved, revision: 2, questions }, null, 2) + "\n";
+  expect(Buffer.byteLength(original)).toBe(4_522_931);
+  const filename = join(root, readdirSync(root)[0]!);
+  writeFileSync(filename, original);
+  expect(() => createStorage(root).read("w")).toThrow();
+  const output = join(root, "export");
+  const recover = () =>
+    execFileSync(process.execPath, ["server/quick-questions/recover.mjs", filename, output], {
+      stdio: "pipe",
+    });
+  recover();
+  expect(readFileSync(filename, "utf8")).toBe(original);
+  expect(readFileSync(join(output, "original.json"), "utf8")).toBe(original);
+  const restored = readdirSync(output)
+    .filter((name) => name.startsWith("part-"))
+    .sort()
+    .flatMap((name) => {
+      const path = join(output, name);
+      expect(statSync(path).size).toBeLessThanOrEqual(4 * 1024 * 1024);
+      expect(statSync(path).mode & 0o777).toBe(0o600);
+      return JSON.parse(readFileSync(path, "utf8")).questions;
+    });
+  expect(restored).toEqual(questions);
+  expect(recover).toThrow();
 });

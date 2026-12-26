@@ -1,3 +1,4 @@
+import { resolveMcpConfig } from "./mcp-private";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
 import {
@@ -164,7 +165,7 @@ export class McpOAuth {
     if (!server || server.config.type === "stdio" || !server.config.oauth)
       throw new OAuthNotice("This server no longer has OAuth enabled.");
     // Settings are authoritative. Removed/changed connections cannot use an older credential.
-    return server as LibraryMcpServer & { config: RemoteConfig };
+    return { ...server, config: resolveMcpConfig(server.config) as RemoteConfig };
   }
 
   private async entry(id: string, config: RemoteConfig): Promise<Entry> {

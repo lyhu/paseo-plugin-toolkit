@@ -1,3 +1,4 @@
+import { cleanupAll } from "./shared/cleanup";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { registerQuickQuestions } from "./server/quick-questions/register";
 import { registerModels } from "./server/models/register";
@@ -68,12 +69,8 @@ export default function contribute(server: PluginServerContext) {
   registerEnhance(sharedServer, readFeatures, models);
   const disposeQuestions = registerQuickQuestions(sharedServer, models, readFeatures);
   const disposeBots = registerBots(sharedServer, settings, { subscribeHostApi });
-  return async () => {
-    await disposeBots();
-    await disposeTitles();
-    disposeQuestions();
-    disposeSearch();
-    await disposeAI();
-    hostApiListeners.clear();
-  };
+  return () =>
+    cleanupAll(disposeBots, disposeTitles, disposeQuestions, disposeSearch, disposeAI, () =>
+      hostApiListeners.clear(),
+    );
 }

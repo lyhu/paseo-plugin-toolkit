@@ -20,7 +20,6 @@ import {
   executeRenameOrNewGroup,
   formatActionError,
   isRenameDraftValid,
-  renameMaxLength,
   renameValidationMessage,
   sessionUsesPluginRpcReason,
   targetLabel,
@@ -37,7 +36,10 @@ export type { NavigationMenuAnchor, NavigationMenuTarget };
 export interface NavigationActionMenuProps {
   target: NavigationMenuTarget | null;
   theme: PluginSurfaceProps["theme"];
-  model: Pick<WorkbenchModel, "editable" | "preferences" | "savePreferences" | "refresh">;
+  model: Pick<
+    WorkbenchModel,
+    "editable" | "preferences" | "savePreferences" | "updatePinned" | "refresh"
+  >;
   client: Pick<PluginClientContext, "rpc">;
   /** 插件配置 Host ID；传入后，仅配置 Host 支持会话重命名、生成标题与永久删除。 */
   configurationHost?: string;
@@ -439,11 +441,10 @@ export function NavigationActionMenu({
           value={draft}
           onChangeText={(value) => {
             setDraft(value);
-            if (error) setError("");
+            setError(renameValidationMessage(target, step, value));
           }}
           editable={!pending}
           autoFocus
-          maxLength={renameMaxLength(target, step)}
           onSubmitEditing={() => {
             void submitRename();
           }}

@@ -1,3 +1,4 @@
+import { protectMcpConfig, resolveMcpConfig } from "../mcp-private";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import type { McpOAuth } from "../mcp-oauth";
 import type { McpOAuthProxy } from "../mcp-oauth-proxy";
@@ -10,7 +11,7 @@ import {
   mcpOAuthStartRpc,
   mcpOAuthStatusRpc,
 } from "../../../shared/bots/mcp-oauth";
-import { mcpProbeRpc, mcpSourcesRpc } from "../../../shared/bots/rpc";
+import { mcpProbeRpc, mcpProtectRpc, mcpSourcesRpc } from "../../../shared/bots/rpc";
 
 export interface McpRegistrationDeps {
   oauth: McpOAuth;
@@ -22,7 +23,9 @@ export function registerMcp(
   server: PluginServerContext,
   { oauth, oauthProxy }: McpRegistrationDeps,
 ): void {
-  server.handle(mcpProbeRpc, async ({ config, serverId }) => {
+  server.handle(mcpProtectRpc, (configs) => configs.map((config) => protectMcpConfig(config)));
+  server.handle(mcpProbeRpc, async ({ config: input, serverId }) => {
+    const config = resolveMcpConfig(input);
     if (config.type === "stdio" || !config.oauth) return probeMcpServer({ config });
     // OAuth 服务器必须先保存，探测才有 id 可挂代理。
     if (!serverId)
@@ -44,5 +47,5 @@ export function registerMcp(
   );
   server.handle(mcpOAuthCancelRpc, ({ serverId }) => oauth.cancel(serverId));
   server.handle(mcpOAuthDisconnectRpc, ({ serverId }) => oauth.disconnect(serverId));
-  server.handle(mcpSourcesRpc, () => mcpSources());
+  server.handle(mcpSourcesRpc, ({ source }) => mcpSources(source));
 }

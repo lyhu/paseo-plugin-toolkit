@@ -309,12 +309,19 @@ it("fills the composer without sending when the edit button is clicked", async (
   expect(findByTestId(body, "toolkit-quick-questions-popover")).toBeUndefined();
 });
 
-it("renders no search field in the popover", async () => {
+it("支持本地搜索，不提交组字中的文本", async () => {
   const { body, row } = setup([{ owns: true }]);
   await vi.advanceTimersByTimeAsync(0);
   const popover = await openPopover(row, body);
 
-  expect(findByTestId(popover, "toolkit-quick-questions-search")).toBeUndefined();
+  const search = findByTestId(popover, "toolkit-quick-questions-search")!;
+  Object.assign(search, { value: "不存在" });
+  search.events.get("input")!({});
+  expect(findByTestId(popover, "toolkit-quick-questions-list")!.children.at(-1)!.textContent).toBe(
+    "暂无问题",
+  );
+  search.events.get("keydown")!({ key: "Enter", isComposing: true });
+  expect(findByTestId(body, "toolkit-quick-questions-popover")).toBeDefined();
 });
 
 it("numbers the questions in the list", async () => {
@@ -397,4 +404,30 @@ it("skips pure additions while mounted and re-syncs on removals or disconnected 
   await vi.advanceTimersByTimeAsync(150);
   expect(querySpy).toHaveBeenCalled();
   expect(toolkitPills(row).length).toBe(1);
+});
+
+it("已有草稿需重复确认，草稿变化后原确认失效", async () => {
+  const { body, row, composer } = setup([{ owns: true }]);
+  await vi.advanceTimersByTimeAsync(0);
+  const popover = await openPopover(row, body);
+  const send = findByTestId(popover, "toolkit-quick-questions-send")!;
+  composer.value = "old";
+  click(send);
+  expect(composer.value).toBe("old");
+  composer.value = "new";
+  click(send);
+  expect(composer.value).toBe("new");
+  click(send);
+  expect(composer.value).toBe("如何部署 170？");
+});
+
+it("两个 Host 的工作区编号相同时不向第一个输入框发送", async () => {
+  const { body, deck, row, composer } = setup([{ owns: true }]);
+  await vi.advanceTimersByTimeAsync(0);
+  const popover = await openPopover(row, body);
+  const other = new FakeNode();
+  other.setAttribute("data-testid", "workspace-deck-entry-srv_other:ws_1");
+  body.selectorResults.set('[data-testid^="workspace-deck-entry-"]', [deck, other]);
+  click(findByTestId(popover, "toolkit-quick-questions-send")!);
+  expect(composer.dispatched).toEqual([]);
 });

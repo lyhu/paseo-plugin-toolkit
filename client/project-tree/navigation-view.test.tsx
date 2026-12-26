@@ -319,6 +319,125 @@ describe("NavigationView", () => {
 
   const projectKey = JSON.stringify(["project", "linked", "repo-tom"]);
 
+  it.each(["项目", "Host", "名称", "分组"])(
+    "%s 视图清除条件后展开独立置顶与置顶项目",
+    async (mode) => {
+      const key = JSON.stringify(["a", "w1"]);
+      for (const pins of [[key], [projectKey], [key, projectKey]]) {
+        const { container, selectMode, search, clickButton, button, dispose } =
+          await renderView(pins);
+        try {
+          await selectMode(mode);
+          await clickButton("全部折叠");
+          await search("no-match-999");
+          await clickButton("定位当前");
+          await clickButton("清除条件并定位");
+          expect(button("已置顶")?.getAttribute("aria-expanded")).toBe("true");
+          const row = byTestId(
+            container,
+            "pin-row-" + (pins.includes(projectKey) ? projectKey : key),
+          );
+          expect(row?.textContent).toContain("main");
+          if (pins.length === 1 && pins[0] === key) expect(row?.textContent).toContain("170");
+        } finally {
+          await dispose();
+        }
+      }
+    },
+  );
+
+  it("正文检索按会话索引、取消、重试、定位和确认清除", async () => {
+    const { model, search, clickButton, button, navigation, container, dispose } =
+      await renderView();
+    const session = { serverId: "a", workspaceId: "w1", agentId: "2", title: "接口文档", count: 1 };
+    const queued = { ...session, status: "queued" },
+      failed = { ...session, status: "failed", error: "读取失败" };
+    const ready = { ...session, status: "ready", indexedAt: "2026-12-01" };
+    model.readIndexStatus = vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([queued])
+      .mockResolvedValueOnce([failed])
+      .mockResolvedValue([ready]);
+    model.indexSession = vi.fn();
+    model.cancelIndex = vi.fn();
+    model.clearSearchIndex = vi.fn();
+    model.search.mockResolvedValue({
+      results: [{ ...session, id: "hit", kind: "session", detail: "全文命中" }],
+    });
+    try {
+      await search("接口");
+      expect(model.readIndexStatus).not.toHaveBeenCalled();
+      await clickButton("搜索历史正文");
+      expect(model.indexSession).not.toHaveBeenCalled();
+      await clickButton("索引：接口文档");
+      expect(model.indexSession).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "2", serverId: "a", workspaceId: "w1" }),
+      );
+      await clickButton("取消索引：接口文档");
+      expect(model.cancelIndex).toHaveBeenCalledWith(queued);
+      expect(container.textContent).toContain("读取失败");
+      await clickButton("重试：接口文档");
+      await clickButton("检索正文");
+      expect(model.search).toHaveBeenCalledWith("接口", "history");
+      expect(container.textContent).toContain("全文命中");
+      await clickButton("清除索引：接口文档");
+      expect(model.clearSearchIndex).not.toHaveBeenCalled();
+      await clickButton("取消清除");
+      await clickButton("清除索引：接口文档");
+      await clickButton("确认清除");
+      expect(model.clearSearchIndex).toHaveBeenCalledWith(ready);
+      await clickButton("检索正文");
+      await clickButton("打开会话：接口文档");
+      expect(navigation.openAgent).toHaveBeenCalledWith(localAgentRef);
+      expect(button("检索正文")).toBeNull();
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("管理分组中可预览快照，取消和修订冲突均不写入", async () => {
+    const { client, clickButton, container, dispose } = await renderView();
+    const display = { tabs: [], pinnedWorkspaces: [], hiddenProjects: [] };
+    const history = {
+      revision: 1,
+      workbenchRevision: 3,
+      canUndo: false,
+      snapshots: [
+        {
+          id: "s",
+          name: "原配置",
+          createdAt: "2026",
+          preview: { nodesChanged: 1, workspacePlacementsChanged: false },
+        },
+      ],
+    };
+    const preview = {
+      ...history,
+      comparison: { before: display, after: { ...display, pinnedWorkspaces: ['["e","w1"]'] } },
+    };
+    client.rpc
+      .mockResolvedValueOnce(history)
+      .mockResolvedValueOnce(preview)
+      .mockResolvedValueOnce(preview)
+      .mockResolvedValueOnce({ ...history, workbenchRevision: 4 });
+    try {
+      await clickButton("管理分组");
+      await clickButton("展示快照");
+      await clickButton("预览：原配置");
+      expect(container.textContent).toContain("离线");
+      await clickButton("取消恢复");
+      await clickButton("预览：原配置");
+      await clickButton("确认恢复");
+      expect(client.rpc.mock.calls.every(([rpc]: any) => rpc.name === "project-tree.history")).toBe(
+        true,
+      );
+      expect(container.textContent).toContain("刷新");
+    } finally {
+      await dispose();
+    }
+  });
+
   it("目录晚到且下一页仍在等待时可打开首批会话，重复展开不重读", async () => {
     mocks.slowHost = "b";
     mocks.list.mockClear();
@@ -724,13 +843,13 @@ describe("NavigationView", () => {
     await dispose();
   });
 
-  it("lists and clears stale hidden project IDs while ignoring legacy branch keys", async () => {
+  it("同时展示失效记录和可解析旧键，单独清除失效记录", async () => {
     const staleId = JSON.stringify(["gone-host", "gone-project"]);
     const legacyKey = JSON.stringify(["project", "single", '["a","p"]']);
     const { container, clickButton, model, dispose } = await renderView([], {
       hiddenProjects: [staleId, legacyKey],
     });
-    await clickButton("已隐藏的项目（1）");
+    await clickButton("已隐藏的项目（2）");
     const clearBtn = [...container.querySelectorAll("button")].find(
       (el) => el.getAttribute("aria-label") === `清除失效记录：${staleId}`,
     );
@@ -812,13 +931,14 @@ describe("NavigationView", () => {
     await dispose();
   });
 
-  it("升级后显示曾隐藏的项目，侧栏无需手动恢复", async () => {
+  it("旧版单 Host 键只隐藏原 Host 实例，保留手动恢复入口", async () => {
     const single = JSON.stringify(["project", "single", '["a","p"]']);
     const { container, button, model, dispose } = await renderView([], {
       hiddenProjects: [single],
     });
     expect(byTestId(container, "nav-branch-" + projectKey)).toBeDefined();
-    expect(button("已隐藏的项目（1）")).toBeNull();
+    expect(button("已隐藏的项目（1）")).not.toBeNull();
+    expect(button("接口文档 · 空闲")).toBeNull();
     expect(model.savePreferences).not.toHaveBeenCalled();
     await dispose();
   });

@@ -513,11 +513,23 @@ export class Tasks {
   }
 
   /** The task gate shown by an interaction card, if any. */
-  taskForInteraction(interactionId: string): Promise<{ task: Task; gate: Gate } | null> {
+  taskForInteraction(interactionId: string) {
     return this.document.readQueued((state) => {
       for (const task of state.tasks) {
         const gate = task.gates.find((candidate) => candidate.interactionId === interactionId);
-        if (gate) return { task, gate };
+        if (gate) {
+          const id = deliveryIdFor({
+            kind: "gate_resolved",
+            taskId: task.taskId,
+            dispatchId: null,
+            seq: task.gates.indexOf(gate) + 1,
+          });
+          return {
+            task,
+            gate,
+            delivered: state.deliveries.some((entry) => entry.deliveryId === id),
+          };
+        }
       }
       return null;
     });
@@ -822,6 +834,16 @@ export class Tasks {
     const at = nowIso();
     return this.change((state) => {
       const task = this.findTask(state, input.taskId);
+      const existing = task.gates.find((gate) => gate.interactionId === input.interactionId);
+      if (existing) {
+        if (
+          existing.chatId !== (input.chatId ?? null) ||
+          existing.question !== input.question ||
+          JSON.stringify(existing.options) !== JSON.stringify(input.options ?? [])
+        )
+          throw new Error("This card is already associated with a different decision.");
+        return { task, gate: existing };
+      }
       if (isTerminalTask(task.status))
         throw new Error(`Task ${task.taskId} is ${task.status}; it cannot open a gate.`);
       const gate: Gate = {

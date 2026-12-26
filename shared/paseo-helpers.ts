@@ -12,6 +12,11 @@ export function isAgentRunning(input: {
   return input.status === "running" || counted > 0;
 }
 
+/** 仅执行中或初始化中的会话禁止重命名、归档与删除；出错、已结束的会话仍可操作。 */
+export function isAgentBusy(agent: { status: string; activeTurn?: unknown }): boolean {
+  return Boolean(agent.activeTurn) || !["idle", "error", "closed"].includes(agent.status);
+}
+
 function normalizeToolName(name: string): string {
   return name.trim().toLowerCase();
 }

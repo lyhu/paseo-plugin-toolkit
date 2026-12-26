@@ -1,3 +1,4 @@
+import { isAgentBusy } from "../../shared/paseo-helpers";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePaseo, useRpc, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
@@ -328,7 +329,7 @@ function SessionRow({
     priorPhase.current = phase;
   }, [phase]);
   const busy = naming.isPending || busyPhase(phase);
-  const unavailable = !!agent.activeTurn || (!agent.archivedAt && agent.status !== "idle");
+  const unavailable = isAgentBusy(agent);
   const stage = phase === "summarizing" || phase === "applying" ? "生成标题" : "总结对话";
   const title = agent.title?.trim() || tr("未命名会话");
   const press = () => {

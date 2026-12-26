@@ -18,13 +18,13 @@ import { createTitleStore } from "./storage";
 import { createTitleFailureLog } from "./failure-log";
 import { createTitleService } from "./service";
 import { createSessionTurnCounter } from "./turns";
-import { createSessionDeletion } from "../session-delete/delete";
+import { createSessionDeletion, type DeletedSession } from "../session-delete/delete";
 import { TITLE_MESSAGES, TitleFailureError } from "./errors";
 
 export function registerSessionTitle(
   server: PluginServerContext,
   models: ModelStore,
-  clearSearch: (agentId: string) => void = () => {},
+  clearSearch: (session: DeletedSession) => void = () => {},
 ) {
   const settings = server.registerSettings(sessionTitleSettings);
   const turnsController = new AbortController();

@@ -11,6 +11,11 @@ const { createRoot } = createRequire(import.meta.url)("react-dom/client") as {
   createRoot(node: Element): { render(node: ReactNode): void; unmount(): void };
 };
 
+const diagnostics = vi.hoisted(() => vi.fn());
+vi.mock("@getpaseo/plugin/client", () => ({
+  useHosts: () => [{ serverId: "h", status: "online" }],
+  useRpc: () => diagnostics,
+}));
 vi.mock("../../i18n", () => ({
   tr: (key: string, params?: Record<string, string | number>) =>
     params ? key.replace(/\{(\w+)\}/g, (_, name: string) => String(params[name] ?? "")) : key,
@@ -201,6 +206,7 @@ describe("BotsTab", () => {
     const onToggle = vi.fn();
     const { node, root } = await mount(
       <BotsTab
+        hostId="h"
         theme={theme}
         enabled={false}
         saving={false}
@@ -213,6 +219,7 @@ describe("BotsTab", () => {
     expect(query(node, "note")!.textContent).toContain("机器人默认关闭");
     expect(query(node, "defaults")).toBeNull();
     expect(query(node, "open-bots")).toBeNull();
+    expect(query(node, "check-bots")).toBeNull();
     await act(async () => query(node, "switch-bots")!.click());
     expect(onToggle).toHaveBeenCalledWith(true);
     await act(async () => root.unmount());
@@ -221,8 +228,10 @@ describe("BotsTab", () => {
   it("启用状态显示概况、打开入口与默认值区", async () => {
     const onToggle = vi.fn();
     const onOpenBots = vi.fn();
+    const onOpenPending = vi.fn();
     const { node, root } = await mount(
       <BotsTab
+        hostId="h"
         theme={theme}
         enabled
         saving={false}
@@ -230,6 +239,7 @@ describe("BotsTab", () => {
         stats={{ bots: 2, routines: 1, teams: 0 }}
         onToggle={onToggle}
         onOpenBots={onOpenBots}
+        onOpenPending={onOpenPending}
         defaults={<div data-testid="defaults" />}
       />,
     );
@@ -237,6 +247,23 @@ describe("BotsTab", () => {
     expect(open.title).toBe("2 个机器人 · 1 个启用中的例程 · 0 个团队");
     await act(async () => open.click());
     expect(onOpenBots).toHaveBeenCalledOnce();
+    const check = query(node, "check-bots")!;
+    expect(diagnostics).not.toHaveBeenCalled();
+    expect(check.title).toContain("状态未知");
+    diagnostics.mockRejectedValueOnce(new Error("PRIVATE_COMMAND"));
+    await act(async () => check.click());
+    expect(check.title).toContain("读取失败");
+    expect(check.title).not.toContain("PRIVATE_COMMAND");
+    diagnostics.mockResolvedValueOnce({ approvals: 2, migration: true, scheduler: true });
+    await act(async () => check.click());
+    expect(check.title).toContain("2 项待审批");
+    expect(check.title).toContain("迁移");
+    await act(async () => query(node, "open-bot-inbox")!.click());
+    expect(onOpenPending).toHaveBeenCalledOnce();
+    diagnostics.mockResolvedValueOnce({ approvals: 0, migration: false, scheduler: true });
+    await act(async () => check.click());
+    expect(check.title).toContain("已恢复");
+    expect(query(node, "open-bot-inbox")).toBeNull();
     expect(query(node, "defaults")).not.toBeNull();
     expect(query(node, "error")!.textContent).toBe("保存失败");
     await act(async () => query(node, "switch-bots")!.click());

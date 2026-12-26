@@ -1,3 +1,4 @@
+import { protectMcpConfig } from "../../server/bots/mcp-private";
 import { mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { request as httpRequest } from "node:http";
@@ -573,6 +574,23 @@ describe("OAuth proxy and persistence", () => {
 });
 
 describe("public Paseo launch and permission hooks", () => {
+  it("只向已分配且已启用的本机机器人注入受保护的配置", async () => {
+    const values = (await host.values())!;
+    const bot = values.bots[0]!;
+    const config = {
+      type: "stdio" as const,
+      command: "node",
+      args: ["MARKERarg"],
+      env: { TOKEN: "MARKERenv" },
+    };
+    libraryServer.config = protectMcpConfig(config);
+    expect(JSON.stringify(values)).not.toContain("MARKER");
+    expect(buildAgentConfig(bot, values.library!, "model", "").mcpServers).toBeUndefined();
+    expect(await proxy.servers(bot.id, "agent-1")).toEqual({ fixture: config });
+    libraryServer.enabled = false;
+    expect(await proxy.servers(bot.id, "agent-1")).toEqual({});
+  });
+
   it("injects OAuth only at session open, keeps unrelated contributions, and avoids saved-name collisions", async () => {
     const bot = (await host.values())!.bots[0]!;
     const saved = buildAgentConfig(bot, (await host.values())!.library!, "model", "");

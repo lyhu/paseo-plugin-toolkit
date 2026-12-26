@@ -197,6 +197,10 @@ export const library: Record<string, string> = {
     "可选的额外请求头，每行一个 KEY=value。OAuth 会提供 Authorization。",
   "KEY=value, one per line": "KEY=value，每行一个",
   "Add server": "添加服务器",
+  "Cannot read this source. Refresh and try again.": "无法读取此来源，请刷新后重试。",
+  "Invalid MCP JSON. Check the server configuration.": "MCP JSON 无效，请检查服务器配置。",
+  "Values marked <stored> remain on this host. Replace or remove them to change them.":
+    "<stored> 表示主机保留原值，可替换或删除。更换目标时请重新填写。",
   "Import MCP servers": "导入 MCP 服务器",
   "On this computer": "此计算机上",
   "Servers other apps have set up here. Pick one to review its JSON before adding.":

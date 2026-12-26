@@ -29,6 +29,7 @@ import {
 import {
   listCreationPlans,
   executeCreationPlan,
+  editCreationPlan,
   cancelCreationPlan,
 } from "../../shared/workbench/operations";
 import {
@@ -168,18 +169,18 @@ async function setup(emptyProject = false) {
     },
   };
 }
-it("带旧隐藏记录的空项目刷新后可见，其他项目仍可单独重命名", async () => {
+it("唯一匹配的旧隐藏键恢复隐藏，其他项目仍可单独重命名", async () => {
   const h = await setup(true);
   const branches = () =>
     browse(h.catalog.read(), h.model.projects, h.model.preferences, "project").branches;
   const key = branches().find((branch) => branch.label === "rd-team")!.key;
   await act(async () => h.model.savePreferences({ hiddenProjects: [key] }));
   await act(async () => h.model.refresh());
-  expect(branches().map((branch) => branch.label)).toEqual(["Project mini", "rd-team"]);
+  expect(branches().map((branch) => branch.label)).toEqual(["Project mini"]);
   const other = branches()[0]!.key;
   await act(async () => h.model.savePreferences({ projectNames: { [other]: "新名称" } }));
   expect(branches().find((branch) => branch.key === other)?.label).toBe("新名称");
-  expect(branches().find((branch) => branch.key === key)?.label).toBe("rd-team");
+  expect(branches().find((branch) => branch.key === key)).toBeUndefined();
 });
 it("persists Host order through the preference RPC and retains other preferences", async () => {
   const h = await setup();
@@ -328,12 +329,12 @@ it("shares a single store and 15s poll per host, omitting readSearchStatus from 
   const initialSearchStatusCalls = h.rpc.mock.calls.filter(
     ([contract]) => contract === readSearchStatus,
   ).length;
-  expect(initialSearchStatusCalls).toBe(1);
+  expect(initialSearchStatusCalls).toBe(0);
   expect(vi.getTimerCount()).toBe(1);
   await act(async () => vi.advanceTimersByTimeAsync(15_000));
-  expect(h.rpc.mock.calls.filter(([contract]) => contract === readSearchStatus).length).toBe(1);
+  expect(h.rpc.mock.calls.filter(([contract]) => contract === readSearchStatus).length).toBe(0);
   await act(async () => h.model.refresh());
-  expect(h.rpc.mock.calls.filter(([contract]) => contract === readSearchStatus).length).toBe(2);
+  expect(h.rpc.mock.calls.filter(([contract]) => contract === readSearchStatus).length).toBe(0);
 });
 
 it("resets store state cleanly when switching host.id", async () => {
@@ -629,21 +630,21 @@ it("uses tiered polling: sidebar only polls readWorkbenchState and full mode upg
   expect(count(listCreationPlans)).toBe(0);
   expect(count(readSearchStatus)).toBe(0);
 
-  // 全屏订阅者挂载（保留同一 Sidebar 实例）：立即补拉全量（含 readPersonalAI / listCreationPlans / readSearchStatus）
+  // 全屏订阅者挂载（保留同一 Sidebar 实例）：立即补拉全量（含 readPersonalAI / listCreationPlans）
   await act(async () =>
     root!.render(createElement("div", null, createElement(Sidebar), createElement(Full))),
   );
   expect(count(readWorkbenchState)).toBe(3);
   expect(count(readPersonalAI)).toBe(2);
   expect(count(listCreationPlans)).toBe(1);
-  expect(count(readSearchStatus)).toBe(1);
+  expect(count(readSearchStatus)).toBe(0);
 
   // 全屏打开期间的 15s 轮询包含 readPersonalAI + listCreationPlans，但不含 readSearchStatus
   await act(async () => vi.advanceTimersByTimeAsync(15_000));
   expect(count(readWorkbenchState)).toBe(4);
   expect(count(readPersonalAI)).toBe(3);
   expect(count(listCreationPlans)).toBe(2);
-  expect(count(readSearchStatus)).toBe(1);
+  expect(count(readSearchStatus)).toBe(0);
 
   // 全屏卸载后仅剩侧栏：下一轮 15s 轮询自动退回仅 readWorkbenchState
   await act(async () => root!.render(createElement("div", null, createElement(Sidebar))));
@@ -651,5 +652,116 @@ it("uses tiered polling: sidebar only polls readWorkbenchState and full mode upg
   expect(count(readWorkbenchState)).toBe(5);
   expect(count(readPersonalAI)).toBe(3);
   expect(count(listCreationPlans)).toBe(2);
-  expect(count(readSearchStatus)).toBe(1);
+  expect(count(readSearchStatus)).toBe(0);
+});
+
+it.each([" 编辑后\n🙂  ", ""])("修改方案只提交用户确认的提示词 %s", async (prompt) => {
+  const h = await setup();
+  const payload = {
+    kind: "session",
+    serverId: "pro",
+    workspaceId: "w",
+    name: "测试",
+    provider: "codex/model",
+    prompt: "旧",
+  };
+  h.responses.set(listCreationPlans, [{ id: "plan", revision: 3, payload, status: "pending" }]);
+  await act(async () => h.model.refresh());
+  await act(async () =>
+    h.model.editPlan!(h.model.plans[0]!, { title: "测试", serverId: "pro", path: "", prompt }),
+  );
+  expect(h.rpc).toHaveBeenCalledWith(editCreationPlan, {
+    id: "plan",
+    revision: 3,
+    payload: { ...payload, prompt: prompt || undefined },
+  });
+});
+it("已保存或清空的参考项目不被旧读取覆盖", async () => {
+  const h = await setup();
+  const ai = { root: "/ai", initialized: true, skills: [] };
+  const project = { id: "p", name: "本地", instances: [] };
+  for (const next of [project, undefined]) {
+    const old = deferred<unknown>();
+    h.responses.set(readPersonalAI, old.promise);
+    const refresh = h.model.refresh();
+    h.responses.set(setPersonalAIReference, { ...ai, referenceProject: next });
+    await act(async () => h.model.setAIReference(next));
+    await act(async () => {
+      old.resolve({ ...ai, referenceProject: next ? undefined : project });
+      await refresh;
+    });
+    expect(h.model.ai.referenceProject).toEqual(next);
+  }
+});
+it("最后一个订阅释放后重新挂载时不残留排队的乐观置顶", async () => {
+  const h = await setup(),
+    first = deferred<void>();
+  const rpc = h.rpc.getMockImplementation()!;
+  h.rpc.mockImplementationOnce(async (contract, input) => {
+    await first.promise;
+    return rpc(contract, input);
+  });
+  let saves!: Promise<void[]>;
+  await act(async () => {
+    saves = Promise.all(["a", "b"].map((key) => h.model.updatePinned!((pins) => [key, ...pins])));
+  });
+  await act(async () => root!.unmount());
+  await act(async () => {
+    first.resolve();
+    await saves;
+  });
+  await h.remount();
+  expect(h.saved.preferences.pinnedWorkspaces).toEqual(["a"]);
+  expect(h.model.preferences.pinnedWorkspaces).toEqual(["a"]);
+});
+it("移除项目遇到并发置顶只丢弃目标键并保留远端隐藏记录", async () => {
+  const h = await setup(),
+    rpc = h.rpc.getMockImplementation()!;
+  h.saved = {
+    ...h.saved,
+    revision: 7,
+    preferences: {
+      ...h.saved.preferences,
+      pinnedWorkspaces: ["A", "C", "B"],
+      hiddenProjects: ["remote"],
+    },
+  };
+  h.rpc.mockImplementation(async (contract, input) => {
+    if (contract === saveWorkbenchPreferences && input.revision !== 7)
+      throw new Error("工作台已在其他设备更新，请刷新后重试。");
+    return rpc(contract, input);
+  });
+  await act(async () => h.model.updatePinned!((pins) => pins.filter((k) => k !== "B"), ["local"]));
+  expect(h.saved.preferences).toMatchObject({
+    pinnedWorkspaces: ["A", "C"],
+    hiddenProjects: ["remote", "local"],
+  });
+});
+
+it("第二次冲突后停止重试，显示配置 Host 最后保存的置顶", async () => {
+  const h = await setup(),
+    rpc = h.rpc.getMockImplementation()!;
+  let attempts = 0;
+  h.rpc.mockImplementation(async (contract, input) => {
+    if (contract === saveWorkbenchPreferences) {
+      attempts++;
+      h.saved = {
+        ...h.saved,
+        revision: h.saved.revision + 1,
+        preferences: { ...h.saved.preferences, pinnedWorkspaces: ["远端" + attempts] },
+      };
+      throw new Error("工作台已在其他设备更新，请刷新后重试。");
+    }
+    return rpc(contract, input);
+  });
+  await act(async () => {
+    await expect(h.model.updatePinned!((pins) => ["本地", ...pins])).rejects.toThrow("其他设备");
+  });
+  expect(attempts).toBe(2);
+  expect(h.model.preferences.pinnedWorkspaces).toEqual(["远端2"]);
+});
+it("正文模式只查询快照，不混入同名会话标题", async () => {
+  const h = await setup();
+  expect((await h.model.search("Session", "history")).results).toEqual([]);
+  expect(h.rpc).toHaveBeenCalledWith(searchWorkbenchHistory, { query: "Session", limit: 30 });
 });

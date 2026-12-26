@@ -108,6 +108,8 @@ export interface ProjectIdentity {
   aliases: string[];
 }
 
+const singleProjectKey = (id: string) => JSON.stringify(["project", "single", id]);
+
 function projectIdentities(
   projects: WorkbenchProject[],
   catalogProjects: Map<string, CatalogProject>,
@@ -118,7 +120,7 @@ function projectIdentities(
   for (const project of projects) {
     const rawKey = catalogProjects.get(project.id)?.key?.trim() ?? "";
     const nativeGroup = project.nativeGroup;
-    const single = JSON.stringify(["project", "single", project.id]);
+    const single = singleProjectKey(project.id);
     // 存在项目键冲突时无法确定关联键属于哪个项目，暂不使用该别名，冲突解除后自动恢复匹配。
     const linked =
       rawKey && !conflictingKeys.has(rawKey) && nativeGroup && nativeGroup.viewKey === rawKey
@@ -153,12 +155,45 @@ export function matchProjectKey(
   return has(identity.key) ? identity.key : identity.aliases.find(has);
 }
 
+/** 仅在目录确认后解析旧键。保留原始记录，恢复时按来源逐项删除。 */
+export function hiddenProjectRecords(
+  snapshot: CatalogSnapshot,
+  projects: WorkbenchProject[],
+  keys: readonly string[],
+  knownIdentities?: Map<string, ProjectIdentity>,
+) {
+  const records = new Map<string, string>();
+  if (!keys.length) return records;
+  const identities =
+    knownIdentities ?? projectIdentities(projects, collectCatalogProjects(snapshot));
+  const legacy = new Map<string, string | null>();
+  for (const project of projects) {
+    if (project.system) continue;
+    const identity = identities.get(project.id)!;
+    const host = projectHostId(project);
+    const match = snapshot.coverage[host] === "ready" ? project.id : null;
+    legacy.set(singleProjectKey(project.id), match);
+    legacy.set(
+      identity.key,
+      legacy.has(identity.key) && legacy.get(identity.key) !== match ? null : match,
+    );
+  }
+  for (const key of keys) records.set(key, legacy.get(key) ?? key);
+  return records;
+}
+
 export const browse: Browse = (snapshot, projects, preferences, mode) => {
   const nonSystemProjects = projects.filter((project) => !project.system);
   const identities = projectIdentities(nonSystemProjects, collectCatalogProjects(snapshot));
   const customNames = preferences.projectNames ?? {};
-  // 新记录使用 Host 与项目 ID，旧版分支键继续忽略。
-  const hidden = new Set(preferences.hiddenProjects ?? []);
+  const hidden = new Set(
+    hiddenProjectRecords(
+      snapshot,
+      nonSystemProjects,
+      preferences.hiddenProjects ?? [],
+      identities,
+    ).values(),
+  );
   const visibleProjects = nonSystemProjects
     .filter((project) => !hidden.has(project.id))
     .map((project) => {

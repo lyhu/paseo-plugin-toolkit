@@ -1,3 +1,4 @@
+import { publicMcpConfig } from "./mcp-private";
 import { lstat, readdir } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { z } from "zod";
@@ -86,17 +87,24 @@ const ExportV1Schema = z.object({
   files: z.record(z.string(), z.string()),
 });
 
-/** Env values and headers can hold keys; exports keep the names and drop the values. */
+/** 导出占位符与本机保留标记分开，接收方需重新配置。 */
 function redact(servers: BotMcpServer[]): BotMcpServer[] {
   const blank = (record: Record<string, string>) =>
     Object.fromEntries(Object.keys(record).map((key) => [key, "<redacted>"]));
-  return servers.map((server) => ({
-    ...server,
-    config:
-      server.config.type === "stdio"
-        ? { ...server.config, env: blank(server.config.env) }
-        : { ...server.config, headers: blank(server.config.headers) },
-  }));
+  return servers.map(({ config, ...server }) => {
+    const visible = publicMcpConfig(config);
+    return {
+      ...server,
+      config:
+        visible.type === "stdio"
+          ? { ...visible, args: visible.args.map(() => "<redacted>"), env: blank(visible.env) }
+          : {
+              ...visible,
+              url: visible.url.replace("/<stored>", "/<redacted>"),
+              headers: blank(visible.headers),
+            },
+    };
+  });
 }
 
 type ExportBudget = { files: number; bytes: number };

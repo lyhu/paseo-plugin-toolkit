@@ -6,6 +6,7 @@
 export {
   ENHANCE_TARGET_CHARS,
   MAX_RAW_CHARS,
+  previewEnhanceRpc,
   enhancePromptRpc,
   enhanceReasonSchema,
   enhanceRequestSchema,
@@ -16,6 +17,7 @@ export {
 export type {
   EnhanceFailureKind,
   EnhanceReason,
+  EnhancePreview,
   EnhanceRequest,
   EnhanceResult,
   EnvironmentProfile,

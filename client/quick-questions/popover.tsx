@@ -5,7 +5,6 @@ import { useMutation } from "@tanstack/react-query";
 import { useAgent, useRpc, type PluginButtonContentProps } from "@getpaseo/plugin/client";
 import { copyText, Icon, useToast } from "@getpaseo/plugin/client/react-native";
 import { sendQuestion } from "../../shared/quick-questions/contracts";
-import { getComposerAccess } from "../web/composer-bridge";
 import { getDraftComposerAccess, resolveEditTarget, sendDraftComposer } from "./draft-composer";
 import { useQuestions } from "./queries";
 import { Label, Surface, useColors } from "../ui/primitives";
@@ -28,7 +27,7 @@ function useTooltip(text: string) {
 
 type QuickQuestionsProps = PluginButtonContentProps & {
   openMaintenance(): void;
-  writePrompt?(text: string): void;
+  writePrompt?(text: string): boolean;
 };
 
 export function QuickQuestionsPopover(props: QuickQuestionsProps) {
@@ -44,6 +43,7 @@ function Content(props: QuickQuestionsProps) {
   const colors = useColors();
   const toast = useToast();
   const query = useQuestions(props.host.id, props.workspaceId);
+  const [filter, setFilter] = useState("");
   const [editor, setEditor] = useState<string | null>(null);
   const isDraft = props.context === "workspace";
   const agentId = props.context === "agent" ? props.agentId : "";
@@ -76,15 +76,14 @@ function Content(props: QuickQuestionsProps) {
    * so the question opens in the popover editor instead of silently landing on the clipboard.
    */
   function fillComposer(text: string) {
-    if (props.writePrompt) {
-      props.writePrompt(text);
+    if (props.writePrompt?.(text)) {
       props.close();
       return;
     }
     const target = resolveEditTarget({
       platform: props.layout.platform,
       write: () => {
-        const access = isDraft ? getDraftComposerAccess(props.workspaceId) : getComposerAccess();
+        const access = isDraft ? getDraftComposerAccess(props.workspaceId) : undefined;
         return access?.write(text) === true;
       },
     });
@@ -108,7 +107,10 @@ function Content(props: QuickQuestionsProps) {
     mutation.mutate(text);
   }
 
-  const questions = query.data?.questions ?? [];
+  const keyword = filter.trim().toLowerCase();
+  const questions = (query.data?.questions ?? []).filter((q) =>
+    q.text.toLowerCase().includes(keyword),
+  );
 
   return (
     <View style={{ gap: 8, width: props.layout.compact ? "100%" : 340, maxWidth: "100%" }}>
@@ -152,29 +154,44 @@ function Content(props: QuickQuestionsProps) {
         <Label muted>{tr("已停用")}</Label>
       )}
       {query.data?.enabled && query.data.featureEnabled && (
-        <ScrollView
-          style={{ maxHeight: 240 }}
-          contentContainerStyle={{ gap: 2 }}
-          keyboardShouldPersistTaps="handled"
-        >
-          {questions.map((q, index) => (
-            <QuestionRow
-              key={q.id}
-              ordinal={index + 1}
-              text={q.text}
-              canSend={canSend}
-              canEdit={canEdit}
-              pending={!isDraft && mutation.isPending && mutation.variables === q.text}
-              onSend={() => sendNow(q.text)}
-              onEdit={() => fillComposer(q.text)}
-            />
-          ))}
-          {!questions.length && (
-            <View style={{ padding: 8 }}>
-              <Label muted>{tr("暂无问题")}</Label>
-            </View>
-          )}
-        </ScrollView>
+        <>
+          <TextInput
+            accessibilityLabel={tr("搜索问题")}
+            placeholder={tr("搜索问题")}
+            value={filter}
+            onChangeText={setFilter}
+            placeholderTextColor={colors.foregroundMuted}
+            style={{
+              padding: 8,
+              color: colors.foreground,
+              backgroundColor: colors.surface1,
+              borderRadius: 6,
+            }}
+          />
+          <ScrollView
+            style={{ maxHeight: 240 }}
+            contentContainerStyle={{ gap: 2 }}
+            keyboardShouldPersistTaps="handled"
+          >
+            {questions.map((q, index) => (
+              <QuestionRow
+                key={q.id}
+                ordinal={index + 1}
+                text={q.text}
+                canSend={canSend}
+                canEdit={canEdit}
+                pending={!isDraft && mutation.isPending && mutation.variables === q.text}
+                onSend={() => sendNow(q.text)}
+                onEdit={() => fillComposer(q.text)}
+              />
+            ))}
+            {!questions.length && (
+              <View style={{ padding: 8 }}>
+                <Label muted>{tr("暂无问题")}</Label>
+              </View>
+            )}
+          </ScrollView>
+        </>
       )}
       {editor !== null && (
         <View style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 8, gap: 6 }}>
@@ -212,7 +229,12 @@ function Content(props: QuickQuestionsProps) {
               primary
               disabled={!canSend || !editor.trim()}
               pending={!isDraft && mutation.isPending && mutation.variables === editor}
-              onPress={() => sendNow(editor)}
+              onPress={() => {
+                if (!isDraft) return sendNow(editor);
+                const target = getDraftComposerAccess(props.workspaceId);
+                if (target && !target.read() && target.write(editor)) props.close();
+                else copyFallback(editor);
+              }}
             />
           </View>
         </View>

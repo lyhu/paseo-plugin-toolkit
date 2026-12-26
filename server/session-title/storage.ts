@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { z } from "zod";
 import { jobSchema, resultSchema } from "../../shared/session-title/contracts";
-import { createKeyedJsonStore } from "../storage/keyed-json";
+import { createKeyedJsonStore, type KeyedJsonStore } from "../storage/keyed-json";
 import { paseoHome } from "../models/storage";
 
 const stateSchema = z.object({
@@ -70,18 +70,9 @@ function summarize(state: TitleState): TitleSummary {
   };
 }
 
-export interface TitleStore {
-  remove(id: string): void;
-  list(): TitleState[];
+export interface TitleStore extends Omit<KeyedJsonStore<TitleState>, "listProjected"> {
   /** 轻量摘要列表（带增量缓存），供高频轮询使用。 */
   summaries(): TitleSummary[];
-  read(id: string): TitleState;
-  update(id: string, change: (state: TitleState) => TitleState): TitleState;
-  update(
-    id: string,
-    expectedRevision: number,
-    change: (state: TitleState) => TitleState,
-  ): TitleState;
 }
 
 export function createTitleStore(home = paseoHome()): TitleStore {
@@ -113,28 +104,6 @@ export function createTitleStore(home = paseoHome()): TitleStore {
     },
   });
 
-  function update(id: string, change: (state: TitleState) => TitleState): TitleState;
-  function update(
-    id: string,
-    expectedRevision: number,
-    change: (state: TitleState) => TitleState,
-  ): TitleState;
-  function update(
-    id: string,
-    expectedOrChange: number | ((state: TitleState) => TitleState),
-    maybeChange?: (state: TitleState) => TitleState,
-  ): TitleState {
-    if (typeof expectedOrChange === "number") {
-      return store.update(id, expectedOrChange, maybeChange!);
-    }
-    return store.update(id, expectedOrChange);
-  }
-
-  return {
-    remove: (id) => store.remove(id),
-    list: () => store.list(),
-    summaries: () => store.listProjected(summarize),
-    read: (id) => store.read(id),
-    update,
-  };
+  const { read, update, list, remove, listProjected } = store;
+  return { read, update, list, remove, summaries: () => listProjected(summarize) };
 }

@@ -228,3 +228,15 @@ it("forwards the agent and workspace scope to the rpc input", async () => {
   await session.run({ scope: { agentId: "agent-1", workspaceId: "ws-1" } });
   expect(rpc).toHaveBeenCalledWith({ raw: "原文", agentId: "agent-1", workspaceId: "ws-1" });
 });
+
+it("预览仅约束这一次增强，还原后恢复默认行为", async () => {
+  const target = composer("草稿");
+  const rpc = vi.fn(async (_input: EnhanceRequest) => applied());
+  const session = createEnhanceSession({ rpc, getComposer: () => target });
+  const preview = { fingerprint: "a".repeat(64), exclude: ["README.md"], draftOnly: true };
+  await session.run({ preview });
+  expect(rpc).toHaveBeenCalledWith({ raw: "草稿", preview });
+  session.undo();
+  await session.run();
+  expect(rpc).toHaveBeenLastCalledWith({ raw: "草稿" });
+});

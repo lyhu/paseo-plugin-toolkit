@@ -1105,3 +1105,94 @@ it("persists failure, updates jobs map, and reports onFailure when apply fails",
   expect(f.service.read("a").error).toBeTruthy();
   expect(f.failures.some((event) => event.stage === "applying")).toBe(true);
 });
+
+it("第二个客户端接入不打断等待原生归档的命名，归档后只执行一次", async () => {
+  const f = fixture();
+  f.round();
+  const job = await f.service.queueClear(f.paseo, "a");
+  expect(await f.service.recover(f.paseo)).toEqual({ resumed: 0 });
+  expect(f.store.read("a").archiveRequest?.jobId).toBe(job.id);
+  await f.archive();
+  await f.service.settled("a");
+  expect(f.archive).toHaveBeenCalledOnce();
+  expect(f.complete).toHaveBeenCalledOnce();
+  expect(f.rename).toHaveBeenCalledOnce();
+});
+it.each(["error", "closed"])("无活动轮次的 %s 会话可改名和归档", async (status) => {
+  const f = fixture();
+  f.round();
+  f.agent.status = status;
+  await f.service.rename(f.paseo, "a", "w", null, "用户标题");
+  expect(f.rename).toHaveBeenCalledOnce();
+  await f.service.archive(f.paseo, "a");
+  await f.service.settled("a");
+  expect(f.archive).toHaveBeenCalledOnce();
+  expect(f.rename).toHaveBeenCalledOnce();
+});
+
+it.each([false, true])("等待原生归档超时会核实实际结果，已归档 %s", async (archived) => {
+  vi.useFakeTimers();
+  try {
+    const f = fixture();
+    f.round();
+    await f.service.queueClear(f.paseo, "a");
+    if (archived) {
+      f.agent.archivedAt = "已归档";
+      f.agent.status = "closed";
+    }
+    await vi.advanceTimersByTimeAsync(120000);
+    await f.service.settled("a");
+    expect(f.service.read("a").job?.phase).toBe(archived ? "done" : "error");
+    expect(f.store.read("a").archiveRequest).toBeNull();
+    expect(f.archive).not.toHaveBeenCalled();
+    expect(f.rename).toHaveBeenCalledTimes(archived ? 1 : 0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it("恢复检查进行时取消任务，迟到快照不会重新启动命名", async () => {
+  const f = fixture();
+  f.round();
+  const job = await f.service.queueClear(f.paseo, "a");
+  await f.reopen();
+  f.agent.archivedAt = "已归档";
+  const pending = f.service.recover(f.paseo);
+  expect(f.service.cancel("a", job.id)).toBe(true);
+  expect(await pending).toEqual({ resumed: 0 });
+  expect(f.service.read("a").job?.phase).toBe("canceled");
+  expect(f.complete).not.toHaveBeenCalled();
+});
+it("已归档但仍有活动轮次时拒绝改名和归档", async () => {
+  const f = fixture();
+  f.agent.archivedAt = "已归档";
+  f.agent.status = "running";
+  await expect(f.service.rename(f.paseo, "a", "w", null, "人工标题")).rejects.toThrow("等待");
+  await expect(f.service.archive(f.paseo, "a")).rejects.toThrow("等待");
+  expect(f.rename).not.toHaveBeenCalled();
+  expect(f.archive).not.toHaveBeenCalled();
+});
+it("新轮次作废未提交的归档意图，后续接入不能重新触发", async () => {
+  const f = fixture();
+  f.round();
+  await f.service.queueClear(f.paseo, "a");
+  f.service.invalidate("a");
+  expect(f.store.read("a").archiveRequest).toBeNull();
+  await f.archive();
+  await f.service.recover(f.paseo);
+  await f.service.settled("a");
+  expect(f.complete).not.toHaveBeenCalled();
+});
+it("标题分片两种更新方式均保留修订检查和摘要失效，删除后可冷读重建", () => {
+  const f = fixture();
+  const { read, update, remove, summaries } = f.store;
+  const current = read("a");
+  update("a", current.revision, (x) => ({ ...x, title: "已保存" }));
+  expect(summaries()[0]?.title).toBe("已保存");
+  expect(() => update("a", current.revision, (x) => x)).toThrow("已变化");
+  remove("a");
+  expect(summaries()).toEqual([]);
+  const saved = update("a", (x) => ({ ...x, agentId: "a", title: "新建" }));
+  expect(saved.revision).toBe(1);
+  expect(summaries()[0]?.title).toBe("新建");
+  expect(createTitleStore(f.home).read("a")).toEqual(saved);
+});

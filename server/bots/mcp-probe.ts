@@ -81,7 +81,7 @@ function probeStdio(
   return new Promise((resolve, reject) => {
     const child = spawn(config.command, config.args, {
       env: { ...process.env, ...config.env },
-      stdio: ["pipe", "pipe", "pipe"],
+      stdio: ["pipe", "pipe", "ignore"],
       // npx, uvx and friends are .cmd shims on Windows.
       shell: process.platform === "win32",
       windowsHide: true,
@@ -93,7 +93,6 @@ function probeStdio(
       { resolve(value: unknown): void; reject(error: Error): void }
     >();
     let stdout = "";
-    let stderr = "";
     let settled = false;
     let forceKill: ReturnType<typeof setTimeout> | null = null;
     const decoder = new StringDecoder("utf8");
@@ -134,8 +133,7 @@ function probeStdio(
       if (error) reject(error);
       else resolve(tools ?? []);
     };
-    const onAbort = () =>
-      finish(new Error(`No answer within ${TIMEOUT_MS / 1000} seconds.${lastLine(stderr)}`));
+    const onAbort = () => finish(new Error(`No answer within ${TIMEOUT_MS / 1000} seconds.`));
     signal.addEventListener("abort", onAbort);
     if (signal.aborted) {
       onAbort();
@@ -151,13 +149,10 @@ function probeStdio(
     child.on("exit", (code) =>
       finish(
         new Error(
-          `The server exited${code === null ? "" : ` with code ${code}`} before answering.${lastLine(stderr)}`,
+          `The server exited${code === null ? "" : ` with code ${code}`} before answering.`,
         ),
       ),
     );
-    child.stderr.on("data", (chunk: Buffer) => {
-      stderr = (stderr + chunk.toString("utf8")).slice(-4000);
-    });
     child.stdout.on("data", (chunk: Buffer) => {
       if (settled) return;
       stdout += decoder.write(chunk);
@@ -200,11 +195,6 @@ function probeStdio(
       (error: unknown) => finish(error instanceof Error ? error : new Error(String(error))),
     );
   });
-}
-
-function lastLine(stderr: string): string {
-  const line = stderr.trim().split("\n").pop()?.trim();
-  return line ? ` ${line.slice(0, 300)}` : "";
 }
 
 // ---------------------------------------------------------------- HTTP
@@ -418,10 +408,30 @@ async function probeSse(
 
 /** Hides env and header values (usually keys) from anything shown to the user. */
 function redact(text: string, config: McpServerConfig): string {
-  const secrets = Object.values(config.type === "stdio" ? config.env : config.headers).filter(
-    (value) => value.length >= 4,
-  );
-  return secrets.reduce((out, secret) => out.split(secret).join("•••"), text);
+  const secrets =
+    config.type === "stdio"
+      ? [
+          ...Object.values(config.env),
+          ...config.args
+            .flatMap((v) => [v, v.slice(v.indexOf("=") + 1)])
+            .filter((v) => v.length >= 4),
+        ]
+      : Object.values(config.headers);
+  if (config.type !== "stdio") {
+    try {
+      const url = new URL(config.url);
+      secrets.push(
+        config.url,
+        url.username,
+        url.password,
+        ...url.searchParams.values(),
+        ...url.pathname.split("/").filter((v) => v.length > 4),
+      );
+    } catch {
+      secrets.push(config.url);
+    }
+  }
+  return secrets.filter(Boolean).reduce((out, secret) => out.split(secret).join("•••"), text);
 }
 
 export async function probeMcpServer({
@@ -438,7 +448,13 @@ export async function probeMcpServer({
         : config.type === "http"
           ? await probeHttp(config, controller.signal)
           : await probeSse(config, controller.signal);
-    return { ok: true, tools };
+    return {
+      ok: true,
+      tools: tools.map((t) => ({
+        name: redact(t.name, config),
+        description: redact(t.description, config),
+      })),
+    };
   } catch (error) {
     const message =
       controller.signal.aborted &&

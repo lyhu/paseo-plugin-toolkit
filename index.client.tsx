@@ -1,3 +1,4 @@
+import { cleanupAll } from "./shared/cleanup";
 import type { PluginClientContext, PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { observeAgents } from "./client/agent-directory";
 import registerBots from "./client/bots/register";
@@ -11,14 +12,6 @@ import { createToggleRegistration } from "./client/runtime/toggle-registration";
 import { registerSessionTitle } from "./client/session-title/register";
 import { ToolkitSettingsScreen } from "./client/settings";
 import { installTooltips } from "./client/ui/tooltip";
-
-function isThenable(value: unknown): value is PromiseLike<void> {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    typeof (value as PromiseLike<void>).then === "function"
-  );
-}
 
 export default function contribute(client: PluginClientContext) {
   // 全局安装 Tooltip：即使 botsEnabled === false，项目侧栏等处仍正常生效。
@@ -88,17 +81,15 @@ export default function contribute(client: PluginClientContext) {
     // 注册期文案（文件面板标题等）随语言重建。
     markdownFind.refresh();
     runningBorder.refresh();
-    lifecycleQueue.enqueue(() => {
+    lifecycleQueue.enqueue(async () => {
       if (disposed) return;
       const previous = removeSettings;
       removeSettings = undefined;
-      const removed = previous?.();
-      if (isThenable(removed)) {
-        return removed.then(() => {
-          if (!disposed) removeSettings = addSettings();
-        });
+      try {
+        await previous?.();
+      } finally {
+        if (!disposed) removeSettings = addSettings();
       }
-      if (!disposed) removeSettings = addSettings();
     });
   });
 
@@ -106,22 +97,19 @@ export default function contribute(client: PluginClientContext) {
     if (disposed) return;
     disposed = true;
     // 最先同步解除语言订阅，阻断后续重入；随后停用事件源并等待串行队列排空。
-    unsubscribeLocale();
-    unobserveAgents();
-    const pendingFeatures = features.cleanup();
-    await lifecycleQueue.flush();
-    await pendingFeatures;
-    const pendingBots = disposeBots;
-    disposeBots = undefined;
-    await pendingBots?.();
-    await titles.dispose();
-    const pendingSettings = removeSettings;
-    removeSettings = undefined;
-    await pendingSettings?.();
-    await projectTree.dispose();
-    await markdownFind.dispose();
-    await runningBorder.dispose();
-    await questions.dispose();
-    removeTooltips();
+    await cleanupAll(
+      unsubscribeLocale,
+      unobserveAgents,
+      () => features.cleanup(),
+      () => lifecycleQueue.flush(),
+      () => disposeBots?.(),
+      () => titles.dispose(),
+      () => removeSettings?.(),
+      () => projectTree.dispose(),
+      () => markdownFind.dispose(),
+      () => runningBorder.dispose(),
+      () => questions.dispose(),
+      removeTooltips,
+    );
   };
 }

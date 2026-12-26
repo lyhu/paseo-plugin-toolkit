@@ -1,3 +1,4 @@
+import { resolveMcpConfig } from "./mcp-private";
 import { once } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
@@ -72,11 +73,12 @@ export class McpOAuthProxy {
         server.enabled &&
         MCP_NAME.test(server.name) &&
         !RESERVED_MCP_NAMES.includes(server.name) &&
-        bot.mcpServerIds.includes(server.id) &&
-        server.config.type !== "stdio" &&
-        server.config.oauth
-      )
-        result[server.name] = await this.mount(server.id, botId, agentId);
+        bot.mcpServerIds.includes(server.id)
+      ) {
+        if (server.config.type !== "stdio" && server.config.oauth)
+          result[server.name] = await this.mount(server.id, botId, agentId);
+        else if (server.config.hostRef) result[server.name] = resolveMcpConfig(server.config);
+      }
     }
     return result;
   }
