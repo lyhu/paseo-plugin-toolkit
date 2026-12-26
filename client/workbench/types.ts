@@ -1,5 +1,6 @@
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import type { NativeProjectGroup } from "../project-tree/native-groups";
+import type { IndexStatus } from "../../shared/workbench/search";
 import type { PersonalAIState } from "../../shared/workbench/ai";
 
 export type SearchScope = "all" | "project" | "workspace" | "session" | "host" | "memory";
@@ -87,6 +88,7 @@ export interface WorkbenchSkill {
 export interface WorkbenchPlan {
   sourceAgentId?: string;
   provider?: string;
+  prompt?: string;
   id: string;
   revision: number;
   title: string;
@@ -142,12 +144,15 @@ export interface WorkbenchModel {
    * 按顺序保存置顶变更：transform 基于最新已保存的置顶列表计算结果，界面立即显示乐观结果；
    * 遇到修订冲突时读取最新状态并自动重试一次。
    */
-  updatePinned?(transform: (pins: string[]) => string[]): Promise<void>;
-  search(query: string, scope: SearchScope): Promise<WorkbenchSearchResponse>;
+  updatePinned?(
+    transform: (pins: string[]) => string[],
+    hideProjectIds?: readonly string[],
+  ): Promise<void>;
+  search(query: string, scope: SearchScope | "history"): Promise<WorkbenchSearchResponse>;
   indexSession?(session: WorkbenchSession): Promise<void>;
-  cancelIndex?(): Promise<void>;
-  clearSearchIndex?(): Promise<void>;
-  indexStatus?: string;
+  cancelIndex?(session?: IndexStatus): Promise<void>;
+  clearSearchIndex?(session?: IndexStatus): Promise<void>;
+  readIndexStatus?(): Promise<IndexStatus[]>;
   setAIReference(project?: PersonalAIState["referenceProject"]): Promise<void>;
   saveMemory(input: {
     id?: string;
@@ -166,7 +171,13 @@ export interface WorkbenchModel {
   cancelPlan(id: string, revision: number): Promise<void>;
   editPlan?(
     plan: WorkbenchPlan,
-    update: { title: string; serverId: string; path: string; workspaceId?: string },
+    update: {
+      title: string;
+      serverId: string;
+      path: string;
+      workspaceId?: string;
+      prompt?: string;
+    },
   ): Promise<void>;
 }
 export type WorkbenchModelHook = (props: PluginScreenProps) => WorkbenchModel;

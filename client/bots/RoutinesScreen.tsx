@@ -2,6 +2,7 @@ import type { PluginOpenScreenInput, PluginScreenProps } from "@getpaseo/plugin/
 import { useRpc } from "@getpaseo/plugin/client";
 import {
   ScrollView,
+  SettingsAction,
   SettingsCard,
   SettingsInput,
   SettingsRow,
@@ -13,6 +14,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { EMPTY_LIBRARY, pushHistory, type Bot } from "../../shared/bots/bot";
 import { mergeRoutineEdits } from "../../shared/bots/routine-edit";
+import { routineAttention } from "../../shared/bots/routines";
 import { routineStatusRpc } from "../../shared/bots/rpc";
 import { AvatarTheme } from "./Avatar";
 import { errorText, nativeTokens } from "./native";
@@ -46,7 +48,7 @@ function RoutinesContent({
   const { settings, commit } = useBotSettings();
   const inspect = useRpc(routineStatusRpc);
   const status = useQuery({
-    queryKey: ["paseo-bots", "routines"],
+    queryKey: ["paseo-bots", "routines", host.id],
     queryFn: () => inspect({}),
     refetchInterval: 15_000,
     refetchIntervalInBackground: false,
@@ -82,6 +84,12 @@ function RoutinesContent({
         .includes(search),
   );
   const bot = matches.find((bot) => bot.id === selected) ?? matches[0];
+  const attention = matches.flatMap((owner) =>
+    owner.routines.flatMap((routine) => {
+      const reason = routineAttention(routine, status.data?.routines[routine.id]?.runs, tr);
+      return reason ? [{ owner, routine, reason }] : [];
+    }),
+  );
   const routines = bots.flatMap((bot) => bot.routines);
   const routineIds = new Set(routines.map((routine) => routine.id));
   const running = Object.entries(status.data?.routines ?? {})
@@ -162,6 +170,26 @@ function RoutinesContent({
           )}
         </SettingsCard>
       </SettingsSection>
+      {attention.length ? (
+        <SettingsSection title={tr("Needs attention")}>
+          <SettingsCard>
+            {attention.map(({ owner, routine, reason }) => {
+              const label = `${owner.name} · ${routine.name || tr("Untitled routine")}`;
+              return owner.id === bot?.id ? (
+                <SettingsRow key={routine.id} label={label} hint={reason} />
+              ) : (
+                <SettingsAction
+                  key={routine.id}
+                  label={label}
+                  hint={reason}
+                  actionLabel={tr("View routines")}
+                  onPress={() => setSelected(owner.id)}
+                />
+              );
+            })}
+          </SettingsCard>
+        </SettingsSection>
+      ) : null}
       {bot ? (
         <RoutinesSection
           key={bot.id}

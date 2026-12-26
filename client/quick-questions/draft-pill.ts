@@ -87,6 +87,8 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
   let anchor: Element | null = null;
   let styledPill: Element | null = null;
   let popover: Element | null = null;
+  let keyword = "";
+  let overwrite: { draft: string; text: string; send: boolean } | undefined;
   let listElement: Element | null = null;
   let statusElement: Element | null = null;
   let detachPopoverListeners: (() => void) | null = null;
@@ -301,6 +303,8 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
     popover?.remove();
     popover = null;
     listElement = null;
+    keyword = "";
+    overwrite = undefined;
     statusElement = null;
     request += 1;
     button?.setAttribute("aria-expanded", "false");
@@ -419,6 +423,30 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
     header.appendChild(settings);
     container.appendChild(header);
 
+    const search = document.createElement("input");
+    search.setAttribute("data-testid", "toolkit-quick-questions-search");
+    search.setAttribute("aria-label", tr("搜索问题"));
+    search.setAttribute("placeholder", tr("搜索问题"));
+    Object.assign(search.style, {
+      color: palette.foreground,
+      background: palette.surfaceAlt,
+      padding: "8px",
+      border: "none",
+      borderRadius: "6px",
+      fontSize: "14px",
+    });
+    search.addEventListener("input", () => {
+      keyword = (search.value ?? "").trim().toLowerCase();
+      renderList();
+    });
+    search.addEventListener("keydown", (event) => {
+      const key = event as { key?: string; isComposing?: boolean };
+      if (!key.isComposing && key.key === "ArrowDown") {
+        stopEvent(event);
+        listElement?.querySelector("button")?.focus();
+      }
+    });
+    container.appendChild(search);
     const list = document.createElement("div");
     list.setAttribute("data-testid", "toolkit-quick-questions-list");
     Object.assign(list.style, {
@@ -476,7 +504,7 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
     if (!listElement) return;
     listElement.textContent = "";
     if (!data?.enabled || !data.featureEnabled) return;
-    const questions = data.questions;
+    const questions = data.questions.filter((q) => q.text.toLowerCase().includes(keyword));
     if (questions.length === 0) {
       const empty = document.createElement("div");
       empty.textContent = tr("暂无问题");
@@ -647,7 +675,22 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
     status.style.color = color;
   }
 
+  function mayReplace(text: string, send: boolean) {
+    const draft = workspaceId && getDraftComposerAccess(workspaceId)?.read();
+    if (
+      !draft ||
+      draft === text ||
+      (overwrite?.draft === draft && overwrite.text === text && overwrite.send === send)
+    )
+      return true;
+    overwrite = { text, draft, send };
+    message = tr("已有草稿，再次点击同一操作将替换草稿。");
+    renderStatus();
+    return false;
+  }
+
   function sendNow(text: string) {
+    if (!mayReplace(text, true)) return;
     if (workspaceId && sendDraftComposer(workspaceId, text)) {
       closePopover();
       return;
@@ -656,6 +699,7 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
   }
 
   function editFirst(text: string) {
+    if (!mayReplace(text, false)) return;
     if (workspaceId && getDraftComposerAccess(workspaceId)?.write(text)) {
       closePopover();
       return;

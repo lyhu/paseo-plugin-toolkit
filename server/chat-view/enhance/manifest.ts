@@ -1,4 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { constants, existsSync } from "node:fs";
+import { lstat, open } from "node:fs/promises";
+import { StringDecoder } from "node:string_decoder";
 import { join } from "node:path";
 
 export type CommandName = "build" | "test" | "lint" | "typecheck";
@@ -95,16 +97,63 @@ const TOOLING = new Map([
   ["vite", "Vite"],
 ]);
 
-export function readPackageManifest(root: string): PackageManifest | undefined {
+/** 作为增强上下文摘录的工作区根目录说明文档。 */
+export const CONTEXT_REFERENCES = ["README.md", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md"];
+
+/**
+ * 存在但未能作为摘录使用的说明文档：符号链接、硬链接、特殊文件、读取时被替换或内容为空。
+ * 只返回文件名，供预览告知用户哪些材料未发送。
+ */
+export async function skippedReferences(
+  root: string,
+  references: readonly { path: string }[],
+): Promise<string[]> {
+  const used = new Set(references.map(({ path }) => path));
+  const skipped: string[] = [];
+  for (const name of CONTEXT_REFERENCES) {
+    if (used.has(name)) continue;
+    if (await lstat(join(root, name)).catch(() => null)) skipped.push(name);
+  }
+  return skipped;
+}
+
+/** 只读工作区根目录下固定名称的普通文件。截断摘录时不输出半个字符。 */
+export async function readContextFile(root: string, name: string, excerpt = false) {
+  if (!name || /[/\\]/.test(name)) return "";
+  const path = join(root, name);
+  let file;
   try {
-    return JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as PackageManifest;
+    const before = await lstat(path);
+    const limit = excerpt ? 4096 : 1024 * 1024;
+    if (!before.isFile() || before.nlink !== 1 || (!excerpt && before.size > limit)) return "";
+    file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.dev !== before.dev || stat.ino !== before.ino || stat.nlink !== 1)
+      return "";
+    const buf = Buffer.alloc(Math.min(stat.size, limit));
+    const { bytesRead } = await file.read(buf, 0, buf.length, 0);
+    if (!excerpt && bytesRead !== stat.size) return "";
+    return new StringDecoder("utf8").write(buf.subarray(0, bytesRead));
+  } catch {
+    return "";
+  } finally {
+    await file?.close().catch(() => {});
+  }
+}
+
+export async function readPackageManifest(root: string): Promise<PackageManifest | undefined> {
+  try {
+    return JSON.parse(await readContextFile(root, "package.json")) as PackageManifest;
   } catch {
     return undefined;
   }
 }
 
 /** Languages, runners, toolchain-guaranteed commands and declared tooling, all read from disk. */
-export function readManifestFacts(root: string, loadedManifest?: PackageManifest): ManifestFacts {
+export async function readManifestFacts(
+  root: string,
+  loadedManifest?: PackageManifest | null,
+): Promise<ManifestFacts> {
   const facts: ManifestFacts = {
     languages: [],
     packageManagers: [],
@@ -122,15 +171,9 @@ export function readManifestFacts(root: string, loadedManifest?: PackageManifest
     for (const name of Object.keys(spec.internal) as CommandName[])
       if (!facts.commands[name]) facts.commands[name] = spec.internal[name];
   }
-  const tsconfig = join(root, "tsconfig.json");
-  if (existsSync(tsconfig))
-    try {
-      if (/"strict"\s*:\s*true/.test(readFileSync(tsconfig, "utf8")))
-        facts.constraints.push("TypeScript 开启了 strict");
-    } catch {
-      // A malformed tsconfig is not a constraint worth reporting.
-    }
-  const manifest = loadedManifest ?? readPackageManifest(root);
+  if (/"strict"\s*:\s*true/.test(await readContextFile(root, "tsconfig.json")))
+    facts.constraints.push("TypeScript 开启了 strict");
+  const manifest = loadedManifest === undefined ? await readPackageManifest(root) : loadedManifest;
   if (!manifest) return facts;
   const runner = detectRunner(root, manifest);
   pushUnique(facts.packageManagers, runner);

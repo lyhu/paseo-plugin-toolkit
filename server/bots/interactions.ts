@@ -11,7 +11,9 @@ import {
   InteractionSchema,
   InteractionSpecSchema,
   interactionGetRpc,
+  interactionMessageId,
   interactionReplyText,
+  interactionReplySummary,
   interactionRespondRpc,
   interactionRestoreRpc,
   responseSignature,
@@ -139,7 +141,7 @@ export class InteractionStore {
   }
 
   async create(
-    input: { botId: string; agentId: string; spec: InteractionSpec; key?: string },
+    input: { botId: string; agentId: string; spec: InteractionSpec; key?: string; taskId?: string },
     paseo: PaseoApi,
   ): Promise<Interaction> {
     const spec = InteractionSpecSchema.parse(input.spec);
@@ -151,6 +153,7 @@ export class InteractionStore {
           if (
             existing.agentId !== input.agentId ||
             existing.botId !== input.botId ||
+            (existing.taskId !== undefined && existing.taskId !== (input.taskId ?? null)) ||
             JSON.stringify(existing.spec) !== JSON.stringify(spec)
           )
             throw new Error(
@@ -176,6 +179,7 @@ export class InteractionStore {
           id,
           botId: input.botId,
           agentId: input.agentId,
+          taskId: input.taskId ?? null,
           ...(input.key ? { key: input.key } : {}),
           spec,
           status: "pending",
@@ -232,6 +236,12 @@ export class InteractionStore {
       // projection first so recovery is idempotent, including after replacement.
       const wanted = new Set(candidates.map((card) => card.id));
       const projected = new Map<string, string>();
+      const awaiting = new Map(
+        candidates
+          .filter((card) => card.status === "submitting" && !card.taskId)
+          .map((card) => [`bots-card-${card.id}`, card]),
+      );
+      const confirmed = new Set<string>();
       const timeline = paseo.agents.ref(agentId).timeline;
       let pages = 0;
       try {
@@ -246,6 +256,10 @@ export class InteractionStore {
           (page) => {
             pages += 1;
             for (const { item } of page.entries) {
+              if (item.type === "user_message" && awaiting.size) {
+                const card = awaiting.get(interactionMessageId(item) ?? "");
+                if (card && interactionReplySummary(card, item.text, item)) confirmed.add(card.id);
+              }
               if (
                 item.type !== "plugin" ||
                 !isBotPlugin(item.pluginId) ||
@@ -257,7 +271,7 @@ export class InteractionStore {
               if (parsed.success && wanted.has(parsed.data.id))
                 projected.set(parsed.data.id, JSON.stringify(parsed.data));
             }
-            if (projected.size === wanted.size) return false;
+            if (projected.size === wanted.size && confirmed.size === awaiting.size) return false;
           },
         );
       } catch (error) {
@@ -288,8 +302,19 @@ export class InteractionStore {
         // Read under the same lock as respond, so recovery can never overwrite
         // a newly accepted answer with the earlier pending snapshot.
         await this.exclusive(this.path(candidate.id), async () => {
-          const card = await this.get(candidate.id, agentId);
+          let card = await this.get(candidate.id, agentId);
           if (!card || card.botId !== botId) return;
+          if (card.status === "submitting" && card.response) {
+            const gate = await this.gateFor(card);
+            if (
+              gate
+                ? gate.delivered &&
+                  gate.resolution?.value === this.decision(card, card.response).value
+                : confirmed.has(card.id)
+            ) {
+              card = await this.settle(card, card.response);
+            }
+          }
           if (projected.get(card.id) === JSON.stringify(card)) return;
           await this.publish(card, paseo);
           restored++;
@@ -304,7 +329,11 @@ export class InteractionStore {
     agentId: string,
     input: InteractionResponse | undefined,
     host: BotsHost,
+    resend = false,
   ): Promise<Interaction> {
+    // 手动重试前先核对回执。恢复只更新卡片，不发送消息或推进任务。
+    const retry = (await this.get(id, agentId))?.status === "submitting";
+    if (retry) await this.restore(agentId, host, id);
     return this.exclusive(this.path(id), async () => {
       let card = await this.get(id, agentId);
       if (!card) throw new Error("This card is no longer available.");
@@ -327,83 +356,103 @@ export class InteractionStore {
       if (!chat) throw new Error("The card's original chat is no longer available.");
       if (chat.archived) throw new Error("Restore this chat before answering its card.");
 
-      // Persist before delivery. A failed request can have reached the daemon, so its answer is frozen.
-      // Retrying sends the same message id and payload; Paseo deduplicates that client message id.
-      card = { ...card, status: "submitting", response, error: null };
+      const gate = await this.gateFor(card);
+      // 结果未知的卡片只有在核对回执未果、且用户确认重发时才再次投递；仍在发送中的卡片（无错误）始终拒绝。
+      const unknown =
+        card.unconfirmed === true || !!card.error?.startsWith("Paseo received the response");
+      if (!gate && card.status === "submitting" && (!retry || !card.error || (unknown && !resend)))
+        throw new Error(
+          "Delivery could not be confirmed. Check this chat before taking further action.",
+        );
+      if (gate && !tasksEnabled())
+        throw new Error(
+          "Task orchestration is disabled. Enable it before answering this decision.",
+        );
+      card = { ...card, taskId: gate?.taskId ?? null, status: "submitting", response, error: null };
       await this.write(card);
       await this.publishQuietly(card, paseo);
-      // A task gate's worker attempt was already abandoned. Sending the answer
-      // back would wake that old chat; the coordinator dispatches a new attempt
-      // with the decision instead.
-      if (!card.key?.startsWith("task-gate-")) {
-        try {
+      try {
+        if (gate) {
+          const decision = this.decision(card, response);
+          const result = await taskStore().resolveGate({
+            gateId: gate.gateId,
+            ...decision,
+            by: "user",
+          });
+          if (result.gate.resolution?.value !== decision.value)
+            throw new Error("A different decision was already recorded.");
+        } else {
           await agent.send(interactionReplyText(card, response), {
             messageId: `bots-card-${card.id}`,
             activeTurnBehavior: "steer",
           });
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          card = {
-            ...card,
-            error: isOutcomeUnknownError(error)
-              ? "Paseo received the response, but delivery could not be confirmed. Check this chat before taking further action. Retrying keeps the same answer and will not send a duplicate."
-              : message.slice(0, 1000) ||
-                "The answer could not be delivered. Retry when the host reconnects.",
-          };
-          await this.write(card);
-          await this.publishQuietly(card, paseo);
-          throw error;
         }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        card = {
+          ...card,
+          unconfirmed: isOutcomeUnknownError(error),
+          error: isOutcomeUnknownError(error)
+            ? "Delivery could not be confirmed. Check this chat before taking further action."
+            : message.slice(0, 1000) ||
+              "The answer could not be delivered. Retry when the host reconnects.",
+        };
+        await this.write(card);
+        await this.publishQuietly(card, paseo);
+        throw error;
       }
-      card = {
-        ...card,
-        status: response.action === "dismiss" ? "dismissed" : "answered",
-        resolvedAt: new Date().toISOString(),
-        error: null,
-      };
-      await this.write(card);
-      await this.publishQuietly(card, paseo);
-      await this.resolveGatesFor(card, response);
-      return card;
+      const settled = await this.settle(card, response);
+      await this.publishQuietly(settled, paseo);
+      return settled;
     });
   }
 
-  /**
-   * A task gate is a card plus a task: answering the card must also settle the
-   * gate, or the task stays waiting forever. The card is already persisted, so a
-   * failure here is logged and never turns a successful answer into an error.
-   */
-  private async resolveGatesFor(card: Interaction, response: InteractionResponse): Promise<void> {
-    if (!tasksEnabled()) return;
-    try {
-      const text = response.text.trim();
-      // Choices arrive as option ids; the task record must carry what the user saw.
-      let selected: string;
-      if (card.spec.kind === "choice") {
-        const options = card.spec.options;
-        selected = response.selected
-          .map((id) => options.find((option) => option.id === id)?.label ?? id)
-          .join(", ");
-      } else {
-        selected = response.selected.join(", ");
-      }
-      const value = (
-        response.action === "dismiss" ? "dismissed" : text || selected || response.action
-      ).slice(0, 2000);
-      const note = text ? response.text.slice(0, 4000) : null;
-      const gate = await taskStore().taskForInteraction(card.id);
-      if (!gate || gate.gate.status !== "pending") return;
-      try {
-        await taskStore().resolveGate({ gateId: gate.gate.gateId, value, note, by: "user" });
-      } catch (error) {
-        console.error(
-          `toolkit-bots: could not resolve gate ${gate.gate.gateId} after its card was answered`,
-          error,
-        );
-      }
-    } catch (error) {
-      console.error("toolkit-bots: could not look up task gates for an answered card", error);
-    }
+  private async settle(card: Interaction, response: InteractionResponse): Promise<Interaction> {
+    const settled: Interaction = {
+      ...card,
+      unconfirmed: undefined,
+      status: response.action === "dismiss" ? "dismissed" : "answered",
+      resolvedAt: new Date().toISOString(),
+      error: null,
+    };
+    await this.write(settled);
+    return settled;
+  }
+
+  private async gateFor(card: Interaction) {
+    if (card.taskId === null) return null;
+    const linked = await taskStore().taskForInteraction(card.id);
+    if (
+      !linked &&
+      !card.taskId &&
+      !/^Task t-[a-z0-9]{12} is blocked until you answer\.$/.test(card.spec.description)
+    )
+      return null;
+    if (
+      !linked ||
+      linked.gate.chatId !== card.agentId ||
+      linked.task.targetBotId !== card.botId ||
+      (card.taskId && card.taskId !== linked.task.taskId)
+    )
+      throw new Error(
+        "The card's original task could not be verified. Check its decision before retrying.",
+      );
+    return { ...linked.gate, delivered: linked.delivered };
+  }
+
+  private decision(card: Interaction, response: InteractionResponse) {
+    const text = response.text.trim();
+    const options = card.spec.kind === "choice" ? card.spec.options : [];
+    const selected = response.selected
+      .map((id) => options.find((option) => option.id === id)?.label ?? id)
+      .join(", ");
+    return {
+      value: (response.action === "dismiss"
+        ? "dismissed"
+        : text || selected || response.action
+      ).slice(0, 2000),
+      note: text ? response.text.slice(0, 4000) : null,
+    };
   }
 }
 
@@ -429,9 +478,9 @@ export function registerInteractions(
     host.attach(context.paseo);
     return { restored: await interactions.restore(agentId, host) };
   });
-  server.handle(interactionRespondRpc, async ({ id, agentId, response }, context) => {
+  server.handle(interactionRespondRpc, async ({ id, agentId, response, resend }, context) => {
     host.attach(context.paseo);
-    return { interaction: await interactions.respond(id, agentId, response, host) };
+    return { interaction: await interactions.respond(id, agentId, response, host, resend) };
   });
   let stopped = false;
   // send() may await lifecycle hooks while respond owns the card lock. Recovery

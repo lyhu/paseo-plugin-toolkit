@@ -272,3 +272,52 @@ it("registers the workbench screen and context panel without a sidebar header", 
   );
   await dispose();
 });
+
+it("在知行上下文审阅完整初始提示词，修改后必须重新确认", async () => {
+  const plan = {
+    id: "1",
+    revision: 1,
+    status: "pending",
+    title: "新会话",
+    serverId: "a",
+    kind: "session",
+    workspaceId: "w",
+    provider: "codex/test",
+    prompt: "原文\n  第二行",
+  };
+  const local = {
+    ...model,
+    workspaces: [],
+    plans: [plan],
+    editPlan: vi.fn(async () => {}),
+    executePlan: vi.fn(async () => {}),
+  };
+  const panel = () => (
+    <KnowledgeContextPanel
+      {...props}
+      context="workspace"
+      workspaceId="reserved"
+      revision={0}
+      tab={{} as never}
+      model={local}
+    />
+  );
+  await render(panel());
+  await click("创建方案");
+  expect(document.body.textContent).toContain(plan.prompt);
+  expect(document.body.textContent).toContain(plan.provider);
+  await click("修改");
+  expect(document.body.textContent).not.toContain("确认并执行");
+  const input = document.querySelector('input[aria-label="初始提示词"]') as HTMLInputElement;
+  await act(async () => {
+    input.value = "";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click("保存修改");
+  expect(local.editPlan).toHaveBeenCalledWith(plan, expect.objectContaining({ prompt: "" }));
+  expect(local.executePlan).not.toHaveBeenCalled();
+  local.plans = [{ ...plan, revision: 2, prompt: "" }];
+  await render(panel());
+  await click("确认并执行");
+  expect(local.executePlan).toHaveBeenCalledWith("1", 2);
+});

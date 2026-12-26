@@ -100,9 +100,10 @@ export class CommandAllowlist {
 
   /** Exact command and folder only: a longer command or another folder still asks. */
   async matches(botId: string, command: string, cwd: string): Promise<boolean> {
-    // 数据目录改名后，旧路径与新路径指向同一文件夹，按改名后的位置比较。
+    const rules = await this.load();
     const folder = currentDataPath(cwd);
-    return (await this.load()).some(
+    if (!folder) return false;
+    return rules.some(
       (rule) =>
         rule.botId === botId && rule.command === command && currentDataPath(rule.cwd) === folder,
     );

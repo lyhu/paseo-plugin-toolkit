@@ -126,6 +126,11 @@ function CardContent({
   const card = query.data?.interaction ?? initial;
   const { spec } = card;
   const settled = card.status === "answered" || card.status === "dismissed";
+  // 与服务端一致：旧版本写入的“Paseo received the response”同样表示送达结果未知。
+  const unknownDelivery =
+    card.status === "submitting" &&
+    !card.taskId &&
+    (card.unconfirmed === true || !!card.error?.startsWith("Paseo received the response"));
   const missing = query.isSuccess && query.data.interaction === null;
   const editable = !busy && !settled && card.status !== "submitting" && !missing && query.isSuccess;
   // Dismissing sends no draft text, but its original content remains available
@@ -135,7 +140,7 @@ function CardContent({
       ? initialInteractionResponse(spec)
       : (card.response ?? draft);
 
-  const submit = async (response?: InteractionResponse) => {
+  const submit = async (response?: InteractionResponse, resend = false) => {
     if (inFlight.current || settled || missing) return;
     let valid: InteractionResponse | undefined;
     try {
@@ -152,6 +157,7 @@ function CardContent({
         id: card.id,
         agentId: card.agentId,
         ...(valid ? { response: valid } : {}),
+        ...(resend ? { resend: true } : {}),
       });
       cache.setQueryData(queryKey(card), result);
     } catch (failure) {
@@ -208,7 +214,9 @@ function CardContent({
       ? tr("Dismissed")
       : tr("Answered")
     : card.status === "submitting"
-      ? tr("Sending answer")
+      ? busy
+        ? tr("Sending answer")
+        : tr("Delivery unconfirmed")
       : tr("Your input");
   const fields = spec.kind === "form" || spec.kind === "draft" ? spec.fields : [];
   const shownError = settled
@@ -301,17 +309,23 @@ function CardContent({
           <SettingsRow
             label={tr("Response")}
             hint={
-              card.status === "dismissed"
-                ? tr(
-                    "You dismissed this card. The bot was told not to perform the proposed action.",
-                  )
-                : spec.kind === "confirm"
-                  ? translate(locale, "You chose “{{action}}”. Your answer was sent to the bot.", {
-                      action:
-                        spec.actions.find((action) => action.id === card.response?.action)?.label ??
-                        card.response.action,
-                    })
-                  : tr("Your answer was sent to the bot in this chat.")
+              card.taskId
+                ? tr("Your decision was recorded on the task.")
+                : card.status === "dismissed"
+                  ? tr(
+                      "You dismissed this card. The bot was told not to perform the proposed action.",
+                    )
+                  : spec.kind === "confirm"
+                    ? translate(
+                        locale,
+                        "You chose “{{action}}”. Your answer was sent to the bot.",
+                        {
+                          action:
+                            spec.actions.find((action) => action.id === card.response?.action)
+                              ?.label ?? card.response.action,
+                        },
+                      )
+                    : tr("Your answer was sent to the bot in this chat.")
             }
           />
         ) : null}
@@ -332,23 +346,42 @@ function CardContent({
               label={tr("Your response")}
               hint={
                 card.status === "submitting"
-                  ? tr(
-                      "Your answer is saved. Retrying delivers the same answer without changing it.",
-                    )
-                  : spec.kind === "draft"
-                    ? tr(
-                        "Edit the draft before approving. Your bot receives the exact text you approve.",
-                      )
-                    : tr("Your response goes to the bot in this chat.")
+                  ? tr("Your answer is saved. Check delivery before trying again.")
+                  : card.taskId
+                    ? tr("Your answer will be recorded on the task.")
+                    : spec.kind === "draft"
+                      ? tr(
+                          "Edit the draft before approving. Your bot receives the exact text you approve.",
+                        )
+                      : tr("Your response goes to the bot in this chat.")
               }
             />
             {card.status === "submitting" ? (
-              <SettingsAction
-                label={tr("Deliver saved answer")}
-                actionLabel={busy ? tr("Sending…") : tr("Retry delivery")}
-                disabled={busy || !query.isSuccess}
-                onPress={() => void submit()}
-              />
+              <>
+                <SettingsAction
+                  label={unknownDelivery ? tr("Check card status") : tr("Deliver saved answer")}
+                  actionLabel={
+                    unknownDelivery
+                      ? tr("Check again")
+                      : busy
+                        ? tr("Sending…")
+                        : tr("Retry delivery")
+                  }
+                  disabled={busy || !query.isSuccess}
+                  onPress={() => void submit()}
+                />
+                {unknownDelivery ? (
+                  <SettingsAction
+                    label={tr("Resend saved answer")}
+                    hint={tr(
+                      "Only if this chat does not show your answer. The same message id is reused, so an answer that already arrived is not sent twice.",
+                    )}
+                    actionLabel={busy ? tr("Sending…") : tr("Resend")}
+                    disabled={busy || !query.isSuccess}
+                    onPress={() => void submit(undefined, true)}
+                  />
+                ) : null}
+              </>
             ) : (
               <>
                 {spec.kind === "confirm" ? (

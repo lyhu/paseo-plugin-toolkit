@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { existsSync, readdirSync } from "node:fs";
-import { open } from "node:fs/promises";
 import { join } from "node:path";
 import type { EnvironmentProfile, ProjectKind } from "../../../shared/chat-view/enhance";
 import {
+  CONTEXT_REFERENCES,
   readManifestFacts,
+  readContextFile,
   readPackageManifest,
   type ManifestFacts,
   type PackageManifest,
@@ -19,9 +20,7 @@ const execFileAsync = promisify(execFile);
  * aborting the enhancement.
  */
 const GIT_TIMEOUT_MS = 1500;
-const REFERENCES = ["README.md", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md"];
-const REFERENCE_EXCERPT = 4096;
-const REFERENCE_MAX_BYTES = REFERENCE_EXCERPT * 4;
+const REFERENCES = CONTEXT_REFERENCES;
 const MONOREPO_MARKERS = ["pnpm-workspace.yaml", "lerna.json", "nx.json", "turbo.json"];
 const SOURCE_DIRECTORIES = ["src", "app", "packages", "lib"];
 const TEST_DIRECTORIES = new Set(["__tests__", "test", "tests", "spec"]);
@@ -40,8 +39,8 @@ export async function collectEnvironmentProfile(root: string): Promise<Environme
     references: [],
   };
   try {
-    const manifest = readPackageManifest(root);
-    const facts = readManifestFacts(root, manifest);
+    const manifest = await readPackageManifest(root);
+    const facts = await readManifestFacts(root, manifest ?? null);
     profile.languages = facts.languages;
     profile.packageManagers = facts.packageManagers;
     profile.frameworks = facts.frameworks;
@@ -112,24 +111,8 @@ async function readChangedFiles(root: string): Promise<string[]> {
 async function readReferences(root: string): Promise<EnvironmentProfile["references"]> {
   const references: EnvironmentProfile["references"] = [];
   for (const name of REFERENCES) {
-    const path = join(root, name);
-    if (!existsSync(path)) continue;
-    let handle;
-    try {
-      handle = await open(path, "r");
-      const buffer = Buffer.allocUnsafe(REFERENCE_MAX_BYTES);
-      const { bytesRead } = await handle.read(buffer, 0, REFERENCE_MAX_BYTES, 0);
-      const excerpt = buffer
-        .subarray(0, bytesRead)
-        .toString("utf8")
-        .trim()
-        .slice(0, REFERENCE_EXCERPT);
-      if (excerpt) references.push({ path: name, excerpt });
-    } catch {
-      // Skip an unreadable document rather than failing the whole probe.
-    } finally {
-      await handle?.close().catch(() => {});
-    }
+    const excerpt = (await readContextFile(root, name, true)).trim();
+    if (excerpt) references.push({ path: name, excerpt });
   }
   return references;
 }

@@ -65,6 +65,7 @@ export type EnhanceFailureKind = z.output<typeof enhanceFailureKindSchema>;
  * 这样同一条原因在两端只有一处措辞。
  */
 export const enhanceReasonSchema = z.discriminatedUnion("code", [
+  z.object({ code: z.literal("previewExpired") }),
   z.object({ code: z.literal("disabled") }),
   z.object({ code: z.literal("notConfigured") }),
   z.object({ code: z.literal("workspaceUnavailable") }),
@@ -80,7 +81,29 @@ export const enhanceReasonSchema = z.discriminatedUnion("code", [
 ]);
 export type EnhanceReason = z.output<typeof enhanceReasonSchema>;
 
+const previewSchema = z.object({
+  model: z.string(),
+  fingerprint: z.string(),
+  profileBytes: z.number(),
+  references: z.array(z.object({ path: z.string(), bytes: z.number() })),
+  /** 存在但未作为摘录发送的说明文档（链接、特殊文件、读取时被替换或为空）。 */
+  skipped: z.array(z.string()).default([]),
+});
+export type EnhancePreview = z.output<typeof previewSchema>;
+export const previewEnhanceRpc = defineRpc({
+  name: "chat-view.enhance.preview",
+  input: z.object({ workspaceId: z.string().min(1).optional() }),
+  output: previewSchema,
+});
+
 export const enhanceRequestSchema = z.object({
+  preview: z
+    .object({
+      fingerprint: z.string().length(64),
+      exclude: z.array(z.string()).max(8),
+      draftOnly: z.boolean(),
+    })
+    .optional(),
   raw: z.string().min(1).max(MAX_RAW_CHARS),
   /** 输入框属于运行中的 Agent 时存在。 */
   agentId: z.string().min(1).optional(),

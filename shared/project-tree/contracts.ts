@@ -1,5 +1,6 @@
 import { defineRpc, defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
+import { preferencesSchema } from "../workbench/state";
 import { commandSchema, treeSchema } from "./model";
 export const readProjectTree = defineRpc({
   name: "project-tree.read",
@@ -43,12 +44,19 @@ export function projectTreeViewName(value: string | null | undefined): string {
   return trimmed ? trimmed.slice(0, 40) : DEFAULT_PROJECT_TREE_VIEW_NAME;
 }
 
+const snapshotDisplay = preferencesSchema.pick({
+  tabs: true,
+  pinnedWorkspaces: true,
+  hiddenProjects: true,
+  scenarioProjects: true,
+});
 export const readProjectTreeHistory = defineRpc({
   name: "project-tree.history",
-  input: z.object({}),
+  input: z.object({ snapshotId: z.string().optional() }),
   output: z.object({
     revision: z.number().int().nonnegative(),
     canUndo: z.boolean(),
+    comparison: z.object({ before: snapshotDisplay, after: snapshotDisplay }).optional(),
     workbenchRevision: z.number().int().nonnegative().optional(),
     snapshots: z.array(
       z.object({

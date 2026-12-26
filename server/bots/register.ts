@@ -1,3 +1,4 @@
+import { hostBotSettings } from "./mcp-private";
 import type { PluginCleanup, PluginRpcContract } from "@getpaseo/plugin";
 import type { PluginSettings } from "@getpaseo/plugin/server";
 import { toolkitSettings } from "../../shared/settings/plugin";
@@ -54,7 +55,7 @@ export default function registerBots(
   features: PluginSettings<typeof toolkitSettings.schema>,
   options?: { subscribeHostApi?: (listener: (paseo: PaseoApi) => void) => () => void },
 ) {
-  const settings = server.registerSettings(botSettings);
+  const settings = server.registerSettings(hostBotSettings);
   const handlers = new Map<string, RpcHandler>();
   const hooks: PluginCleanup[] = [];
   let stop: PluginCleanup | undefined;

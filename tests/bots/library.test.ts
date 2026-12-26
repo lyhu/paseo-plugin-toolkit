@@ -3,13 +3,7 @@ import { mkdtemp, readFile, readlink, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  EMPTY_LIBRARY,
-  parseMcpJson,
-  type Bot,
-  type BotMcpServer,
-  type Library,
-} from "../../shared/bots/bot";
+import { EMPTY_LIBRARY, type Bot, type BotMcpServer, type Library } from "../../shared/bots/bot";
 import {
   addMcpServers,
   forgetItem,
@@ -454,13 +448,21 @@ describe("MCP servers on this computer", () => {
     const { join } = await import("node:path");
     const home = await mkdtemp(join(tmpdir(), "paseo-bots-home-"));
     const previous = process.env.HOME;
+    const oldPaseoHome = process.env.PASEO_HOME;
+    process.env.PASEO_HOME = home;
     process.env.HOME = home;
     try {
       await writeFile(
         join(home, ".claude.json"),
         JSON.stringify({
           projects: { "/x": { mcpServers: { local: { command: "a" } } } },
-          mcpServers: { fetch: { command: "uvx", args: ["mcp-server-fetch"] } },
+          mcpServers: {
+            fetch: {
+              command: "uvx",
+              args: ["mcp-server-fetch", "--token=marker-abc"],
+              env: { TOKEN: "marker-abc" },
+            },
+          },
         }),
       );
       await mkdir(join(home, ".cursor"));
@@ -468,8 +470,16 @@ describe("MCP servers on this computer", () => {
       const { mcpSources } = await import("../../server/bots/mcp-sources");
       const { sources } = await mcpSources();
       expect(sources.map((source) => [source.label, source.count])).toEqual([["Claude Code", 1]]);
-      expect(parseMcpJson(sources[0]!.json).map((server) => server.name)).toEqual(["fetch"]);
+      expect(Object.keys(sources[0]!)).toEqual(["label", "count"]);
+      const { servers } = await mcpSources("Claude Code");
+      expect(servers[0]?.name).toBe("fetch");
+      expect(JSON.stringify(servers)).not.toContain("marker-abc");
+      expect(servers[0]!.config).toMatchObject({ args: ["mcp-server-fetch", "<stored>"] });
+      const { resolveMcpConfig } = await import("../../server/bots/mcp-private");
+      expect(resolveMcpConfig(servers[0]!.config)).toMatchObject({ env: { TOKEN: "marker-abc" } });
     } finally {
+      if (oldPaseoHome === undefined) delete process.env.PASEO_HOME;
+      else process.env.PASEO_HOME = oldPaseoHome;
       process.env.HOME = previous;
       await rm(home, { recursive: true, force: true });
     }

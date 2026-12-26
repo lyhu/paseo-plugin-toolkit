@@ -171,7 +171,9 @@ export const InteractionSchema = z
     id: InteractionIdSchema,
     botId: z.string().min(1).max(200),
     agentId: z.string().min(1).max(200),
-    /** The caller's idempotency key, kept so a task gate can recognise its own card. */
+    /** null 表示普通卡，旧卡缺少此字段时从任务记录核对关联。 */
+    taskId: z.string().min(1).max(100).nullable().optional(),
+    unconfirmed: z.boolean().optional(),
     key: z.string().max(300).optional(),
     spec: InteractionSpecSchema,
     status: z.enum(["pending", "submitting", "answered", "dismissed"]),
@@ -200,9 +202,22 @@ export const interactionRestoreRpc = defineRpc({
 });
 export const interactionRespondRpc = defineRpc({
   name: "bots.interactions.respond",
-  input: z.object({ ...Address, response: InteractionResponseSchema.optional() }),
+  input: z.object({
+    ...Address,
+    response: InteractionResponseSchema.optional(),
+    /** 用户核对对话后确认重发同一答案。沿用同一消息 ID，宿主对已送达的消息去重。 */
+    resend: z.boolean().optional(),
+  }),
   output: z.object({ interaction: InteractionSchema }),
 });
+
+/** 时间线用户消息用于匹配卡片回执的 ID：客户端消息 ID 优先。 */
+export function interactionMessageId(ids: {
+  messageId?: string | null;
+  clientMessageId?: string | null;
+}): string | null {
+  return ids.clientMessageId || ids.messageId || null;
+}
 
 /** Recover only our completed tool's structured receipt, never a card mentioned in ordinary output. */
 export function interactionIdOf(call: {
@@ -366,17 +381,20 @@ export function interactionSearchText(card: Interaction): string {
   ].join("\n");
 }
 
-/** Presentation only: the exact stored message remains the source for provider delivery and copy. */
+/**
+ * Presentation only: the exact stored message remains the source for provider delivery and copy.
+ * 客户端消息 ID 由插件发送时指定，存在时以它为准；Provider 可能另外填写自己的 messageId，
+ * 只在缺少客户端消息 ID 时才用 messageId 核对。
+ */
 export function interactionReplySummary(
   card: Interaction,
   text: string,
-  messageIds: readonly string[],
+  ids: { messageId?: string | null; clientMessageId?: string | null },
 ): string | null {
   if (
     !card.response ||
     card.status === "pending" ||
-    !messageIds.length ||
-    messageIds.some((id) => id !== `bots-card-${card.id}`)
+    interactionMessageId(ids) !== `bots-card-${card.id}`
   )
     return null;
   let response: InteractionResponse;

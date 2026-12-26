@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -41,6 +41,9 @@ describe("allowed commands", () => {
     const commands = new CommandAllowlist();
     const root = join(home, "plugin-data");
     const current = join(root, "toolkit-bots", "shared", "Bots", "bot-a");
+    await mkdir(current, { recursive: true });
+    await symlink(join(root, "toolkit-bots"), join(root, "paseo-bots"), "junction");
+    await symlink(join(root, "paseo-bots"), join(root, "paseo-bot"), "junction");
     // 改名前批准的规则记录的是旧目录（迁移后旧目录是指向新目录的链接）。
     const rule = await commands.add(
       "bot-a",
@@ -72,6 +75,17 @@ describe("allowed commands", () => {
         join(root, "toolkit-bots", "shared", "Bots", "bot-b"),
       ),
     ).toBe(false);
+    await rm(join(root, "paseo-bots"));
+    expect(await commands.matches("bot-a", "npm run build", current)).toBe(false);
+    expect(
+      await commands.matches(
+        "bot-a",
+        "npm run lint",
+        join(root, "paseo-bot", "shared", "Bots", "bot-a"),
+      ),
+    ).toBe(false);
+    await mkdir(rule.cwd, { recursive: true });
+    expect(await commands.matches("bot-a", "npm run build", current)).toBe(false);
     await commands.remove("bot-a", rule.id);
     await commands.remove("bot-a", fresh.id);
   });

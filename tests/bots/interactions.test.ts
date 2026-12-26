@@ -290,6 +290,98 @@ describe("interactive card delivery", () => {
     return { directory, store, host, sent, append, send, refresh, ref, create, projected, refetch };
   }
 
+  it.each(["mission-1", "task-gate-1"])("普通卡去重键 %s 不改变回答目标", async (key) => {
+    const f = fixture();
+    const card = await f.create(draft(), key);
+    await Promise.all(
+      [1, 2].map(() => f.store.respond(card.id, "chat-1", answer(card.spec), f.host)),
+    );
+    expect(f.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("恢复时用聊天回执确认已送达，回执缺失时不自动重发", async () => {
+    const f = fixture();
+    const card = await f.create();
+    const response = answer(card.spec);
+    f.send.mockRejectedValueOnce(
+      Object.assign(new Error("unknown"), { code: "agent_request_outcome_unknown" }),
+    );
+    await expect(f.store.respond(card.id, "chat-1", response, f.host)).rejects.toThrow();
+    const restarted = new InteractionStore(() => f.directory);
+    await restarted.restore("chat-1", f.host);
+    expect((await restarted.get(card.id, "chat-1"))?.status).toBe("submitting");
+    await expect(restarted.respond(card.id, "chat-1", undefined, f.host)).rejects.toThrow(
+      /confirmed/,
+    );
+    expect(f.send).toHaveBeenCalledTimes(1);
+    f.projected.set("receipt", {
+      type: "user_message",
+      clientMessageId: "bots-card-" + card.id,
+      text: interactionReplyText(card, response),
+    });
+    await restarted.restore("chat-1", f.host);
+    expect((await restarted.get(card.id, "chat-1"))?.status).toBe("answered");
+    expect(f.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("回执核对时以客户端消息 ID 为准，忽略 Provider 自己的 messageId", async () => {
+    const f = fixture();
+    const card = await f.create();
+    const response = answer(card.spec);
+    f.send.mockRejectedValueOnce(
+      Object.assign(new Error("unknown"), { code: "agent_request_outcome_unknown" }),
+    );
+    await expect(f.store.respond(card.id, "chat-1", response, f.host)).rejects.toThrow();
+    f.projected.set("receipt", {
+      type: "user_message",
+      messageId: "provider-uuid",
+      clientMessageId: "bots-card-" + card.id,
+      text: interactionReplyText(card, response),
+    });
+    await f.store.restore("chat-1", f.host);
+    expect((await f.store.get(card.id, "chat-1"))?.status).toBe("answered");
+  });
+
+  it("结果未知且核对不到回执时，用户确认后可沿用同一消息 ID 重发", async () => {
+    const f = fixture();
+    const card = await f.create();
+    const response = answer(card.spec);
+    f.send.mockRejectedValueOnce(
+      Object.assign(new Error("unknown"), { code: "agent_request_outcome_unknown" }),
+    );
+    await expect(f.store.respond(card.id, "chat-1", response, f.host)).rejects.toThrow();
+    expect(await f.store.get(card.id, "chat-1")).toMatchObject({ unconfirmed: true });
+    await expect(f.store.respond(card.id, "chat-1", undefined, f.host)).rejects.toThrow(
+      /confirmed/,
+    );
+    expect(f.send).toHaveBeenCalledTimes(1);
+    const settled = await f.store.respond(card.id, "chat-1", undefined, f.host, true);
+    expect(settled.status).toBe("answered");
+    expect(settled.unconfirmed).toBeUndefined();
+    expect(f.send).toHaveBeenCalledTimes(2);
+    expect(f.send.mock.calls[1]![1]).toEqual(f.send.mock.calls[0]![1]);
+    expect(f.send.mock.calls[1]![0]).toEqual(f.send.mock.calls[0]![0]);
+  });
+
+  it("回执已在对话中时，确认重发也不会再次发送", async () => {
+    const f = fixture();
+    const card = await f.create();
+    const response = answer(card.spec);
+    f.send.mockRejectedValueOnce(
+      Object.assign(new Error("unknown"), { code: "agent_request_outcome_unknown" }),
+    );
+    await expect(f.store.respond(card.id, "chat-1", response, f.host)).rejects.toThrow();
+    f.projected.set("receipt", {
+      type: "user_message",
+      clientMessageId: "bots-card-" + card.id,
+      text: interactionReplyText(card, response),
+    });
+    expect((await f.store.respond(card.id, "chat-1", undefined, f.host, true)).status).toBe(
+      "answered",
+    );
+    expect(f.send).toHaveBeenCalledTimes(1);
+  });
+
   it("restores lost cards after a provider reset without delivering answers or duplicating live rows", async () => {
     const f = fixture();
     const card = await f.create();
@@ -749,7 +841,26 @@ describe("interactive timeline presentation", () => {
     });
     expect(findRows(layoutStream(rows, false).items, "grants no permissions")).toEqual([1]);
     expect(findRows(layoutStream(rows, false).items, "approved draft")).toEqual([1]);
-    expect(interactionReplySummary(answered, text, [messageId])).toBeTruthy();
+    expect(interactionReplySummary(answered, text, { messageId })).toBeTruthy();
+    // Provider 另行填写 messageId 时以客户端消息 ID 为准。
+    expect(
+      interactionReplySummary(answered, text, {
+        messageId: "provider-uuid",
+        clientMessageId: messageId,
+      }),
+    ).toBeTruthy();
+    expect(
+      buildRows(
+        [
+          entry({ type: "plugin", pluginId: "paseo-bots", ...INTERACTION_CARD, data: answered }, 1),
+          entry(
+            { type: "user_message", text, messageId: "provider-uuid", clientMessageId: messageId },
+            2,
+          ),
+        ],
+        false,
+      )[1],
+    ).toHaveProperty("cardReply");
   });
 
   it("keeps nonmatching, copied, malformed, missing and foreign card replies as plain messages", () => {
@@ -801,9 +912,9 @@ describe("interactive timeline presentation", () => {
         response,
         status: response.action === "dismiss" ? ("dismissed" as const) : ("answered" as const),
       };
-      return interactionReplySummary(answered, interactionReplyText(answered, response), [
-        `bots-card-${card.id}`,
-      ]);
+      return interactionReplySummary(answered, interactionReplyText(answered, response), {
+        messageId: `bots-card-${card.id}`,
+      });
     };
     expect(summary(confirm(), { action: "revise" })).toBe("Send the message?\nMake changes");
     const choice = InteractionSpecSchema.parse({

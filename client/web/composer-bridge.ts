@@ -1,10 +1,10 @@
 import { Platform } from "react-native";
-import type { Element, WindowConstructors } from "../chat-view/dom";
+import type { Element, Window, WindowConstructors } from "../chat-view/dom";
 import { tr } from "../i18n";
 import { visibleNode, type WebDocument } from "./dom-types";
 
 declare const document: WebDocument;
-declare const window: WindowConstructors;
+declare const window: WindowConstructors & Pick<Window, "getComputedStyle">;
 declare const MouseEvent: new (
   type: string,
   options: {
@@ -65,24 +65,28 @@ export type TitleComposer = ComposerAccess & {
   submitClear(signal: AbortSignal): Promise<boolean>;
 };
 
-/**
- * 选出用户当前正在输入的输入框：优先已填写且可见的，否则退回首个可见输入框。
- * 已归档会话仍会保留空输入框，忽略隐藏项可避免误读草稿。
- */
+/** 多个可见候选时不根据已有草稿猜测归属。 */
 export function pickComposerInput<T extends ComposerCandidate>(
   candidates: ArrayLike<T>,
 ): T | undefined {
-  let empty: T | undefined;
+  let match: T | undefined;
   for (let index = 0; index < candidates.length; index += 1) {
     const candidate = candidates[index]!;
     if (candidate.clientWidth <= 0 || candidate.clientHeight <= 0) continue;
-    if ((candidate.value ?? "").trim().length > 0) return candidate;
-    empty ??= candidate;
+    if (match) return undefined;
+    match = candidate;
   }
-  return empty;
+  return match;
+}
+
+function editable(input: Element) {
+  return !input.closest(
+    '[disabled], [readonly], [aria-disabled="true"], [aria-readonly="true"], [inert]',
+  );
 }
 
 function writeComposerValue(input: Element, text: string): boolean {
+  if (!editable(input)) return false;
   const descriptor =
     window.HTMLTextAreaElement &&
     Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value");
@@ -104,14 +108,6 @@ export function createComposerAccess(input: Element | undefined): ComposerAccess
   };
 }
 
-/** Web 端宿主输入框访问桥（基于稳定的 `data-composer-input` 属性）。 */
-export function getComposerAccess(): ComposerAccess | undefined {
-  if (Platform.OS !== "web" || typeof document === "undefined") return undefined;
-  return createComposerAccess(
-    pickComposerInput(document.body.querySelectorAll(COMPOSER_INPUT_SELECTOR)),
-  );
-}
-
 /**
  * 查找标题标记所属的独立面板：即仅包含当前这一个可见标题标记的最宽祖先节点。
  */
@@ -130,8 +126,8 @@ function markerPane(marker: Element): Element {
 /** 仅当面板内存在唯一可见输入框时返回，避免多输入框布局下误操作相邻面板。 */
 function paneComposer(marker: Element): { input: Element; owner: Element } | undefined {
   const pane = markerPane(marker);
-  const inputs = Array.from(pane.querySelectorAll(COMPOSER_INPUT_SELECTOR)).filter(visibleNode);
-  return inputs.length === 1 ? { input: inputs[0]!, owner: pane } : undefined;
+  const input = pickComposerInput(pane.querySelectorAll(COMPOSER_INPUT_SELECTOR));
+  return input ? { input, owner: pane } : undefined;
 }
 
 /**
@@ -146,14 +142,37 @@ function composerCard(input: Element): Element | undefined {
       (node) => node !== input && visibleNode(node),
     );
     if (foreign) return undefined;
-    if (scope.querySelector(SEND_BUTTON_SELECTOR)) return scope;
+    if (scope.querySelector(SEND_BUTTON_SELECTOR)) {
+      const buttons = Array.from(scope.querySelectorAll(SEND_BUTTON_SELECTOR));
+      if (
+        buttons.some((button) => {
+          for (let p = button.parentElement; p && p !== scope; p = p.parentElement) {
+            if (p.querySelector(COMPOSER_INPUT_SELECTOR)) return true;
+          }
+          return false;
+        })
+      )
+        return undefined;
+      return scope;
+    }
   }
   return undefined;
 }
 
+function hiddenByStyle(node: Element) {
+  for (let p: Element | null = node; p; p = p.parentElement) {
+    const style = window.getComputedStyle?.(p) ?? p.style;
+    if (style.display === "none" || style.visibility === "hidden") return true;
+  }
+  return false;
+}
 function enabledSendButton(card: Element | undefined): Element | undefined {
-  const send = card?.querySelector(SEND_BUTTON_SELECTOR) ?? undefined;
-  if (!send) return undefined;
+  if (!card) return undefined;
+  const sends = Array.from(card.querySelectorAll(SEND_BUTTON_SELECTOR)).filter(
+    (node) => !node.closest('[hidden], [inert], [aria-hidden="true"]') && !hiddenByStyle(node),
+  );
+  if (sends.length !== 1) return undefined;
+  const send = sends[0]!;
   if (send.getAttribute("aria-disabled") === "true" || send.getAttribute("disabled") !== null)
     return undefined;
   return send;
@@ -167,13 +186,15 @@ function titleComposerAccess(
   const access = createComposerAccess(input);
   if (!access) return undefined;
   const current = () => {
-    if (!visibleNode(input)) return false;
+    if (!visibleNode(input) || !editable(input)) return false;
     if (options.requireFocus && document.activeElement !== input) return false;
     if (options.markerId === undefined) return true;
-    const switched = Array.from(owner.querySelectorAll(TITLE_MARKER_SELECTOR)).some(
-      (node) => visibleNode(node) && node.getAttribute("data-testid") !== options.markerId,
+    const markers = Array.from(owner.querySelectorAll(TITLE_MARKER_SELECTOR)).filter(visibleNode);
+    return (
+      markers.length === 1 &&
+      markers[0]!.getAttribute("data-testid") === options.markerId &&
+      pickComposerInput(owner.querySelectorAll(COMPOSER_INPUT_SELECTOR)) === input
     );
-    return !switched;
   };
   // 存在附件时宿主必定渲染发送按钮，找不到卡片即说明当前没有附件。
   const hasAttachments = () =>
@@ -188,28 +209,37 @@ function titleComposerAccess(
       if (signal.aborted) return false;
       if (!current()) throw new Error(tr("当前输入框已隐藏或会话已切换，请回到原会话后重试。"));
       if (hasAttachments()) throw new Error(tr("当前输入框包含附件，请移除后重试归档新建。"));
+      const previous = access.read();
       if (!access.write("/clear"))
         throw new Error(tr("无法写入 /clear，请确认当前输入框可编辑后重试。"));
       // 等待宿主提交输入更新并渲染出可用的发送按钮，再通过原生发送按钮触发。
-      let send: Element | undefined;
-      for (let waited = 0; ; waited += SEND_BUTTON_POLL_MS) {
-        await new Promise((resolve) => setTimeout(resolve, waited === 0 ? 0 : SEND_BUTTON_POLL_MS));
-        if (signal.aborted || !current() || hasAttachments() || access.read() !== "/clear")
-          return false;
-        send = enabledSendButton(composerCard(input));
-        if (send) break;
-        if (waited >= SEND_BUTTON_WAIT_MS) return false;
+      let clicked = false;
+      try {
+        let send: Element | undefined;
+        for (let waited = 0; ; waited += SEND_BUTTON_POLL_MS) {
+          await new Promise((resolve) =>
+            setTimeout(resolve, waited === 0 ? 0 : SEND_BUTTON_POLL_MS),
+          );
+          if (signal.aborted || !current() || hasAttachments() || access.read() !== "/clear")
+            return false;
+          send = enabledSendButton(composerCard(input));
+          if (send) break;
+          if (waited >= SEND_BUTTON_WAIT_MS) return false;
+        }
+        send.dispatchEvent(
+          new MouseEvent("click", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            clientX: 0,
+            clientY: 0,
+          }),
+        );
+        clicked = true;
+        return true;
+      } finally {
+        if (!clicked && current() && access.read() === "/clear") access.write(previous);
       }
-      send.dispatchEvent(
-        new MouseEvent("click", {
-          bubbles: true,
-          cancelable: true,
-          button: 0,
-          clientX: 0,
-          clientY: 0,
-        }),
-      );
-      return true;
     },
   };
 }

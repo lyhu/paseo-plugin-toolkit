@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import { expect, it, vi } from "vitest";
 import type { PaseoApi } from "@getpaseo/client";
 import { createSessionTurnCounter } from "./turns";
@@ -110,6 +111,7 @@ it("cancels queued and active reads when the shared AbortSignal aborts", async (
     { count: null },
   ]);
   expect(refetch).toHaveBeenCalledTimes(2);
+  expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
 });
 
 it("re-reads only the new tail after a cached count instead of walking the whole timeline", async () => {
@@ -163,4 +165,49 @@ it("re-reads only the new tail after a cached count instead of walking the whole
     hasOlder: false,
   }));
   expect(await count(paseo, "a", "w")).toEqual({ count: 5 });
+});
+
+it("同一取消信号连续四批轮次查询，各批出队和异常都解除监听", async () => {
+  const { signal } = new AbortController();
+  const count = createSessionTurnCounter({ signal });
+  let active = 0,
+    peak = 0;
+  const paseo = {
+    agents: {
+      ref: (id: string) => ({
+        refresh: async () => ({ agent: { workspaceId: "w" } }),
+        timeline: {
+          refetch: async () => {
+            peak = Math.max(peak, ++active);
+            await Promise.resolve();
+            active--;
+            if (id === "3") throw Error("失败");
+            return page;
+          },
+        },
+      }),
+    },
+  } as unknown as PaseoApi;
+  for (let batch = 0; batch < 4; batch++) {
+    const result = await Promise.all(
+      Array.from({ length: 8 }, (_, index) => count(paseo, String(index), "w")),
+    );
+    expect(result[3]).toEqual({ count: null });
+    expect(result.filter((x) => x.count === 12)).toHaveLength(7);
+    expect(getEventListeners(signal, "abort")).toHaveLength(0);
+  }
+  expect(peak).toBe(2);
+});
+it("宿主请求没有返回时，停止插件也能结束在读及排队统计", async () => {
+  const controller = new AbortController();
+  const count = createSessionTurnCounter({ signal: controller.signal });
+  const refresh = vi.fn(() => new Promise(() => {}));
+  const paseo = { agents: { ref: () => ({ refresh }) } } as unknown as PaseoApi;
+  const pending = Promise.all(["a", "b", "c", "d"].map((id) => count(paseo, id, "w")));
+  controller.abort();
+  expect(await Promise.race([pending, new Promise((resolve) => setImmediate(resolve))])).toEqual(
+    Array(4).fill({ count: null }),
+  );
+  expect(refresh).toHaveBeenCalledTimes(2);
+  expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
 });

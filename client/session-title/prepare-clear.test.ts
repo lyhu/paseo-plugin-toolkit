@@ -83,7 +83,7 @@ it("focuses the agent composer through the plugin API when the pill sits outside
   const focus = vi.fn().mockImplementation(async () => {
     state.focused.mockReturnValue({ read: () => "", submitClear: f.submitClear });
   });
-  const composers = vi.fn().mockReturnValue([{ focus }]);
+  const composers = vi.fn().mockReturnValue([{ focus, context: "agent" }]);
   const rpc = vi.fn().mockResolvedValue({ id: "job", phase: "queued" });
   await prepareClear(
     { rpc, composers } as unknown as PluginClientContext,
@@ -107,4 +107,56 @@ it("reports unsupported composer access when focusing finds no composer", async 
   ).rejects.toThrow("无法定位当前输入框");
   expect(focus).toHaveBeenCalledOnce();
   expect(rpc).not.toHaveBeenCalled();
+});
+
+it("宿主在等待期间换了新句柄（状态快照变化）时仍提交 /clear", async () => {
+  const f = fixture();
+  state.composer.mockReturnValue(undefined);
+  const focus = vi.fn().mockImplementation(async () => {
+    state.focused.mockReturnValue({ read: () => "", submitClear: f.submitClear });
+  });
+  // 每次调用返回新对象，模拟宿主按 ComposerState 快照生成句柄。
+  const composers = vi.fn(() => [{ focus, context: "agent" }]);
+  const rpc = vi.fn().mockResolvedValue({ id: "job", phase: "queued" });
+  await prepareClear(
+    { rpc, composers } as unknown as PluginClientContext,
+    "a",
+    f.controller.signal,
+  );
+  expect(f.submitClear).toHaveBeenCalledOnce();
+});
+
+it("等待期间会话不再唯一或已不是运行中的会话时放弃提交", async () => {
+  for (const later of [[], [{ context: "agent" }, { context: "agent" }], [{ context: "draft" }]]) {
+    const f = fixture();
+    state.composer.mockReturnValue(undefined);
+    const focus = vi.fn().mockImplementation(async () => {
+      state.focused.mockReturnValue({ read: () => "", submitClear: f.submitClear });
+    });
+    const composers = vi
+      .fn()
+      .mockReturnValueOnce([{ focus, context: "agent" }])
+      .mockReturnValue(later);
+    const rpc = vi.fn().mockResolvedValue({ id: "job", phase: "queued" });
+    await expect(
+      prepareClear({ rpc, composers } as unknown as PluginClientContext, "a", f.controller.signal),
+    ).rejects.toThrow("未能提交 /clear");
+    expect(f.submitClear).not.toHaveBeenCalled();
+  }
+});
+
+it("同一会话有多个候选输入框时不盲选第一个", async () => {
+  const f = fixture();
+  state.composer.mockReturnValue(undefined);
+  const focus = vi.fn();
+  const composers = () => [{ focus }, { focus }];
+  await expect(
+    prepareClear(
+      { rpc: f.rpc, composers } as unknown as PluginClientContext,
+      "a",
+      f.controller.signal,
+    ),
+  ).rejects.toThrow("无法定位");
+  expect(focus).not.toHaveBeenCalled();
+  expect(f.rpc).not.toHaveBeenCalled();
 });

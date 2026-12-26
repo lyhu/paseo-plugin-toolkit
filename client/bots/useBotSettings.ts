@@ -1,4 +1,5 @@
-import { useSettings } from "@getpaseo/plugin/client";
+import { mcpProtectRpc } from "../../shared/bots/rpc/library";
+import { useRpc, useSettings } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef } from "react";
 import { botSettings, type BotSettingsValues } from "../../shared/bots/bot";
@@ -17,6 +18,7 @@ function useBotSettingsState() {
  */
 export function useBotSettings() {
   const settings = useBotSettingsState();
+  const protect = useRpc(mcpProtectRpc);
   const toast = useToast();
   const t = useT();
   const latest = useRef(settings);
@@ -70,7 +72,24 @@ export function useBotSettings() {
         const current = latest.current;
         if (current.status !== "ready") return false;
         const previousRevision = current.revision;
-        if (await current.save(mutate(current.values), previousRevision)) {
+        let next = mutate(current.values);
+        const library = next.library;
+        if (library && library.mcpServers !== current.values.library?.mcpServers) {
+          const known = new Set(current.values.library?.mcpServers.map((server) => server.config));
+          const changed = library.mcpServers.filter((server) => !known.has(server.config));
+          if (changed.length) {
+            const configs = await protect(changed.map((server) => server.config));
+            if (configs.length !== changed.length) throw new Error(fallbackError);
+            const protectedServers = new Map(
+              changed.map((server, i) => [server, { ...server, config: configs[i]! }]),
+            );
+            const mcpServers = library.mcpServers.map(
+              (server) => protectedServers.get(server) ?? server,
+            );
+            next = { ...next, library: { ...library, mcpServers } };
+          }
+        }
+        if (await current.save(next, previousRevision)) {
           await waitForNextSnapshot(previousRevision);
           return true;
         }

@@ -75,6 +75,14 @@ export const messages = {
 
     // 提示词增强 (Prompt Enhancement)
     "enhance.actionTitle": "增强提示词",
+    "enhance.preview": "预览增强材料",
+    "enhance.expired": "模型或项目内容已变化，请重新预览。",
+    "enhance.unavailable": "无法预览，请检查工作区及增强模型设置。",
+    "enhance.draftOnly": "仅发送草稿",
+    "enhance.facts": "项目概况、命令与变更路径（约 {bytes} B，变更路径以发送时为准）",
+    "enhance.skipped": "未发送：{files}",
+    "enhance.skippedHint": "链接、硬链接、特殊文件或空文件不作为材料读取。",
+    "enhance.model": "本次增强使用 {model}",
     "enhance.loadingTitle": "正在增强提示词…",
     "enhance.undoTitle": "还原增强前的提示词",
     "enhance.retryTitle": "增强失败，点击重试",
@@ -233,6 +241,16 @@ export const messages = {
 
     // Prompt Enhancement
     "enhance.actionTitle": "Enhance prompt",
+    "enhance.preview": "Preview enhancement context",
+    "enhance.expired": "Model or context changed. Preview again.",
+    "enhance.unavailable": "Preview unavailable. Check the workspace and model settings.",
+    "enhance.draftOnly": "Draft only",
+    "enhance.facts":
+      "Project details, commands and changed paths (~{bytes} B; changed paths as of sending)",
+    "enhance.skipped": "Not sent: {files}",
+    "enhance.skippedHint":
+      "Links, hard links, special files and empty files are not read as context.",
+    "enhance.model": "Enhance with {model}",
     "enhance.loadingTitle": "Enhancing prompt…",
     "enhance.undoTitle": "Restore the prompt before enhancement",
     "enhance.retryTitle": "Enhancement failed — retry",

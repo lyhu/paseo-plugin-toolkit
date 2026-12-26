@@ -1,6 +1,7 @@
 import { type PluginClientContext } from "@getpaseo/plugin/client";
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { type CatalogSnapshot } from "../project-tree/catalog";
+import { hideProjectPreferenceUpdate } from "./groups";
 import { nativeWorkbenchProjects, nativeProjectPreferences } from "./native-projects";
 import {
   defaultWorkbenchState,
@@ -30,7 +31,6 @@ import {
   indexWorkbenchSession,
   cancelWorkbenchIndex,
   clearWorkbenchIndex,
-  type IndexStatus,
 } from "../../shared/workbench/search";
 import { scheduleVisiblePoll } from "../web/visibility";
 import type { WorkbenchModel, WorkbenchSearchResult } from "./types";
@@ -39,7 +39,6 @@ interface StoreSnapshot {
   state: WorkbenchState;
   ai: PersonalAIState;
   plans: CreationPlan[];
-  status: IndexStatus[];
   loading: boolean;
   error: string;
   optimisticPins: string[] | null;
@@ -54,7 +53,6 @@ export type WorkbenchAcquireMode = "sidebar" | "full";
 interface RefreshOptions {
   includePersonalAI: boolean;
   includePlans: boolean;
-  includeSearchStatus: boolean;
 }
 
 interface WorkbenchHostStore {
@@ -62,13 +60,17 @@ interface WorkbenchHostStore {
   getSnapshot(): StoreSnapshot;
   acquire(mode?: WorkbenchAcquireMode): () => void;
   setCatalog(catalog: CatalogSnapshot): void;
-  refresh(includeSearchStatus?: boolean): Promise<void>;
+  refresh(): Promise<void>;
   enqueueMutation<T>(task: () => Promise<T>): Promise<T>;
   savePreferences(
     update: Partial<WorkbenchModel["preferences"]>,
     catalog: CatalogSnapshot,
   ): Promise<void>;
-  updatePinned(transform: (pins: string[]) => string[], catalog: CatalogSnapshot): Promise<void>;
+  updatePinned(
+    transform: (pins: string[]) => string[],
+    catalog: CatalogSnapshot,
+    hideProjectIds?: readonly string[],
+  ): Promise<void>;
   saveMemory(input: Parameters<WorkbenchModel["saveMemory"]>[0]): Promise<void>;
   removeMemory(id: string): Promise<void>;
   setAI(next: PersonalAIState): void;
@@ -87,7 +89,6 @@ function createHostStore(client: PluginClientContext): WorkbenchHostStore {
     state: defaultWorkbenchState(),
     ai: { root: "", initialized: false, skills: [] },
     plans: [],
-    status: [],
     loading: true,
     error: "",
     optimisticPins: null,
@@ -95,7 +96,9 @@ function createHostStore(client: PluginClientContext): WorkbenchHostStore {
   let catalogRef: CatalogSnapshot | null = null;
   let mutating = false;
   let mutationQueue: Promise<void> = Promise.resolve();
-  let pinOps: PinEntry[] = [];
+  const pinOps: PinEntry[] = [];
+  let aiVersion = 0;
+  let planVersion = 0;
   let cancelPoll: (() => void) | undefined;
   let subscribers = 0;
   let fullSubscribers = 0;
@@ -116,33 +119,28 @@ function createHostStore(client: PluginClientContext): WorkbenchHostStore {
 
   const acceptState = (next: WorkbenchState) => {
     snapshot = { ...snapshot, state: next };
-    if (pinOps.length) {
-      snapshot = { ...snapshot, optimisticPins: projectPins() };
-    }
-    for (const listener of listeners) listener();
+    emit({ optimisticPins: pinOps.length ? projectPins() : null });
   };
 
   async function fetchState(options: RefreshOptions) {
     const token = epoch;
+    const aiToken = options.includePersonalAI ? ++aiVersion : undefined;
+    const planToken = options.includePlans ? ++planVersion : undefined;
     const statePromise = client.rpc(readWorkbenchState, {});
     const aiPromise = options.includePersonalAI ? client.rpc(readPersonalAI, {}) : undefined;
     const plansPromise = options.includePlans ? client.rpc(listCreationPlans, {}) : undefined;
-    const searchPromise = options.includeSearchStatus
-      ? client.rpc(readSearchStatus, {})
-      : undefined;
-    const [next, personal, operations, indexing] = await Promise.all([
-      statePromise,
-      aiPromise,
-      plansPromise,
-      searchPromise,
-    ]);
+    const [next, personal, operations] = await Promise.all([statePromise, aiPromise, plansPromise]);
     if (subscribers === 0 || token !== epoch) return;
     const patch: Partial<StoreSnapshot> = {};
-    if (personal !== undefined && !jsonEqual(personal, snapshot.ai)) patch.ai = personal;
-    if (operations !== undefined && !jsonEqual(operations, snapshot.plans))
+    if (aiToken === aiVersion && personal !== undefined && !jsonEqual(personal, snapshot.ai))
+      patch.ai = personal;
+    if (
+      planToken === planVersion &&
+      operations !== undefined &&
+      !jsonEqual(operations, snapshot.plans)
+    )
       patch.plans = operations;
     if (snapshot.error !== "") patch.error = "";
-    if (indexing !== undefined && !jsonEqual(indexing, snapshot.status)) patch.status = indexing;
     if (!mutating && next.revision >= snapshot.state.revision) {
       if (next.revision !== snapshot.state.revision || !jsonEqual(next, snapshot.state)) {
         patch.state = next;
@@ -157,11 +155,10 @@ function createHostStore(client: PluginClientContext): WorkbenchHostStore {
     if (Object.keys(patch).length > 0) emit(patch);
   }
 
-  function refresh(includeSearchStatus = true) {
+  function refresh() {
     return fetchState({
       includePersonalAI: true,
       includePlans: true,
-      includeSearchStatus,
     });
   }
 
@@ -182,8 +179,8 @@ function createHostStore(client: PluginClientContext): WorkbenchHostStore {
     const effectiveOptions: RefreshOptions =
       options ??
       (fullSubscribers > 0
-        ? { includePersonalAI: true, includePlans: true, includeSearchStatus: false }
-        : { includePersonalAI: false, includePlans: false, includeSearchStatus: false });
+        ? { includePersonalAI: true, includePlans: true }
+        : { includePersonalAI: false, includePlans: false });
     try {
       await fetchState(effectiveOptions);
     } catch (cause) {
@@ -238,19 +235,18 @@ function createHostStore(client: PluginClientContext): WorkbenchHostStore {
       if (isFull) fullSubscribers += 1;
       if (subscribers === 1) {
         const token = ++epoch;
-        // 首次挂载：侧栏仅拉 state + personalAI；全屏拉全量（含 plans 与 searchStatus）。
+        // 首次挂载：侧栏仅拉 state + personalAI；全屏补拉创建方案，正文状态仅在打开检索时读取。
         void poll(
           token,
           isFull
-            ? { includePersonalAI: true, includePlans: true, includeSearchStatus: true }
-            : { includePersonalAI: true, includePlans: false, includeSearchStatus: false },
+            ? { includePersonalAI: true, includePlans: true }
+            : { includePersonalAI: true, includePlans: false },
         );
       } else if (isFull && fullSubscribers === 1) {
         // 由仅侧栏升级到全屏工作台：立即补拉一次全量并切换周期轮询为全量。
         void poll(epoch, {
           includePersonalAI: true,
           includePlans: true,
-          includeSearchStatus: true,
         });
       }
       let released = false;
@@ -261,6 +257,8 @@ function createHostStore(client: PluginClientContext): WorkbenchHostStore {
         if (isFull) fullSubscribers = Math.max(0, fullSubscribers - 1);
         if (subscribers === 0) {
           epoch += 1;
+          pinOps.length = 0;
+          if (snapshot.optimisticPins) emit({ optimisticPins: null });
           pollId += 1;
           cancelPoll?.();
           cancelPoll = undefined;
@@ -283,7 +281,7 @@ function createHostStore(client: PluginClientContext): WorkbenchHostStore {
         acceptState(next);
       });
     },
-    updatePinned(transform, catalog) {
+    updatePinned(transform, catalog, hideProjectIds) {
       catalogRef = catalog;
       const entry: PinEntry = { transform };
       pinOps.push(entry);
@@ -300,26 +298,36 @@ function createHostStore(client: PluginClientContext): WorkbenchHostStore {
             revision: snapshot.state.revision,
             preferences: {
               ...nativeProjectPreferences(activeCatalog, snapshot.state.preferences),
+              ...(hideProjectIds
+                ? hideProjectPreferenceUpdate(snapshot.state.preferences, hideProjectIds)
+                : {}),
               pinnedWorkspaces: transform(snapshot.state.preferences.pinnedWorkspaces),
             },
           });
-          acceptState(next);
+          removePinEntry(entry);
+          if (next.revision >= snapshot.state.revision) acceptState(next);
         };
         try {
-          try {
-            await save();
-          } catch {
-            if (subscribers === 0 || token !== epoch) return;
-            // 其他设备或其他操作已更新配置：读取最新状态后基于它重试一次。
-            const latest = await client.rpc(readWorkbenchState, {});
-            if (subscribers === 0 || token !== epoch) return;
-            if (latest.revision >= snapshot.state.revision) acceptState(latest);
-            await save();
+          for (let attempt = 0; ; attempt++) {
+            try {
+              await save();
+              return;
+            } catch (error) {
+              if (subscribers === 0 || token !== epoch) return;
+              const latest = await client.rpc(readWorkbenchState, {});
+              if (subscribers === 0 || token !== epoch) return;
+              const advanced = latest.revision > snapshot.state.revision;
+              if (advanced) acceptState(latest);
+              // 仅重试已确认的修订冲突，避免连接中断时重放结果未知的操作。
+              if (attempt || !advanced || !/其他设备更新|revision conflict/i.test(String(error)))
+                throw error;
+            }
           }
         } finally {
-          // 按对象引用移除，防止卸载早退路径发生双重弹出。
-          removePinEntry(entry);
-          emit({ optimisticPins: pinOps.length ? projectPins() : null });
+          if (pinOps.includes(entry)) {
+            removePinEntry(entry);
+            emit({ optimisticPins: pinOps.length ? projectPins() : null });
+          }
         }
       });
     },
@@ -342,6 +350,7 @@ function createHostStore(client: PluginClientContext): WorkbenchHostStore {
       });
     },
     setAI(next) {
+      aiVersion++;
       emit({ ai: next });
     },
   };
@@ -380,7 +389,7 @@ export function useWorkbenchModel(
     return store.acquire(mode);
   }, [store, mode]);
 
-  const { state, ai, plans, status, loading, error, optimisticPins } = storeSnapshot;
+  const { state, ai, plans, loading, error, optimisticPins } = storeSnapshot;
   const hosts = useMemo(
     () =>
       catalog.hosts.map((host) => ({
@@ -445,68 +454,68 @@ export function useWorkbenchModel(
     loading,
     editable: catalog.editable && !error,
     error: error || catalog.organizationError || undefined,
-    indexStatus: status.length
-      ? `${status.filter((s) => s.status === "ready").length} 个会话已索引；${status.filter((s) => s.status === "indexing" || s.status === "queued").length} 个处理中${status.some((s) => s.status === "failed") ? "；存在失败任务，可重试" : ""}`
-      : "尚未索引历史正文",
     async refresh() {
-      await Promise.all([store.refresh(true), refreshCatalog()]);
+      await Promise.all([store.refresh(), refreshCatalog()]);
     },
     savePreferences(update) {
       return store.savePreferences(update, catalogRef.current);
     },
-    updatePinned(transform) {
-      return store.updatePinned(transform, catalogRef.current);
+    updatePinned(transform, hideProjectIds) {
+      return store.updatePinned(transform, catalogRef.current, hideProjectIds);
     },
     async search(query, scope) {
       const needle = query.trim().toLocaleLowerCase();
       if (!needle) return { results: [] };
-      const results: WorkbenchSearchResult[] = [
-        ...projects.map((p) => ({
-          id: p.id,
-          kind: "project" as const,
-          title: p.name,
-          detail: p.instances.map((i) => i.path).join(" · "),
-          serverId: p.instances[0]?.serverId,
-          projectId: p.instances[0]?.projectId,
-        })),
-        ...workspaces.map((w) => ({
-          id: JSON.stringify([w.serverId, w.id]),
-          kind: "workspace" as const,
-          title: w.name,
-          detail: w.path,
-          serverId: w.serverId,
-          projectId: w.projectId,
-          workspaceId: w.id,
-        })),
-        ...sessions.map((s) => ({
-          id: JSON.stringify([s.serverId, s.id]),
-          kind: "session" as const,
-          title: s.title,
-          detail: s.serverId,
-          serverId: s.serverId,
-          workspaceId: s.workspaceId,
-          agentId: s.id,
-        })),
-        ...hosts.map((h) => ({
-          id: h.id,
-          kind: "host" as const,
-          title: h.name,
-          detail: h.status,
-          serverId: h.id,
-        })),
-        ...state.memories.map((m) => ({
-          id: m.id,
-          kind: "memory" as const,
-          title: m.title,
-          detail: m.body,
-        })),
-      ].filter(
-        (r) =>
-          (scope === "all" || r.kind === scope) &&
-          `${r.title} ${r.detail}`.toLocaleLowerCase().includes(needle),
-      );
+      const results: WorkbenchSearchResult[] =
+        scope === "history"
+          ? []
+          : [
+              ...projects.map((p) => ({
+                id: p.id,
+                kind: "project" as const,
+                title: p.name,
+                detail: p.instances.map((i) => i.path).join(" · "),
+                serverId: p.instances[0]?.serverId,
+                projectId: p.instances[0]?.projectId,
+              })),
+              ...workspaces.map((w) => ({
+                id: JSON.stringify([w.serverId, w.id]),
+                kind: "workspace" as const,
+                title: w.name,
+                detail: w.path,
+                serverId: w.serverId,
+                projectId: w.projectId,
+                workspaceId: w.id,
+              })),
+              ...sessions.map((s) => ({
+                id: JSON.stringify([s.serverId, s.id]),
+                kind: "session" as const,
+                title: s.title,
+                detail: s.serverId,
+                serverId: s.serverId,
+                workspaceId: s.workspaceId,
+                agentId: s.id,
+              })),
+              ...hosts.map((h) => ({
+                id: h.id,
+                kind: "host" as const,
+                title: h.name,
+                detail: h.status,
+                serverId: h.id,
+              })),
+              ...state.memories.map((m) => ({
+                id: m.id,
+                kind: "memory" as const,
+                title: m.title,
+                detail: m.body,
+              })),
+            ].filter(
+              (r) =>
+                (scope === "all" || r.kind === scope) &&
+                `${r.title} ${r.detail}`.toLocaleLowerCase().includes(needle),
+            );
       let coverage = "项目与工作区目录；最近最多 400 条会话元数据/Host";
-      if (scope === "all" || scope === "session") {
+      if (scope === "all" || scope === "session" || scope === "history") {
         try {
           const found = await client.rpc(searchWorkbenchHistory, {
             query: query.trim(),
@@ -525,24 +534,27 @@ export function useWorkbenchModel(
             })),
           );
           coverage += `；${found.coverage.filter((s) => s.status === "ready").length} 个会话正文已索引（历史快照）`;
-        } catch {
+        } catch (error) {
+          if (scope === "history") throw error;
           coverage += "；正文搜索暂不可用；目录结果来自已读取数据";
         }
       }
       return { results: results.slice(0, 100), coverage };
     },
+    async readIndexStatus() {
+      return client.rpc(readSearchStatus, {});
+    },
     async indexSession(session) {
       await client.rpc(indexWorkbenchSession, { ...session, agentId: session.id });
-      await store.refresh(true);
     },
-    async cancelIndex() {
-      for (const item of status.filter((s) => s.status === "queued" || s.status === "indexing"))
+    async cancelIndex(session) {
+      const statuses = session ? [session] : await client.rpc(readSearchStatus, {});
+      for (const item of statuses.filter((s) => s.status === "queued" || s.status === "indexing"))
         await client.rpc(cancelWorkbenchIndex, item);
-      await store.refresh(true);
     },
-    async clearSearchIndex() {
-      for (const item of status) await client.rpc(clearWorkbenchIndex, item);
-      await store.refresh(true);
+    async clearSearchIndex(session) {
+      for (const item of session ? [session] : await client.rpc(readSearchStatus, {}))
+        await client.rpc(clearWorkbenchIndex, item);
     },
     async setAIReference(project) {
       store.setAI(await client.rpc(setPersonalAIReference, { project }));
@@ -561,15 +573,15 @@ export function useWorkbenchModel(
     },
     async executePlan(id, revision) {
       await client.rpc(executeCreationPlan, { id, revision });
-      await Promise.all([store.refresh(false), refreshCatalog()]);
+      await Promise.all([store.refresh(), refreshCatalog()]);
     },
     async cancelPlan(id, revision) {
       await client.rpc(cancelCreationPlan, { id, revision });
-      await store.refresh(false);
+      await store.refresh();
     },
     async editPlan(plan, update) {
       const previous = plans.find((p) => p.id === plan.id);
-      if (!previous) throw new Error("计划已变化，请刷新。");
+      if (!previous || previous.revision !== plan.revision) throw new Error("计划已变化，请刷新。");
       const nextWorkspaceId =
         "workspaceId" in update ? update.workspaceId : previous.payload.workspaceId;
       await client.rpc(editCreationPlan, {
@@ -578,12 +590,14 @@ export function useWorkbenchModel(
         payload: {
           ...previous.payload,
           name: update.title,
+          ...("prompt" in update ? { prompt: update.prompt || undefined } : {}),
+          ...(previous.payload.serverId !== update.serverId ? { projectId: undefined } : {}),
           serverId: update.serverId,
           workspaceId: nextWorkspaceId,
-          ...(previous.payload.kind !== "session" && update.path ? { path: update.path } : {}),
+          ...(previous.payload.kind !== "session" ? { path: update.path } : {}),
         },
       });
-      await store.refresh(false);
+      await store.refresh();
     },
   };
 }

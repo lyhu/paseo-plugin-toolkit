@@ -25,6 +25,7 @@ import {
   INTERACTION_CARD,
   InteractionSchema,
   interactionIdOf,
+  interactionMessageId,
   interactionReplySummary,
   interactionSearchText,
   type Interaction,
@@ -198,11 +199,13 @@ export function buildRows(entries: readonly StreamEntry[], running: boolean): St
     switch (item.type) {
       case "user_message": {
         const text = String(item.text ?? "");
-        const messageIds = [item.messageId, item.clientMessageId].filter(
-          (id): id is string => typeof id === "string",
-        );
-        const card = messageIds[0] ? interactions.get(messageIds[0]) : undefined;
-        const cardReply = card ? interactionReplySummary(card, text, messageIds) : null;
+        const ids = {
+          messageId: typeof item.messageId === "string" ? item.messageId : null,
+          clientMessageId: typeof item.clientMessageId === "string" ? item.clientMessageId : null,
+        };
+        const replyId = interactionMessageId(ids);
+        const card = replyId ? interactions.get(replyId) : undefined;
+        const cardReply = card ? interactionReplySummary(card, text, ids) : null;
         rows.push({
           ...base,
           kind: "user",

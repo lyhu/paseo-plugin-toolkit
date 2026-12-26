@@ -18,14 +18,27 @@ async function locateComposer(
   if (signal.aborted) return undefined;
   // COMPAT(paseo-0.15): hosts before 0.16 expose no composer API, so the pill anchor stays the only path.
   if (typeof client.composers !== "function") return undefined;
-  const [composer] = client.composers({ agentId });
-  if (!composer) return undefined;
+  const targets = client.composers({ agentId });
+  if (targets.length !== 1) return undefined;
+  const composer = targets[0]!;
   try {
     await composer.focus();
   } catch {
     return undefined;
   }
-  return signal.aborted ? undefined : getFocusedComposer();
+  if (signal.aborted) return undefined;
+  const focused = getFocusedComposer();
+  if (!focused) return undefined;
+  return {
+    ...focused,
+    submitClear: async (signal) => {
+      // 宿主按状态快照复用句柄，输入内容、模型或选项变化后会换成新对象，
+      // 不能用句柄身份判断是否同一输入框。选择器已限定该会话，只需确认仍唯一且属于运行中的会话。
+      const current = client.composers({ agentId });
+      if (current.length !== 1 || current[0]!.context !== "agent") return false;
+      return focused.submitClear(signal);
+    },
+  };
 }
 
 export async function prepareClear(

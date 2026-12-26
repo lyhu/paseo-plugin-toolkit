@@ -35,7 +35,7 @@ export function createWorkbenchSync(
   let polling: Promise<void> | undefined;
   let syncing: Promise<void> | undefined;
   let cancelPoll: (() => void) | undefined;
-  const activeTimers = new Set<ReturnType<typeof setTimeout>>();
+  let invalidateRound: (() => void) | undefined;
   const scheduleNext = () => {
     cancelPoll?.();
     cancelPoll = scheduleVisiblePoll(() => {
@@ -49,13 +49,16 @@ export function createWorkbenchSync(
     generation++;
     cancelPoll?.();
     cancelPoll = undefined;
-    for (const handle of activeTimers) clearTimeout(handle);
-    activeTimers.clear();
+    invalidateRound?.();
+    invalidateRound = undefined;
+    polling = syncing = undefined;
+    requested = false;
+    busy = false;
   };
-  async function synchronize() {
+  async function synchronize(cancelled: Promise<void>) {
     if (!active() || busy) return;
     const started = generation;
-    syncing = (async () => {
+    const reading = (async () => {
       const remote = await adapter.readTree();
       if (!active(started)) return;
       const projects = Object.values(catalog.read().catalogs).flatMap((entry) => entry.projects);
@@ -66,10 +69,11 @@ export function createWorkbenchSync(
           : await adapter.changeTree(remote.revision, { type: "discover", projects });
       if (active(started)) catalog.organize(next);
     })();
+    syncing = Promise.race([reading, cancelled]);
     try {
       await syncing;
     } finally {
-      syncing = undefined;
+      if (active(started)) syncing = undefined;
     }
   }
   function refresh(): Promise<void> {
@@ -78,10 +82,13 @@ export function createWorkbenchSync(
     cancelPoll?.();
     cancelPoll = undefined;
     if (polling) return polling;
+    const started = generation;
+    const cancelled = new Promise<void>((resolve) => {
+      invalidateRound = resolve;
+    });
     polling = (async () => {
-      while (requested && active()) {
+      while (requested && active(started)) {
         requested = false;
-        const started = generation;
         const hostActive = (serverId: string) =>
           active(started) &&
           catalog
@@ -103,7 +110,6 @@ export function createWorkbenchSync(
                   timedOut = true;
                   reject(new Error(`Host ${host.serverId} catalog read timed out`));
                 }, hostTimeoutMs);
-                activeTimers.add(timeoutHandle);
               });
               const readPromise = adapter.readHost(host.serverId, {
                 sessions: workbenchUsers > 0 || limits.size > 0,
@@ -113,8 +119,8 @@ export function createWorkbenchSync(
               // 防止超时后晚到的 reject 变成 unhandledRejection
               void readPromise.catch(() => {});
               try {
-                const result = await Promise.race([readPromise, timeoutPromise]);
-                if (!roundActive()) return;
+                const result = await Promise.race([readPromise, timeoutPromise, cancelled]);
+                if (!result || !roundActive()) return;
                 catalog.update(host.serverId, result);
               } catch (error) {
                 if (!hostActive(host.serverId)) return;
@@ -122,14 +128,13 @@ export function createWorkbenchSync(
               } finally {
                 if (timeoutHandle !== undefined) {
                   clearTimeout(timeoutHandle);
-                  activeTimers.delete(timeoutHandle);
                 }
               }
             }),
         );
         if (active(started) && !busy) {
           try {
-            await synchronize();
+            await synchronize(cancelled);
             if (active(started) && !busy) catalog.connection(true);
           } catch (error) {
             if (active(started))
@@ -138,16 +143,19 @@ export function createWorkbenchSync(
         }
       }
     })().finally(() => {
+      if (!active(started)) return;
+      invalidateRound = undefined;
       polling = undefined;
-      if (active()) scheduleNext();
+      scheduleNext();
     });
     return polling;
   }
   return {
     async refresh(serverId?: string) {
+      const started = generation;
       await refresh();
       if (serverId === undefined) return;
-      if (!active()) throw new Error(tr("工作台已停用。"));
+      if (!active(started)) throw new Error(tr("工作台已停用。"));
       const snapshot = catalog.read();
       const host = snapshot.hosts.find((entry) => entry.serverId === serverId);
       if (host?.status !== "online") throw new Error(`${host?.label ?? serverId} · ${tr("离线")}`);
@@ -206,7 +214,7 @@ export function createWorkbenchSync(
           catalog.connection(false, error instanceof Error ? error.message : String(error));
         throw error;
       } finally {
-        busy = false;
+        if (active(started)) busy = false;
       }
     },
     dispose() {

@@ -45,6 +45,7 @@ vi.mock("../project-tree/device", () => ({
 }));
 vi.mock("@tanstack/react-query", () => ({ useQuery: () => ({ data: { defaultModel: model } }) }));
 vi.mock("@getpaseo/plugin/client", () => ({
+  useHosts: () => [],
   useSettings: ({ id }: { id: string }) => ({
     status: "ready",
     revision: id + "-1",

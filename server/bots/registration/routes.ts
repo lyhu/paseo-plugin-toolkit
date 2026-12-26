@@ -8,6 +8,7 @@ import {
   importBotRpc,
   importTeamRpc,
   pendingListRpc,
+  botDiagnosticsRpc,
   proposalAcceptRpc,
   proposalDismissRpc,
   proposalGetRpc,
@@ -25,7 +26,7 @@ import {
 import { applyFleetRequest, planFleetRequest } from "../fleet/service";
 import type { BotsHost } from "../host";
 import { deleteSkill, importSkills, readSkill, writeSkill } from "../library";
-import { listPendingWork } from "../pending";
+import { diagnoseBots, listPendingWork } from "../pending";
 import { acceptProposal, dismissProposal, getProposal, prepareProposal } from "../proposals";
 import type { RoutineScheduler } from "../scheduler";
 import { exportBot, exportTeam, importBot, importTeam } from "../share";
@@ -54,9 +55,14 @@ export function registerSimpleRoutes(
   server.handle(skillDeleteRpc, deleteSkill);
 
   // 跨 Bot 待处理列表
-  server.handle(pendingListRpc, ({ botId }, context) => {
+  server.handle(pendingListRpc, ({ botId, includeWork }, context) => {
     attach(context);
-    return listPendingWork(host, botId);
+    return listPendingWork(host, botId, includeWork);
+  });
+
+  server.handle(botDiagnosticsRpc, (_input, context) => {
+    attach(context);
+    return diagnoseBots(host, scheduler.running);
   });
 
   // 提案查询与决策

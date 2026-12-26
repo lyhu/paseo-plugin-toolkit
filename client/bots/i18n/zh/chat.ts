@@ -5,6 +5,22 @@ export const chat: Record<string, string> = {
   "Back to conversation": "返回对话",
   "Saved messages": "已保存的消息",
   "Show bot settings": "显示 Bot 设置",
+  "Add an example to your draft": "选择示例，添加到草稿",
+  "Project update": "项目进展",
+  "Summarize the last 24 hours of linked project activity by host and environment. Include manual changes, blockers and pending decisions.":
+    "请按主机和环境汇总关联项目最近 24 小时的进展，列出人工操作、阻塞原因和待确认事项。",
+  "Fleet overview": "机群概览",
+  "List the Paseo hosts, their connection status, project copies and responsible bots. Flag missing coverage without changing anything.":
+    "请列出各 Paseo 主机的连接状态、项目副本和负责的 Bot，标明无人负责的项目和无法确认的信息，只查看，不做变更。",
+  "Operations check": "运维巡检",
+  "Check recent reports for host load and disk usage. Ask an available operations bot for a read-only check only if needed. Include collection times and flag missing data.":
+    "请先从近期报告查找主机负载和磁盘占用。数据缺失或过期时，再请可用的运维 Bot 只读采集。标明采集时间和缺失数据。",
+  "Review a draft": "审阅草稿",
+  "Review my draft for unclear claims and missing evidence. Suggest specific edits that preserve my intent.":
+    "请审阅我的草稿，指出表述不清或缺少依据的地方，并在保留原意的前提下给出具体修改建议。",
+  "Make a plan": "制定计划",
+  "Help me define the goal, then propose prioritized steps and a way to verify each one. Wait for my confirmation before starting.":
+    "请先帮我明确目标，再按优先级列出步骤和每一步的验证方法。等我确认后再执行。",
 
   // 附件
   "Open image attachment": "打开图片附件",
@@ -192,6 +208,9 @@ export const chat: Record<string, string> = {
   "Couldn't open the reply: {{error}}": "无法打开回复：{{error}}",
   Dismissed: "已忽略",
   "Sending answer": "正在发送回答",
+  "Delivery unconfirmed": "送达结果待核实",
+  "Your decision was recorded on the task.": "已将你的决定记录到任务中。",
+  "Your answer will be recorded on the task.": "你的回答将记录到任务中。",
   "Your input": "你的输入",
   "Couldn't check this card: {{error}}": "无法检查此卡片：{{error}}",
   Choices: "选项",
@@ -215,14 +234,18 @@ export const chat: Record<string, string> = {
   "Ask the bot for a new one.": "请向 Bot 索取新的卡片。",
   "Check card status": "检查卡片状态",
   "Your response": "你的回复",
-  "Your answer is saved. Retrying delivers the same answer without changing it.":
-    "你的回答已保存。重试会发送相同的回答，不会更改内容。",
+  "Your answer is saved. Check delivery before trying again.":
+    "你的回答已保存，请先核对送达结果再重试。",
   "Edit the draft before approving. Your bot receives the exact text you approve.":
     "批准前可编辑草稿。Bot 会收到你批准的原文。",
   "Your response goes to the bot in this chat.": "你的回复会在此聊天中发送给 Bot。",
   "Deliver saved answer": "发送已保存的回答",
   "Sending…": "正在发送…",
   "Retry delivery": "重试发送",
+  "Resend saved answer": "重新发送已保存的回答",
+  "Only if this chat does not show your answer. The same message id is reused, so an answer that already arrived is not sent twice.":
+    "仅在对话中找不到你的回答时使用。重发沿用同一消息 ID，已送达的回答不会重复发送。",
+  Resend: "重新发送",
   "Send response": "发送回复",
   "Dismiss card": "忽略卡片",
   Dismiss: "忽略",

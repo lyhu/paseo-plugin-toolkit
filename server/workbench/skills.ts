@@ -101,7 +101,8 @@ export function createSkillStore(root: string) {
   }
   function readSkill(path: string, slug: string, enabled: boolean): WorkbenchSkill | null {
     // 正文上限 64KB；远超过上限的文件无论如何都会被拒绝，不必整个读入内存。
-    if (lstatSync(path).size > MAX_SKILL_FILE_BYTES) return null;
+    const stat = lstatSync(path);
+    if (!stat.isFile() || stat.size > MAX_SKILL_FILE_BYTES) return null;
     const source = readFileSync(path, "utf8");
     const match = /^---\nname: (.+)\ndescription: (.+)\n---\n([\s\S]*)$/.exec(source);
     const result = skillInputSchema.safeParse({
@@ -120,24 +121,44 @@ export function createSkillStore(root: string) {
         }
       : null;
   }
-  function save(input: unknown) {
+  function save(input: unknown, exclusive = false) {
     const skill = skillInputSchema.parse(input);
-    const current = list().find((item) => item.slug === skill.slug);
+    const current = !exclusive ? list().find((item) => item.slug === skill.slug) : undefined;
     const path = current?.path ?? join(enabledRoot, skill.slug, "SKILL.md");
     safe(path);
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     writeFileSync(
       path,
       `---\nname: ${JSON.stringify(skill.name)}\ndescription: ${JSON.stringify(skill.description)}\n---\n\n${skill.content}\n`,
-      { mode: 0o600 },
+      { flag: exclusive ? "wx" : "w", mode: 0o600 },
     );
   }
   return {
     list,
     save,
     initialize() {
-      for (const skill of builtins)
-        if (!list().some((item) => item.slug === skill.slug)) save(skill);
+      for (const skill of builtins) {
+        const existing = [enabledRoot, disabledRoot].filter((base) => {
+          const path = join(base, skill.slug, "SKILL.md");
+          safe(path);
+          return existsSync(path);
+        });
+        if (!existing.length) {
+          try {
+            save(skill, true);
+            continue;
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+            existing.push(enabledRoot);
+          }
+        }
+        for (const base of existing) {
+          const path = join(base, skill.slug, "SKILL.md");
+          safe(path);
+          if (!readSkill(path, skill.slug, base === enabledRoot))
+            throw new Error("已有技能无法加载，请检查格式和长度：" + path);
+        }
+      }
     },
     toggle(slug: string, enabled: boolean) {
       const skill = list().find((item) => item.slug === slug);

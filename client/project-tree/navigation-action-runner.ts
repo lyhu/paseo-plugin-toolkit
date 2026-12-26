@@ -5,7 +5,7 @@ import {
   renameTitle,
   startTitle,
 } from "../../shared/session-title/contracts";
-import { validManualTitle } from "../../shared/session-title/title";
+import { MANUAL_TITLE_LIMIT, validManualTitle } from "../../shared/session-title/title";
 import { tr } from "../i18n";
 import { sessionActionError } from "../session-title/sessions";
 import {
@@ -99,7 +99,10 @@ export type MenuStep =
   | "delete-session";
 
 export interface ActionRunnerContext {
-  model: Pick<WorkbenchModel, "editable" | "preferences" | "savePreferences" | "refresh">;
+  model: Pick<
+    WorkbenchModel,
+    "editable" | "preferences" | "savePreferences" | "updatePinned" | "refresh"
+  >;
   client: Pick<PluginClientContext, "rpc">;
   configurationHost?: string;
   setPinned(key: string, pinned: boolean, aliases?: readonly string[]): void;
@@ -126,7 +129,7 @@ export function sessionUsesPluginRpcReason(
 
 export function renameMaxLength(target: NavigationMenuTarget, step: MenuStep): number {
   if (step === "new-group" || target.kind === "group") return 120;
-  if (target.kind === "session") return 400;
+  if (target.kind === "session") return MANUAL_TITLE_LIMIT;
   return 200;
 }
 
@@ -139,12 +142,7 @@ export function isRenameDraftValid(
   step: MenuStep,
   draft: string,
 ): boolean {
-  const trimmed = draft.trim();
-  if (step === "new-group") return trimmed.length > 0 && trimmed.length <= 120;
-  if (target.kind === "project") return trimmed.length <= 200;
-  if (!trimmed.length) return false;
-  if (target.kind === "session") return validManualTitle(draft);
-  return trimmed.length <= (target.kind === "group" ? 120 : 200);
+  return !renameValidationMessage(target, step, draft);
 }
 
 export function renameValidationMessage(
@@ -152,28 +150,18 @@ export function renameValidationMessage(
   step: MenuStep,
   draft: string,
 ): string {
+  const group = step === "new-group" || target.kind === "group";
+  const session = !group && target.kind === "session";
   const trimmed = draft.trim();
-  if (step === "new-group") {
-    if (!trimmed) return tr("请输入分组名称");
-    if (trimmed.length > 120) return tr("分组名称不能超过 120 个字符");
-    return "";
-  }
-  if (target.kind === "project") {
-    return trimmed.length > 200 ? tr("项目名称不能超过 200 个字符") : "";
-  }
   if (!trimmed) {
-    if (target.kind === "group") return tr("请输入分组名称");
-    if (target.kind === "workspace") return tr("请输入工作区名称");
-    return tr("请输入会话标题");
+    if (group) return tr("请输入分组名称");
+    if (target.kind === "project") return "";
+    return tr(session ? "请输入会话标题" : "请输入工作区名称");
   }
-  if (target.kind === "session" && !validManualTitle(draft)) {
-    return tr("会话标题格式无效或过长");
-  }
-  const limit = target.kind === "group" ? 120 : 200;
-  if (trimmed.length > limit) {
+  const limit = renameMaxLength(target, step);
+  if ((session ? draft : trimmed).length > limit)
     return tr("名称不能超过 {0} 个字符", { "0": limit });
-  }
-  return "";
+  return session && !validManualTitle(draft) ? tr("会话标题格式无效或过长") : "";
 }
 
 export function targetLabel(target: NavigationMenuTarget): string {
@@ -281,6 +269,11 @@ export async function executeConfirmation(
       target.pinKey,
       ...(target.aliases ?? []),
     ];
+    if (ctx.model.updatePinned) {
+      const drop = new Set(pinnedKeysToRemove);
+      await ctx.model.updatePinned((pins) => pins.filter((key) => !drop.has(key)), projectIds);
+      return;
+    }
     await ctx.model.savePreferences(
       hideProjectPreferenceUpdate(ctx.model.preferences, projectIds, pinnedKeysToRemove),
     );
@@ -295,7 +288,9 @@ export async function executeConfirmation(
   }
   if (step === "archive-workspace" && target.kind === "workspace") {
     await getPaseoClient(target.hostId).workspaces.ref(target.workspaceId).archive();
-    if (pinned) ctx.setPinned(targetPinKey(target), false);
+    if (ctx.model.updatePinned)
+      await ctx.model.updatePinned((pins) => pins.filter((key) => key !== targetPinKey(target)));
+    else if (pinned) ctx.setPinned(targetPinKey(target), false);
     ctx.refreshCatalog();
     return;
   }

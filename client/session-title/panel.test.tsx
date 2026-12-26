@@ -563,3 +563,20 @@ it("surfaces status query errors and avoids getting stuck when jobId matches a f
   });
   expect(node.textContent).toContain("命名状态读取失败，请刷新重试。");
 });
+
+it.each([false, true])("异常会话的菜单按活动轮次判断操作资格，活动轮次 %s", async (active) => {
+  const original = entries[1]!;
+  entries[1] = {
+    ...original,
+    status: "error",
+    activeTurn: active ? { turnId: "t", startedAt: null } : null,
+  };
+  try {
+    const { node } = await mount();
+    await openActions(node, "订单退款");
+    expect(textButton(node, "重新命名").disabled).toBe(active);
+    expect(textButton(node, "永久删除").disabled).toBe(active);
+  } finally {
+    entries[1] = original;
+  }
+});

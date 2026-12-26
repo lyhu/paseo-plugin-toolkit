@@ -1,5 +1,5 @@
 import type { PaseoAgent } from "../paseo-types";
-import { isAgentRunning } from "../../shared/paseo-helpers";
+import { isAgentBusy, isAgentRunning } from "../../shared/paseo-helpers";
 
 export type LiveState = "permission" | "error" | "running" | "starting" | "finished" | "idle";
 
@@ -107,10 +107,7 @@ export function bucket(agent: AgentLike): LiveState {
   return "idle";
 }
 
-/** 仅执行中或初始化中的会话禁止重命名、归档与删除；出错、已结束的会话仍可操作。 */
-export function isAgentBusy(agent: AgentLike): boolean {
-  return Boolean(agent.activeTurn) || agent.status === "running" || agent.status === "initializing";
-}
+export { isAgentBusy };
 
 export function isVisibleSidebarAgent(
   agent: AgentLike,
