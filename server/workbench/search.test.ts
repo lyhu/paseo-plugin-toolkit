@@ -1,8 +1,13 @@
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { collectSessionHistory, createHistoryIndex, createIndexJobs } from "./search";
+import {
+  registerWorkbenchSearch,
+  collectSessionHistory,
+  createHistoryIndex,
+  createIndexJobs,
+} from "./search";
 import type { SearchHit, SearchSession } from "../../shared/workbench/search";
 const roots: string[] = [];
 afterEach(() => {
@@ -158,8 +163,7 @@ it("allows two global jobs and only one per host, then drains the queue", async 
         const d = deferred<ReturnType<typeof page>>();
         pending.set(id, d);
         return {
-          workspaceId: "workspace",
-          refresh: async () => {},
+          refresh: async () => ({ agent: { id, workspaceId: "workspace" } }),
           timeline: { refetch: () => d.promise },
         };
       },
@@ -197,8 +201,7 @@ it("clears active jobs without late resurrection and contains connection disposa
   const acquire = async () => ({
     agents: {
       ref: () => ({
-        workspaceId: "workspace",
-        refresh: async () => {},
+        refresh: async () => ({ agent: { id: session.agentId, workspaceId: "workspace" } }),
         timeline: { refetch: () => waiting.promise },
       }),
     },
@@ -227,7 +230,10 @@ it("rejects an agent that moved workspaces and keeps the prior successful index"
     dispose = vi.fn();
   const jobs = createIndexJobs(index, (async () => ({
     agents: {
-      ref: () => ({ workspaceId: "moved", refresh: async () => {}, timeline: { refetch } }),
+      ref: () => ({
+        refresh: async () => ({ agent: { id: session.agentId, workspaceId: "moved" } }),
+        timeline: { refetch },
+      }),
     },
     dispose,
   })) as never);
@@ -262,4 +268,88 @@ it("releases full text after the idle window and reloads it from shards on the n
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("永久删除只清除当前主机和工作区匹配的会话分片", () => {
+  const root = home();
+  vi.stubEnv("PASEO_HOME", root);
+  try {
+    const index = createHistoryIndex(root);
+    const h2 = { ...session, serverId: "h2" };
+    for (const s of [session, h2, { ...h2, agentId: "b" }]) index.replace(s, [hit(1, "正文", s)]);
+    index.dispose();
+    const registration = registerWorkbenchSearch({ handle: vi.fn() } as never);
+    registration.removeSession({ ...session, workspaceId: "另一工作区" });
+    expect(createHistoryIndex(root).statuses()).toHaveLength(3);
+    registration.removeSession(session);
+    registration();
+    const remaining = createHistoryIndex(root).statuses();
+    expect(remaining).toHaveLength(2);
+    expect(remaining.every((x) => x.serverId === "h2")).toBe(true);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+it("空闲释放后损坏的分片取代旧任务成功状态且能重试", async () => {
+  const root = home(),
+    index = createHistoryIndex(root);
+  const jobs = createIndexJobs(index, (async () => ({
+    agents: {
+      ref: () => ({
+        refresh: async () => ({ agent: { id: session.agentId, workspaceId: session.workspaceId } }),
+        timeline: { refetch: async () => page([entry(1, "正文")]) },
+      }),
+    },
+    dispose: async () => {},
+  })) as never);
+  jobs.start(session);
+  await flush();
+  expect(jobs.statuses()[0]?.status).toBe("ready");
+  index.dispose();
+  const dir = join(root, "toolkit", "workbench", "search");
+  writeFileSync(join(dir, readdirSync(dir)[0]!), "{");
+  expect(index.search("正文")).toEqual([]);
+  expect(jobs.statuses()).toMatchObject([{ ...session, status: "failed", count: 0 }]);
+  jobs.start(session);
+  await flush();
+  expect(jobs.statuses()).toMatchObject([{ ...session, status: "ready", count: 1 }]);
+  expect(index.search("正文")).toHaveLength(1);
+  jobs.dispose();
+  index.dispose();
+});
+it("仅凭旧工作区属性不能索引已不存在的会话", async () => {
+  const index = createHistoryIndex(home());
+  const refetch = vi.fn(async () => page([entry(1, "旧内容")]));
+  const jobs = createIndexJobs(index, (async () => ({
+    agents: {
+      ref: () => ({
+        workspaceId: session.workspaceId,
+        refresh: async () => null,
+        timeline: { refetch },
+      }),
+    },
+    dispose: vi.fn(),
+  })) as never);
+  jobs.start(session);
+  await flush();
+  expect(refetch).not.toHaveBeenCalled();
+  expect(jobs.statuses()[0]?.status).toBe("failed");
+  expect(index.search("旧内容")).toEqual([]);
+  jobs.dispose();
+  index.dispose();
+});
+it("读状态时也能发现释放后丢失的索引，命中结果按时间和序号限量", () => {
+  const root = home(),
+    index = createHistoryIndex(root);
+  index.replace(session, [
+    hit(3, "命中"),
+    hit(1, "命中"),
+    hit(2, "命中"),
+    { ...hit(0, "命中"), indexedAt: "2026-11-01T00:00:00Z" },
+  ]);
+  expect(index.search("命中", session.serverId, 2).map((x) => x.seq)).toEqual([0, 3]);
+  index.dispose();
+  const dir = join(root, "toolkit", "workbench", "search");
+  rmSync(join(dir, readdirSync(dir)[0]!));
+  expect(index.statuses()).toMatchObject([{ ...session, status: "failed", count: 0 }]);
 });

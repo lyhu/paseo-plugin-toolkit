@@ -38,6 +38,7 @@ export interface NavigationControlsProps {
   hasActiveTarget: boolean;
   allCollapsed: boolean;
   searchInputRef?: React.RefObject<TextInput | null>;
+  onHistory?(): void;
   onResetAll(): void;
   onManageGroups: NonNullable<PressableProps["onPress"]>;
   onLocateActive(): void;
@@ -347,6 +348,7 @@ export function NavigationControls({
   hasActiveTarget,
   allCollapsed,
   searchInputRef,
+  onHistory,
   onResetAll,
   onManageGroups,
   onLocateActive,
@@ -600,7 +602,11 @@ export function NavigationControls({
           paddingRight: 4,
         }}
       >
-        <Icon name="Search" size={15} color={colors.foregroundMuted} />
+        {onHistory ? (
+          iconButton(tr("搜索历史正文"), "FileSearch", onHistory)
+        ) : (
+          <Icon name="Search" size={15} color={colors.foregroundMuted} />
+        )}
         <TextInput
           ref={searchInputRef}
           accessibilityLabel={tr("搜索项目、工作区或会话")}

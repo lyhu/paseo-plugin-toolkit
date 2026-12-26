@@ -123,3 +123,17 @@ it("redacts provider response bodies on enhancement errors", async () => {
     detail: "Model service request failed",
   });
 });
+
+it("只读取常规文件并在 4096 字节内保留完整字符", async () => {
+  const { symlinkSync } = await import("node:fs");
+  const root = fixture({
+    "README.md": "中".repeat(2000),
+    "business.json": JSON.stringify({ scripts: { build: "private" }, strict: true }),
+  });
+  for (const name of ["package.json", "AGENTS.md", "tsconfig.json"])
+    symlinkSync(join(root, "business.json"), join(root, name));
+  const profile = await collectEnvironmentProfile(root);
+  expect(profile.references).toEqual([{ path: "README.md", excerpt: "中".repeat(1365) }]);
+  expect(profile.commands.build).toBeUndefined();
+  expect(profile.constraints).not.toContain("TypeScript 开启了 strict");
+});

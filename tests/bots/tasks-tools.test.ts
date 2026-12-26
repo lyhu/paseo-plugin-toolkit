@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -143,6 +143,30 @@ describe("task orchestration tools", () => {
     ) as { taskId: string; dispatchId: string; agentId: string; status: string };
     return { caller, created, dispatched };
   }
+
+  it("两种委派入口均排除停用对象、拒绝同名和跨 Host，精确 ID 优先", async () => {
+    const scout = makeBot({ id: "scout" });
+    const host = fakeHost([
+      scout,
+      makeBot({ id: "a", name: "Dev" }),
+      makeBot({ id: "b", name: "DEV" }),
+      makeBot({ id: "Dev", name: "Remote", hostId: "other" }),
+      makeBot({ id: "old", name: "old", archived: true }),
+    ]);
+    const caller = { bot: scout, host, agentId: "chat", relay: null as never };
+    for (const [name, reason] of [
+      ["dev", "More than one bot"],
+      ["Dev", "another host"],
+      ["old", "no other bot called"],
+    ] as const) {
+      await expect(
+        tools.createTask.run({ objective: "test", target_bot: name }, caller),
+      ).rejects.toThrow(reason);
+      await expect(botTools.askBot.run({ message: "test", bot: name }, caller)).rejects.toThrow(
+        reason,
+      );
+    }
+  });
 
   it("creates, dispatches, reports and completes a task with a delivery", async () => {
     const { scout, worker, host } = setup();
@@ -337,6 +361,23 @@ describe("task orchestration tools", () => {
     chats[dispatched.agentId] = { status: "idle", labels: { "paseo-bots.bot": "worker" } };
     const { interactions: store } = await import("../../server/bots/interactions");
     const before = sends.length;
+    process.env.PASEO_BOTS_TASKS = "0";
+    try {
+      await expect(
+        store.respond(
+          gate.interactionId,
+          dispatched.agentId,
+          { action: "submit", values: {}, selected: ["option-1"], text: "" },
+          host,
+        ),
+      ).rejects.toThrow(/disabled/);
+      expect((await store.get(gate.interactionId, dispatched.agentId))?.status).not.toBe(
+        "answered",
+      );
+      expect(sends.length).toBe(before);
+    } finally {
+      process.env.PASEO_BOTS_TASKS = "1";
+    }
     const card = await store.respond(
       gate.interactionId,
       dispatched.agentId,
@@ -359,6 +400,59 @@ describe("task orchestration tools", () => {
     expect(prompt).toContain("Decisions already made");
     expect(prompt).toContain("Deploy now?");
     expect(prompt).toContain("Yes");
+  });
+
+  it("旧任务卡在任务落盘而收件箱写入中断时，先查回执再补齐，不唤醒旧对话", async () => {
+    const { scout, worker, host, chats, sends } = setup();
+    const { created, dispatched } = await createDispatched(host, scout, "gate-recovery");
+    const caller = { bot: worker, agentId: dispatched.agentId, host, relay: null as never };
+    const input = {
+      task_id: created.taskId,
+      dispatch_id: dispatched.dispatchId,
+      question: "Deploy?",
+    };
+    const result = JSON.parse(await tools.gateCreate.run(input, caller));
+    expect(JSON.parse(await tools.gateCreate.run(input, caller)).gateId).toBe(result.gateId);
+    const { interactions: cards } = await import("../../server/bots/interactions");
+    const path = join(
+      home,
+      "plugin-data",
+      "toolkit-bots",
+      "interactions",
+      result.interactionId + ".json",
+    );
+    const old = JSON.parse(await readFile(path, "utf8"));
+    delete old.taskId;
+    old.key = "mission-1";
+    await writeFile(path, JSON.stringify(old));
+    chats[caller.agentId] = { status: "idle", labels: { "paseo-bots.bot": "worker" } };
+    const before = sends.length;
+    const files = await import("../../server/bots/files");
+    const write = files.atomicWrite;
+    const failure = vi.spyOn(files, "atomicWrite").mockImplementation(async (path, text) => {
+      if (path.endsWith("inbox.json")) throw new Error("disk full");
+      return write(path, text);
+    });
+    try {
+      await expect(
+        cards.respond(
+          old.id,
+          caller.agentId,
+          { action: "approve", text: "", values: {}, selected: [] },
+          host,
+        ),
+      ).rejects.toThrow("disk full");
+    } finally {
+      failure.mockRestore();
+    }
+    storeMod.resetTaskStore();
+    await cards.restore(caller.agentId, host);
+    expect((await cards.get(old.id, caller.agentId))?.status).toBe("submitting");
+    expect((await cards.respond(old.id, caller.agentId, undefined, host)).status).toBe("answered");
+    await cards.respond(old.id, caller.agentId, undefined, host);
+    expect(sends).toHaveLength(before);
+    const deliveries = await storeMod.taskStore().listInbox({ kinds: ["gate_resolved"] });
+    expect(deliveries.filter((d) => d.taskId === created.taskId)).toHaveLength(1);
   });
 
   it("resolves a gate dismissed from its card", async () => {

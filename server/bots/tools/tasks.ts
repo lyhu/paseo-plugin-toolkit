@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { isBotActive, type Bot } from "../../../shared/bots/bot";
 import { ASKED_BY_LABEL } from "../../../shared/bots/handoff";
 import {
   DELIVERY_KINDS,
@@ -16,6 +15,7 @@ import type { InteractionSpec } from "../../../shared/bots/interaction";
 import { dispatchTask } from "../task-dispatch";
 import { interactions } from "../interactions";
 import { taskStore, tasksEnabled } from "../tasks";
+import { resolveTarget } from "./bots";
 import { defineTool, type ToolCaller } from "./mcp";
 
 // Task orchestration tools: one bot creates a durable task, dispatches it as a
@@ -74,31 +74,6 @@ async function requireWorkerDispatch(
   return { task, attempt };
 }
 
-async function resolveTarget(caller: ToolCaller, wanted: string): Promise<Bot> {
-  const others = (await caller.host.bots()).filter(
-    (entry) => entry.id !== caller.bot.id && isBotActive(entry),
-  );
-  const key = wanted.trim().toLowerCase();
-  const exact = others.find((entry) => entry.id === wanted.trim());
-  const named = others.filter((entry) => entry.name.trim().toLowerCase() === key);
-  if (!exact && named.length > 1)
-    throw new Error(
-      `More than one bot is called "${wanted}". Use one of their ids: ${named.map((entry) => entry.id).join(", ")}.`,
-    );
-  const target = exact ?? named[0];
-  if (!target)
-    throw new Error(
-      others.length
-        ? `There's no other bot called "${wanted}". Ask one of: ${others.map((entry) => entry.name).join(", ")}.`
-        : "There are no other bots to ask.",
-    );
-  if (target.hostId)
-    throw new Error(
-      "This bot runs on another host. Task orchestration is available only on this Paseo host.",
-    );
-  return target;
-}
-
 export const createTask = defineTool({
   name: "create_task",
   description:
@@ -139,7 +114,7 @@ export const createTask = defineTool({
   available: authoringAvailable,
   async run({ objective, context, target_bot, request_key, depends_on, max_attempts }, caller) {
     requireTasks();
-    const target = await resolveTarget(caller, target_bot);
+    const target = await resolveTarget(caller, target_bot, "task");
     const task = await taskStore().create({
       objective,
       context: context ?? "",
@@ -348,6 +323,7 @@ export const gateCreate = defineTool({
       {
         botId: caller.bot.id,
         agentId: caller.agentId,
+        taskId: task_id,
         spec: gateSpec(question, options ?? [], task_id),
         key: `task-gate-${task_id}-${dispatch_id}`,
       },

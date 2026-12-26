@@ -171,7 +171,9 @@ export const InteractionSchema = z
     id: InteractionIdSchema,
     botId: z.string().min(1).max(200),
     agentId: z.string().min(1).max(200),
-    /** The caller's idempotency key, kept so a task gate can recognise its own card. */
+    /** null 表示普通卡，旧卡缺少此字段时从任务记录核对关联。 */
+    taskId: z.string().min(1).max(100).nullable().optional(),
+    unconfirmed: z.boolean().optional(),
     key: z.string().max(300).optional(),
     spec: InteractionSpecSchema,
     status: z.enum(["pending", "submitting", "answered", "dismissed"]),

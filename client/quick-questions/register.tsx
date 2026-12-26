@@ -72,6 +72,18 @@ export function registerQuickQuestions(client: PluginClientContext) {
   const Content = (props: PluginButtonContentProps) => (
     <QuickQuestionsPopover
       {...props}
+      writePrompt={
+        props.context === "agent" && props.layout.platform === "web"
+          ? (text) => {
+              const targets = client.composers?.({ agentId: props.agentId });
+              if (targets?.length !== 1) return false;
+              const target = targets[0]!;
+              if (target.prompt) target.insertText(text);
+              else target.setPrompt(text);
+              return true;
+            }
+          : undefined
+      }
       openMaintenance={() => {
         props.close();
         client.openPanel("quick-questions", { workspaceId: props.workspaceId });
@@ -100,7 +112,11 @@ export function registerQuickQuestions(client: PluginClientContext) {
                 agentId={agentId}
                 workspaceId={workspaceId}
                 close={() => setOpen(false)}
-                writePrompt={(text) => composer.setPrompt(text)}
+                writePrompt={(text) => {
+                  if (composer.prompt) composer.insertText(text);
+                  else composer.setPrompt(text);
+                  return true;
+                }}
                 openMaintenance={() => {
                   setOpen(false);
                   client.openPanel("quick-questions", { workspaceId, agentId });

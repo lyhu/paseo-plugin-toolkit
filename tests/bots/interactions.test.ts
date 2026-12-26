@@ -290,6 +290,40 @@ describe("interactive card delivery", () => {
     return { directory, store, host, sent, append, send, refresh, ref, create, projected, refetch };
   }
 
+  it.each(["mission-1", "task-gate-1"])("普通卡去重键 %s 不改变回答目标", async (key) => {
+    const f = fixture();
+    const card = await f.create(draft(), key);
+    await Promise.all(
+      [1, 2].map(() => f.store.respond(card.id, "chat-1", answer(card.spec), f.host)),
+    );
+    expect(f.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("恢复时用聊天回执确认已送达，回执缺失时不自动重发", async () => {
+    const f = fixture();
+    const card = await f.create();
+    const response = answer(card.spec);
+    f.send.mockRejectedValueOnce(
+      Object.assign(new Error("unknown"), { code: "agent_request_outcome_unknown" }),
+    );
+    await expect(f.store.respond(card.id, "chat-1", response, f.host)).rejects.toThrow();
+    const restarted = new InteractionStore(() => f.directory);
+    await restarted.restore("chat-1", f.host);
+    expect((await restarted.get(card.id, "chat-1"))?.status).toBe("submitting");
+    await expect(restarted.respond(card.id, "chat-1", undefined, f.host)).rejects.toThrow(
+      /confirmed/,
+    );
+    expect(f.send).toHaveBeenCalledTimes(1);
+    f.projected.set("receipt", {
+      type: "user_message",
+      clientMessageId: "bots-card-" + card.id,
+      text: interactionReplyText(card, response),
+    });
+    await restarted.restore("chat-1", f.host);
+    expect((await restarted.get(card.id, "chat-1"))?.status).toBe("answered");
+    expect(f.send).toHaveBeenCalledTimes(1);
+  });
+
   it("restores lost cards after a provider reset without delivering answers or duplicating live rows", async () => {
     const f = fixture();
     const card = await f.create();

@@ -44,15 +44,17 @@ describe("domain registration", () => {
     });
 
     expect(new Set(names).size).toBe(names.length);
-    expect(names).toHaveLength(52);
+    expect(names).toHaveLength(54);
     expect(names).toEqual(
       expect.arrayContaining([
         "bots.hello",
         "bots.memory.list",
         "bots.library.import-skills",
         "bots.library.test-mcp",
+        "bots.library.protect-mcp",
         "bots.apps.status",
         "bots.pending.list",
+        "bots.diagnostics",
         "bots.proposals.get",
         "bots.routines.status",
         "bots.commands.list",

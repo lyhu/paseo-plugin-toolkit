@@ -1,3 +1,4 @@
+import { isAgentBusy } from "../../shared/paseo-helpers";
 import type { PaseoApi, PaseoAgent } from "../paseo-types";
 import { z } from "zod";
 import { createPaseoCli } from "../paseo/cli";
@@ -7,10 +8,12 @@ import { prepareProviderHistory } from "./provider-history";
 const ALLOWED_ERROR_MESSAGE =
   /^(?:[\u3400-\u9fff]|(?:Codex|Claude|Grok|Paseo|Provider) [\u3400-\u9fff])/u;
 
+export type DeletedSession = { serverId: string; workspaceId: string; agentId: string };
+
 export function createSessionDeletion(options: {
   store: TitleStore;
   titles: { block(id: string): Promise<void>; forget(id: string): void };
-  clearSearch(agentId: string): void;
+  clearSearch(session: DeletedSession): void;
   prepare?: typeof prepareProviderHistory;
   command?: (args: string[], signal: AbortSignal) => Promise<unknown>;
 }) {
@@ -25,20 +28,31 @@ export function createSessionDeletion(options: {
     active.add(id);
     let history: Awaited<ReturnType<typeof prepareProviderHistory>> | undefined;
     try {
+      const serverId = (await paseo.hosts.list()).self?.serverId;
+      if (!serverId?.trim()) throw new Error("无法确认当前主机，尚未删除会话。");
       const ref = paseo.agents.ref(id);
       const check = (agent?: PaseoAgent) => {
         if (
           !agent ||
+          agent.id !== id ||
           agent.workspaceId !== input.workspaceId ||
           agent.title !== input.previousTitle
         )
           throw new Error("会话标题或工作区已变化，请刷新后重试。");
-        if (agent.activeTurn || (!agent.archivedAt && agent.status !== "idle"))
-          throw new Error("请等待会话执行完成后再永久删除。");
+        if (isAgentBusy(agent)) throw new Error("请等待会话执行完成后再永久删除。");
         return agent;
       };
       const agent = check((await ref.refresh())?.agent);
       const nativeId = agent.persistence?.nativeHandle ?? agent.persistence?.sessionId;
+      const recheck = async () => {
+        const current = check((await ref.refresh())?.agent);
+        if (
+          current.provider !== agent.provider ||
+          (current.persistence?.nativeHandle ?? current.persistence?.sessionId) !== nativeId
+        )
+          throw new Error("原始会话标识已变化，已停止删除。");
+        return current;
+      };
       let cursor: string | undefined;
       do {
         const page = await paseo.agents.list({
@@ -85,12 +99,10 @@ export function createSessionDeletion(options: {
         }
       }
       await options.titles.block(id);
-      const current = check((await ref.refresh())?.agent);
-      if ((current.persistence?.nativeHandle ?? current.persistence?.sessionId) !== nativeId)
-        throw new Error("原始会话标识已变化，已停止删除。");
+      const current = await recheck();
       // 先关闭空闲运行时，防止它重新写入已删除的会话记录。
       if (!current.archivedAt) await ref.archive();
-      check((await ref.refresh())?.agent);
+      if (!(await recheck()).archivedAt) throw new Error("会话归档未完成，尚未删除会话。");
       if (history) {
         await history.remove();
         options.store.update(id, (state) => ({
@@ -98,7 +110,7 @@ export function createSessionDeletion(options: {
           deletedProvider: { id: history!.id, provider: agent.provider },
         }));
       }
-      options.clearSearch(id);
+      options.clearSearch({ serverId, workspaceId: input.workspaceId, agentId: id });
       const result = z
         .object({ deletedCount: z.literal(1), agentIds: z.array(z.string()) })
         .parse(

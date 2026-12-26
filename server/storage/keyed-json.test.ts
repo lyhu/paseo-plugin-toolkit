@@ -138,3 +138,33 @@ describe("keyed JSON store scans", () => {
     expect(store.listProjected(project).sort()).toEqual(["A2", "E"]);
   });
 });
+
+it("拒绝超出 UTF-8 限额一字节的分片，保留可冷读的旧修订", () => {
+  const { directory } = setup();
+  const value = '表情🙂"';
+  const maxBytes = Buffer.byteLength(JSON.stringify({ revision: 1, value }, null, 2) + "\n");
+  const create = () =>
+    createKeyedJsonStore({
+      directory,
+      schema,
+      maxBytes,
+      create: () => ({ revision: 0, value: "" }),
+      concurrencyError: "stale",
+    });
+  const store = create();
+  const saved = store.update("a", (x) => ({ ...x, value }));
+  expect(() => store.update("a", 1, (x) => ({ ...x, value: value + "a" }))).toThrow("上限");
+  expect(store.read("a")).toEqual(saved);
+  expect(create().read("a")).toEqual(saved);
+});
+
+it("首次写入期间有其他修订抢先落盘时保留先写入的数据", () => {
+  const { store } = setup();
+  expect(() =>
+    store.update("w", 0, (x) => {
+      store.update("w", (y) => ({ ...y, value: "已保存" }));
+      return x;
+    }),
+  ).toThrow("stale");
+  expect(store.read("w")).toEqual({ revision: 1, value: "已保存" });
+});

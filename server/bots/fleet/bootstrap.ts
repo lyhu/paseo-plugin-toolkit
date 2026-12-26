@@ -1,5 +1,6 @@
 import {
   address,
+  dependencyOrder,
   fleetAddressKey,
   workspacePath,
   type FleetAddress,
@@ -147,11 +148,16 @@ export async function planFleet(
     key: string,
   ) => receiptsByAddress.get(fleetAddressKey({ projectKey, environment, serverId, kind, key }));
 
-  const order = dependencyOrderProjects(manifest);
-  for (const project of order) {
+  for (const project of dependencyOrder(manifest)) {
     for (const environment of project.environments) {
       for (const instance of environment.instances) {
-        const environmentAddress = address(
+        const destination = {
+          projectKey: project.projectKey,
+          environment: environment.environment,
+          serverId: instance.serverId,
+          endpointRef: instance.endpointRef,
+        };
+        const projectAddress = address(
           project.projectKey,
           environment.environment,
           instance.serverId,
@@ -159,7 +165,7 @@ export async function planFleet(
         const snap = await snapshot(instance.endpointRef, snapshots, target);
         if (!snap.reachable) {
           unreachable.push({
-            address: environmentAddress,
+            address: projectAddress,
             endpointRef: instance.endpointRef,
             error: snap.error ?? "unreachable",
           });
@@ -170,16 +176,11 @@ export async function planFleet(
           // endpoints move between hosts, and a wrong write creates resources
           // in an environment nobody asked for.
           conflicts.push({
-            address: environmentAddress,
+            address: projectAddress,
             reason: `endpoint ${instance.endpointRef} reports serverId ${snap.serverId}, but the manifest expects ${instance.serverId}`,
           });
           continue;
         }
-        const projectAddress = address(
-          project.projectKey,
-          environment.environment,
-          instance.serverId,
-        );
         const projectReceipt = receiptFor(
           project.projectKey,
           environment.environment,
@@ -213,10 +214,7 @@ export async function planFleet(
             op: drift || !projectReceipt ? "update" : "reuse",
             kind: "project",
             address: projectAddress,
-            projectKey: project.projectKey,
-            environment: environment.environment,
-            serverId: instance.serverId,
-            endpointRef: instance.endpointRef,
+            ...destination,
             key: "project",
             dependsOn: [],
             resourceId: projectMatch.id,
@@ -231,10 +229,7 @@ export async function planFleet(
             op: "create",
             kind: "project",
             address: projectAddress,
-            projectKey: project.projectKey,
-            environment: environment.environment,
-            serverId: instance.serverId,
-            endpointRef: instance.endpointRef,
+            ...destination,
             key: "project",
             dependsOn: [],
             resourceId: null,
@@ -281,10 +276,7 @@ export async function planFleet(
               op: "create",
               kind: "workspace",
               address: workspaceAddress,
-              projectKey: project.projectKey,
-              environment: environment.environment,
-              serverId: instance.serverId,
-              endpointRef: instance.endpointRef,
+              ...destination,
               key: workspace.key,
               dependsOn: [projectAddress],
               resourceId: null,
@@ -316,10 +308,7 @@ export async function planFleet(
             op: titleDrift ? "update" : "reuse",
             kind: "workspace",
             address: workspaceAddress,
-            projectKey: project.projectKey,
-            environment: environment.environment,
-            serverId: instance.serverId,
-            endpointRef: instance.endpointRef,
+            ...destination,
             key: workspace.key,
             dependsOn: [projectAddress],
             resourceId: actual.id,
@@ -343,10 +332,7 @@ export async function planFleet(
               op: "reuse",
               kind: "schedule",
               address: scheduleAddress,
-              projectKey: project.projectKey,
-              environment: environment.environment,
-              serverId: instance.serverId,
-              endpointRef: instance.endpointRef,
+              ...destination,
               key: schedule.key,
               dependsOn: [projectAddress],
               resourceId: schedule.triggerRef ?? null,
@@ -382,10 +368,7 @@ export async function planFleet(
               op: "create",
               kind: "schedule",
               address: scheduleAddress,
-              projectKey: project.projectKey,
-              environment: environment.environment,
-              serverId: instance.serverId,
-              endpointRef: instance.endpointRef,
+              ...destination,
               key: schedule.key,
               dependsOn: [projectAddress],
               resourceId: null,
@@ -399,10 +382,7 @@ export async function planFleet(
             op: same ? "reuse" : "update",
             kind: "schedule",
             address: scheduleAddress,
-            projectKey: project.projectKey,
-            environment: environment.environment,
-            serverId: instance.serverId,
-            endpointRef: instance.endpointRef,
+            ...destination,
             key: schedule.key,
             dependsOn: [projectAddress],
             resourceId: actual.id,
@@ -438,26 +418,6 @@ export async function planFleet(
       unreachable: unreachable.length,
     },
   };
-}
-
-function dependencyOrderProjects(manifest: FleetManifest): FleetProject[] {
-  const byKey = new Map(manifest.projects.map((project) => [project.projectKey, project]));
-  const ordered: FleetProject[] = [];
-  const seen = new Set<string>();
-  const visit = (project: FleetProject, stack: Set<string>) => {
-    if (seen.has(project.projectKey)) return;
-    if (stack.has(project.projectKey)) throw new Error(`Dependency cycle at ${project.projectKey}`);
-    stack.add(project.projectKey);
-    for (const dependency of project.dependsOn) {
-      const next = byKey.get(dependency);
-      if (next) visit(next, stack);
-    }
-    stack.delete(project.projectKey);
-    seen.add(project.projectKey);
-    ordered.push(project);
-  };
-  for (const project of manifest.projects) visit(project, new Set());
-  return ordered;
 }
 
 /**

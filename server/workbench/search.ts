@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { PaseoApi, PaseoAgentTimelineHandle } from "../paseo-types";
 import { TimelineWalkError, walkTimelineBackwards } from "../paseo/timeline";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import { paseoHome } from "../models/storage";
-import { writePrivateJsonFile } from "../storage/revisioned-json";
+import { fileStatStamp, writePrivateJsonFile } from "../storage/revisioned-json";
 import {
   searchHitSchema,
   searchSessionSchema,
@@ -24,6 +24,7 @@ const documentSchema = z.object({
   hits: z.array(searchHitSchema),
   indexedAt: z.string(),
 });
+type Identity = Pick<SearchSession, "serverId" | "agentId" | "workspaceId">;
 const key = (s: Pick<SearchSession, "serverId" | "agentId">) =>
   JSON.stringify([s.serverId, s.agentId]);
 const normalize = (s: string) => s.normalize("NFKC").toLocaleLowerCase();
@@ -46,6 +47,7 @@ interface IndexedDocument {
   indexedAt: string;
   count: number;
   file: string;
+  stamp: string;
   columns: Columns | null;
 }
 function toColumns(hits: SearchHit[]): Columns {
@@ -77,7 +79,18 @@ export function createHistoryIndex(home = paseoHome()) {
   let loaded = false;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   function parseFile(file: string) {
-    return documentSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+    const doc = documentSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+    if (
+      filename(doc.session) !== file ||
+      doc.hits.some(
+        (hit) =>
+          hit.serverId !== doc.session.serverId ||
+          hit.agentId !== doc.session.agentId ||
+          hit.workspaceId !== doc.session.workspaceId,
+      )
+    )
+      throw new Error("索引与会话归属不符。");
+    return doc;
   }
   function ensureLoaded() {
     if (loaded) return;
@@ -92,6 +105,7 @@ export function createHistoryIndex(home = paseoHome()) {
           indexedAt: doc.indexedAt,
           count: doc.hits.length,
           file,
+          stamp: fileStatStamp(file),
           columns: toColumns(doc.hits),
         });
       } catch {
@@ -117,21 +131,31 @@ export function createHistoryIndex(home = paseoHome()) {
     }, IDLE_UNLOAD_MS);
     idleTimer.unref?.();
   }
+  function invalidate(doc: IndexedDocument) {
+    documents.delete(key(doc.session));
+    errors.set(basename(doc.file), {
+      ...doc.session,
+      status: "failed",
+      count: 0,
+      error: "索引分片失效，请重新索引。",
+    });
+  }
   function columnsOf(doc: IndexedDocument): Columns | null {
     if (doc.columns) return doc.columns;
     try {
       const parsed = parseFile(doc.file);
-      if (key(parsed.session) !== key(doc.session)) return null;
+      doc.stamp = fileStatStamp(doc.file);
       doc.columns = toColumns(parsed.hits);
       doc.count = parsed.hits.length;
       doc.indexedAt = parsed.indexedAt;
       doc.session = parsed.session;
       return doc.columns;
     } catch {
+      invalidate(doc);
       return null;
     }
   }
-  const filename = (session: SearchSession) =>
+  const filename = (session: Identity) =>
     join(directory, createHash("sha256").update(key(session)).digest("hex") + ".json");
   return {
     replace(session: SearchSession, entries: SearchHit[]) {
@@ -143,21 +167,23 @@ export function createHistoryIndex(home = paseoHome()) {
       });
       const file = filename(session);
       writePrivateJsonFile(file, document);
+      errors.delete(basename(file));
       documents.set(key(session), {
         session: document.session,
         indexedAt: document.indexedAt,
         count: document.hits.length,
         file,
+        stamp: fileStatStamp(file),
         columns: toColumns(document.hits),
       });
       scheduleUnload();
     },
-    remove(session: SearchSession) {
+    remove(session: Identity) {
       ensureLoaded();
       if (
         session.serverId === "unknown" &&
         session.workspaceId === "unknown" &&
-        errors.has(session.agentId) &&
+        errors.get(session.agentId)?.serverId === "unknown" &&
         /^[a-f0-9]{64}\.json$/.test(session.agentId)
       ) {
         const file = join(directory, session.agentId);
@@ -166,11 +192,27 @@ export function createHistoryIndex(home = paseoHome()) {
         return;
       }
       const file = filename(session);
+      const original = documents.get(key(session))?.session ?? errors.get(basename(file));
+      if (
+        !original ||
+        original.workspaceId !== session.workspaceId ||
+        key(original) !== key(session)
+      )
+        return;
       if (existsSync(file)) unlinkSync(file);
       documents.delete(key(session));
+      errors.delete(basename(file));
     },
     statuses(): IndexStatus[] {
       ensureLoaded();
+      for (const doc of documents.values()) {
+        if (doc.columns) continue;
+        try {
+          if (fileStatStamp(doc.file) !== doc.stamp && columnsOf(doc)) scheduleUnload();
+        } catch {
+          invalidate(doc);
+        }
+      }
       return [
         ...[...documents.values()].map((d) => ({
           ...d.session,
@@ -305,9 +347,12 @@ export function createIndexJobs(
       api = await acquire(session.serverId);
       if (job.abort.signal.aborted) return;
       const agent = api.agents.ref(session.agentId);
-      await agent.refresh();
+      const snapshot = await agent.refresh();
       if (job.abort.signal.aborted) return;
-      if (agent.workspaceId !== session.workspaceId)
+      if (
+        snapshot?.agent.id !== session.agentId ||
+        snapshot.agent.workspaceId !== session.workspaceId
+      )
         throw new Error("会话工作区归属已改变，请刷新后重试。");
       const result = await collectSessionHistory(
         agent.timeline,
@@ -319,12 +364,8 @@ export function createIndexJobs(
       );
       if (job.abort.signal.aborted) return;
       index.replace(session, result);
-      job.state = {
-        ...session,
-        status: "ready",
-        count: result.length,
-        indexedAt: new Date().toISOString(),
-      };
+      // 已完成任务以分片状态为准，避免旧成功记录遮住后续损坏。
+      jobs.delete(key(session));
     } catch (error) {
       job.state.status = job.abort.signal.aborted ? "cancelled" : "failed";
       job.state.error = error instanceof Error ? error.message : String(error);
@@ -351,17 +392,22 @@ export function createIndexJobs(
       pump();
       return job.state;
     },
-    cancel(session: SearchSession) {
+    cancel(session: Identity) {
       const job = jobs.get(key(session));
-      if (job && (job.state.status === "queued" || job.state.status === "indexing")) {
+      if (
+        job &&
+        job.state.workspaceId === session.workspaceId &&
+        (job.state.status === "queued" || job.state.status === "indexing")
+      ) {
         job.abort.abort();
         job.state.status = "cancelled";
       }
     },
-    clear(session: SearchSession) {
+    clear(session: Identity) {
       this.cancel(session);
       index.remove(session);
-      jobs.delete(key(session));
+      if (jobs.get(key(session))?.state.workspaceId === session.workspaceId)
+        jobs.delete(key(session));
     },
     statuses() {
       const result = new Map(index.statuses().map((s) => [key(s), s]));
@@ -392,7 +438,9 @@ export function registerWorkbenchSearch(server: PluginServerContext) {
   });
   server.handle(searchWorkbenchHistory, ({ query, serverId, limit }, { paseo }) => ({
     hits: index.search(query, serverId, limit),
-    coverage: getJobs(paseo).statuses(),
+    coverage: getJobs(paseo)
+      .statuses()
+      .filter((status) => !serverId || status.serverId === serverId),
   }));
   return Object.assign(
     () => {
@@ -401,12 +449,9 @@ export function registerWorkbenchSearch(server: PluginServerContext) {
       index.dispose();
     },
     {
-      removeSession(agentId: string) {
-        for (const session of [...index.statuses(), ...(jobs?.statuses() ?? [])]) {
-          if (session.agentId !== agentId) continue;
-          if (jobs) jobs.clear(session);
-          else index.remove(session);
-        }
+      removeSession(session: Identity) {
+        if (jobs) jobs.clear(session);
+        else index.remove(session);
       },
     },
   );

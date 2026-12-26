@@ -278,3 +278,40 @@ it("pauses polling while the page is hidden and refreshes once it is visible aga
   expect(listeners.size).toBe(0);
   release();
 });
+
+it.each(["目录", "树"])("旧%s读取未返回也允许重新挂载并结束旧轮", async (kind) => {
+  const { sync, adapter, catalog } = fixture();
+  const release = sync.acquire();
+  await flush();
+  if (kind === "目录") adapter.readHost.mockReturnValueOnce(new Promise(() => {}));
+  else adapter.readTree.mockReturnValueOnce(new Promise(() => {}));
+  const ended = vi.fn();
+  void sync.refresh().then(ended);
+  await flush();
+  release();
+  const nextRelease = sync.acquire();
+  await flush();
+  expect(ended).toHaveBeenCalledOnce();
+  expect(catalog.read().editable).toBe(true);
+  expect(adapter.readHost).toHaveBeenCalledTimes(3);
+  nextRelease();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("等待目录同步时断线重连，旧编辑立即终止且新轮可以编辑", async () => {
+  const { sync, adapter, catalog } = fixture();
+  sync.acquire();
+  await flush();
+  adapter.readTree.mockReturnValueOnce(new Promise(() => {}));
+  void sync.refresh();
+  await flush();
+  const failed = vi.fn();
+  void sync.run({ type: "folder", id: "old", parentId: null, name: "old" }).catch(failed);
+  sync.hosts([{ serverId: "pro", label: "Pro", status: "offline" }]);
+  sync.hosts([{ serverId: "pro", label: "Pro", status: "online" }]);
+  await flush();
+  expect(failed).toHaveBeenCalledOnce();
+  expect(catalog.read().editable).toBe(true);
+  await sync.run({ type: "folder", id: "new", parentId: null, name: "new" });
+  expect(catalog.read().tree.nodes.map((n) => n.id)).toEqual(["new"]);
+});

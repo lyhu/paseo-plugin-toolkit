@@ -315,3 +315,14 @@ it("按 Toolkit 开关挂载 / 卸载 Markdown 查找预览、运行中边框与
   await dispose();
   expect(registerMarkdownFindPanel).toHaveBeenCalledOnce();
 });
+
+it("语言切换注销回执失败时重挂设置，随后卸载异常仍清理其余资源", async () => {
+  const dispose = contribute({ paseo: {}, addSettingsScreen: mocks.addSettingsScreen } as never);
+  mocks.settingsRemoveImpl.current = () => Promise.reject(new Error("注销失败"));
+  mocks.getLocaleCallback()?.();
+  await new Promise((r) => setTimeout(r, 5));
+  expect(mocks.addSettingsScreen).toHaveBeenCalledTimes(2);
+  await expect(dispose()).rejects.toThrow();
+  expect(mocks.removeTooltips).toHaveBeenCalledOnce();
+  expect(mocks.events).toContain("quick-questions-dispose");
+});

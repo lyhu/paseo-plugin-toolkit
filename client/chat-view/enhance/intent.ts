@@ -1,4 +1,4 @@
-import { MAX_RAW_CHARS } from "../../../shared/chat-view/enhance";
+import { MAX_RAW_CHARS, type EnhanceRequest } from "../../../shared/chat-view/enhance";
 import { t, type SupportedLocale } from "../../../shared/chat-view/i18n";
 import { enhanceReasonMessage } from "./present";
 import type { EnhanceScope, EnhanceSession } from "./session";
@@ -28,6 +28,7 @@ export interface EnhanceSubmitOptions {
   session: EnhanceSession;
   locale: SupportedLocale;
   scope?: EnhanceScope;
+  preview?: EnhanceRequest["preview"];
   /** 提示出口：按钮用 toast；斜杠命令用可用的 toast，没有时抛出。 */
   notify(level: EnhanceNoticeLevel, message: string): void;
   /** 真正发起请求前的等待；`/enhance` 用它等宿主清空输入框。 */
@@ -52,6 +53,7 @@ export async function submitEnhanceIntent(
   await options.beforeRun?.();
   const outcome = await options.session.run({
     request: text,
+    ...(options.preview ? { preview: options.preview } : {}),
     ...(intent.kind === "slash" ? { before: text } : {}),
     ...(options.scope ? { scope: options.scope } : {}),
   });

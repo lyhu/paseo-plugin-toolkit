@@ -1,10 +1,22 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  renameSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { createRevisionedJsonStore, readFileNoFollow, writePrivateFile } from "./revisioned-json";
 
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  return { ...fs, renameSync: vi.fn(fs.renameSync) };
+});
 const roots: string[] = [];
 const schema = z.object({
   revision: z.number().int().nonnegative(),
@@ -118,4 +130,50 @@ describe("revisioned JSON store", () => {
     symlinkSync(filename, link);
     expect(() => readFileNoFollow(link)).toThrow();
   });
+});
+
+it("按最终序列化字节限制种子和更新，失败时保留缓存及磁盘修订", () => {
+  const { filename } = fixture();
+  const value = '中"\\';
+  const limit = Buffer.byteLength(JSON.stringify({ revision: 1, value }, null, 2) + "\n");
+  const create = (maxBytes = limit) =>
+    createRevisionedJsonStore({
+      filename,
+      schema,
+      maxBytes,
+      seed: true,
+      create: () => ({ revision: 0, value }),
+      concurrencyError: "stale",
+    });
+  expect(() => create(limit - 1).read()).toThrow("上限");
+  const store = create();
+  expect(store.update(0, (x) => x).revision).toBe(1);
+  expect(statSync(filename).size).toBe(limit);
+  expect(() => store.update(1, (x) => ({ ...x, value: value + "a" }))).toThrow("上限");
+  expect(store.read()).toEqual({ revision: 1, value });
+  expect(create().read()).toEqual(store.read());
+});
+
+it("拒绝回调期间的并发修订，写盘中断时保留原件", () => {
+  const { filename } = fixture();
+  const create = () =>
+    createRevisionedJsonStore({
+      filename,
+      schema,
+      create: () => ({ revision: 0, value: "初始" }),
+      concurrencyError: "stale",
+    });
+  const store = create();
+  expect(() =>
+    store.update(0, (current) => {
+      create().update(0, (x) => ({ ...x, value: "已保存" }));
+      return current;
+    }),
+  ).toThrow("stale");
+  vi.mocked(renameSync).mockImplementationOnce(() => {
+    throw new Error("中断");
+  });
+  expect(() => store.update(1, (x) => ({ ...x, value: "未保存" }))).toThrow("中断");
+  expect(store.read()).toEqual({ revision: 1, value: "已保存" });
+  expect(create().read()).toEqual(store.read());
 });

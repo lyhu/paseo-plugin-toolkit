@@ -40,7 +40,6 @@ export function mountWideWorkbenchModal(value: unknown, maxWidth = 960): () => v
 
 export {
   createComposerAccess,
-  getComposerAccess,
   getFocusedComposer,
   getTitleComposer,
   pickComposerInput,

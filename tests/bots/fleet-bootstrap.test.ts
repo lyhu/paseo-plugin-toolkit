@@ -198,6 +198,40 @@ describe("fleet bootstrap", () => {
     await rm(root, { recursive: true, force: true });
   });
 
+  it("预览和执行保留依赖顺序与实例字段，忽略缺项并定位循环", async () => {
+    const manifest = parseManifest(MANIFEST).manifest!;
+    const main = manifest.projects[0]!;
+    const dep = { ...main, projectKey: "base", dependsOn: ["missing"] };
+    main.dependsOn = ["base"];
+    manifest.projects.push(dep);
+    const target = new FakeTarget();
+    target.add("paseo-dev", "srv-dev");
+    target.add("paseo-prod", "srv-prod");
+    const store = new FleetStateStore(join(root, "state.json"));
+    const plan = await planFleet(manifest, target, store);
+    expect(
+      plan.actions.map((a) => [a.projectKey, a.environment, a.serverId, a.endpointRef]),
+    ).toEqual(
+      ["base", "checkout"].flatMap((project) =>
+        ["dev", "dev", "prod", "prod", "prod"].map((env) => [
+          project,
+          env,
+          "srv-" + env,
+          "paseo-" + env,
+        ]),
+      ),
+    );
+    const result = await applyFleet(manifest, plan, target, store);
+    expect(result.failed).toEqual([]);
+    expect(result.applied.map((item) => item.address)).toEqual(
+      plan.actions.map((item) => item.address),
+    );
+    dep.dependsOn = ["checkout"];
+    await expect(planFleet(manifest, target, store)).rejects.toThrow(
+      "Dependency cycle at checkout",
+    );
+  });
+
   it("creates only what is missing, skips an unreachable daemon, and converges on a second plan", async () => {
     const { manifest, issues } = parseManifest(MANIFEST);
     expect(issues).toEqual([]);

@@ -17,7 +17,7 @@
 | Compact activity         | Folds reasoning and tool calls per turn or shows them as cards, three palettes (based on [compact-agent-activity](https://github.com/cnaron/compact-agent-activity)) | On                     | Automatic; Toolkit Settings → Conversation & input  |
 | Prompt enhancement       | Rewrites a draft into a clearer, more executable prompt using project context, with restore                                                                          | On                     | Composer "Enhance prompt", `/enhance`               |
 | Shared models            | Host-default and workspace-override models shared by summaries, enhancement and session titles                                                                       | Requires configuration | Toolkit Settings → AI model                         |
-| Bots                     | Bot chats, memory, routines, teams, skills and tools                                                                                                                 | Off                    | Toolkit Settings → Bots                             |
+| Bots                     | [Bot chats](README_zh.md#机器人对话), memory, routines, teams, skills and tools                                                                                      | Off                    | Toolkit Settings → Bots                             |
 
 > [!NOTE]
 > Features that depend on shared models (history summaries, prompt enhancement, smart session titles) do not call any model until an endpoint is configured; the UI tells you it is missing.
@@ -187,9 +187,9 @@ Sessions is on by default and reuses the [shared AI models](#shared-ai-models) (
 Click the **Quick questions** button above the chat composer to open the popover:
 
 - Real-time search across the workspace question library.
-- Click the row's send icon to send immediately, or select a question to edit and refine it in the composer popover before sending.
+- Click the question to send it immediately. Use the pencil to edit it first.
 - Sending is allowed only when the conversation is idle.
-- While composing a new agent, the same button appears beside **Import session** above the draft composer. Selecting a question fills the draft, where you can edit it before sending. Draft filling requires the web or desktop app.
+- While composing a new agent, the same button appears beside **Import session** above the draft composer. On web and desktop, click the text to send or the pencil to edit. Replacing a draft requires a second click.
 
 Click the **settings icon** in the top-right corner of the popover (or use the Command Center item for maintaining quick questions) to open the workspace maintenance panel:
 

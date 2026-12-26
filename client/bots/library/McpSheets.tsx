@@ -7,8 +7,7 @@ import {
   SettingsSection,
   SettingsSelect,
 } from "@getpaseo/plugin/client/ui";
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Text, View } from "react-native";
 import {
   formatPairs,
@@ -201,6 +200,13 @@ export function ServerSheet({
                 onChangeText={(text) => setConfig({ ...config, args: splitArgs(text) })}
               />
             ) : null}
+            {config.hostRef && (
+              <Text style={{ color: colors.foregroundMuted, padding: 12 }}>
+                {tr(
+                  "Values marked <stored> remain on this host. Replace or remove them to change them.",
+                )}
+              </Text>
+            )}
             <TextAreaField
               key={config.type === "stdio" ? "env" : "headers"}
               colors={colors}
@@ -270,14 +276,51 @@ export function ImportSheet({
   const [json, setJson] = useState("");
   const [error, setError] = useState<string | null>(null);
   const readSources = useRpc(mcpSourcesRpc);
-  const sources = useQuery({
-    queryKey: ["paseo-bots", "mcp-sources"],
-    queryFn: () => readSources({}),
-  });
+  const request = useRef(0);
+  const [refs, setRefs] = useState(new Map<string, string>());
+  const [loading, setLoading] = useState(false);
+  async function preview(source: string) {
+    const id = ++request.current;
+    setLoading(true);
+    try {
+      const { servers } = await readSources({ source });
+      if (id !== request.current) return;
+      if (!servers.length) throw new Error();
+      const next = new Map<string, string>();
+      const mcpServers = Object.fromEntries(
+        servers.map(({ name, config: { hostRef, ...config } }) => {
+          if (hostRef) next.set(name, hostRef);
+          return [name, config];
+        }),
+      );
+      setRefs(next);
+      setJson(JSON.stringify({ mcpServers }, null, 2));
+      setError(null);
+    } catch {
+      if (id === request.current) setError(tr("Cannot read this source. Refresh and try again."));
+    } finally {
+      if (id === request.current) setLoading(false);
+    }
+  }
+  const [sources, setSources] = useState<Awaited<ReturnType<typeof readSources>>["sources"]>([]);
+  useEffect(() => {
+    let active = true;
+    void readSources({}).then(
+      (result) => {
+        if (active) setSources(result.sources);
+      },
+      () => {
+        if (active) setSources([]);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [readSources]);
   return (
     <Modal title={tr("Import MCP servers")} open onOpenChange={(open) => !open && onClose()}>
       <Modal.Content contentContainerStyle={{ gap: 0 }}>
-        {sources.data?.sources.length ? (
+        {sources.length ? (
           <SettingsSection
             title={tr("On this computer")}
             info={tr(
@@ -285,7 +328,7 @@ export function ImportSheet({
             )}
           >
             <SettingsCard>
-              {sources.data.sources.map((source) => (
+              {sources.map((source) => (
                 <SettingsAction
                   key={source.label}
                   label={source.label}
@@ -295,10 +338,7 @@ export function ImportSheet({
                       : tr("{{count}} servers", { count: source.count })
                   }
                   actionLabel={tr("Use")}
-                  onPress={() => {
-                    setJson(source.json);
-                    setError(null);
-                  }}
+                  onPress={() => void preview(source.label)}
                 />
               ))}
             </SettingsCard>
@@ -310,12 +350,21 @@ export function ImportSheet({
             'Paste {"mcpServers": {...}} from Claude Code, Cursor or a .mcp.json file. Servers arrive switched off until a test connects to them; a name that is already taken gets a number added.',
           )}
         >
+          {refs.size > 0 && (
+            <Text style={{ color: colors.foregroundMuted }}>
+              {tr(
+                "Values marked <stored> remain on this host. Replace or remove them to change them.",
+              )}
+            </Text>
+          )}
           <FormTextArea
             colors={colors}
             monospace
             accessibilityLabel="MCP JSON"
             value={json}
             onChangeText={(text) => {
+              request.current++;
+              setLoading(false);
               setJson(text);
               setError(null);
             }}
@@ -346,14 +395,17 @@ export function ImportSheet({
             size="md"
             variant="default"
             label={tr("Add servers")}
-            disabled={!json.trim()}
+            disabled={loading || !json.trim()}
             onPress={() => {
               try {
-                onImport(parseMcpJson(json));
-              } catch (caught) {
-                setError(
-                  (caught instanceof Error ? caught.message : String(caught)).replace(/\.$/, ""),
-                );
+                const drafts = parseMcpJson(json);
+                for (const draft of drafts) {
+                  const ref = refs.get(draft.name);
+                  if (ref) draft.config.hostRef = ref;
+                }
+                onImport(drafts);
+              } catch {
+                setError(tr("Invalid MCP JSON. Check the server configuration."));
               }
             }}
             style={{ flex: 1 }}

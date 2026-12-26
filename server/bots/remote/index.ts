@@ -240,7 +240,8 @@ export class RemoteServices {
     const links = await this.links.forBot(bot.id);
     if (links.length === 0 && !bot.fleetAdmin) return null;
     const dispatches = (await this.dispatches.all()).filter((row) => row.botId === bot.id);
-    const activity = await this.activity.forBot(bot.id, 30);
+    // 和 project_activity 使用相同的回溯范围，提示词仍最多摘录 12 条动态。
+    const activity = await this.activity.forBot(bot.id, 500);
     return projectsPrompt({ links, dispatches, activity, fleetAdmin: bot.fleetAdmin === true });
   }
 

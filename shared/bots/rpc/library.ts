@@ -1,6 +1,6 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
-import { McpServerConfigSchema, McpToolSchema } from "../bot";
+import { BotMcpServerSchema, McpServerConfigSchema, McpToolSchema } from "../bot";
 import { SkillName } from "./core";
 
 export const ImportedSkillSchema = z.object({
@@ -51,11 +51,19 @@ export const mcpProbeRpc = defineRpc({
   ]),
 });
 
-/** MCP servers other apps on this computer have (Claude Code, Claude Desktop, Cursor), to import. */
+/** 仅显式选择来源才取受保护的预览。 */
 export const mcpSourcesRpc = defineRpc({
   name: "bots.library.mcp-sources",
-  input: z.object({}),
+  input: z.object({ source: z.string().optional() }),
   output: z.object({
-    sources: z.array(z.object({ label: z.string(), count: z.number(), json: z.string() })),
+    sources: z.array(z.object({ label: z.string(), count: z.number() })),
+    servers: z.array(BotMcpServerSchema),
   }),
+});
+
+/** 在普通设置写入队列接触用户输入前，交给当前 Host 保护。 */
+export const mcpProtectRpc = defineRpc({
+  name: "bots.library.protect-mcp",
+  input: z.array(McpServerConfigSchema),
+  output: z.array(McpServerConfigSchema),
 });

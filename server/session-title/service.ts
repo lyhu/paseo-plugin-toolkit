@@ -1,3 +1,4 @@
+import { isAgentBusy } from "../../shared/paseo-helpers";
 import { randomUUID } from "node:crypto";
 import type { PaseoApi, PaseoAgent } from "../paseo-types";
 import type { TitleJob, TitleResult, TitleSettings } from "../../shared/session-title/contracts";
@@ -75,6 +76,12 @@ export function createTitleService(options: {
   const jobs = new Map<string, TitleJob>();
   const versions = new Map<string, number>();
   const recovering = new Set<string>();
+  // 仅当前实例知道哪些 /clear 尚在等待原生归档。重启后仍从持久化记录核实。
+  const pendingClears = new Map<string, ReturnType<typeof setTimeout>>();
+  function stopWaiting(id: string) {
+    clearTimeout(pendingClears.get(id));
+    pendingClears.delete(id);
+  }
   const MAX_TRACKED_ENTRIES = 512;
   function pruneMap<V>(map: Map<string, V>) {
     if (map.size <= MAX_TRACKED_ENTRIES) return;
@@ -127,7 +134,7 @@ export function createTitleService(options: {
         markBlocked(id);
         continue;
       }
-      if (!id || blocked.has(id)) continue;
+      if (!id || blocked.has(id) || tasks.has(id)) continue;
       for (const job of state.jobs)
         if (working(job) && state.archiveRequest?.jobId !== job.id) {
           job.phase = "error";
@@ -203,6 +210,10 @@ export function createTitleService(options: {
       return {
         ...state,
         agentId: id,
+        archiveRequest:
+          job.phase === "canceled" && state.archiveRequest?.jobId === job.id
+            ? null
+            : state.archiveRequest,
         jobs: nextJobs.length > MAX_STORED_JOBS ? nextJobs.slice(-MAX_STORED_JOBS) : nextJobs,
       };
     });
@@ -224,6 +235,7 @@ export function createTitleService(options: {
   }
   const invalidate = (id: string) => {
     if (isBlocked(id)) return;
+    stopWaiting(id);
     bumpVersion(id);
     const active = tasks.get(id);
     if (active) for (const controller of active.controllers) controller.abort();
@@ -254,11 +266,9 @@ export function createTitleService(options: {
           cause: error,
         });
       });
-    if (!snapshot) throw new TitleFailureError("session.unavailable", TITLE_MESSAGES.unavailable);
-    if (
-      snapshot.agent.activeTurn ||
-      (snapshot.agent.status !== "idle" && (!allowArchived || !snapshot.agent.archivedAt))
-    )
+    if (snapshot?.agent.id !== id)
+      throw new TitleFailureError("session.unavailable", TITLE_MESSAGES.unavailable);
+    if (isAgentBusy(snapshot.agent) || (!allowArchived && snapshot.agent.archivedAt))
       throw new TitleFailureError("session.busy", TITLE_MESSAGES.busy);
     return snapshot.agent;
   };
@@ -614,10 +624,10 @@ export function createTitleService(options: {
       );
     });
   }
-  async function recover(paseo: PaseoApi) {
+  async function recover(paseo: PaseoApi, onlyId?: string) {
     if (disposed) return { resumed: 0 };
-    const states = options.store.list();
-    clearInterruptedJobs(states);
+    const states = onlyId ? [options.store.read(onlyId)] : options.store.list();
+    if (!onlyId) clearInterruptedJobs(states);
     let resumed = 0;
     for (const state of states) {
       const id = state.agentId;
@@ -627,7 +637,8 @@ export function createTitleService(options: {
         isBlocked(id) ||
         state.deleting ||
         tasks.has(id) ||
-        recovering.has(id)
+        recovering.has(id) ||
+        pendingClears.has(id)
       )
         continue;
       const job = state.jobs.find((entry) => entry.id === state.archiveRequest!.jobId);
@@ -636,6 +647,7 @@ export function createTitleService(options: {
       let inspected = false;
       try {
         const agent = await ensureIdle(paseo, id, true);
+        if (disposed || options.store.read(id).archiveRequest?.jobId !== job.id) continue;
         inspected = true;
         if (
           state.workspaceId !== (agent.workspaceId ?? null) ||
@@ -660,8 +672,10 @@ export function createTitleService(options: {
         void runTitle(paseo, id, job);
         resumed++;
       } catch (error) {
+        if (disposed || options.store.read(id).archiveRequest?.jobId !== job.id) continue;
         job.phase = "error";
         job.error = TITLE_MESSAGES.archiveUnverified;
+        setTrackedJob(id, job);
         report(failure({ id, job, stage: "recover", error, message: job.error }));
         saveJob(id, job);
         options.store.update(id, (value) => ({
@@ -826,6 +840,7 @@ export function createTitleService(options: {
           ? { ...value.archiveRequest, archivedAt: value.archiveRequest.archivedAt ?? at }
           : null,
       }));
+      stopWaiting(id);
       if (!state.archiveRequest) return invalidate(id);
       if (!paseo || disposed || recovering.has(id)) return;
       const tracked = jobs.get(id);
@@ -855,7 +870,7 @@ export function createTitleService(options: {
             const state = options.store.read(id);
             if (state.rounds >= settings.rounds || state.protected) return;
             const agent = await ensureIdle(paseo, id);
-            if (agent.archivedAt) return;
+            if (agent.archivedAt || agent.status !== "idle") return;
             const pending = state.pendingManual;
             if (pending) {
               const changed =
@@ -1071,7 +1086,7 @@ export function createTitleService(options: {
         if (pending && working(pending)) return pending;
       }
       invalidate(id);
-      // The native /clear command owns archiving and navigation. This only persists naming work.
+      // 原生 /clear 负责归档和跳转，此处只持久化命名任务。
       const job = newJob(id, "archive");
       options.store.update(id, (state) => ({
         ...state,
@@ -1084,6 +1099,13 @@ export function createTitleService(options: {
           archivedAt: null,
         },
       }));
+      // 客户端断线或归档事件丢失时，等待期满只核实结果，不重放归档。
+      const timer = setTimeout(() => {
+        pendingClears.delete(id);
+        void recover(paseo, id).catch((error) => console.warn("[toolkit] 归档状态核实失败", error));
+      }, 120_000);
+      timer.unref?.();
+      pendingClears.set(id, timer);
       return job;
     },
     recover,
@@ -1091,7 +1113,7 @@ export function createTitleService(options: {
       if (isBlocked(id)) return false;
       const state = options.store.read(id);
       const current = jobs.get(id) ?? state.jobs.at(-1);
-      // Failed client submission may only abandon its own not-yet-archived intent.
+      // 仅允许撤销本次尚未归档的提交。
       if (jobId && (current?.id !== jobId || state.archiveRequest?.archivedAt)) return false;
       const active = tasks.has(id) || working(current);
       invalidate(id);
@@ -1148,6 +1170,7 @@ export function createTitleService(options: {
     },
     async dispose() {
       disposed = true;
+      for (const id of pendingClears.keys()) stopWaiting(id);
       for (const task of tasks.values()) {
         for (const controller of task.controllers) controller.abort();
       }

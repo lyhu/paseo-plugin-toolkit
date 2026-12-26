@@ -9,11 +9,11 @@ const candidate = (value: string, visible = true) => ({
   clientHeight: visible ? 80 : 0,
 });
 
-it("prefers the filled composer over a mounted empty one", () => {
+it("多个面板时不能按草稿选择目标", () => {
   const archived = candidate("", false);
   const active = candidate("加个缓存");
   expect(pickComposerInput([archived, active])).toBe(active);
-  expect(pickComposerInput([candidate(""), candidate("  ")])).toMatchObject({ value: "" });
+  expect(pickComposerInput([candidate(""), active])).toBeUndefined();
   expect(pickComposerInput([candidate("", false)])).toBeUndefined();
   expect(pickComposerInput([])).toBeUndefined();
 });

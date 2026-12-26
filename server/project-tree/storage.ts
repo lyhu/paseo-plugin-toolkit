@@ -26,6 +26,7 @@ const displayPreferencesSchema = z.preprocess(
   preferencesSchema
     .pick({
       tabs: true,
+      hiddenProjects: true,
       pinnedWorkspaces: true,
       scenarioProjects: true,
     })
@@ -33,7 +34,10 @@ const displayPreferencesSchema = z.preprocess(
 );
 type DisplayPreferences = z.infer<typeof displayPreferencesSchema>;
 const displayPreferences = (state: WorkbenchState) =>
-  displayPreferencesSchema.parse(state.preferences);
+  displayPreferencesSchema.parse({
+    ...state.preferences,
+    hiddenProjects: state.preferences.hiddenProjects ?? [],
+  });
 
 const savedSnapshot = z.object({
   id: z.string(),
@@ -148,10 +152,14 @@ export function createProjectTreeStore(home = paseoHome(), workbench?: Workbench
               ...preferences.value,
               pinnedWorkspaces:
                 preferences.value.pinnedWorkspaces ?? state.preferences.pinnedWorkspaces,
+              hiddenProjects: preferences.value.hiddenProjects ?? state.preferences.hiddenProjects,
               scenarioProjects: preferences.value.scenarioProjects,
             },
           }));
-          rollback = { value: beforePreferences, revision: changed.revision };
+          rollback = {
+            value: { ...beforePreferences, hiddenProjects: before.preferences.hiddenProjects },
+            revision: changed.revision,
+          };
         }
         return next;
       });
@@ -168,6 +176,7 @@ export function createProjectTreeStore(home = paseoHome(), workbench?: Workbench
               ...rollback!.value,
               pinnedWorkspaces:
                 rollback!.value.pinnedWorkspaces ?? state.preferences.pinnedWorkspaces,
+              hiddenProjects: rollback!.value.hiddenProjects,
               scenarioProjects: rollback!.value.scenarioProjects,
             },
           }));
@@ -183,22 +192,39 @@ export function createProjectTreeStore(home = paseoHome(), workbench?: Workbench
 
   return {
     read: () => treeSchema.parse(read()),
-    history: () => {
+    history: (snapshotId?: string) => {
       const document = read();
       const workbenchState = workbench?.read();
+      const selected = snapshotId ? document.snapshots.find((s) => s.id === snapshotId) : undefined;
+      const before = selected && workbenchState ? displayPreferences(workbenchState) : undefined;
+      const saved = selected?.preferences;
+      const comparison =
+        before && workbenchState
+          ? {
+              before: { ...before, pinnedWorkspaces: workbenchState.preferences.pinnedWorkspaces },
+              after: {
+                ...(saved ?? before),
+                hiddenProjects: saved?.hiddenProjects ?? before.hiddenProjects,
+                pinnedWorkspaces:
+                  saved?.pinnedWorkspaces ?? workbenchState.preferences.pinnedWorkspaces,
+              },
+            }
+          : undefined;
       const previous = document.undoEntries.at(-1);
       const currentNodes = new Map(
         document.nodes.map((node, index) => [node.id, JSON.stringify([index, node])]),
       );
       return {
         revision: document.revision,
+        ...(comparison ? { comparison } : {}),
         ...(workbenchState ? { workbenchRevision: workbenchState.revision } : {}),
         canUndo:
           previous?.afterRevision === document.revision &&
           (!previous.preferences || previous.workbenchRevision === workbenchState?.revision),
         snapshots: document.snapshots.map(({ id, name, createdAt, tree, preferences }) => {
+          const restored = id === snapshotId ? restoreTree(document, tree) : tree;
           const savedNodes = new Map(
-            tree.nodes.map((node, index) => [node.id, JSON.stringify([index, node])]),
+            restored.nodes.map((node, index) => [node.id, JSON.stringify([index, node])]),
           );
           const ids = new Set([...currentNodes.keys(), ...savedNodes.keys()]);
           return {
@@ -210,7 +236,7 @@ export function createProjectTreeStore(home = paseoHome(), workbench?: Workbench
                 .length,
               workspacePlacementsChanged:
                 JSON.stringify(document.workspacePlacements ?? []) !==
-                JSON.stringify(tree.workspacePlacements ?? []),
+                JSON.stringify(restored.workspacePlacements ?? []),
               ...(preferences && workbenchState
                 ? {
                     tabsChanged:

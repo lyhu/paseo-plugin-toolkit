@@ -34,6 +34,7 @@ export type EnhanceUndoOutcome =
   | { kind: "failed"; reason: EnhanceReason };
 
 export interface EnhanceRunOptions {
+  preview?: EnhanceRequest["preview"];
   /** 发给模型的文本；默认取发起时的输入框文本。 */
   request?: string;
   /** 还原时要写回的文本；默认取发起时的输入框文本。 */
@@ -115,6 +116,7 @@ export function createEnhanceSession(options: EnhanceSessionOptions): EnhanceSes
       set({ status: "loading", token, expected });
 
       const input: EnhanceRequest = {
+        ...(runOptions.preview ? { preview: runOptions.preview } : {}),
         raw: request,
         ...(runOptions.scope?.agentId ? { agentId: runOptions.scope.agentId } : {}),
         ...(runOptions.scope?.workspaceId ? { workspaceId: runOptions.scope.workspaceId } : {}),

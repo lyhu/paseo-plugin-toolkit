@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { PluginHookEvents, PluginSessionOpenRequest } from "@getpaseo/plugin/server";
 import { botMcpServers, toolGrants, type Bot, type Library } from "../../shared/bots/bot";
 import type { McpOAuthProxy } from "./mcp-oauth-proxy";
@@ -13,7 +14,8 @@ export function allowsOAuthTool(
   const candidates = servers.filter((server) => request.name!.startsWith(`mcp__${server.name}__`));
   if (candidates.length !== 1) return false;
   const server = candidates[0]!;
-  if (server.config.type === "stdio" || !server.config.oauth) return false;
+  if (!server.config.hostRef && (server.config.type === "stdio" || !server.config.oauth))
+    return false;
   return toolGrants(bot.alwaysAllow).some(
     (grant) =>
       !grant.server.includes("__") &&
@@ -23,7 +25,7 @@ export function allowsOAuthTool(
   );
 }
 
-/** OAuth mounts are launch-only: Paseo rejects a name contributed both here and in saved agent config. */
+/** 旧会话可能保留同一份配置，只有同名异值时才拒绝打开。 */
 export async function applyOAuthOpenMounts(
   request: PluginSessionOpenRequest,
   botId: string | null,
@@ -32,7 +34,7 @@ export async function applyOAuthOpenMounts(
   if (!botId || request.purpose === "history") return undefined;
   const mounts = await proxy.servers(botId, request.agentId);
   for (const name of Object.keys(mounts)) {
-    if (name in request.mcpServers)
+    if (name in request.mcpServers && !isDeepStrictEqual(request.mcpServers[name], mounts[name]))
       throw new Error(
         `MCP server '${name}' conflicts with another plugin. Rename it in Skills & Tools.`,
       );

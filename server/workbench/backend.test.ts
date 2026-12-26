@@ -1,4 +1,12 @@
-import { mkdtempSync, rmSync, existsSync, readFileSync, symlinkSync, mkdirSync } from "node:fs";
+import {
+  mkdtempSync,
+  rmSync,
+  existsSync,
+  readFileSync,
+  symlinkSync,
+  mkdirSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -374,4 +382,63 @@ it("adds context to native conversations only in the reserved workspace and bind
     await client.close();
     await tools.close();
   }
+});
+
+it.each([".agents/skills", ".toolkit/disabled-skills"])(
+  "保留 %s 中的超限内置技能并提示修复",
+  async (base) => {
+    const dir = home(),
+      root = join(dir, "workbench"),
+      path = join(root, base, "workbench-memory");
+    mkdirSync(path, { recursive: true });
+    const source = "字".repeat(64001);
+    writeFileSync(join(path, "SKILL.md"), source);
+    writeFileSync(join(root, "AGENTS.md"), "已有内容");
+    const store = createSkillStore(root);
+    expect(() => store.initialize()).toThrow(/workbench-memory/);
+    expect(readFileSync(join(path, "SKILL.md"), "utf8")).toBe(source);
+    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toBe("已有内容");
+    expect(store.list().some((skill) => skill.slug === "workbench-memory")).toBe(false);
+  },
+);
+it.each(["  新文本\n🙂  ", undefined])("执行确认后的提示词 %s", async (prompt) => {
+  const store = createOperationStore(join(home(), "ops.json"));
+  const { api, workspace } = fakeApi();
+  const plan = store.prepare({
+    kind: "session",
+    name: "测试",
+    serverId: "self",
+    workspaceId: "workspace",
+    provider: "codex/model",
+    prompt: "旧",
+  });
+  const edited = store.edit(plan.id, plan.revision, { ...plan.payload, prompt });
+  await expect(store.execute(plan.id, plan.revision, api)).rejects.toThrow("计划已更新");
+  await store.execute(plan.id, edited.revision, api);
+  expect(workspace.agents.create).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ prompt, config: { provider: "codex/model" } }),
+  );
+});
+
+it("并发初始化保留现有 AGENTS.md 和用户已停用的内置技能", async () => {
+  const directory = home();
+  const tools = createWorkbenchTools(createOperationStore(join(directory, "operations.json")));
+  const root = join(directory, "workbench");
+  const disabled = join(root, ".toolkit", "disabled-skills", "workbench-memory");
+  mkdirSync(disabled, { recursive: true });
+  writeFileSync(join(root, "AGENTS.md"), "已有说明");
+  writeFileSync(join(disabled, "SKILL.md"), "本地技能内容");
+  const ai = createPersonalAI(directory, tools);
+  const { api, raw } = fakeApi();
+  const [a, b] = await Promise.all([ai.initialize(api), ai.initialize(api)]);
+  expect(a).toEqual(b);
+  expect(raw.workspaces.open).toHaveBeenCalledOnce();
+  expect(a.skills).toHaveLength(3);
+  expect(a.skills.find((s) => s.slug === "workbench-memory")).toMatchObject({
+    enabled: false,
+    content: "本地技能内容",
+  });
+  expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toBe("已有说明");
+  expect(existsSync(join(root, ".agents", "skills", "workbench-memory", "SKILL.md"))).toBe(false);
+  await tools.close();
 });

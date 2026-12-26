@@ -345,3 +345,52 @@ describe("group-store turn aggregation and formatting", () => {
     ).toContain("call-old");
   });
 });
+
+it("同批多次写入只在读取时汇总一次，旧快照保持不变", () => {
+  const store = createTurnActivityStore();
+  const category = vi.fn(() => "shell" as const);
+  const first: GroupItemData = {
+    id: "first",
+    timestamp: 2,
+    type: "tool_call",
+    toolCallData: {
+      name: "shell",
+      status: "running",
+      detail: { type: "shell", command: "pwd" },
+      presentation: {
+        get category() {
+          return category();
+        },
+        icon: "SquareTerminal",
+        label: "Shell",
+      },
+    },
+  };
+  store.registerGroupItem("turn", first);
+  const original = store.getTurnGroup("turn")!;
+  category.mockClear();
+  for (let i = 0; i < 100; i++)
+    store.registerGroupItem("turn", {
+      id: String(i),
+      type: "reasoning",
+      timestamp: i,
+      reasoningData: { phase: "complete", text: "思考" },
+    });
+  const next = store.getTurnGroup("turn")!;
+  expect(store.getTurnGroup("turn")).toBe(next);
+  expect(category).toHaveBeenCalledOnce();
+  expect(next).toMatchObject({
+    leaderId: "first",
+    commandCount: 1,
+    hasReasoning: true,
+    startedAt: 0,
+    completedAt: 99,
+  });
+  expect(next.items).toHaveLength(101);
+  expect(original).toMatchObject({
+    items: [first],
+    hasReasoning: false,
+    startedAt: 2,
+    completedAt: 2,
+  });
+});

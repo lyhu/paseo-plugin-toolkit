@@ -251,7 +251,21 @@ export function getGroupKey(agentIdOrKey: string, turnIndex?: number): string {
   return agentIdOrKey;
 }
 
-function updateGroupStats(group: TurnGroup): void {
+// 同一批转换可能连续写入数千条，按 ID 保序合并，首次读取时再发布不可变快照。
+interface TurnState {
+  turnIndex: number;
+  agentId?: string;
+  leaderId: string;
+  startedAt: number;
+  completedAt: number;
+  isFinished?: boolean;
+  entries: Map<string, GroupItemData>;
+  snapshot?: TurnGroup;
+}
+
+function readGroup(group: TurnState): TurnGroup {
+  if (group.snapshot) return group.snapshot;
+  const items = [...group.entries.values()];
   let hasReasoning = false;
   let commandCount = 0;
   let editCount = 0;
@@ -261,7 +275,7 @@ function updateGroupStats(group: TurnGroup): void {
   let isRunning = false;
   let hasError = false;
 
-  for (const item of group.items) {
+  for (const item of items) {
     if (item.type === "reasoning") {
       hasReasoning = true;
       if (item.reasoningData?.phase === "streaming") isRunning = true;
@@ -287,19 +301,29 @@ function updateGroupStats(group: TurnGroup): void {
     }
   }
 
-  group.hasReasoning = hasReasoning;
-  group.commandCount = commandCount;
-  group.editCount = editCount;
-  group.readCount = readCount;
-  group.searchCount = searchCount;
-  group.otherToolCount = otherToolCount;
-  group.isRunning = group.isFinished ? false : isRunning;
-  group.hasError = hasError;
+  group.snapshot = {
+    turnIndex: group.turnIndex,
+    agentId: group.agentId,
+    leaderId: group.leaderId,
+    startedAt: group.startedAt,
+    completedAt: group.completedAt,
+    ...(group.isFinished ? { isFinished: true } : {}),
+    items,
+    hasReasoning,
+    commandCount,
+    editCount,
+    readCount,
+    searchCount,
+    otherToolCount,
+    isRunning: !group.isFinished && isRunning,
+    hasError,
+  };
+  return group.snapshot;
 }
 
 export function createTurnActivityStore(options?: TurnActivityStoreOptions): TurnActivityStore {
   const maxGroups = options?.maxGroups ?? DEFAULT_MAX_GROUPS;
-  const groupsByTurn = new Map<string, TurnGroup>();
+  const groupsByTurn = new Map<string, TurnState>();
   const turnListeners = new Map<string, Set<() => void>>();
   const itemToTurnKey = new Map<string, string>();
   const turnKeyToItemIds = new Map<string, Set<string>>();
@@ -411,25 +435,14 @@ export function createTurnActivityStore(options?: TurnActivityStoreOptions): Tur
   function markTurnFinished(key: string, timestamp?: number): void {
     const group = groupsByTurn.get(key);
     if (!group) return;
-    const validTs =
-      typeof timestamp === "number" && Number.isFinite(timestamp) ? timestamp : undefined;
-    const nextCompletedAt =
-      validTs !== undefined
-        ? !group.completedAt || validTs > group.completedAt
-          ? validTs
-          : group.completedAt
-        : (group.completedAt ?? Date.now());
-    if (group.isFinished && group.completedAt === nextCompletedAt && !group.isRunning) {
-      return;
-    }
-    // 写入全新不可变引用，避免 useSyncExternalStore 因引用未变化跳过重渲染。
-    const nextGroup: TurnGroup = {
-      ...group,
-      isFinished: true,
-      isRunning: false,
-      completedAt: nextCompletedAt,
-    };
-    groupsByTurn.set(key, nextGroup);
+    const completedAt =
+      typeof timestamp === "number" && Number.isFinite(timestamp)
+        ? Math.max(group.completedAt, timestamp)
+        : group.completedAt;
+    if (group.isFinished && group.completedAt === completedAt) return;
+    group.isFinished = true;
+    group.completedAt = completedAt;
+    group.snapshot = undefined;
     notifyGroup(key);
   }
 
@@ -456,64 +469,29 @@ export function createTurnActivityStore(options?: TurnActivityStoreOptions): Tur
     const safeTimestamp = normalizeTimestamp(item.timestamp);
     const normalizedItem =
       safeTimestamp === item.timestamp ? item : { ...item, timestamp: safeTimestamp };
-    const existingGroup = groupsByTurn.get(key);
-
-    if (!existingGroup) {
-      const nextGroup: TurnGroup = {
+    let group = groupsByTurn.get(key);
+    if (!group) {
+      group = {
         turnIndex,
         agentId,
         leaderId: normalizedItem.id,
-        items: [normalizedItem],
-        hasReasoning: normalizedItem.type === "reasoning",
-        commandCount: 0,
-        editCount: 0,
-        readCount: 0,
-        searchCount: 0,
-        otherToolCount: 0,
-        isRunning: false,
-        hasError: false,
         startedAt: safeTimestamp,
         completedAt: safeTimestamp,
+        entries: new Map(),
       };
-      updateGroupStats(nextGroup);
-      groupsByTurn.set(key, nextGroup);
+      groupsByTurn.set(key, group);
       evictOverflowGroups();
+    }
+
+    const previous = group.entries.get(normalizedItem.id);
+    if (!previous || !isSameGroupItem(previous, normalizedItem)) {
+      group.entries.set(normalizedItem.id, normalizedItem);
+      group.startedAt = Math.min(group.startedAt, safeTimestamp);
+      group.completedAt = Math.max(group.completedAt, safeTimestamp);
+      group.snapshot = undefined;
       notifyGroup(key);
-      return { isLeader: true, groupKey: key };
     }
-
-    const existingIdx = existingGroup.items.findIndex((entry) => entry.id === normalizedItem.id);
-    let nextItems: GroupItemData[];
-    if (existingIdx >= 0) {
-      const existingItem = existingGroup.items[existingIdx]!;
-      if (isSameGroupItem(existingItem, normalizedItem)) {
-        return { isLeader: existingGroup.leaderId === normalizedItem.id, groupKey: key };
-      }
-      nextItems = existingGroup.items.slice();
-      nextItems[existingIdx] = normalizedItem;
-    } else {
-      nextItems = [...existingGroup.items, normalizedItem];
-    }
-
-    const safeStartedAt = Number.isFinite(existingGroup.startedAt)
-      ? Math.min(existingGroup.startedAt, safeTimestamp)
-      : safeTimestamp;
-    const safeCompletedAt =
-      existingGroup.completedAt !== undefined && Number.isFinite(existingGroup.completedAt)
-        ? Math.max(existingGroup.completedAt, safeTimestamp)
-        : safeTimestamp;
-
-    // 每次变更替换不可变快照，确保 useSyncExternalStore 可靠感知更新。
-    const nextGroup: TurnGroup = {
-      ...existingGroup,
-      items: nextItems,
-      startedAt: safeStartedAt,
-      completedAt: safeCompletedAt,
-    };
-    updateGroupStats(nextGroup);
-    groupsByTurn.set(key, nextGroup);
-    notifyGroup(key);
-    return { isLeader: nextGroup.leaderId === normalizedItem.id, groupKey: key };
+    return { isLeader: group.leaderId === normalizedItem.id, groupKey: key };
   }
 
   function clearGroups(): void {
@@ -709,7 +687,10 @@ export function createTurnActivityStore(options?: TurnActivityStoreOptions): Tur
     markTurnFinished,
     registerGroupItem,
     clearGroups,
-    getTurnGroup: (key) => groupsByTurn.get(key),
+    getTurnGroup(key) {
+      const group = groupsByTurn.get(key);
+      return group && readGroup(group);
+    },
   };
 }
 
