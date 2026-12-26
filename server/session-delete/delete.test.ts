@@ -34,7 +34,9 @@ function fixture() {
   });
   const list = vi.fn(async () => ({ entries: [{ agent }], pageInfo: { nextCursor: null } }));
   const refetch = vi.fn(async () => ({ entries: [], hasOlder: false, error: null, gap: false }));
+  const hosts = vi.fn(async () => ({ self: { serverId: "h1" } }));
   const paseo = {
+    hosts: { list: hosts },
     agents: { ref: () => ({ refresh, archive, timeline: { refetch } }), list },
     config: { get: async () => ({ config: { providers: {} } }) },
   } as unknown as PaseoApi;
@@ -60,6 +62,7 @@ function fixture() {
   const input = { agentId: "a", workspaceId: "w", previousTitle: "会员续费" };
   return {
     run,
+    hosts,
     paseo,
     input,
     agent,
@@ -86,7 +89,7 @@ it("closes the idle runtime, removes provider history, verifies Paseo deletion a
   expect(f.remove.mock.invocationCallOrder[0]).toBeLessThan(f.command.mock.invocationCallOrder[0]!);
   expect(f.command).toHaveBeenCalledWith(["delete", "a"], expect.any(AbortSignal));
   expect(f.forget).toHaveBeenCalledWith("a");
-  expect(f.clearSearch).toHaveBeenCalledWith("a");
+  expect(f.clearSearch).toHaveBeenCalledWith({ serverId: "h1", workspaceId: "w", agentId: "a" });
   expect(f.close).toHaveBeenCalledOnce();
 });
 it.each(["running", "workspace", "title", "shared", "unsupported"])(
@@ -164,4 +167,28 @@ it("preserves Grok and Paseo prefixed errors and logs unexpected errors", async 
   await expect(f3.run(f3.paseo, f3.input)).rejects.toThrow("永久删除未完成");
   expect(log).toHaveBeenCalledWith("[Toolkit] Session deletion failed", raw);
   log.mockRestore();
+});
+it.each(["error", "closed"] as const)("无活动轮次的 %s 会话可删除", async (status) => {
+  const f = fixture();
+  f.agent.status = status;
+  expect(await f.run(f.paseo, f.input)).toEqual({ deleted: true });
+});
+it("Host 归属不明确时停止，保留原始历史与索引", async () => {
+  const f = fixture();
+  f.hosts.mockResolvedValue({ self: { serverId: "" } });
+  await expect(f.run(f.paseo, f.input)).rejects.toThrow("主机");
+  expect(f.archive).not.toHaveBeenCalled();
+  expect(f.remove).not.toHaveBeenCalled();
+  expect(f.clearSearch).not.toHaveBeenCalled();
+});
+it("归档回执后 Provider 发生变化则不删除", async () => {
+  const f = fixture();
+  f.archive.mockImplementationOnce(async () => {
+    f.agent.provider = "claude";
+    f.agent.archivedAt = "archived";
+    return { archivedAt: "archived" };
+  });
+  await expect(f.run(f.paseo, f.input)).rejects.toThrow("标识已变化");
+  expect(f.remove).not.toHaveBeenCalled();
+  expect(f.command).not.toHaveBeenCalled();
 });

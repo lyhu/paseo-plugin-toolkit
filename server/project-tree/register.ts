@@ -14,7 +14,7 @@ export function registerProjectTree(server: PluginServerContext, workbench?: Wor
   const store = createProjectTreeStore(undefined, workbench);
   server.handle(readProjectTree, () => store.read());
   server.handle(changeProjectTree, ({ revision, command }) => store.change(revision, command));
-  server.handle(readProjectTreeHistory, () => store.history());
+  server.handle(readProjectTreeHistory, ({ snapshotId }) => store.history(snapshotId));
   server.handle(saveProjectTreeSnapshot, ({ revision, name }) =>
     store.saveSnapshot(revision, name),
   );

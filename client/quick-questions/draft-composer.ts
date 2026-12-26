@@ -17,9 +17,10 @@ const MAX_ANCESTOR_DEPTH = 8;
  */
 export function findDraftComposerInput(workspaceId: string): Element | undefined {
   const scope = findScope(workspaceId);
-  const pill = visibleDraftPill(scope);
-  if (pill) return composerNear(pill);
-  return firstVisibleComposer(scope);
+  if (!scope) return undefined;
+  const pills = Array.from(scope.querySelectorAll(DRAFT_PILL)).filter(isVisible);
+  if (pills.length > 1) return undefined;
+  return pills[0] ? composerNear(pills[0], scope) : firstVisibleComposer(scope);
 }
 
 export function getDraftComposerAccess(workspaceId: string): ComposerAccess | undefined {
@@ -50,10 +51,15 @@ export function resolveEditTarget(input: {
 export function sendDraftComposer(workspaceId: string, text: string): boolean {
   const input = findDraftComposerInput(workspaceId);
   if (!input) return false;
-  const access = createComposerAccess(input);
-  if (!access?.write(text)) return false;
   const view = window as unknown as WindowConstructors;
   if (!view.KeyboardEvent) return false;
+  const access = createComposerAccess(input);
+  if (
+    !access?.write(text) ||
+    access.read() !== text ||
+    findDraftComposerInput(workspaceId) !== input
+  )
+    return false;
   input.dispatchEvent(
     new view.KeyboardEvent("keydown", {
       key: "Enter",
@@ -70,30 +76,22 @@ function findScope(workspaceId: string): Element | undefined {
   if (!workspaceId) return undefined;
   const suffix = `:${workspaceId}`;
   const entries = document.body.querySelectorAll(DECK_ENTRY_SELECTOR);
-  for (let index = 0; index < entries.length; index += 1) {
-    const entry = entries[index];
-    const testId = entry?.getAttribute("data-testid") ?? "";
-    if (testId.endsWith(suffix)) return entry;
+  if (entries.length) {
+    const matches = Array.from(entries).filter((entry) =>
+      entry.getAttribute("data-testid")?.endsWith(suffix),
+    );
+    return matches.length === 1 ? matches[0] : undefined;
   }
   // Older hosts may not tag workspace decks; the visible pill still identifies the draft.
   return document.body;
 }
 
-function visibleDraftPill(scope: Element | undefined): Element | undefined {
-  if (!scope) return undefined;
-  const pills = scope.querySelectorAll(DRAFT_PILL);
-  for (let index = 0; index < pills.length; index += 1) {
-    const pill = pills[index];
-    if (pill && isVisible(pill)) return pill;
-  }
-  return undefined;
-}
-
-function composerNear(pill: Element): Element | undefined {
+function composerNear(pill: Element, scope: Element): Element | undefined {
   let ancestor = pill.parentElement;
   for (let depth = 0; ancestor && depth < MAX_ANCESTOR_DEPTH; depth += 1) {
-    const input = ancestor.querySelector(COMPOSER_INPUT);
-    if (input && isVisible(input)) return input;
+    const candidates = Array.from(ancestor.querySelectorAll(COMPOSER_INPUT)).filter(isVisible);
+    if (candidates.length) return candidates.length === 1 ? candidates[0] : undefined;
+    if (ancestor === scope) break;
     ancestor = ancestor.parentElement;
   }
   return undefined;
@@ -101,12 +99,8 @@ function composerNear(pill: Element): Element | undefined {
 
 function firstVisibleComposer(scope: Element | undefined): Element | undefined {
   if (!scope) return undefined;
-  const inputs = scope.querySelectorAll(COMPOSER_INPUT);
-  for (let index = 0; index < inputs.length; index += 1) {
-    const input = inputs[index];
-    if (input && isVisible(input)) return input;
-  }
-  return undefined;
+  const inputs = Array.from(scope.querySelectorAll(COMPOSER_INPUT)).filter(isVisible);
+  return inputs.length === 1 ? inputs[0] : undefined;
 }
 
 function isVisible(element: Element): boolean {

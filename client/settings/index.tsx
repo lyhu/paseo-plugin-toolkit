@@ -566,6 +566,12 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
     case "bots":
       content = toolkit.values ? (
         <BotsTab
+          hostId={host.id}
+          onOpenPending={
+            props.onOpenScreen
+              ? () => props.onOpenScreen?.({ screenId: "bots", params: { view: "pending" } })
+              : undefined
+          }
           theme={theme}
           enabled={switchProps("bots").value}
           saving={toolkit.saving}

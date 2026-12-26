@@ -125,9 +125,12 @@ export function writePrivateFile(
 export function writePrivateJsonFile(
   filename: string,
   value: unknown,
-  options: WritePrivateFileOptions = {},
+  options: WritePrivateFileOptions & { maxBytes?: number } = {},
 ): boolean {
-  return writePrivateFile(filename, JSON.stringify(value, null, 2) + "\n", options);
+  const content = JSON.stringify(value, null, 2) + "\n";
+  if (options.maxBytes !== undefined && Buffer.byteLength(content) > options.maxBytes)
+    throw new Error(`文件超过允许的大小上限（${options.maxBytes} 字节），未保存，请拆分内容。`);
+  return writePrivateFile(filename, content, options);
 }
 
 /** 生成用于缓存校验的 bigint 纳秒级文件指纹。 */
@@ -168,7 +171,7 @@ export function createRevisionedJsonStore<T extends { revision: number }>(option
       cached = null;
       const initial = schema.parse(create());
       if (seed) {
-        const created = writePrivateJsonFile(filename, initial, { exclusive: true });
+        const created = writePrivateJsonFile(filename, initial, { exclusive: true, maxBytes });
         if (!created) {
           // 并发进程已抢先创建，改读真实落盘内容以避免覆写。
           return read();
@@ -199,10 +202,13 @@ export function createRevisionedJsonStore<T extends { revision: number }>(option
   function update(expectedRevision: number, mutate: (current: T) => T): T {
     const current = read();
     if (current.revision !== expectedRevision) throw new Error(concurrencyError);
+    const stamp = cached?.stamp;
     const mutated = mutate(current);
     // 先递增 revision 再执行 schema 校验，保证 next.revision 始终受 schema 约束。
-    const next = schema.parse({ ...mutated, revision: current.revision + 1 });
-    writePrivateJsonFile(filename, next);
+    const next = schema.parse({ ...mutated, revision: expectedRevision + 1 });
+    if ((existsSync(filename) ? statStamp() : undefined) !== stamp)
+      throw new Error(concurrencyError);
+    writePrivateJsonFile(filename, next, { maxBytes });
     try {
       cached = { stamp: statStamp(), value: structuredClone(next) };
     } catch {

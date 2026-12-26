@@ -108,3 +108,19 @@ it("reports unsupported composer access when focusing finds no composer", async 
   expect(focus).toHaveBeenCalledOnce();
   expect(rpc).not.toHaveBeenCalled();
 });
+
+it("同一会话有多个候选输入框时不盲选第一个", async () => {
+  const f = fixture();
+  state.composer.mockReturnValue(undefined);
+  const focus = vi.fn();
+  const composers = () => [{ focus }, { focus }];
+  await expect(
+    prepareClear(
+      { rpc: f.rpc, composers } as unknown as PluginClientContext,
+      "a",
+      f.controller.signal,
+    ),
+  ).rejects.toThrow("无法定位");
+  expect(focus).not.toHaveBeenCalled();
+  expect(f.rpc).not.toHaveBeenCalled();
+});

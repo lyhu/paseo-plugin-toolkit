@@ -1,7 +1,8 @@
-import { lstatSync, renameSync, symlinkSync } from "node:fs";
-import { lstat, mkdir, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { lstatSync, mkdirSync, realpathSync, renameSync, rmdirSync, symlinkSync } from "node:fs";
+import { lstat, mkdir, readdir, rename, rmdir, link, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, sep } from "node:path";
+import { dirname, join, sep } from "node:path";
+import { missingFile } from "./files";
 
 // The plugin SDK has no data-directory API; other plugins use
 // `$PASEO_HOME/plugin-data/<plugin-id>`, so this follows that convention.
@@ -23,25 +24,29 @@ export function pluginDataPath(): string {
  * 目录。在任何代码读取数据目录之前同步执行一次。
  */
 export function migrateRenamedPluginData(): void {
-  const target = pluginDataPath();
-  for (const name of LEGACY_DATA_FOLDERS) {
-    const legacy = join(pluginDataRoot(), name);
-    try {
-      // 之前迁移留下的链接在这里不是目录，直接跳过。
-      if (!lstatSync(legacy).isDirectory()) continue;
-    } catch {
-      continue;
-    }
-    try {
-      lstatSync(target);
-      return;
-    } catch {
-      // 当前名称下还没有数据：把旧目录移过来。
-    }
-    renameSync(legacy, target);
-    symlinkSync(target, legacy, "junction");
+  for (const name of LEGACY_DATA_FOLDERS)
+    moveDirectory(join(pluginDataRoot(), name), pluginDataPath());
+}
+
+/** 目录本身原子改名，按实体身份保留中断标记，重启仅补回本次迁移的链接。 */
+function moveDirectory(legacy: string, target: string): void {
+  const old = lstatSync(legacy, { throwIfNoEntry: false });
+  const current = lstatSync(target, { throwIfNoEntry: false });
+  if (old && !old.isDirectory()) return;
+  if (old && current) {
+    console.warn("toolkit-bots: 新旧目录并存，保留两处数据", legacy, target);
     return;
   }
+  const folder = old ?? current;
+  if (!folder?.isDirectory()) return;
+  const marker = legacy + ".moving-" + folder.dev + "-" + folder.ino;
+  if (old) {
+    mkdirSync(dirname(target), { recursive: true });
+    mkdirSync(marker, { recursive: true, mode: 0o700 });
+    renameSync(legacy, target);
+  } else if (!lstatSync(marker, { throwIfNoEntry: false })?.isDirectory()) return;
+  symlinkSync(target, legacy, "junction");
+  rmdirSync(marker);
 }
 
 /**
@@ -62,49 +67,49 @@ export function botsHomePaths(): string[] {
   ];
 }
 
-/**
- * 把位于旧数据目录下的路径改写为当前数据目录下的同一位置；其他路径原样返回。
- * 迁移后旧目录只是指向当前目录的链接，两者是同一个文件夹，因此按旧路径保存的
- * 记录（如命令白名单的工作目录）可据此与新聊天的路径比较。
- */
-export function currentDataPath(path: string): string {
-  for (const name of LEGACY_DATA_FOLDERS) {
-    const legacy = join(pluginDataRoot(), name);
-    if (path === legacy || path.startsWith(legacy + sep))
-      return pluginDataPath() + path.slice(legacy.length);
+/** 仅用户在设置中主动检查时读取，不把路径和文件名传给客户端。 */
+export async function hasPendingMigration(): Promise<boolean> {
+  for (const path of [
+    ...LEGACY_DATA_FOLDERS.map((name) => join(pluginDataRoot(), name)),
+    join(pluginDataPath(), "home"),
+  ]) {
+    if (lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) return true;
   }
-  return path;
+  const legacy = join(botsHomePath(), ".bots");
+  const info = lstatSync(legacy, { throwIfNoEntry: false });
+  return !!info && (!info.isDirectory() || (await readdir(legacy)).length > 0);
 }
 
-async function exists(path: string): Promise<boolean> {
+/** 只承认已知迁移别名，且旧根和最终工作目录都必须实际指向同一实体。 */
+export function currentDataPath(path: string): string | null {
   try {
-    await lstat(path);
-    return true;
+    let mapped = path;
+    for (const [legacy, target] of [
+      ...LEGACY_DATA_FOLDERS.map(
+        (name) => [join(pluginDataRoot(), name), pluginDataPath()] as const,
+      ),
+      [join(pluginDataPath(), "home"), botsHomePath()] as const,
+    ]) {
+      if (mapped !== legacy && !mapped.startsWith(legacy + sep)) continue;
+      const info = lstatSync(legacy);
+      if (info.isDirectory()) continue;
+      if (
+        !info.isSymbolicLink() ||
+        !lstatSync(target).isDirectory() ||
+        realpathSync(legacy) !== realpathSync(target)
+      )
+        return null;
+      mapped = target + mapped.slice(legacy.length);
+    }
+    if (
+      mapped !== path &&
+      (!lstatSync(mapped).isDirectory() || realpathSync(path) !== realpathSync(mapped))
+    )
+      return null;
+    return mapped;
   } catch {
-    return false;
+    return null;
   }
-}
-
-let migration: Promise<void> | null = null;
-
-/**
- * Earlier versions used a folder called "home", which Paseo showed as a "home"
- * project. Move it to "Bots" and leave a link behind so existing chats keep
- * their working folder.
- */
-function migrateLegacyHome(): Promise<void> {
-  migration ??= (async () => {
-    const legacy = join(pluginDataPath(), "home");
-    const target = botsHomePath();
-    const info = await lstat(legacy).catch(() => null);
-    if (!info || info.isSymbolicLink() || !info.isDirectory() || (await exists(target))) return;
-    await mkdir(join(target, ".."), { recursive: true });
-    await rename(legacy, target);
-    await symlink(target, legacy, "dir");
-  })().catch((error: unknown) =>
-    console.error("toolkit-bots: couldn't move the bots folder", error),
-  );
-  return migration;
 }
 
 /**
@@ -133,28 +138,60 @@ export function botDataPath(botId: string): string {
 const PROJECT_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#5179b0"/><g transform="translate(12.8 12.8) scale(1.6)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></g></svg>`;
 
 export async function ensureBotsHome() {
-  await migrateLegacyHome();
+  moveDirectory(join(pluginDataPath(), "home"), botsHomePath());
   const path = botsHomePath();
   await mkdir(path, { recursive: true });
-  await writeFile(
-    join(path, "README.md"),
-    "Bots: one folder per bot, each the working folder of that bot's workspace.\n",
-    { flag: "w" },
-  );
-  await writeFile(join(path, "icon.svg"), PROJECT_ICON, { flag: "w" });
+  for (const [name, content] of [
+    ["README.md", "Bots: one folder per bot, each the working folder of that bot's workspace.\n"],
+    ["icon.svg", PROJECT_ICON],
+  ] as const) {
+    await writeFile(join(path, name), content, { flag: "wx" }).catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== "EEXIST") throw error;
+      },
+    );
+  }
   return { path };
 }
 
 /** Moves data kept under `.bots/<id>` by the previous version into the bot's own folder. */
 async function adoptLegacyData(botId: string, target: string): Promise<void> {
   const legacy = join(botsHomePath(), ".bots", botId);
-  const names = await readdir(legacy).catch(() => null);
-  if (!names) return;
-  for (const name of names) {
-    const destination = join(target, name);
-    if (!(await exists(destination))) await rename(join(legacy, name), destination);
+  for (const path of [dirname(legacy), legacy, target]) {
+    const info = await lstat(path).catch((error: unknown) => {
+      if (!missingFile(error)) throw error;
+      return null;
+    });
+    if (!info) return;
+    if (!info.isDirectory()) {
+      console.warn("toolkit-bots: 跳过非实体迁移目录", path);
+      return;
+    }
   }
-  await rm(legacy, { recursive: true, force: true });
+  const entries = await readdir(legacy, { withFileTypes: true }).catch((error: unknown) => {
+    if (!missingFile(error)) throw error;
+    return [];
+  });
+  for (const entry of entries) {
+    const source = join(legacy, entry.name);
+    const destination = join(target, entry.name);
+    try {
+      if (entry.isFile()) {
+        // 先独占创建新名字，成功后才移除旧名字。中断最坏会留下两份。
+        await link(source, destination);
+        await unlink(source);
+      } else if (entry.isDirectory() && !lstatSync(destination, { throwIfNoEntry: false })) {
+        await rename(source, destination);
+      } else {
+        console.warn("toolkit-bots: 保留迁移冲突", source, destination);
+      }
+    } catch (error) {
+      console.warn("toolkit-bots: 迁移未完成，请核对两处文件", source, destination, error);
+    }
+  }
+  await rmdir(legacy).catch((error: NodeJS.ErrnoException) => {
+    if (!missingFile(error) && error.code !== "ENOTEMPTY" && error.code !== "EEXIST") throw error;
+  });
 }
 
 export async function ensureBotHome({ botId }: { botId: string }) {

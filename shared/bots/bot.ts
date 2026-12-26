@@ -12,21 +12,25 @@ export const BOT_LABEL = "paseo-bots.bot";
 
 const StringRecord = z.record(z.string(), z.string());
 
+const hostRef = z.string().min(1).optional();
 export const McpServerConfigSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("stdio"),
+    hostRef,
     command: z.string(),
     args: z.array(z.string()).default([]),
     env: StringRecord.default({}),
   }),
   z.object({
     type: z.literal("http"),
+    hostRef,
     url: z.string(),
     headers: StringRecord.default({}),
     oauth: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("sse"),
+    hostRef,
     url: z.string(),
     headers: StringRecord.default({}),
     oauth: z.boolean().optional(),
@@ -330,7 +334,7 @@ export type Preset = z.infer<typeof PresetSchema>;
 export const botSettings = defineSettings({
   id: "bots",
   scope: "host",
-  version: 3,
+  version: 4,
   schema: z.object({
     bots: z.array(BotSchema).default([]),
     history: z.array(HistoryEntrySchema).default([]),
@@ -694,6 +698,7 @@ function mcpServersRecord(
     if (
       name &&
       !RESERVED_MCP_NAMES.includes(name) &&
+      !server.config.hostRef &&
       (server.config.type === "stdio" || !server.config.oauth)
     )
       record[name] = server.config;

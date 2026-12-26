@@ -140,23 +140,18 @@ export function createKeyedJsonStore<T extends { revision: number }>(
     const mutate = hasExpected ? maybeMutate! : expectedOrMutate;
     const name = filename(key);
     const path = join(directory, name);
-    const current = read(key);
+    const loaded = readByName(name);
+    const current = loaded?.value ?? normalize(schema.parse(create()));
     const expectedRevision = hasExpected ? expectedOrMutate : current.revision;
     if (current.revision !== expectedRevision) {
       throw new Error(concurrencyError);
     }
     const mutated = mutate(structuredClone(current));
     const next = normalize(schema.parse({ ...mutated, revision: current.revision + 1 }));
-    // 写入前再检查磁盘 revision/stamp，避免同进程内两次无预期版本写入相互静默覆盖。
-    const latestOnDisk = existsSync(path) ? fileStatStamp(path) : null;
-    const priorEntry = cache.get(name);
-    if (hasExpected && priorEntry && latestOnDisk && latestOnDisk !== priorEntry.stamp) {
-      const fresh = readByName(name);
-      if (fresh && fresh.value.revision !== expectedRevision) {
-        throw new Error(concurrencyError);
-      }
-    }
-    writePrivateJsonFile(path, next);
+    // 对照读取时的指纹，包含原先不存在的分片，不依赖回调可能更新的 LRU。
+    const latest = existsSync(path) ? fileStatStamp(path) : undefined;
+    if (latest !== loaded?.stamp) throw new Error(concurrencyError);
+    writePrivateJsonFile(path, next, { maxBytes });
     touchProjections();
     try {
       setCache(name, fileStatStamp(path), next);

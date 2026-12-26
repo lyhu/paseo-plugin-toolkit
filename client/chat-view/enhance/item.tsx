@@ -4,7 +4,14 @@ import {
   type PluginClientContext,
   type PluginComposerItemProps,
 } from "@getpaseo/plugin/client";
-import { Action, useToast } from "@getpaseo/plugin/client/ui";
+import {
+  Action,
+  Modal,
+  SettingsAction,
+  SettingsCard,
+  SettingsSwitch,
+  useToast,
+} from "@getpaseo/plugin/client/ui";
 import type { TranslationKey } from "../../../shared/chat-view/i18n";
 import { t } from "../../../shared/chat-view/i18n";
 import { useLocale } from "../locale";
@@ -13,7 +20,12 @@ import { useComposerOwner, type ComposerOwnerLookup } from "./owner";
 import { enhanceReasonMessage } from "./present";
 import { createEnhanceSession, type EnhanceSession, type EnhanceStatus } from "./session";
 import { attachToast } from "./toast";
-import { enhancePromptRpc } from "../../../shared/chat-view/enhance";
+import {
+  enhancePromptRpc,
+  previewEnhanceRpc,
+  type EnhancePreview,
+  type EnhanceRequest,
+} from "../../../shared/chat-view/enhance";
 
 export interface EnhanceItemDependencies {
   client: Pick<PluginClientContext, "rpc" | "composers">;
@@ -39,7 +51,7 @@ export function createEnhanceComposerItem({
   lookup,
   sessionForAgent,
 }: EnhanceItemDependencies) {
-  return function EnhanceComposerItem(_props: PluginComposerItemProps) {
+  return function EnhanceComposerItem({ host }: PluginComposerItemProps) {
     const composer = useComposer();
     const locale = useLocale();
     const toast = useToast();
@@ -74,7 +86,30 @@ export function createEnhanceComposerItem({
     const disabled =
       status === "loading" || ((status === "idle" || status === "error") && problem !== undefined);
 
-    const onPress = async () => {
+    const [preview, setPreview] = useState<EnhancePreview>();
+    const [exclude, setExclude] = useState<string[]>([]);
+    const [draftOnly, setDraftOnly] = useState(false);
+    const request = useRef(0);
+    useEffect(() => {
+      setPreview(undefined);
+      return () => {
+        request.current++;
+      };
+    }, [composer.prompt, owner?.agentId, owner?.workspaceId, host.id, status]);
+    const showPreview = async () => {
+      const token = ++request.current;
+      try {
+        const data = await client.rpc(previewEnhanceRpc, { workspaceId: owner?.workspaceId });
+        if (token !== request.current) return;
+        setExclude([]);
+        setDraftOnly(false);
+        setPreview(data);
+      } catch {
+        if (token === request.current) toast.error(t(locale, "enhance.unavailable"));
+      }
+    };
+    const onPress = async (selection?: EnhanceRequest["preview"]) => {
+      setPreview(undefined);
       if (status === "loading") return;
       if (status === "applied") {
         const undo = session.undo();
@@ -87,6 +122,7 @@ export function createEnhanceComposerItem({
           session,
           locale,
           scope: owner,
+          preview: selection,
           notify: (level, message) => {
             if (level === "info") toast.show(message, { variant: "info" });
             else toast.error(message);
@@ -95,15 +131,69 @@ export function createEnhanceComposerItem({
       );
     };
 
-    return (
-      <Action
-        title={title}
-        icon={view.icon}
-        disabled={disabled}
-        onPress={() => {
-          void onPress();
-        }}
+    const material = (path: string, label: string) => (
+      <SettingsSwitch
+        key={path}
+        label={label}
+        disabled={draftOnly}
+        value={!draftOnly && !exclude.includes(path)}
+        onValueChange={(include) =>
+          setExclude((previous) =>
+            include ? previous.filter((item) => item !== path) : [...previous, path],
+          )
+        }
       />
+    );
+    return (
+      <>
+        <Action
+          title={title}
+          icon={view.icon}
+          disabled={disabled}
+          onPress={() => {
+            void onPress();
+          }}
+        />
+        {!disabled && status !== "applied" && (
+          <Action
+            title={t(locale, "enhance.preview")}
+            icon="Eye"
+            onPress={() => void showPreview()}
+          />
+        )}
+        {preview && (
+          <Modal
+            open
+            title={t(locale, "enhance.preview")}
+            onOpenChange={(open) => {
+              if (!open) setPreview(undefined);
+            }}
+          >
+            <Modal.Content>
+              <SettingsCard>
+                <SettingsSwitch
+                  label={t(locale, "enhance.draftOnly")}
+                  value={draftOnly}
+                  onValueChange={setDraftOnly}
+                />
+                {preview.profileBytes > 0 &&
+                  material("profile", t(locale, "enhance.facts", { bytes: preview.profileBytes }))}
+                {preview.references.map(({ path, bytes }) =>
+                  material(path, path + " (" + bytes + " B)"),
+                )}
+                <SettingsAction
+                  label={t(locale, "enhance.model", { model: preview.model })}
+                  hint={host.label}
+                  actionLabel={t(locale, "enhance.actionTitle")}
+                  onPress={() =>
+                    void onPress({ fingerprint: preview.fingerprint, exclude, draftOnly })
+                  }
+                />
+              </SettingsCard>
+            </Modal.Content>
+          </Modal>
+        )}
+      </>
     );
   };
 }

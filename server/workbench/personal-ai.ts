@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { AgentSessionConfig, PaseoApi } from "../paseo-types";
@@ -128,12 +128,15 @@ export function createPersonalAI(
         }
         mkdirSync(root, { recursive: true, mode: 0o700 });
         const agentsFile = join(root, "AGENTS.md");
-        if (!existsSync(agentsFile))
+        try {
           writeFileSync(
             agentsFile,
             "# Personal Workbench\n\nUse the toolkit-workbench MCP tools to read context and prepare creation plans. Only the user confirms execution in the Workbench UI. Check actual results before claiming completion.\n",
             { flag: "wx", mode: 0o600 },
           );
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        }
         skills.initialize();
         const hosts = await paseo.hosts.list();
         const workspace = await paseo.workspaces.open(root);

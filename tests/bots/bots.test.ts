@@ -91,6 +91,9 @@ describe("asking other bots", () => {
   it("keeps remote collection updates enabled and warns when manual follow-up is required", async () => {
     expect(botToolsPrompt(true)).toContain("notify: true");
     expect(botToolsPrompt(false)).not.toContain("notify: true");
+    expect(botToolsPrompt(true)).toContain("include_workload");
+    expect(botToolsPrompt(false)).not.toContain("include_workload");
+    expect(botToolsPrompt(true)).toContain("project_activity");
     const { askBot } = await import("../../server/bots/tools/bots");
     const scout = makeBot({ id: "scout" });
     const host = fakeHost([scout, makeBot({ id: "ops", name: "Ops" })]);

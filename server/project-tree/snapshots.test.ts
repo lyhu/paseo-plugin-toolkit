@@ -93,6 +93,7 @@ it("captures scoped preferences, previews changes and restores without touching 
     tabs: [{ id: "saved", name: "Saved", kind: "manual", projectIds: ["p"] }],
     pinnedWorkspaces: ['["a","ws"]', '["b","ws"]'],
     scenarioProjects: { research: ["p"] },
+    hiddenProjects: [],
     focusTasks: [{ id: "task", title: "Latest", done: true }],
   });
   expect(state.memories[0]?.body).toBe("LATEST PRIVATE MEMORY");
@@ -202,13 +203,43 @@ it("旧快照将收藏转为普通分组且保留现有置顶，显式空列表�
     data.snapshots[0].preferences = legacy
       ? { tabs: [{ id: "f", name: "收藏项目", kind: "favorites" }], favorites: ["p"] }
       : { tabs: [], pinnedWorkspaces: [] };
+    workbench.update(2, (state) => ({
+      ...state,
+      preferences: { ...state.preferences, hiddenProjects: ["keep"] },
+    }));
     writeFileSync(file, JSON.stringify(data));
     const tree = createProjectTreeStore(home, workbench);
     expect(tree.history().snapshots[0]?.preview.pinnedWorkspacesChanged).toBe(!legacy);
-    tree.restoreSnapshot(3, id, 2);
+    tree.restoreSnapshot(3, id, 3);
+    expect(workbench.read().preferences.hiddenProjects).toEqual(["keep"]);
     expect(workbench.read().preferences.pinnedWorkspaces).toEqual(legacy ? ["new"] : []);
     expect(workbench.read().preferences.tabs).toEqual(
       legacy ? [{ id: "f", name: "原收藏", kind: "manual", projectIds: ["p"] }] : [],
     );
   }
+});
+
+it("仅按选择返回展示差异，隐藏项目可恢复、撤销，旧快照保留当前隐藏记录", () => {
+  const { tree, workbench, id } = fixture();
+  workbench.update(2, (state) => ({
+    ...state,
+    preferences: { ...state.preferences, hiddenProjects: ["offline"] },
+  }));
+  tree.saveSnapshot(3, "保存隐藏");
+  const second = tree.history().snapshots.at(-1)!.id;
+  workbench.update(3, (state) => ({
+    ...state,
+    preferences: { ...state.preferences, hiddenProjects: ["latest"] },
+  }));
+  expect(tree.history().comparison).toBeUndefined();
+  expect(tree.history(second).comparison).toMatchObject({
+    before: { hiddenProjects: ["latest"] },
+    after: { hiddenProjects: ["offline"] },
+  });
+  expect(JSON.stringify(tree.history(second))).not.toContain("PRIVATE MEMORY");
+  tree.restoreSnapshot(4, second, 4);
+  expect(workbench.read().preferences.hiddenProjects).toEqual(["offline"]);
+  tree.undo(5, 5);
+  expect(workbench.read().preferences.hiddenProjects).toEqual(["latest"]);
+  expect(tree.history(id).comparison?.after.hiddenProjects).toEqual([]);
 });

@@ -1,5 +1,5 @@
+import { isAgentBusy } from "../../shared/paseo-helpers";
 import type { PluginButtonIconProps, PluginClientContext } from "@getpaseo/plugin/client";
-import type { PaseoAgent } from "../paseo-types";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { View } from "react-native";
 import { observeAgents } from "../agent-directory";
@@ -18,7 +18,7 @@ function ArchiveIcon(props: PluginButtonIconProps) {
 interface PillState {
   controller: AbortController;
   inFlight: boolean;
-  status: PaseoAgent["status"];
+  busy: boolean;
 }
 
 export function registerTitlePills(client: PluginClientContext) {
@@ -37,7 +37,7 @@ export function registerTitlePills(client: PluginClientContext) {
       const state: PillState = {
         controller,
         inFlight: false,
-        status: agent.status,
+        busy: isAgentBusy(agent),
       };
       states.set(agent.id, state);
       const registration = client.addComposerPill({
@@ -48,12 +48,12 @@ export function registerTitlePills(client: PluginClientContext) {
           title: tr("归档新建"),
           label: tr("归档新建"),
           icon: ArchiveIcon,
-          disabled: agent.status !== "idle",
+          disabled: state.busy,
           behavior: {
             kind: "action",
             onPress: async () => {
               // 并发锁防止双击或慢响应期间重复触发 prepareClear。
-              if (state.inFlight || controller.signal.aborted) return;
+              if (state.busy || state.inFlight || controller.signal.aborted) return;
               state.inFlight = true;
               registration.update({ disabled: true });
               try {
@@ -61,7 +61,7 @@ export function registerTitlePills(client: PluginClientContext) {
               } finally {
                 state.inFlight = false;
                 if (!controller.signal.aborted && states.get(agent.id) === state) {
-                  registration.update({ disabled: state.status !== "idle" });
+                  registration.update({ disabled: state.busy });
                 }
               }
             },
@@ -74,8 +74,8 @@ export function registerTitlePills(client: PluginClientContext) {
       update(registration, agent) {
         const state = states.get(agent.id);
         if (!state) return;
-        state.status = agent.status;
-        registration.update({ disabled: agent.status !== "idle" || state.inFlight });
+        state.busy = isAgentBusy(agent);
+        registration.update({ disabled: state.busy || state.inFlight });
       },
     },
   );

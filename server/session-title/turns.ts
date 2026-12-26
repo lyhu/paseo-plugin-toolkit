@@ -48,7 +48,7 @@ export async function countUserTurns(
 /** 仅可见行请求轮次统计；限制并发读取，并支持通过共享 AbortSignal 随插件卸载取消。 */
 export function createSessionTurnCounter(options: { signal?: AbortSignal } = {}) {
   let active = 0;
-  const waiting: Array<{ resolve: () => void; reject: (error: unknown) => void }> = [];
+  const waiting: Array<() => void> = [];
   const sharedSignal = options.signal;
   const counts = new Map<string, CachedCount>();
   const remember = (agentId: string, value: CachedCount) => {
@@ -63,28 +63,8 @@ export function createSessionTurnCounter(options: { signal?: AbortSignal } = {})
     }
   };
 
-  return async (paseo: PaseoApi, agentId: string, workspaceId: string) => {
-    if (sharedSignal?.aborted) return { count: null };
-    if (active < 2) {
-      active++;
-    } else {
-      try {
-        await new Promise<void>((resolve, reject) => {
-          const entry = { resolve, reject };
-          const onAbort = () => {
-            const index = waiting.indexOf(entry);
-            if (index !== -1) waiting.splice(index, 1);
-            reject(sharedSignal?.reason ?? new Error("canceled"));
-          };
-          waiting.push(entry);
-          sharedSignal?.addEventListener("abort", onAbort, { once: true });
-        });
-      } catch {
-        return { count: null };
-      }
-    }
+  async function read(paseo: PaseoApi, agentId: string, workspaceId: string) {
     try {
-      if (sharedSignal?.aborted) return { count: null };
       const ref = paseo.agents.ref(agentId);
       const snapshot = await ref.refresh();
       if (
@@ -104,16 +84,34 @@ export function createSessionTurnCounter(options: { signal?: AbortSignal } = {})
     } catch {
       counts.delete(agentId);
       return { count: null };
-    } finally {
-      const next = waiting.shift();
-      if (next && !sharedSignal?.aborted) {
-        next.resolve();
-      } else {
-        active--;
-        while (sharedSignal?.aborted && waiting.length > 0) {
-          waiting.shift()!.reject(sharedSignal.reason ?? new Error("canceled"));
-        }
-      }
     }
-  };
+  }
+
+  type Result = { count: number | null };
+  const pending = new Set<(value: Result) => void>();
+  // 宿主读取无取消参数，卸载时立即结束调用方等待，丢弃所有迟到结果。
+  function cancelAll() {
+    waiting.length = 0;
+    for (const resolve of pending) resolve({ count: null });
+    pending.clear();
+  }
+
+  return (paseo: PaseoApi, agentId: string, workspaceId: string) =>
+    new Promise<Result>((resolve) => {
+      if (sharedSignal?.aborted) return resolve({ count: null });
+      if (!pending.size) sharedSignal?.addEventListener("abort", cancelAll, { once: true });
+      pending.add(resolve);
+      const start = () => {
+        active++;
+        void read(paseo, agentId, workspaceId).then((result) => {
+          active--;
+          if (!pending.delete(resolve)) return;
+          if (!pending.size) sharedSignal?.removeEventListener("abort", cancelAll);
+          resolve(result);
+          waiting.shift()?.();
+        });
+      };
+      if (active < 2) start();
+      else waiting.push(start);
+    });
 }

@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 describe("readManifestFacts", () => {
-  it("reports script names rather than raw command bodies", () => {
+  it("reports script names rather than raw command bodies", async () => {
     const root = fixture({
       "package.json": JSON.stringify({
         name: "app",
@@ -31,7 +31,7 @@ describe("readManifestFacts", () => {
         },
       }),
     });
-    const facts = readManifestFacts(root);
+    const facts = await readManifestFacts(root);
     expect(facts.commands).toEqual({
       build: "npm run build",
       test: "npm run test",
@@ -40,7 +40,7 @@ describe("readManifestFacts", () => {
     });
   });
 
-  it("reads pnpm runner and respects explicit typecheck script priority", () => {
+  it("reads pnpm runner and respects explicit typecheck script priority", async () => {
     const root = fixture({
       "package.json": JSON.stringify({
         name: "app",
@@ -51,7 +51,7 @@ describe("readManifestFacts", () => {
         },
       }),
     });
-    const facts = readManifestFacts(root);
+    const facts = await readManifestFacts(root);
     expect(facts.commands).toEqual({ typecheck: "pnpm typecheck" });
   });
 });

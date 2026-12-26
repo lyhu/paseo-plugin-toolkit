@@ -3,9 +3,11 @@ export function titleLength(title: string) {
   return Array.from(graphemes.segment(title)).length;
 }
 
+export const MANUAL_TITLE_LIMIT = 200;
+
 export function validManualTitle(title: string) {
   return (
-    title.length <= 200 &&
+    title.length <= MANUAL_TITLE_LIMIT &&
     !/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/u.test(title) &&
     /[^\s\p{Default_Ignorable_Code_Point}\p{M}]/u.test(title)
   );

@@ -4,6 +4,8 @@ import { t, type SupportedLocale } from "../../../shared/chat-view/i18n";
 /** 客户端唯一的增强文案出口：结果原因 → 当前语言的一句话。 */
 export function enhanceReasonMessage(locale: SupportedLocale, reason: EnhanceReason): string {
   switch (reason.code) {
+    case "previewExpired":
+      return t(locale, "enhance.expired");
     case "disabled":
       return t(locale, "enhance.reason.disabled");
     case "notConfigured":

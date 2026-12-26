@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { SettingsAction, SettingsCard, SettingsSwitch } from "@getpaseo/plugin/client/ui";
-import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
+import { botDiagnosticsRpc } from "../../../shared/bots/rpc/pending";
+import { useHosts, useRpc, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { tr } from "../../i18n";
 import { InlineError, NoteRow, Section } from "../components";
 import { featureMeta } from "../features";
@@ -13,6 +14,8 @@ export interface BotStats {
 }
 
 interface BotsTabProps {
+  hostId: string;
+  onOpenPending?: () => void;
   theme: PluginSurfaceProps["theme"];
   enabled: boolean;
   onRetry?: () => void;
@@ -36,6 +39,8 @@ export function botStatsText(stats: BotStats): string {
 
 /** 机器人：Host 级总开关、概况与新建默认值。 */
 export function BotsTab({
+  hostId,
+  onOpenPending,
   theme,
   enabled,
   onRetry,
@@ -71,6 +76,9 @@ export function BotsTab({
               onPress={() => onOpenBots?.()}
             />
           ) : null}
+          {enabled ? (
+            <BotDiagnostics key={hostId} hostId={hostId} onOpenPending={onOpenPending} />
+          ) : null}
         </SettingsCard>
         <NoteRow
           icon="Info"
@@ -89,5 +97,77 @@ export function BotsTab({
       </Section>
       {enabled ? defaults : null}
     </View>
+  );
+}
+
+function BotDiagnostics({ hostId, onOpenPending }: Pick<BotsTabProps, "hostId" | "onOpenPending">) {
+  const status = useHosts().find((host) => host.serverId === hostId)?.status;
+  if (status && status !== "online")
+    return (
+      <SettingsAction
+        testID="check-bots"
+        label={tr("机器人诊断")}
+        actionLabel={tr("检查")}
+        hint={tr("等待 Host 连接")}
+        disabled
+        onPress={() => {}}
+      />
+    );
+  return <ConnectedDiagnostics onOpenPending={onOpenPending} />;
+}
+
+function ConnectedDiagnostics({ onOpenPending }: Pick<BotsTabProps, "onOpenPending">) {
+  const read = useRpc(botDiagnosticsRpc);
+  const [result, setResult] = useState<
+    Awaited<ReturnType<typeof read>> | "failed" | "checking" | null
+  >(null);
+  const [recovered, setRecovered] = useState(false);
+  const data = typeof result === "object" ? result : null;
+  const hints: string[] = [];
+  if (data) {
+    if (!data.scheduler) hints.push(tr("等待例程调度启动"));
+    if (data.migration) hints.push(tr("有未迁移的旧目录或文件，请核对 Host 日志"));
+    if (data.approvals === null) hints.push(tr("审批状态未知"));
+    else if (data.approvals) hints.push(tr("本机有 {0} 项待审批", { "0": data.approvals }));
+  }
+  const check = async () => {
+    if (result === "checking") return;
+    setResult("checking");
+    try {
+      const next = await read({});
+      setRecovered(result === "failed" || hints.length > 0);
+      setResult(next);
+    } catch {
+      setResult("failed");
+    }
+  };
+  return (
+    <>
+      <SettingsAction
+        testID="check-bots"
+        label={tr("机器人诊断")}
+        actionLabel={tr("检查")}
+        hint={
+          result === "checking"
+            ? tr("正在读取…")
+            : result === "failed"
+              ? tr("读取失败")
+              : !data
+                ? tr("状态未知")
+                : hints.join(" · ") || (recovered ? tr("已恢复") : tr("未发现待处理问题"))
+        }
+        disabled={result === "checking"}
+        onPress={() => void check()}
+      />
+      {data?.approvals && onOpenPending ? (
+        <SettingsAction
+          testID="open-bot-inbox"
+          label={tr("待审批")}
+          actionLabel={tr("打开待办")}
+          hint={tr("回到原聊天核对并处理审批")}
+          onPress={onOpenPending}
+        />
+      ) : null}
+    </>
   );
 }

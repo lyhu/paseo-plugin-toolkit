@@ -18,6 +18,8 @@ export function CreationPlans({
 }) {
   const [planEdit, setPlanEdit] = useState<{
     id: string;
+    revision: number;
+    prompt: string;
     title: string;
     serverId: string;
     path: string;
@@ -55,7 +57,10 @@ export function CreationPlans({
                 } as Record<string, string>
               )[plan.kind] ?? plan.kind,
             )}{" "}
-            · {model.hosts.find((h) => h.id === plan.serverId)?.name ?? plan.serverId}
+            ·{" "}
+            {[model.hosts.find((h) => h.id === plan.serverId)?.name, plan.serverId]
+              .filter(Boolean)
+              .join(" · ")}
           </Copy>
           {plan.path && <Copy>{plan.path}</Copy>}
           {plan.projectId && (
@@ -79,20 +84,40 @@ export function CreationPlans({
               · {plan.workspaceId}
             </Copy>
           )}
-          {plan.provider && <Copy muted>Provider: {plan.provider}</Copy>}
+          {plan.provider && (
+            <>
+              <Copy muted>
+                Provider / {tr("模型")} · {plan.provider}
+              </Copy>
+              <Copy strong>{tr("初始提示词")}</Copy>
+              <Copy>{plan.prompt || tr("无")}</Copy>
+            </>
+          )}
+          {plan.status === "unknown" && <Copy danger>{tr("请核实目标资源，避免重复创建。")}</Copy>}
           {plan.steps?.map((step, index) => (
             <Copy key={index}>
               {index + 1}. {step}
             </Copy>
           ))}
           {plan.error && <Copy danger>{plan.error}</Copy>}
-          {planEdit?.id === plan.id && (
+          {planEdit?.id === plan.id && plan.status === "pending" && (
             <View style={{ gap: 10 }}>
               <Field
                 label={tr("标题")}
                 value={planEdit.title}
                 onChangeText={(title) => setPlanEdit({ ...planEdit, title })}
               />
+              {plan.provider && (
+                <Field
+                  multiline
+                  label={tr("初始提示词")}
+                  value={planEdit.prompt}
+                  onChangeText={(prompt) => setPlanEdit({ ...planEdit, prompt })}
+                />
+              )}
+              {planEdit.revision !== plan.revision && (
+                <Copy danger>{tr("计划已更新，请取消修改后重新审阅。")}</Copy>
+              )}
               {plan.kind !== "session" && (
                 <Field
                   label={tr("路径")}
@@ -118,8 +143,28 @@ export function CreationPlans({
                   </Action>
                 ))}
               </Row>
+              {plan.kind === "session" && (
+                <Row>
+                  {model.workspaces
+                    .filter((w) => w.serverId === planEdit.serverId)
+                    .map((w) => (
+                      <Action
+                        key={w.id}
+                        selected={planEdit.workspaceId === w.id}
+                        onPress={() => setPlanEdit({ ...planEdit, workspaceId: w.id })}
+                      >
+                        {w.name} · {w.id}
+                      </Action>
+                    ))}
+                </Row>
+              )}
               <Action
-                disabled={pending || (plan.kind === "session" && !planEdit.workspaceId)}
+                disabled={
+                  pending ||
+                  !model.editable ||
+                  planEdit.revision !== plan.revision ||
+                  (plan.kind === "session" && !planEdit.workspaceId)
+                }
                 onPress={() =>
                   run(async () => {
                     await model.editPlan?.(plan, planEdit);
@@ -132,7 +177,7 @@ export function CreationPlans({
               <Action onPress={() => setPlanEdit(null)}>{tr("取消修改")}</Action>
             </View>
           )}
-          {plan.status === "pending" && (
+          {plan.status === "pending" && planEdit?.id !== plan.id && (
             <Row>
               <Action
                 primary
@@ -147,6 +192,8 @@ export function CreationPlans({
                   onPress={() =>
                     setPlanEdit({
                       id: plan.id,
+                      revision: plan.revision,
+                      prompt: plan.prompt ?? "",
                       title: plan.title,
                       path: plan.path ?? "",
                       serverId: plan.serverId,
