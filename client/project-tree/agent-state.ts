@@ -117,7 +117,8 @@ export function isVisibleSidebarAgent(
   if (!agent.id || !agent.workspaceId) return false;
   if (agent.internal || agent.background) return false;
   if (agent.archivedAt) return false;
-  if (agent.status === "closed") return false;
+  // 「closed」只表示 Agent 进程已结束（如 Host 重启后未恢复），会话仍以标签页留在工作区中；
+  // 与 Paseo 标签栏一致，仅按归档、内部与后台标记隐藏。
   if (visibleWorkspaces && hostId) {
     return visibleWorkspaces.has(workspaceKey(hostId, agent.workspaceId));
   }

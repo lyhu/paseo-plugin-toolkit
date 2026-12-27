@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "workflow",
+  "quality": "showcase",
+  "startedAt": "2026-12-27T09:35:44.595Z",
+  "specification": {
+    "path": "/Users/lyhu/project/paseo-plugin-toolkit/.archify/workflow-composer-prediction-20261227-173528/candidate.json",
+    "sha256": "a3b2f1900c9018d6b8f43f5352cb09a50d47451e189c42ba29873b9fbe28c9c6",
+    "bytes": 5468
+  },
+  "artifact": {
+    "path": "/Users/lyhu/project/paseo-plugin-toolkit/.archify/workflow-composer-prediction-20261227-173528/composer-prediction.html"
+  },
+  "stages": {
+    "validate": {
+      "status": "fail",
+      "exitCode": 1,
+      "durationMs": null,
+      "command": [
+        "/Users/lyhu/.nvm/versions/node/v24.22.1/bin/node",
+        "/Users/lyhu/.agents/skills/archify/bin/archify.mjs",
+        "deliver",
+        "workflow",
+        "/Users/lyhu/project/paseo-plugin-toolkit/.archify/workflow-composer-prediction-20261227-173528/candidate.json",
+        "/Users/lyhu/project/paseo-plugin-toolkit/.archify/workflow-composer-prediction-20261227-173528/composer-prediction.html",
+        "--quality",
+        "showcase",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": false,
+        "command": "deliver",
+        "receiptId": "8ac2abda-6ccd-4656-9395-f336b5d7871e",
+        "stage": "render",
+        "type": "workflow",
+        "input": "/Users/lyhu/project/paseo-plugin-toolkit/.archify/workflow-composer-prediction-20261227-173528/candidate.json",
+        "output": "/Users/lyhu/project/paseo-plugin-toolkit/.archify/workflow-composer-prediction-20261227-173528/composer-prediction.html",
+        "error": "Workflow layout validation failed:\n- [composition/arrowhead-collision] workflow arrows \"clear-cache\" and \"model-cache\" overlap at their destination (clearance 7px; minimum 11.2px).",
+        "diagnostics": [
+          {
+            "code": "composition/arrowhead-collision",
+            "severity": "error",
+            "message": "[composition/arrowhead-collision] workflow arrows \"clear-cache\" and \"model-cache\" overlap at their destination (clearance 7px; minimum 11.2px).",
+            "subject": {
+              "diagramType": "workflow",
+              "edge": "clear-cache",
+              "from": "clear",
+              "to": "cache"
+            },
+            "evidence": {
+              "otherEdge": "model-cache",
+              "distancePx": 7,
+              "minimumPx": 11.2
+            },
+            "supportedFixes": [
+              "use separate destination sides or ports with clearance for both arrow markers"
+            ]
+          }
+        ],
+        "provenance": "absent",
+        "update": {
+          "status": "unavailable",
+          "installedVersion": null,
+          "availableVersion": null,
+          "releaseNotes": null,
+          "checkedAt": null,
+          "source": null,
+          "noticeRequired": false,
+          "noticeText": null,
+          "reason": "disabled"
+        }
+      },
+      "execution": "embedded-in-deliver"
+    },
+    "deliver": {
+      "status": "not-run",
+      "execution": "blocked-by-validate"
+    }
+  },
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "diagnostics": [
+    {
+      "code": "composition/arrowhead-collision",
+      "severity": "error",
+      "message": "[composition/arrowhead-collision] workflow arrows \"clear-cache\" and \"model-cache\" overlap at their destination (clearance 7px; minimum 11.2px).",
+      "subject": {
+        "diagramType": "workflow",
+        "edge": "clear-cache",
+        "from": "clear",
+        "to": "cache"
+      },
+      "evidence": {
+        "otherEdge": "model-cache",
+        "distancePx": 7,
+        "minimumPx": 11.2
+      },
+      "supportedFixes": [
+        "use separate destination sides or ports with clearance for both arrow markers"
+      ]
+    }
+  ],
+  "evidence": {
+    "receipt": "/Users/lyhu/project/paseo-plugin-toolkit/.archify/workflow-composer-prediction-20261227-173528/composer-prediction.finalize.json",
+    "summaryReceipt": "/Users/lyhu/project/paseo-plugin-toolkit/.archify/workflow-composer-prediction-20261227-173528/composer-prediction.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "failedStage": "validate",
+  "finishedAt": "2026-12-27T09:35:44.895Z",
+  "durationMs": 299,
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.4.0",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.4.0",
+    "severity": "normal",
+    "summary": "Ships offline Direct Edit, four hand-drawn presets, Direction 1 icons, .pptx/.excalidraw export, Big-3 layout upgrades, and Kotlin/TS fixes.",
+    "checkedAt": "2026-12-27T09:35:44.694Z",
+    "source": "network",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.2.0 → 3.4.0. A newer release is available. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.4.0. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
+  }
+}

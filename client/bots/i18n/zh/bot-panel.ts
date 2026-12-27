@@ -16,6 +16,7 @@ export const botPanel: Record<string, string> = {
   Blurb: "简介",
   Voice: "语音",
   "Read replies aloud": "朗读回复",
+  "You have unsaved changes": "有未保存的修改",
   "Standing instructions": "常驻指令",
   "Library skills": "库技能",
   "New playbook": "新建操作手册",

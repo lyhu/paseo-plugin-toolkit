@@ -208,6 +208,13 @@ it("loads sticky questions and sent-message protection while preserving native u
   );
   expect(addComposerPill).toHaveBeenCalledTimes(1);
   expect(addComposerPill.mock.calls[0]![0].agentId).toBe("active");
+  // 输入框旁不再有分支入口；分支会话的平铺渲染器始终注册。
+  expect(addTimelineRenderer).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "branch-message", version: 1 }),
+  );
+  expect(addTimelineRenderer).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "branch-marker", version: 1 }),
+  );
   expect(addTimelineTransformer).toHaveBeenCalledWith(expect.objectContaining({ id: "proposals" }));
   expect(addTimelineRenderer).toHaveBeenCalledWith(
     expect.objectContaining({ kind: "interaction-reference" }),
@@ -263,7 +270,14 @@ it("loads sticky questions and sent-message protection while preserving native u
         .slice(start)
         .filter((item) => item.disabled)
         .map((item) => item.label),
-    ).toEqual(["吸顶提问", "只读消息保护", "运行中边框", "归档新建"]);
+    ).toEqual([
+      "吸顶提问",
+      "只读消息保护",
+      "运行中边框",
+      "输入框预测",
+      "归档新建",
+      "Fork对话（过渡）",
+    ]);
   }
 
   const defaults = chatViewSettings.schema.parse({});
@@ -334,7 +348,11 @@ it("loads sticky questions and sent-message protection while preserving native u
   expect(
     addSlashCommand.mock.calls.slice(commandsBefore).map(([command]) => command.description),
   ).toEqual(["Generate a title from the conversation"]);
-  const removeBots = addTimelineRenderer.mock.results[0]!.value;
+  // 分支会话的渲染器先于机器人注册，按 kind 定位机器人首个渲染器。
+  const botRenderer = addTimelineRenderer.mock.calls.findIndex(
+    ([renderer]) => (renderer as { kind: string }).kind === "proposal",
+  );
+  const removeBots = addTimelineRenderer.mock.results[botRenderer]!.value;
   page.props.onSettingsChange({ ...enabledValues, language: "en-US", botsEnabled: false });
   await flushAsync();
   expect(removeBots).toHaveBeenCalledOnce();
@@ -342,6 +360,12 @@ it("loads sticky questions and sent-message protection while preserving native u
   await flushAsync();
   expect(addTimelineRenderer.mock.results.length).toBeGreaterThan(6);
   await cleanup();
+  // 分支渲染器始终注册，只在整体卸载时释放。
+  for (const index of [0, 1]) {
+    const kind = (addTimelineRenderer.mock.calls[index]![0] as { kind: string }).kind;
+    expect(kind.startsWith("branch-")).toBe(true);
+    expect(addTimelineRenderer.mock.results[index]!.value).toHaveBeenCalledOnce();
+  }
   // sticky removed on disable, sticky removed again for the new language, then removed once
   // more on cleanup. The composer item was already released when enhancement was disabled.
   expect(remove).toHaveBeenCalledTimes(3);

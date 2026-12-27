@@ -4,6 +4,7 @@ import {
   countLiveStates,
   createLiveAgentTracker,
   isAgentBusy,
+  isVisibleSidebarAgent,
   workspaceKey,
 } from "./agent-state";
 import { navigationFixture } from "./navigation-fixture";
@@ -31,6 +32,11 @@ describe("agent live state", () => {
   });
 
   it("tracks fixture agents, excludes hidden/internal/archived/system ones, and reconciles moves", () => {
+    // 「closed」会话仍以标签页留在工作区，必须保留；归档、内部与后台会话才隐藏。
+    expect(isVisibleSidebarAgent({ id: "c", workspaceId: "w", status: "closed" })).toBe(true);
+    expect(
+      isVisibleSidebarAgent({ id: "c", workspaceId: "w", status: "closed", archivedAt: "t" }),
+    ).toBe(false);
     const { snapshot, sample } = navigationFixture();
     const visibleWorkspaces = new Set<string>();
     const onlineHosts = new Set(
@@ -60,8 +66,12 @@ describe("agent live state", () => {
       permission: 1,
       running: 3,
       error: 1,
-      idle: 2,
+      idle: 3,
     });
+    expect(tracker.forWorkspace("d", "w1").map((agent) => agent.title)).toEqual([
+      "检查路由",
+      "已关闭",
+    ]);
 
     // 运行中移组：先撤旧工作区再计入新工作区
     tracker.upsert(

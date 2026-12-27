@@ -89,10 +89,16 @@ export function ConversationTab({
       <Section id="composer" title={tr("输入框工具")} scope="host" theme={theme}>
         <SettingsCard>
           {toggle("enhance")}
+          {toggle("composerPrediction")}
           {toggle("quickQuestions")}
           {toggle("archiveNew")}
+          {toggle("branchFromReply")}
+          {toggle("dshPlanModeDefaultOff")}
         </SettingsCard>
         {settings.enhanceEnabled ? (
+          <ModelDependency configured={modelConfigured} theme={theme} onConfigure={onOpenModels} />
+        ) : null}
+        {settings.composerPredictionEnabled ? (
           <ModelDependency configured={modelConfigured} theme={theme} onConfigure={onOpenModels} />
         ) : null}
         {settings.quickQuestionsEnabled ? (
