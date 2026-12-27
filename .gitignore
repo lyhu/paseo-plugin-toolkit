@@ -3,3 +3,4 @@ coverage/
 *.tgz
 AGENTS.md
 .plans/
+/.archify

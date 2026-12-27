@@ -35,6 +35,7 @@ vi.mock("react-native", async () => {
         "aria-label": accessibilityLabel,
         "aria-checked": accessibilityState?.checked,
         "aria-selected": accessibilityState?.selected,
+        "aria-expanded": accessibilityState?.expanded,
         onClick: disabled ? undefined : onPress,
       },
       children,
@@ -92,6 +93,9 @@ async function renderControls(overrides: Partial<NavigationControlsProps> = {}) 
     providers: ["claude", "codex"],
     hasActiveTarget: true,
     allCollapsed: false,
+    liveStripVisible: false,
+    liveStripCount: 2,
+    onToggleLiveStrip: vi.fn(),
     onResetAll: vi.fn(),
     onManageGroups: vi.fn(),
     onLocateActive: vi.fn(),
@@ -134,6 +138,18 @@ describe("NavigationControls", () => {
     await render({ allCollapsed: true, syncing: true });
     expect(button("全部展开")).not.toBeNull();
     expect(container.textContent).toContain("已发现 7 项目 · 同步中");
+    await dispose();
+  });
+
+  it("顶部栏的实时状态开关明确反映显示状态并触发切换", async () => {
+    const { props, render, button, click, dispose } = await renderControls();
+    expect(button("显示实时状态")?.getAttribute("aria-expanded")).toBe("false");
+    await click("显示实时状态");
+    expect(props.onToggleLiveStrip).toHaveBeenCalledTimes(1);
+    await render({ liveStripVisible: true });
+    expect(button("隐藏实时状态")?.getAttribute("aria-expanded")).toBe("true");
+    await click("隐藏实时状态");
+    expect(props.onToggleLiveStrip).toHaveBeenCalledTimes(2);
     await dispose();
   });
 

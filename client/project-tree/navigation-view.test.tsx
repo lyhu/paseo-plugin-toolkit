@@ -27,6 +27,8 @@ const mocks = vi.hoisted(() => ({
   workspaceRef: vi.fn(),
   writeDevicePreference: vi.fn(),
   actionHandlers: new Map<string, () => void>(),
+  terminalGroups: [] as Array<{ key: string; items: any[] }>,
+  terminalTitles: new Map<string, string>(),
 }));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const React = await import("react");
@@ -75,6 +77,7 @@ vi.mock("react-native", async () => {
         accessibilityLabel,
         onPointerEnter,
         onPointerLeave,
+        onPointerDown,
         onFocus,
         onBlur,
       }: any,
@@ -88,6 +91,7 @@ vi.mock("react-native", async () => {
           "aria-label": accessibilityLabel,
           onPointerEnter,
           onPointerLeave,
+          onPointerDown,
           onFocus,
           onBlur,
         },
@@ -122,7 +126,11 @@ vi.mock("@getpaseo/plugin/client", () => ({
   useProjects: () => [bEmptyProjectRef],
   useWorkspaces: () => [aWsRef, bWsRef],
   useAgents: () => [localAgentRef, miniAgentRef],
-  useTerminals: () => [],
+  useTerminals: (query?: { groupBy?: unknown }) => (query?.groupBy ? mocks.terminalGroups : []),
+  useTerminal: (ref: any, selector?: (snapshot: any) => unknown) => {
+    const snapshot = { ref, title: mocks.terminalTitles.get(ref.key) ?? "" };
+    return selector ? selector(snapshot) : snapshot;
+  },
   useActionHandler: (action: string, handler: () => void) => {
     mocks.actionHandlers.set(action, handler);
   },
@@ -438,6 +446,31 @@ describe("NavigationView", () => {
     }
   });
 
+  it("与标签栏一致：展示已结束（closed）的会话与工作区独立终端", async () => {
+    const terminal = { kind: "terminal", key: "terminal:d:t1", hostId: "d", id: "t1" };
+    const untitled = { kind: "terminal", key: "terminal:d:t2", hostId: "d", id: "t2" };
+    mocks.terminalGroups = [{ key: JSON.stringify(["d", "w1"]), items: [terminal, untitled] }];
+    mocks.terminalTitles = new Map([[terminal.key, "/grill-me"]]);
+    const { container, button, clickButton, navigation, search, dispose } = await renderView();
+    try {
+      expect(button("已关闭 · 空闲")).not.toBeNull();
+      expect(container.textContent).toMatch(/staging[\s\S]*检查路由[\s\S]*已关闭[\s\S]*\/grill-me/);
+      await clickButton("终端：/grill-me");
+      await clickButton("终端：终端");
+      expect(navigation.openTerminal.mock.calls).toEqual([[terminal], [untitled]]);
+      // 终端不是 Agent：没有归档与更多操作。
+      expect(button("归档会话：/grill-me")).toBeNull();
+      // 按会话标题搜索只展示命中的会话，不混入终端。
+      await search("检查路由");
+      expect(button("检查路由 · 运行中")).not.toBeNull();
+      expect(button("终端：/grill-me")).toBeNull();
+    } finally {
+      mocks.terminalGroups = [];
+      mocks.terminalTitles = new Map();
+      await dispose();
+    }
+  });
+
   it("目录晚到且下一页仍在等待时可打开首批会话，重复展开不重读", async () => {
     mocks.slowHost = "b";
     mocks.list.mockClear();
@@ -625,6 +658,115 @@ describe("NavigationView", () => {
     expect(button("展开/折叠：backup")).toBeNull();
     await clickButton("展开/折叠：release");
     expect(button("验证发布包 · 运行中")).not.toBeNull();
+    // 点击工作区条目本身同样折叠 / 展开会话。
+    await clickButton("release · mini");
+    expect(button("验证发布包 · 运行中")).toBeNull();
+    expect(button("release · mini")?.getAttribute("aria-expanded")).toBe("false");
+    await clickButton("release · mini");
+    expect(button("验证发布包 · 运行中")).not.toBeNull();
+    await dispose();
+  });
+
+  it("Host 与分组视图的项目行可独立折叠并按设备保存，折叠后显示工作区数与最高优先级状态", async () => {
+    mocks.writeDevicePreference.mockClear();
+    const { container, button, clickButton, selectMode, search, dispose } = await renderView();
+    await selectMode("Host");
+    expect(button("展开/折叠：toolkit")?.getAttribute("aria-expanded")).toBe("true");
+    expect(button("侧栏回归 · 异常")).not.toBeNull();
+    await clickButton("展开/折叠：toolkit");
+    expect(button("侧栏回归 · 异常")).toBeNull();
+    expect(button("展开/折叠：toolkit")?.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector('[aria-label="异常"]')).not.toBeNull();
+    expect(container.textContent).toContain("1");
+    expect(mocks.writeDevicePreference).toHaveBeenCalledWith(
+      JSON.stringify(["a", "sidebar-v2", "collapsed", "collapsed-projects"]),
+      JSON.stringify([JSON.stringify(["project-row", '["a","t"]'])]),
+    );
+    // 搜索期间仍展示命中内容，清空搜索后恢复此前的折叠状态。
+    await search("侧栏回归");
+    expect(button("侧栏回归 · 异常")).not.toBeNull();
+    await search("");
+    expect(button("侧栏回归 · 异常")).toBeNull();
+    // 分组视图的项目行同样可折叠。
+    await selectMode("分组");
+    await clickButton("展开/折叠：toolkit");
+    expect(button("侧栏回归 · 异常")).not.toBeNull();
+    await clickButton("展开/折叠：toolkit");
+    expect(button("侧栏回归 · 异常")).toBeNull();
+    await dispose();
+  });
+
+  it("点击项目条目本身折叠 / 展开，快捷菜单由悬停出现的更多按钮打开", async () => {
+    const { button, clickButton, hover, selectMode, dispose } = await renderView();
+    await selectMode("Host");
+    expect(button("更多操作：toolkit")).toBeNull();
+    await clickButton("toolkit");
+    expect(button("重命名项目")).toBeNull();
+    expect(button("侧栏回归 · 异常")).toBeNull();
+    expect(button("toolkit")?.getAttribute("aria-expanded")).toBe("false");
+    await clickButton("toolkit");
+    expect(button("侧栏回归 · 异常")).not.toBeNull();
+    expect(button("toolkit")?.getAttribute("aria-expanded")).toBe("true");
+    await hover("toolkit");
+    await clickButton("更多操作：toolkit");
+    expect(button("重命名项目")).not.toBeNull();
+    expect(button("置顶项目")).not.toBeNull();
+    await dispose();
+  });
+
+  it("鼠标点击项目行后移开指针会隐藏置顶与更多操作图标，键盘聚焦仍会显示", async () => {
+    const { button, hover, selectMode, dispose } = await renderView();
+    await selectMode("Host");
+    await hover("toolkit");
+    expect(button("置顶项目")).not.toBeNull();
+    expect(button("更多操作：toolkit")).not.toBeNull();
+    // 指针按下带来的焦点不会让操作按钮在鼠标移开后残留。
+    await act(async () => {
+      button("toolkit")!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    });
+    await act(async () => button("toolkit")!.focus());
+    await hover("toolkit", false);
+    expect(button("置顶项目")).toBeNull();
+    expect(button("更多操作：toolkit")).toBeNull();
+    // 键盘聚焦项目行仍显示操作按钮，失焦后隐藏。
+    await act(async () => button("toolkit")!.blur());
+    await act(async () => button("toolkit")!.focus());
+    expect(button("置顶项目")).not.toBeNull();
+    expect(button("更多操作：toolkit")).not.toBeNull();
+    await act(async () => button("toolkit")!.blur());
+    expect(button("置顶项目")).toBeNull();
+    expect(button("更多操作：toolkit")).toBeNull();
+    await dispose();
+  });
+
+  it("全部折叠 / 全部展开同时作用于 Host 视图的项目行", async () => {
+    const { button, clickButton, selectMode, dispose } = await renderView();
+    await selectMode("Host");
+    await clickButton("全部折叠");
+    await clickButton("170");
+    expect(button("展开/折叠：toolkit")?.getAttribute("aria-expanded")).toBe("false");
+    expect(button("侧栏回归 · 异常")).toBeNull();
+    await clickButton("170");
+    await clickButton("全部展开");
+    expect(button("展开/折叠：toolkit")?.getAttribute("aria-expanded")).toBe("true");
+    expect(button("侧栏回归 · 异常")).not.toBeNull();
+    await dispose();
+  });
+
+  it("定位当前工作区与实时状态条会展开被折叠的项目行", async () => {
+    const { button, clickButton, selectMode, dispose } = await renderView();
+    await selectMode("Host");
+    await clickButton("展开/折叠：tom-product");
+    expect(button("接口文档 · 空闲")).toBeNull();
+    await clickButton("定位当前");
+    expect(button("展开/折叠：tom-product")?.getAttribute("aria-expanded")).toBe("true");
+    expect(button("接口文档 · 空闲")).not.toBeNull();
+    await clickButton("展开/折叠：toolkit");
+    expect(button("侧栏回归 · 异常")).toBeNull();
+    await clickButton("显示实时状态");
+    await clickButton("侧栏回归 · 异常 · sidebar");
+    expect(button("展开/折叠：toolkit")?.getAttribute("aria-expanded")).toBe("true");
+    expect(button("侧栏回归 · 异常")).not.toBeNull();
     await dispose();
   });
 
@@ -665,11 +807,8 @@ describe("NavigationView", () => {
   });
 
   it("四种视图共享置顶顺序，置顶工作区只出现一次", async () => {
-    const { container, clickButton, selectMode, search, dispose, navigation } = await renderView([
-      '["b","w1"]',
-      '["a","w1"]',
-      '["a","w2"]',
-    ]);
+    const { container, button, clickButton, selectMode, search, dispose, navigation } =
+      await renderView(['["b","w1"]', '["a","w1"]', '["a","w2"]']);
     const section = () => container.querySelector('[data-testid="nav-branch-pinned"]');
     for (const mode of ["项目", "Host", "名称", "分组"]) {
       await selectMode(mode);
@@ -680,7 +819,11 @@ describe("NavigationView", () => {
       );
     }
     await clickButton("main (api/main) · 170");
-    expect(navigation.openWorkspace).toHaveBeenCalledWith(aWsRef);
+    expect(navigation.openWorkspace).not.toHaveBeenCalled();
+    expect(button("接口文档 · 空闲")).toBeNull();
+    expect(button("main (api/main) · 170")?.getAttribute("aria-expanded")).toBe("false");
+    await clickButton("main (api/main) · 170");
+    expect(button("接口文档 · 空闲")).not.toBeNull();
     await clickButton("已置顶");
     expect(section()?.textContent).not.toContain("release");
     await search("web/main");
@@ -1280,10 +1423,20 @@ describe("NavigationView", () => {
     await dispose();
   });
 
-  it("搜索栏下方的实时状态条列出需要关注的会话，点按打开并在树中定位", async () => {
+  it("实时状态条默认隐藏，顶部开关可显示 / 隐藏并保存状态；显示后列出需要关注的会话并可定位", async () => {
+    mocks.writeDevicePreference.mockClear();
     const { container, button, clickButton, search, navigation, dispose } = await renderView();
     const strip = () => byTestId(container, "nav-live-strip");
     const navigationRoot = byTestId(container, "toolkit-navigation");
+    // 默认隐藏，既不占用树区域，也不随已读操作增减条目。
+    expect(strip()).toBeUndefined();
+    expect(button("显示实时状态")?.getAttribute("aria-expanded")).toBe("false");
+    await clickButton("显示实时状态");
+    expect(button("隐藏实时状态")?.getAttribute("aria-expanded")).toBe("true");
+    expect(mocks.writeDevicePreference).toHaveBeenCalledWith(
+      JSON.stringify(["a", "sidebar-v2", "live-strip"]),
+      "true",
+    );
     expect(navigationRoot?.contains(strip()!)).toBe(true);
     expect(navigationRoot?.contains(button("验证发布包 · 运行中"))).toBe(true);
     expect(strip()?.textContent).toContain("构建前端");
@@ -1294,9 +1447,18 @@ describe("NavigationView", () => {
     await clickButton("验证发布包 · 运行中 · release");
     expect(navigation.openAgent).toHaveBeenCalledWith(miniAgentRef);
     expect(button("验证发布包 · 运行中")).not.toBeNull();
-    // 搜索或筛选时让位给结果列表。
+    // 搜索或筛选时让位给结果列表，清空搜索后恢复。
     await search("release");
     expect(strip()).toBeUndefined();
+    await search("");
+    expect(strip()).not.toBeUndefined();
+    await clickButton("隐藏实时状态");
+    expect(strip()).toBeUndefined();
+    expect(button("显示实时状态")?.getAttribute("aria-expanded")).toBe("false");
+    expect(mocks.writeDevicePreference).toHaveBeenLastCalledWith(
+      JSON.stringify(["a", "sidebar-v2", "live-strip"]),
+      "false",
+    );
     await dispose();
   });
 

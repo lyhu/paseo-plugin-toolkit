@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createElement, act, type ReactNode } from "react";
+import { createElement, act, useSyncExternalStore, type ReactNode } from "react";
 import { createRequire } from "node:module";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
@@ -13,7 +13,30 @@ const api = vi.hoisted(() => ({
   list: vi.fn(),
   statuses: [] as Array<{ agentId: string; at: string; phase: string }>,
   copy: vi.fn(async (_text: string) => {}),
+  layout: {
+    state: { tabs: [], focusedTabId: null } as {
+      tabs: Array<{ id: string; panelId: string; params: Record<string, string> }>;
+      focusedTabId: string | null;
+    },
+    listeners: new Set<() => void>(),
+  },
+  pins: {
+    snapshot: { ids: [] as string[], revision: "0" },
+    saves: [] as string[][],
+    listeners: new Set<() => void>(),
+  },
 }));
+function focusTab(focusedTabId: string | null) {
+  api.layout.state = {
+    focusedTabId,
+    tabs: [
+      { id: "tab-old", panelId: "paseo/agent", params: { agentId: "old" } },
+      { id: "tab-new", panelId: "paseo/agent", params: { agentId: "new" } },
+      { id: "tab-file", panelId: "paseo/file", params: { path: "a.ts" } },
+    ],
+  };
+  for (const listener of api.layout.listeners) listener();
+}
 vi.mock("react-native", () => ({
   ActivityIndicator: () => createElement("span", { role: "progressbar" }),
   useWindowDimensions: () => ({ width: 1280, height: 800 }),
@@ -101,7 +124,45 @@ vi.mock("@getpaseo/plugin/client/react-native", () => ({
 }));
 vi.mock("@getpaseo/plugin/client", () => ({
   usePaseo: () => ({ agents: { list: api.list } }),
+  useSettings: () => {
+    const snapshot = useSyncExternalStore(
+      (listener) => {
+        api.pins.listeners.add(listener);
+        return () => api.pins.listeners.delete(listener);
+      },
+      () => api.pins.snapshot,
+    );
+    return {
+      status: "ready",
+      values: { agentIds: snapshot.ids },
+      revision: snapshot.revision,
+      saving: false,
+      saveError: null,
+      save: async (values: { agentIds: string[] }, revision: string) => {
+        if (revision !== api.pins.snapshot.revision) return false;
+        api.pins.saves.push(values.agentIds);
+        api.pins.snapshot = {
+          ids: values.agentIds,
+          revision: String(Number(revision) + 1),
+        };
+        for (const listener of api.pins.listeners) listener();
+        return true;
+      },
+      reset: async () => true,
+      reload: async () => {},
+    };
+  },
   useRpc: (contract: { name: string }) => (input: unknown) => api.call(contract.name, input),
+  useWorkspaceLayout: (_workspaceId: string, selector: (state: unknown) => unknown) =>
+    selector(
+      useSyncExternalStore(
+        (listener) => {
+          api.layout.listeners.add(listener);
+          return () => api.layout.listeners.delete(listener);
+        },
+        () => api.layout.state,
+      ),
+    ),
 }));
 vi.mock("../i18n", () => ({
   useLocale: () => "zh-CN",
@@ -118,6 +179,11 @@ afterEach(async () => {
   document.body.innerHTML = "";
   vi.clearAllMocks();
   api.statuses = [];
+  api.layout.state = { tabs: [], focusedTabId: null };
+  api.layout.listeners.clear();
+  api.pins.snapshot = { ids: [], revision: "0" };
+  api.pins.saves = [];
+  api.pins.listeners.clear();
 });
 const entries = [
   {
@@ -150,7 +216,7 @@ const entries = [
     status: "idle",
   },
 ] as PaseoAgent[];
-async function mount(compact = false, dark = false) {
+async function mount(compact = false, dark = false, platform = "web") {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   api.list.mockResolvedValue({
     entries: entries.map((agent) => ({ agent })),
@@ -177,7 +243,7 @@ async function mount(compact = false, dark = false) {
     workspaceId: "w",
     params: {},
     host: { id: "host" },
-    layout: { compact, platform: "web" },
+    layout: { compact, platform },
     navigation: { openAgent },
     theme: {
       colors: {
@@ -280,6 +346,7 @@ it("opens only on double press or the explicit open action, on the selected host
   expect(openAgent).not.toHaveBeenCalled();
   await act(async () => row.click());
   expect(openAgent).toHaveBeenCalledExactlyOnceWith({ agentId: "new", serverId: "host" });
+  await hoverRow(node, "会员续费");
   await act(async () =>
     node.querySelector<HTMLButtonElement>('button[aria-label="打开会话：会员续费"]')!.click(),
   );
@@ -403,7 +470,26 @@ it("restores an already running naming status when the session list is reopened"
 });
 const textButton = (node: Element, text: string) =>
   [...node.querySelectorAll("button")].find((button) => button.textContent === text)!;
+const rowOf = (node: Element, title: string) =>
+  node.querySelector(`button[aria-label="${title}"]`)!.parentElement!.parentElement!;
+async function hoverRow(node: Element, title: string) {
+  await act(async () =>
+    rowOf(node, title).dispatchEvent(new MouseEvent("pointerover", { bubbles: true })),
+  );
+}
+async function leaveRow(node: Element, title: string) {
+  await act(async () =>
+    rowOf(node, title).dispatchEvent(
+      new MouseEvent("pointerout", { bubbles: true, relatedTarget: document.body }),
+    ),
+  );
+}
+const rowActions = (node: Element, title: string) =>
+  [...rowOf(node, title).querySelectorAll("button")]
+    .map((button) => button.getAttribute("aria-label"))
+    .filter((label) => label !== title);
 async function openActions(node: Element, title = "会员续费") {
+  await hoverRow(node, title);
   await act(async () =>
     node.querySelector<HTMLButtonElement>(`button[aria-label="更多：${title}"]`)!.click(),
   );
@@ -579,4 +665,111 @@ it.each([false, true])("异常会话的菜单按活动轮次判断操作资格�
   } finally {
     entries[1] = original;
   }
+});
+
+it("高亮当前选中会话标签对应的条目，并随标签切换移动", async () => {
+  focusTab("tab-new");
+  const { node } = await mount();
+  const row = (title: string) =>
+    node.querySelector(`button[aria-label="${title}"]`)!.parentElement!.parentElement!;
+  const highlighted = () =>
+    [...node.querySelectorAll('[data-testid="toolkit-session-row-current"]')].map((element) =>
+      element.querySelector("button")!.getAttribute("aria-label"),
+    );
+  expect(highlighted()).toEqual(["订单退款"]);
+  expect(row("订单退款").style.borderColor).toBe("rgb(0, 85, 204)");
+  expect(
+    row("订单退款").querySelector('[data-testid="toolkit-session-row-current-bar"]'),
+  ).not.toBeNull();
+  expect(row("会员续费").style.borderColor).toBe("rgb(119, 119, 119)");
+
+  await act(async () => focusTab("tab-old"));
+  expect(highlighted()).toEqual(["会员续费"]);
+  expect(row("订单退款").style.borderColor).toBe("rgb(119, 119, 119)");
+
+  // 单击条目只用于双击打开，不会额外产生第二个高亮。
+  await act(async () =>
+    node.querySelector<HTMLButtonElement>('button[aria-label="订单退款"]')!.click(),
+  );
+  expect(highlighted()).toEqual(["会员续费"]);
+
+  await act(async () => focusTab("tab-file"));
+  expect(highlighted()).toEqual([]);
+});
+
+it("悬停会话行时依次显示置顶、打开与快捷菜单图标，移开后隐藏", async () => {
+  const { node } = await mount();
+  expect(rowActions(node, "订单退款")).toEqual([]);
+  await hoverRow(node, "订单退款");
+  expect(rowActions(node, "订单退款")).toEqual([
+    "置顶会话：订单退款",
+    "打开会话：订单退款",
+    "更多：订单退款",
+  ]);
+  expect(
+    [...rowOf(node, "订单退款").querySelectorAll("[data-icon]")].map((icon) =>
+      icon.getAttribute("data-icon"),
+    ),
+  ).toEqual(["Pin", "ArrowUpRight", "Ellipsis"]);
+  expect(rowActions(node, "会员续费")).toEqual([]);
+  await leaveRow(node, "订单退款");
+  expect(rowActions(node, "订单退款")).toEqual([]);
+});
+
+it("快捷菜单打开期间保留行内操作，关闭后随鼠标移开隐藏", async () => {
+  const { node } = await mount();
+  await openActions(node);
+  await leaveRow(node, "会员续费");
+  expect(rowActions(node, "会员续费")).toContain("更多：会员续费");
+  await act(async () =>
+    node.querySelector<HTMLButtonElement>('button[aria-label="关闭更多菜单"]')!.click(),
+  );
+  expect(rowActions(node, "会员续费")).toEqual([]);
+});
+
+it("置顶会话移到列表最前并常驻置顶图标，可取消置顶恢复原有顺序", async () => {
+  const { node, openAgent } = await mount();
+  const order = () =>
+    [...node.querySelectorAll("section > div")].map((row) =>
+      row.querySelectorAll("button")[0]!.getAttribute("aria-label"),
+    );
+  expect(order()).toEqual(["订单退款", "会员续费"]);
+  await hoverRow(node, "会员续费");
+  await act(async () =>
+    node.querySelector<HTMLButtonElement>('button[aria-label="置顶会话：会员续费"]')!.click(),
+  );
+  expect(api.pins.saves).toEqual([["old"]]);
+  expect(order()).toEqual(["会员续费", "订单退款"]);
+  await leaveRow(node, "会员续费");
+  // 已置顶的会话在鼠标移开后仍以强调色图钉标明状态，其余操作隐藏。
+  expect(rowActions(node, "会员续费")).toEqual(["取消置顶会话：会员续费"]);
+  expect(rowActions(node, "订单退款")).toEqual([]);
+
+  await act(async () =>
+    node.querySelector<HTMLButtonElement>('button[aria-label="取消置顶会话：会员续费"]')!.click(),
+  );
+  expect(api.pins.saves).toEqual([["old"], []]);
+  expect(order()).toEqual(["订单退款", "会员续费"]);
+  expect(rowActions(node, "会员续费")).toEqual([]);
+  expect(openAgent).not.toHaveBeenCalled();
+});
+
+it("读取已保存的置顶会话，筛选后仍排在最前", async () => {
+  api.pins.snapshot = { ids: ["old"], revision: "3" };
+  const { node } = await mount();
+  expect(node.textContent!.indexOf("会员续费")).toBeLessThan(node.textContent!.indexOf("订单退款"));
+  expect(rowActions(node, "会员续费")).toEqual(["取消置顶会话：会员续费"]);
+});
+
+it("不可悬停的设备常驻显示行内操作，避免无法打开会话", async () => {
+  const { node, openAgent } = await mount(true, false, "ios");
+  expect(rowActions(node, "订单退款")).toEqual([
+    "置顶会话：订单退款",
+    "打开会话：订单退款",
+    "更多：订单退款",
+  ]);
+  await act(async () =>
+    node.querySelector<HTMLButtonElement>('button[aria-label="打开会话：订单退款"]')!.click(),
+  );
+  expect(openAgent).toHaveBeenCalledExactlyOnceWith({ agentId: "new", serverId: "host" });
 });

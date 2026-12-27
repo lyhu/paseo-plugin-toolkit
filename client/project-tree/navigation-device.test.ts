@@ -6,11 +6,13 @@ import {
   readNavigationCollapsed,
   readNavigationOptions,
   readHoverCardEnabled,
+  readLiveStripEnabled,
   readSidebarTrial,
   resetNavigationDevicePreferences,
   setNavigationMemoryContext,
   subscribeNavigationDevice,
   subscribeSidebarTrial,
+  writeLiveStripEnabled,
   writeNavigationCollapsed,
   writeNavigationOptions,
   writeHoverCardEnabled,
@@ -128,9 +130,24 @@ describe("navigation device preferences", () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
+  it("实时状态条默认隐藏，按配置 Host 保存开关状态并通知订阅者", () => {
+    expect(readLiveStripEnabled("host-a")).toBe(false);
+    const spy = vi.fn();
+    const off = subscribeNavigationDevice("host-a", spy);
+    writeLiveStripEnabled("host-a", true);
+    expect(readLiveStripEnabled("host-a")).toBe(true);
+    expect(readLiveStripEnabled("host-b")).toBe(false);
+    expect(spy).toHaveBeenCalledWith("live-strip");
+    writeLiveStripEnabled("host-a", false);
+    expect(readLiveStripEnabled("host-a")).toBe(false);
+    expect(spy).toHaveBeenCalledTimes(2);
+    off();
+  });
+
   it("恢复导航默认：重置选项与折叠、清空记忆上下文，不影响新版侧栏开关与悬停卡片", () => {
     writeSidebarTrial("host-a", true);
     writeHoverCardEnabled("host-a", false);
+    writeLiveStripEnabled("host-a", true);
     writeNavigationOptions("host-a", {
       mode: "group",
       workspaceSort: "name-asc",
@@ -139,6 +156,7 @@ describe("navigation device preferences", () => {
     });
     writeNavigationCollapsed("host-a", "group", new Set(["g1"]));
     writeNavigationCollapsed("host-a", "collapsed-workspaces", new Set(["w1"]));
+    writeNavigationCollapsed("host-a", "collapsed-projects", new Set(["p1"]));
     setNavigationMemoryContext("host-a", {
       mode: "group",
       filters: clearFilters(),
@@ -157,9 +175,11 @@ describe("navigation device preferences", () => {
     });
     expect([...readNavigationCollapsed("host-a", "group")]).toEqual([]);
     expect([...readNavigationCollapsed("host-a", "collapsed-workspaces")]).toEqual([]);
+    expect([...readNavigationCollapsed("host-a", "collapsed-projects")]).toEqual([]);
     expect(getNavigationMemoryContext("host-a")).toBeUndefined();
     expect(readSidebarTrial("host-a")).toBe(true);
     expect(readHoverCardEnabled("host-a")).toBe(false);
+    expect(readLiveStripEnabled("host-a")).toBe(false);
     expect(spy).toHaveBeenCalledOnce();
     off();
   });

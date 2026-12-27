@@ -5,9 +5,11 @@ import {
   useActionHandler,
   useAgents,
   useProjects,
+  useTerminal,
   useWorkspaces,
   type PluginClientContext,
   type PluginSidebarViewProps,
+  type TerminalRef,
   type WorkspaceRef,
 } from "@getpaseo/plugin/client";
 import type { CatalogSnapshot, CatalogWorkspace } from "./catalog";
@@ -36,10 +38,12 @@ import { observeAgents } from "../agent-directory";
 import {
   getNavigationMemoryContext,
   readHoverCardEnabled,
+  readLiveStripEnabled,
   readNavigationCollapsed,
   readNavigationOptions,
   setNavigationMemoryContext,
   subscribeNavigationDevice,
+  writeLiveStripEnabled,
   writeNavigationCollapsed,
   writeNavigationOptions,
 } from "./navigation-device";
@@ -83,6 +87,7 @@ import { HistorySearch } from "./history-search";
 import { SnapshotManager } from "./snapshot-manager";
 import { GroupSort } from "./group-sort";
 import { useWorkspaceCreate } from "./workspace-create";
+import { useWorkspaceTerminals } from "./workspace-terminals";
 import { latestTime } from "./relative-time";
 import { useRowActivity } from "./row-activity";
 import { RowAge } from "./row-age";
@@ -396,8 +401,9 @@ function SessionLine({
   /** 会话状态：已读（idle）行尾只显示最后交互时间，其他状态只显示状态点。 */
   state: LiveState;
   statusColors: StatusColors;
-  onArchive: (anchor: NavigationMenuAnchor) => void;
-  onOpenMenu: (anchor: NavigationMenuAnchor) => void;
+  /** 缺省时（如终端行）不显示归档与更多按钮。 */
+  onArchive?: (anchor: NavigationMenuAnchor) => void;
+  onOpenMenu?: (anchor: NavigationMenuAnchor) => void;
   menuOpen?: boolean;
   /** 指针进入 / 离开行：用于显示会话悬停摘要卡片，参数为行节点。 */
   onHoverIn?: (anchor: unknown) => void;
@@ -447,7 +453,7 @@ function SessionLine({
           <SessionStatusDot state={state} colors={statusColors} />
         </View>
       )}
-      {over && (
+      {over && onArchive && (
         <NavButton
           palette={palette}
           accessibilityRole="button"
@@ -458,7 +464,7 @@ function SessionLine({
           <Icon name="Archive" size={15} color={muted} />
         </NavButton>
       )}
-      {over && (
+      {over && onOpenMenu && (
         <NavButton
           palette={palette}
           accessibilityRole="button"
@@ -470,6 +476,64 @@ function SessionLine({
         </NavButton>
       )}
     </View>
+  );
+}
+
+/**
+ * 终端会话行：与 Paseo 标签栏中的终端标签页一一对应，点按后打开该终端标签页。
+ * 终端没有 Agent 状态与归档语义，行尾不显示状态点和快捷操作。
+ */
+function TerminalSessionLine({
+  terminal,
+  enabled,
+  palette,
+  colors,
+  statusColors,
+  onOpen,
+}: {
+  terminal: TerminalRef;
+  enabled: boolean;
+  palette: Palette;
+  colors: { foreground: string; foregroundMuted: string };
+  statusColors: StatusColors;
+  onOpen: (terminal: TerminalRef) => void;
+}) {
+  const title = useTerminal(terminal, (snapshot) => snapshot.title);
+  const label = title?.trim() || tr("终端");
+  return (
+    <SessionLine
+      label={label}
+      active={false}
+      enabled={enabled}
+      palette={palette}
+      muted={colors.foregroundMuted}
+      state="idle"
+      statusColors={statusColors}
+    >
+      <NavButton
+        palette={palette}
+        accessibilityRole="button"
+        accessibilityLabel={tr("终端：{0}", { "0": label })}
+        disabled={!enabled}
+        onPress={() => onOpen(terminal)}
+        style={{
+          flex: 1,
+          minHeight: navMetrics.height.session,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: navMetrics.space.sm,
+          paddingHorizontal: navMetrics.space.sm,
+        }}
+      >
+        <Icon name="SquareTerminal" size={14} color={colors.foregroundMuted} />
+        <Text
+          numberOfLines={1}
+          style={{ flex: 1, color: colors.foreground, fontSize: navMetrics.font.body }}
+        >
+          {label}
+        </Text>
+      </NavButton>
+    </SessionLine>
   );
 }
 
@@ -515,12 +579,26 @@ export function NavigationView({
   useActionHandler(FOCUS_SEARCH_ACTION, () => {
     searchInputRef.current?.focus();
   });
-  // 工作区折叠状态按设备保存，默认全部展开；与浏览方式无关。
+  // 实时状态条默认隐藏，开启后按设备保存，避免已读后树内容反复跳动。
+  const [liveStripVisible, setLiveStripVisible] = useState(() =>
+    readLiveStripEnabled(configurationHost),
+  );
+  const toggleLiveStrip = () => {
+    const next = !liveStripVisible;
+    setLiveStripVisible(next);
+    writeLiveStripEnabled(configurationHost, next);
+  };
+  // 项目行与工作区折叠状态按设备保存，默认全部展开；与浏览方式无关。
+  const [collapsedProjects, setCollapsedProjects] = useState(() =>
+    readNavigationCollapsed(configurationHost, "collapsed-projects"),
+  );
   const [collapsedWorkspaces, setCollapsedWorkspaces] = useState(() =>
     readNavigationCollapsed(configurationHost, "collapsed-workspaces"),
   );
   const mountedHostRef = useRef(configurationHost);
   useEffect(() => {
+    setLiveStripVisible(readLiveStripEnabled(configurationHost));
+    setCollapsedProjects(readNavigationCollapsed(configurationHost, "collapsed-projects"));
     setCollapsedWorkspaces(readNavigationCollapsed(configurationHost, "collapsed-workspaces"));
     if (mountedHostRef.current === configurationHost) return;
     mountedHostRef.current = configurationHost;
@@ -586,6 +664,8 @@ export function NavigationView({
         setMode(nextOptions.mode);
         updateFilters(clearFilters());
         setCollapsed(readNavigationCollapsed(configurationHost, nextOptions.mode));
+        setLiveStripVisible(readLiveStripEnabled(configurationHost));
+        setCollapsedProjects(readNavigationCollapsed(configurationHost, "collapsed-projects"));
         setCollapsedWorkspaces(readNavigationCollapsed(configurationHost, "collapsed-workspaces"));
       }),
     [card, configurationHost],
@@ -615,6 +695,8 @@ export function NavigationView({
   const projectById = useMemo(() => indexRefs(projectRefs), [projectRefs]);
   const workspaceById = useMemo(() => indexRefs(workspaceRefs), [workspaceRefs]);
   const agentById = useMemo(() => indexRefs(agentRefs), [agentRefs]);
+  // 工作区内的独立终端：Paseo 会为每个终端打开标签页，侧栏与标签栏保持一致。
+  const terminalsByWorkspace = useWorkspaceTerminals();
 
   const creator = useWorkspaceCreate({
     navigation,
@@ -988,6 +1070,32 @@ export function NavigationView({
     setCollapsed(next);
     writeNavigationCollapsed(configurationHost, mode, next);
   };
+  const saveCollapsedProjects = (next: Set<string>) => {
+    setCollapsedProjects(next);
+    writeNavigationCollapsed(configurationHost, "collapsed-projects", next);
+  };
+  const projectFoldKey = (projectId: string) => JSON.stringify(["project-row", projectId]);
+  const projectCollapsed = (projectId: string) => {
+    const key = projectFoldKey(projectId);
+    return filtering ? resultToggles.has(key) : collapsedProjects.has(key);
+  };
+  const toggleProject = (projectId: string) => {
+    const key = projectFoldKey(projectId);
+    if (filtering) {
+      setResultToggles((prev) => toggleKey(prev, key));
+      return;
+    }
+    saveCollapsedProjects(toggleKey(collapsedProjects, key));
+  };
+  /** 定位到工作区时展开所在的项目行（仅 Host / 分组视图存在可折叠项目行）。 */
+  const revealProjectRow = (projectId: string, clear: boolean) => {
+    const key = projectFoldKey(projectId);
+    if (!clear && filtering) {
+      if (resultToggles.has(key)) setResultToggles((prev) => toggleKey(prev, key));
+      return;
+    }
+    if (collapsedProjects.has(key)) saveCollapsedProjects(toggleKey(collapsedProjects, key));
+  };
   const saveCollapsedWorkspaces = (next: Set<string>) => {
     setCollapsedWorkspaces(next);
     writeNavigationCollapsed(configurationHost, "collapsed-workspaces", next);
@@ -1198,13 +1306,30 @@ export function NavigationView({
     [visibleAgents, workspaceLookup, isWorkspaceHidden],
   );
 
-  // 全部折叠 / 全部展开：作用于项目（或 Host、分组）分区与「已置顶」区域；展开时同时展开所有工作区。
+  // 全部折叠 / 全部展开：作用于项目（或 Host、分组）分区、Host / 分组视图中的项目行与「已置顶」区域；
+  // 展开时同时展开所有项目行与工作区。
   const foldableKeys = [
     ...(pinnedRows.length > 0 ? ["pinned"] : []),
     ...pinnedRows.filter((key) => projectBranches.byKey.has(key)).map(pinnedFoldKey),
     ...directory.branches.map((branch) => branch.key),
   ];
-  const allCollapsed = foldableKeys.length > 0 && foldableKeys.every((key) => folded.has(key));
+  const foldableProjectKeys =
+    mode === "project" || mode === "name"
+      ? []
+      : [
+          ...new Set(
+            directory.branches
+              .filter((branch) => !branch.workspacesOnly)
+              .flatMap((branch) => branch.ids)
+              .map(projectFoldKey),
+          ),
+        ];
+  const projectFolded = (key: string) =>
+    filtering ? resultToggles.has(key) : collapsedProjects.has(key);
+  const allCollapsed =
+    foldableKeys.length > 0 &&
+    foldableKeys.every((key) => folded.has(key)) &&
+    foldableProjectKeys.every(projectFolded);
   const toggleAll = () => {
     if (allCollapsed) {
       if (filtering) {
@@ -1213,6 +1338,7 @@ export function NavigationView({
       } else {
         setCollapsed(new Set());
         writeNavigationCollapsed(configurationHost, mode, new Set());
+        saveCollapsedProjects(new Set());
         saveCollapsedWorkspaces(new Set());
       }
       return;
@@ -1220,10 +1346,12 @@ export function NavigationView({
     const next = new Set(foldableKeys);
     if (filtering) {
       setFoldedResults(next);
+      setResultToggles(new Set(foldableProjectKeys));
       return;
     }
     setCollapsed(next);
     writeNavigationCollapsed(configurationHost, mode, next);
+    saveCollapsedProjects(new Set(foldableProjectKeys));
   };
 
   const openWorkspaceRow = (ws: CatalogWorkspace) => {
@@ -1409,7 +1537,11 @@ export function NavigationView({
     );
   };
 
-  const projectLabel = (project: WorkbenchProject, scope: string) => {
+  const projectLabel = (
+    project: WorkbenchProject,
+    scope: string,
+    options: { collapsed: boolean; workspaceCount: number; onToggle: () => void },
+  ) => {
     const branch = projectBranches.byId.get(project.id);
     if (!branch) return null;
     const target = {
@@ -1419,33 +1551,79 @@ export function NavigationView({
       groupItems: shiftProjectItems(scope, project.id),
     };
     const row = JSON.stringify(["project", scope, project.id]);
+    const { collapsed, workspaceCount, onToggle } = options;
     return (
       <ProjectLine
         palette={palette}
         menuOpen={menuRow === row}
         trailing={(rowActive) => (
           <>
+            {collapsed ? (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 2,
+                  paddingRight: 2,
+                }}
+              >
+                <Text style={{ color: colors.foregroundMuted, fontSize: navMetrics.font.meta }}>
+                  {workspaceCount}
+                </Text>
+                {collapsedDot(branchAgents([project.id]))}
+              </View>
+            ) : null}
             <View style={{ paddingRight: navMetrics.space.xs, maxWidth: "40%" }}>
               <Pill colors={colors} label={hostPillLabel([project.id])} maxWidth="100%" />
             </View>
             {projectPinButton(branch, rowActive)}
+            {rowActive || !HOVER_ONLY_ACTIONS ? (
+              <NavButton
+                palette={palette}
+                accessibilityRole="button"
+                accessibilityLabel={tr("更多操作：{0}", { "0": project.name })}
+                onPress={(event) => openMenu({ ...target, anchor: eventMenuAnchor(event) }, row)}
+                style={rowActionStyle}
+              >
+                <Icon name="Ellipsis" size={15} color={colors.foregroundMuted} />
+              </NavButton>
+            ) : null}
           </>
         )}
       >
         <NavButton
           palette={palette}
           accessibilityRole="button"
+          accessibilityLabel={tr("展开/折叠：{0}", { "0": project.name })}
+          accessibilityState={{ expanded: !collapsed }}
+          onPress={onToggle}
+          style={{
+            width: CHEVRON,
+            height: navMetrics.height.action,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Icon
+            name={collapsed ? "ChevronRight" : "ChevronDown"}
+            size={13}
+            color={colors.foregroundMuted}
+          />
+        </NavButton>
+        <NavButton
+          palette={palette}
+          accessibilityRole="button"
           accessibilityLabel={project.name}
-          accessibilityHint={tr("点按、右键或长按打开操作菜单")}
+          accessibilityHint={tr("点按折叠或展开，右键或长按打开操作菜单")}
+          accessibilityState={{ expanded: !collapsed }}
           {...webContextMenu(target, row)}
           onLongPress={(event) => openLongPressMenu(event, target, row)}
-          onPress={(event) => openLongPressMenu(event, target, row)}
+          onPress={onToggle}
           style={{
             flex: 1,
             flexDirection: "row",
             alignItems: "center",
             gap: navMetrics.space.sm,
-            paddingLeft: navMetrics.space.sm,
             minHeight: navMetrics.height.header,
           }}
         >
@@ -1556,6 +1734,10 @@ export function NavigationView({
     const branch = branches.find((b) => !hidden.has(b.key)) ?? branches[0];
     if (!branch) return setLocateNotice("missing");
     if (hidden.has(branch.key)) toggleCollapsed(branch.key, filtering && !clear);
+    // Host / 分组视图的项目行折叠时，先展开它所在的宿主 / 分组与项目行。
+    if (mode !== "project" && mode !== "name" && !branch.workspacesOnly) {
+      revealProjectRow(ownerKey, clear);
+    }
     // 定位到会话时展开它所在的工作区。
     if (activeAgent && collapsedWorkspaces.has(wsKey) && (!filtering || clear)) {
       saveCollapsedWorkspaces(toggleKey(collapsedWorkspaces, wsKey));
@@ -1582,6 +1764,9 @@ export function NavigationView({
     const branch = branches.find((b) => !folded.has(b.key)) ?? branches[0];
     if (!branch) return;
     if (folded.has(branch.key)) toggleCollapsed(branch.key);
+    if (mode !== "project" && mode !== "name" && !branch.workspacesOnly) {
+      revealProjectRow(ownerKey, false);
+    }
     if (workspaceCollapsed(wsKey)) toggleWorkspace(wsKey);
     setLocateKey(JSON.stringify([branch.key, wsKey]));
   };
@@ -1719,6 +1904,9 @@ export function NavigationView({
     const wsKey = workspaceKey(ws.serverId, ws.id);
     const isActive = active?.workspace?.hostId === ws.serverId && active?.workspace?.id === ws.id;
     const sessions = agentsByWorkspace.get(wsKey) ?? [];
+    // 按会话标题或状态筛选（只展示命中会话）时不混入终端行。
+    const terminals = revealAgents.has(wsKey) ? [] : (terminalsByWorkspace.get(wsKey) ?? []);
+    const rowCount = sessions.length + terminals.length;
     const hint = hints.get(wsKey);
     const ref = workspaceById.get(wsKey);
     const enabled = hostOnline && snapshot.coverage[ws.serverId] === "ready" && Boolean(ref);
@@ -1744,11 +1932,9 @@ export function NavigationView({
       fromGroup: groupInScope(options.foldKey)?.id,
     };
     const rowKey = JSON.stringify([options.foldKey, wsKey]);
-    const isCollapsed = sessions.length > 0 && workspaceCollapsed(wsKey);
+    const isCollapsed = rowCount > 0 && workspaceCollapsed(wsKey);
     const status =
-      hostOnline && !readyHosts.has(ws.serverId) && sessions.length === 0
-        ? tr("状态未知")
-        : undefined;
+      hostOnline && !readyHosts.has(ws.serverId) && rowCount === 0 ? tr("状态未知") : undefined;
     // 悬停摘要卡片：按最新数据惰性生成，会话统计不受搜索筛选影响。
     card.register(rowKey, () => {
       const all = trackerRef.current.forWorkspace(ws.serverId, ws.id);
@@ -1802,7 +1988,7 @@ export function NavigationView({
                 }}
               >
                 <Text style={{ color: colors.foregroundMuted, fontSize: navMetrics.font.meta }}>
-                  {sessions.length}
+                  {rowCount}
                 </Text>
                 {collapsedDot(sessions)}
               </View>
@@ -1827,7 +2013,7 @@ export function NavigationView({
           onHoverOut={() => card.leave()}
           palette={palette}
         >
-          {sessions.length > 0 ? (
+          {rowCount > 0 ? (
             <NavButton
               palette={palette}
               accessibilityRole="button"
@@ -1853,10 +2039,19 @@ export function NavigationView({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${ws.name}${hint ? ` (${hint})` : ""} · ${hostLabel}`}
-            accessibilityState={{ selected: isActive }}
-            accessibilityHint={tr("右键或长按打开操作菜单")}
-            disabled={!enabled}
-            onPress={() => openWorkspaceRow(ws)}
+            accessibilityState={
+              rowCount > 0 ? { selected: isActive, expanded: !isCollapsed } : { selected: isActive }
+            }
+            accessibilityHint={
+              rowCount > 0
+                ? tr("点按折叠或展开，右键或长按打开操作菜单")
+                : tr("右键或长按打开操作菜单")
+            }
+            disabled={!enabled && rowCount === 0}
+            onPress={() => {
+              if (rowCount > 0) toggleWorkspace(wsKey);
+              else openWorkspaceRow(ws);
+            }}
             {...webContextMenu(workspaceTarget, rowKey)}
             onLongPress={(event) => openLongPressMenu(event, workspaceTarget, rowKey)}
             delayLongPress={450}
@@ -1927,11 +2122,22 @@ export function NavigationView({
             ) : null}
           </Pressable>
         </WorkspaceLine>
-        {!isCollapsed && sessions.length > 0 ? (
+        {!isCollapsed && rowCount > 0 ? (
           <View style={guideStyle(palette, CHEVRON / 2)}>
             {orderedSessions(wsKey).map((agent) =>
               renderSession(agent, ws, hostOnline, rowKey, workspaceTarget.coordinate),
             )}
+            {terminals.map((terminal) => (
+              <TerminalSessionLine
+                key={terminal.key}
+                terminal={terminal}
+                enabled={hostOnline && snapshot.coverage[ws.serverId] === "ready"}
+                palette={palette}
+                colors={colors}
+                statusColors={statusColors}
+                onOpen={(ref) => navigation.openTerminal(ref)}
+              />
+            ))}
           </View>
         ) : null}
       </View>
@@ -2239,10 +2445,17 @@ export function NavigationView({
               const rows = workspaces.map((ws) =>
                 renderWorkspace(ws, { foldKey: scope, showHost: visibleIds.length > 1 }),
               );
+              const projectIsCollapsed = projectCollapsed(project.id);
               return (
                 <View key={JSON.stringify([branch.key, project.id])} style={{ gap: 2 }}>
-                  {projectLabel(project, branch.key)}
-                  <View style={guideStyle(palette, navMetrics.space.sm + 8)}>{rows}</View>
+                  {projectLabel(project, branch.key, {
+                    collapsed: projectIsCollapsed,
+                    workspaceCount: workspaces.length,
+                    onToggle: () => toggleProject(project.id),
+                  })}
+                  {!projectIsCollapsed ? (
+                    <View style={guideStyle(palette, navMetrics.space.sm + 8)}>{rows}</View>
+                  ) : null}
                 </View>
               );
             })}
@@ -2285,6 +2498,9 @@ export function NavigationView({
           .map((t) => ({ id: t.id, label: groupLabel(t) }))
           .concat({ id: "ungrouped", label: tr("未分组") })}
         hasActiveTarget={Boolean(active?.workspace || active?.agent)}
+        liveStripVisible={liveStripVisible}
+        liveStripCount={stripAgents.length}
+        onToggleLiveStrip={toggleLiveStrip}
         searchInputRef={searchInputRef}
         onHistory={() => setPanel("history")}
         onResetAll={() => {
@@ -2329,19 +2545,21 @@ export function NavigationView({
         }}
       />
 
-      <LiveStrip
-        theme={theme}
-        statusColors={statusColors}
-        agents={filtering ? [] : stripAgents}
-        activeAgent={active.agent}
-        workspaceName={(agent) =>
-          workspaceLookup.get(workspaceKey(agent.hostId, agent.workspaceId))?.name ?? ""
-        }
-        onOpen={(agent) => {
-          openAgentRow(agent);
-          locateAgent(agent);
-        }}
-      />
+      {liveStripVisible ? (
+        <LiveStrip
+          theme={theme}
+          statusColors={statusColors}
+          agents={filtering ? [] : stripAgents}
+          activeAgent={active.agent}
+          workspaceName={(agent) =>
+            workspaceLookup.get(workspaceKey(agent.hostId, agent.workspaceId))?.name ?? ""
+          }
+          onOpen={(agent) => {
+            openAgentRow(agent);
+            locateAgent(agent);
+          }}
+        />
+      ) : null}
 
       {locateNotice === "filtered" ? (
         <View

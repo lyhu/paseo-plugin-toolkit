@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 interface FocusEventLike {
   currentTarget?: unknown;
@@ -15,13 +15,29 @@ interface FocusEventLike {
 export function useRowActivity(menuOpen = false) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
+  // 指针按下会聚焦行内按钮，但这种焦点不应让行在鼠标移开后继续保持操作按钮可见。
+  const pointerFocus = useRef(false);
   const props = {
     onPointerEnter: (event: { nativeEvent: { pointerType?: string } }) => {
       if (event.nativeEvent.pointerType !== "touch") setHovered(true);
     },
-    onPointerLeave: () => setHovered(false),
-    onFocus: () => setFocused(true),
+    onPointerLeave: () => {
+      setHovered(false);
+      pointerFocus.current = false;
+    },
+    onPointerDown: () => {
+      pointerFocus.current = true;
+      setFocused(false);
+    },
+    onFocus: () => {
+      if (pointerFocus.current) {
+        pointerFocus.current = false;
+        return;
+      }
+      setFocused(true);
+    },
     onBlur: (blur: unknown) => {
+      pointerFocus.current = false;
       const event = blur as FocusEventLike;
       const next = event.relatedTarget ?? event.nativeEvent?.relatedTarget;
       const row = event.currentTarget as { contains?: (node: unknown) => boolean } | undefined;

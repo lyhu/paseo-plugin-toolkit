@@ -3,6 +3,7 @@ import {
   applyTitle,
   cancelTitle,
   readTitle,
+  sessionPinSettings,
   sessionTitleSettings,
   startTitle,
   listTitles,
@@ -27,6 +28,8 @@ export function registerSessionTitle(
   clearSearch: (session: DeletedSession) => void = () => {},
 ) {
   const settings = server.registerSettings(sessionTitleSettings);
+  // 置顶只由客户端读写，服务端仅负责登记与持久化。
+  server.registerSettings(sessionPinSettings);
   const turnsController = new AbortController();
   const countTurns = createSessionTurnCounter({ signal: turnsController.signal });
   server.handle(countSessionTurns, ({ agentId, workspaceId }, { paseo }) =>

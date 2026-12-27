@@ -8,8 +8,8 @@ import {
   type SortKey,
 } from "./navigation-sort";
 
-/** 折叠偏好的存储范围：各浏览方式独立保存，工作区折叠状态与浏览方式无关。 */
-export type CollapsedScope = Mode | "collapsed-workspaces";
+/** 折叠偏好的存储范围：各浏览方式独立保存，项目行与工作区折叠状态与浏览方式无关。 */
+export type CollapsedScope = Mode | "collapsed-workspaces" | "collapsed-projects";
 
 const trialListeners = new Map<string, Set<() => void>>();
 
@@ -155,7 +155,7 @@ export function clearNavigationMemoryContext(configurationHost?: string): void {
 
 // ---------------------------------------------------------------- 本设备侧栏偏好（设置页）
 
-type DeviceListener = (change: "options" | "hover" | "reset" | "loaded") => void;
+type DeviceListener = (change: "options" | "hover" | "live-strip" | "reset" | "loaded") => void;
 const deviceListeners = new Map<string, Set<DeviceListener>>();
 
 function notifyDevice(configurationHost: string, change: Parameters<DeviceListener>[0]): void {
@@ -203,12 +203,35 @@ export function writeHoverCardEnabled(configurationHost: string, enabled: boolea
   notifyDevice(configurationHost, "hover");
 }
 
+export function liveStripKey(configurationHost: string): string {
+  return JSON.stringify([configurationHost, "sidebar-v2", "live-strip"]);
+}
+
+/** 实时状态条默认隐藏，只有显式开启时才显示，避免已读后树区域反复跳动。 */
+export function readLiveStripEnabled(configurationHost: string): boolean {
+  try {
+    return readDevicePreference(liveStripKey(configurationHost)) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function writeLiveStripEnabled(configurationHost: string, enabled: boolean): void {
+  try {
+    writeDevicePreference(liveStripKey(configurationHost), enabled ? "true" : "false");
+  } catch {
+    /* 设备存储不可用时保持内存状态 */
+  }
+  notifyDevice(configurationHost, "live-strip");
+}
+
 const COLLAPSED_SCOPES: readonly CollapsedScope[] = [
   "project",
   "host",
   "name",
   "group",
   "collapsed-workspaces",
+  "collapsed-projects",
 ];
 
 /** 把本设备的浏览方式、排序、含归档选项与全部折叠状态恢复为默认值。 */
@@ -216,6 +239,11 @@ export function resetNavigationDevicePreferences(configurationHost: string): voi
   persistOptions(configurationHost, defaultNavigationOptions());
   for (const scope of COLLAPSED_SCOPES) {
     writeNavigationCollapsed(configurationHost, scope, new Set());
+  }
+  try {
+    writeDevicePreference(liveStripKey(configurationHost), "false");
+  } catch {
+    /* 设备存储不可用时保持内存状态 */
   }
   clearNavigationMemoryContext(configurationHost);
   notifyDevice(configurationHost, "reset");
@@ -229,6 +257,7 @@ export function loadNavigationDevice(host: string) {
   const task = loadDevicePreferences([
     sidebarTrialKey(host),
     hoverCardKey(host),
+    liveStripKey(host),
     navigationOptionsKey(host),
     ...COLLAPSED_SCOPES.map((scope) => navigationCollapsedKey(host, scope)),
   ])

@@ -13,6 +13,9 @@ import { registerWorkbenchSearch } from "./server/workbench/search";
 import { memoryContext } from "./shared/workbench/state";
 import { registerSessionTitle } from "./server/session-title/register";
 import registerBots from "./server/bots/register";
+import { registerBranchChat } from "./server/branch-chat/register";
+import { registerDshPlanModeMetadataCleanup } from "./server/dsh-plan-mode/cleanup";
+import { registerComposerPrediction } from "./server/composer-prediction/register";
 import type { PaseoApi } from "./server/paseo-types";
 
 export default function contribute(server: PluginServerContext) {
@@ -59,6 +62,8 @@ export default function contribute(server: PluginServerContext) {
   });
   const models = createModelStore();
   registerModels(sharedServer, models);
+  registerBranchChat(sharedServer);
+  const disposeDshPlanMode = registerDshPlanModeMetadataCleanup(sharedServer);
   const disposeTitles = registerSessionTitle(sharedServer, models, disposeSearch.removeSession);
   const settings = sharedServer.registerSettings(toolkitSettings);
   const readFeatures = async () => {
@@ -67,10 +72,26 @@ export default function contribute(server: PluginServerContext) {
     return state.values;
   };
   registerEnhance(sharedServer, readFeatures, models);
+  const disposePredictions = registerComposerPrediction(
+    sharedServer,
+    models,
+    readFeatures,
+    (listener) =>
+      settings.subscribe((state) => {
+        listener(state.status === "ready" ? state.values.composerPredictionEnabled : false);
+      }),
+  );
   const disposeQuestions = registerQuickQuestions(sharedServer, models, readFeatures);
   const disposeBots = registerBots(sharedServer, settings, { subscribeHostApi });
   return () =>
-    cleanupAll(disposeBots, disposeTitles, disposeQuestions, disposeSearch, disposeAI, () =>
-      hostApiListeners.clear(),
+    cleanupAll(
+      disposeBots,
+      disposeTitles,
+      disposeQuestions,
+      disposePredictions,
+      disposeSearch,
+      disposeAI,
+      disposeDshPlanMode,
+      () => hostApiListeners.clear(),
     );
 }

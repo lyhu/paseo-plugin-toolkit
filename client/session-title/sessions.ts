@@ -1,4 +1,35 @@
+import type { PluginWorkspaceLayoutState } from "@getpaseo/plugin/client";
 import type { PaseoAgent, PaseoApi } from "../paseo-types";
+
+/** Paseo 内置会话标签的面板 ID。 */
+const AGENT_PANEL_ID = "paseo/agent";
+
+/**
+ * 读取工作区当前选中的会话标签对应的会话 ID；选中的不是会话标签（文件、终端等）时返回 null。
+ * Explorer 不会抢占焦点，点击会话列表本身不会改变结果。
+ */
+export function focusedAgentId(state: PluginWorkspaceLayoutState): string | null {
+  const tab = state.focusedTabId
+    ? state.tabs.find((entry) => entry.id === state.focusedTabId)
+    : undefined;
+  if (tab?.panelId !== AGENT_PANEL_ID) return null;
+  const agentId = tab.params.agentId;
+  return typeof agentId === "string" && agentId ? agentId : null;
+}
+
+/**
+ * 当前设备能否悬停：桌面浏览器返回 true；原生端与触屏浏览器没有悬停，
+ * 会话行的操作图标需要常驻显示，否则无法打开会话或快捷菜单。浏览器无法判断时按可悬停处理。
+ */
+export function canHover(platform: string): boolean {
+  if (platform !== "web") return false;
+  try {
+    const host = globalThis as { matchMedia?: (query: string) => { matches: boolean } };
+    return typeof host.matchMedia === "function" ? host.matchMedia("(hover: hover)").matches : true;
+  } catch {
+    return true;
+  }
+}
 
 export function sessionActionError(message: string) {
   return message

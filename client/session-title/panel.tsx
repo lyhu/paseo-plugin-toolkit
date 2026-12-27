@@ -1,7 +1,12 @@
 import { isAgentBusy } from "../../shared/paseo-helpers";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { usePaseo, useRpc, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
+import {
+  usePaseo,
+  useRpc,
+  useWorkspaceLayout,
+  type PluginWorkspacePanelProps,
+} from "@getpaseo/plugin/client";
 import { copyText, Icon } from "@getpaseo/plugin/client/react-native";
 import type { PaseoAgent } from "../paseo-types";
 import {
@@ -27,13 +32,17 @@ import { validManualTitle } from "../../shared/session-title/title";
 import { tr, useLocale } from "../i18n";
 import { Button, Field, Label, Surface } from "../ui/primitives";
 import {
+  canHover,
+  focusedAgentId,
   formatSessionTime,
   readWorkspaceSessions,
   sessionTime,
   sessionActionError,
 } from "./sessions";
 import { startVisibleInterval } from "../web/visibility";
+import { useRowActivity } from "../project-tree/row-activity";
 import { useSessionUndoDock } from "./undo-dock";
+import { sortPinnedFirst, useSessionPins } from "./pins";
 
 type Filter = "all" | "active" | "archived";
 type NamingStatus = {
@@ -80,7 +89,8 @@ export function SessionTitlePanel(props: PluginWorkspacePanelProps) {
   });
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
-  const [selected, select] = useState<string | null>(null);
+  // 高亮跟随工作区当前选中的会话标签，同一时间最多一个条目处于高亮状态。
+  const current = useWorkspaceLayout(props.workspaceId, focusedAgentId);
   const [visible, setVisible] = useState<Set<string>>(new Set());
   const viewable = useRef(({ viewableItems }: { viewableItems: ViewToken<PaseoAgent>[] }) =>
     setVisible(new Set(viewableItems.map(({ item }) => item.id))),
@@ -89,12 +99,19 @@ export function SessionTitlePanel(props: PluginWorkspacePanelProps) {
     () => new Map((status.data ?? []).map((entry) => [entry.agentId, entry])),
     [status.data],
   );
-  const sessions = (query.data ?? []).filter(
-    (agent) =>
-      (filter === "all" || Boolean(agent.archivedAt) === (filter === "archived")) &&
-      `${agent.title ?? ""} ${agent.id}`
-        .toLocaleLowerCase()
-        .includes(search.trim().toLocaleLowerCase()),
+  const pins = useSessionPins();
+  const pinned = useMemo(() => new Set(pins.pins), [pins.pins]);
+  // 与左侧项目列表一致：可悬停的设备只在悬停 / 聚焦时显示行内操作，触屏与原生端常驻显示。
+  const hoverable = useMemo(() => canHover(props.layout.platform), [props.layout.platform]);
+  const sessions = sortPinnedFirst(
+    (query.data ?? []).filter(
+      (agent) =>
+        (filter === "all" || Boolean(agent.archivedAt) === (filter === "archived")) &&
+        `${agent.title ?? ""} ${agent.id}`
+          .toLocaleLowerCase()
+          .includes(search.trim().toLocaleLowerCase()),
+    ),
+    pins.pins,
   );
   const open = (agentId: string) =>
     props.navigation?.openAgent({ agentId, serverId: props.host.id });
@@ -172,6 +189,7 @@ export function SessionTitlePanel(props: PluginWorkspacePanelProps) {
         <Field value={search} onChangeText={setSearch} placeholder={tr("搜索会话")} />
         {query.isError ? <Label error>{tr("会话列表读取失败，请刷新重试。")}</Label> : null}
         {status.isError ? <Label error>{tr("命名状态读取失败，请刷新重试。")}</Label> : null}
+        {pins.failed ? <Label error>{tr("置顶设置保存失败，请刷新后重试。")}</Label> : null}
         {!props.navigation ? (
           <Label error>{tr("当前客户端不支持会话导航，请更新 Paseo。")}</Label>
         ) : null}
@@ -220,10 +238,13 @@ export function SessionTitlePanel(props: PluginWorkspacePanelProps) {
               ]);
               void status.refetch();
             }}
-            selected={selected === item.id}
+            current={current === item.id}
             visible={visible.has(item.id) || (!visible.size && index < 12)}
-            select={() => select(item.id)}
             open={() => open(item.id)}
+            hoverable={hoverable}
+            pinned={pinned.has(item.id)}
+            pinDisabled={!pins.ready || pins.busy}
+            setPinned={(value) => void pins.setPinned(item.id, value)}
           />
         )}
       />
@@ -237,10 +258,13 @@ function SessionRow({
   time,
   status,
   started,
-  selected,
+  current,
   visible,
-  select,
   open,
+  hoverable,
+  pinned,
+  pinDisabled,
+  setPinned,
 }: {
   agent: PaseoAgent;
   index: number;
@@ -248,19 +272,27 @@ function SessionRow({
   time: string;
   status?: NamingStatus;
   started(job: TitleJob): void;
-  selected: boolean;
+  /** 对应工作区当前选中的会话标签。 */
+  current: boolean;
   visible: boolean;
-  select(): void;
   open(): void;
+  /** 设备可悬停时行内操作只在悬停 / 聚焦时显示，否则常驻。 */
+  hoverable: boolean;
+  pinned: boolean;
+  pinDisabled: boolean;
+  setPinned(pinned: boolean): void;
 }) {
   const colors = props.theme.colors;
   const cache = useQueryClient();
-  const [hovered, hover] = useState(false);
   const [menu, setMenu] = useState(false);
   const trigger = useRef<View>(null);
   const window = useWindowDimensions();
   const [anchor, setAnchor] = useState({ x: 0, y: 0, width: 0, height: 0 });
   const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
+  // 菜单或对话框打开时保持高亮与行内操作，明确操作作用于哪一行。
+  const row = useRowActivity(menu || dialog !== null);
+  const hovered = row.hovered;
+  const actions = !hoverable || row.active;
   const [draft, setDraft] = useState("");
   const rename = useRpc(renameTitle);
   const remove = useRpc(deleteSession);
@@ -286,6 +318,7 @@ function SessionRow({
     onSuccess: (_result, kind) => {
       setMenu(false);
       setDialog(null);
+      if (kind === "delete" && pinned) setPinned(false);
       if (kind !== "copy") changed();
     },
   });
@@ -333,7 +366,6 @@ function SessionRow({
   const stage = phase === "summarizing" || phase === "applying" ? "生成标题" : "总结对话";
   const title = agent.title?.trim() || tr("未命名会话");
   const press = () => {
-    select();
     const now = Date.now();
     if (lastPress.current !== null && now - lastPress.current < 400) {
       lastPress.current = null;
@@ -348,16 +380,32 @@ function SessionRow({
   const popupWidth = dialog === "rename" ? 576 : dialog === "delete" ? 220 : 160;
   return (
     <View
-      onPointerEnter={() => hover(true)}
-      onPointerLeave={() => hover(false)}
+      {...row.props}
+      testID={current ? "toolkit-session-row-current" : undefined}
       style={{
         marginBottom: 2,
         borderWidth: 1,
         borderRadius: 8,
-        borderColor: selected || hovered ? colors.accent : colors.border,
-        backgroundColor: selected || hovered ? colors.surface1 : colors.surface0,
+        overflow: "hidden",
+        borderColor: current || hovered ? colors.accent : colors.border,
+        backgroundColor: current ? colors.surface2 : hovered ? colors.surface1 : colors.surface0,
       }}
     >
+      {current ? (
+        <View
+          testID="toolkit-session-row-current-bar"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 3,
+            backgroundColor: colors.accent,
+          }}
+        />
+      ) : null}
       <View
         style={{
           flexDirection: "row",
@@ -368,7 +416,13 @@ function SessionRow({
         }}
       >
         <Text
-          style={{ width: 28, textAlign: "center", color: colors.foregroundMuted, fontSize: 12 }}
+          style={{
+            width: 28,
+            textAlign: "center",
+            color: current ? colors.accent : colors.foregroundMuted,
+            fontSize: 12,
+            fontWeight: current ? "600" : "400",
+          }}
         >
           {index + 1}
         </Text>
@@ -376,13 +430,18 @@ function SessionRow({
           accessibilityRole="button"
           accessibilityLabel={title}
           accessibilityHint={tr("双击打开会话")}
-          accessibilityState={{ selected }}
+          accessibilityState={{ selected: current }}
           onPress={press}
           style={{ flex: 1, minWidth: 0, paddingHorizontal: 6, paddingVertical: 2, gap: 2 }}
         >
           <Text
             numberOfLines={1}
-            style={{ color: colors.foreground, fontSize: 14, lineHeight: 18 }}
+            style={{
+              color: colors.foreground,
+              fontSize: 14,
+              lineHeight: 18,
+              fontWeight: current ? "600" : "400",
+            }}
           >
             {title}
           </Text>
@@ -405,41 +464,64 @@ function SessionRow({
             </View>
           ) : null}
         </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={tr("打开会话：{0}", { "0": title })}
-          disabled={!props.navigation}
-          onPress={open}
-          style={{ padding: 8 }}
-        >
-          <Icon name="ArrowUpRight" size={16} color={colors.foregroundMuted} />
-        </Pressable>
-        <Pressable
-          ref={trigger}
-          accessibilityRole="button"
-          accessibilityLabel={tr("更多：{0}", { "0": title })}
-          aria-haspopup="menu"
-          accessibilityState={{ expanded: menu }}
-          disabled={action.isPending}
-          onPress={() => {
-            action.reset();
-            trigger.current?.measureInWindow((x, y, width, height) =>
-              setAnchor({ x, y, width, height }),
-            );
-            setMenu(!menu);
-          }}
-          style={{
-            padding: 8,
-            borderRadius: 6,
-            backgroundColor: menu ? colors.surface2 : "transparent",
-          }}
-        >
-          <Icon
-            name="Ellipsis"
-            size={16}
-            color={hovered || menu ? colors.accent : colors.foregroundMuted}
-          />
-        </Pressable>
+        {/* 行内操作与左侧项目列表一致：悬停时依次显示置顶、打开、…；已置顶的会话常驻强调色图钉。 */}
+        {pinned || actions ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={tr(pinned ? "取消置顶会话：{0}" : "置顶会话：{0}", {
+                "0": title,
+              })}
+              accessibilityState={{ selected: pinned, disabled: pinDisabled }}
+              disabled={pinDisabled}
+              onPress={() => setPinned(!pinned)}
+              style={(state) => rowActionStyle(colors, state, pinDisabled)}
+            >
+              <View style={{ transform: [{ rotate: "45deg" }] }}>
+                <Icon
+                  name="Pin"
+                  size={15}
+                  color={pinned ? colors.accent : colors.foregroundMuted}
+                />
+              </View>
+            </Pressable>
+            {actions ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={tr("打开会话：{0}", { "0": title })}
+                disabled={!props.navigation}
+                onPress={open}
+                style={(state) => rowActionStyle(colors, state, !props.navigation)}
+              >
+                <Icon name="ArrowUpRight" size={15} color={colors.foregroundMuted} />
+              </Pressable>
+            ) : null}
+            {actions ? (
+              <Pressable
+                ref={trigger}
+                accessibilityRole="button"
+                accessibilityLabel={tr("更多：{0}", { "0": title })}
+                aria-haspopup="menu"
+                accessibilityState={{ expanded: menu }}
+                disabled={action.isPending}
+                onPress={() => {
+                  action.reset();
+                  trigger.current?.measureInWindow((x, y, width, height) =>
+                    setAnchor({ x, y, width, height }),
+                  );
+                  setMenu(!menu);
+                }}
+                style={(state) => rowActionStyle(colors, state, action.isPending, menu)}
+              >
+                <Icon
+                  name="Ellipsis"
+                  size={15}
+                  color={hovered || menu ? colors.accent : colors.foregroundMuted}
+                />
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
       </View>
       <NativeModal
         visible={menu || dialog !== null}
@@ -641,6 +723,26 @@ function SessionRow({
       ) : null}
     </View>
   );
+}
+/** 行内操作按钮样式，尺寸与悬停反馈参照左侧项目列表的行内按钮。 */
+function rowActionStyle(
+  colors: PluginWorkspacePanelProps["theme"]["colors"],
+  state: { pressed: boolean },
+  disabled?: boolean,
+  active?: boolean,
+) {
+  // React Native Web 会在按压状态中附带 hovered。
+  const hovered = (state as { hovered?: boolean }).hovered;
+  const highlighted = !disabled && (state.pressed || hovered || active);
+  return {
+    width: 24,
+    height: 28,
+    alignItems: "center" as const,
+    justifyContent: "center" as const,
+    borderRadius: 6,
+    opacity: disabled ? 0.4 : state.pressed ? 0.78 : 1,
+    backgroundColor: highlighted ? colors.surface2 : "transparent",
+  };
 }
 function MenuItem({
   colors,

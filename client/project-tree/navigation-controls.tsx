@@ -37,6 +37,9 @@ export interface NavigationControlsProps {
   providers: readonly string[];
   hasActiveTarget: boolean;
   allCollapsed: boolean;
+  liveStripVisible: boolean;
+  liveStripCount: number;
+  onToggleLiveStrip(): void;
   searchInputRef?: React.RefObject<TextInput | null>;
   onHistory?(): void;
   onResetAll(): void;
@@ -347,6 +350,9 @@ export function NavigationControls({
   providers,
   hasActiveTarget,
   allCollapsed,
+  liveStripVisible,
+  liveStripCount,
+  onToggleLiveStrip,
   searchInputRef,
   onHistory,
   onResetAll,
@@ -553,7 +559,7 @@ export function NavigationControls({
 
   return (
     <View style={{ gap: navMetrics.space.sm }}>
-      {/* 顶部栏：全部项目 N + 管理分组 + 定位当前 */}
+      {/* 顶部栏：全部项目 N + 实时状态开关 + 管理分组 + 定位当前 */}
       <SidebarHeader
         colors={colors}
         title={syncing ? allLabel : tr("全部项目")}
@@ -561,6 +567,36 @@ export function NavigationControls({
         label={allLabel}
         onPress={onResetAll}
       >
+        <NavButton
+          palette={palette}
+          accessibilityRole="button"
+          accessibilityLabel={tr(liveStripVisible ? "隐藏实时状态" : "显示实时状态")}
+          accessibilityState={{ expanded: liveStripVisible }}
+          onPress={onToggleLiveStrip}
+          style={{
+            ...headerButtonStyle(colors),
+            backgroundColor: liveStripVisible ? palette.selected : colors.surface1,
+          }}
+        >
+          <Icon
+            name="Activity"
+            size={16}
+            color={liveStripVisible ? palette.blue : colors.foregroundMuted}
+          />
+          {!liveStripVisible && liveStripCount > 0 ? (
+            <View
+              style={{
+                position: "absolute",
+                top: 4,
+                right: 4,
+                width: 6,
+                height: 6,
+                borderRadius: 3,
+                backgroundColor: palette.blue,
+              }}
+            />
+          ) : null}
+        </NavButton>
         <NavButton
           palette={palette}
           accessibilityRole="button"

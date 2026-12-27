@@ -14,6 +14,20 @@ export const sessionTitleSettings = defineSettings({
   }),
 });
 export type TitleSettings = z.output<typeof sessionTitleSettings.schema>;
+/** 会话列表置顶会话的上限；超出时丢弃最早置顶的会话。 */
+export const MAX_PINNED_SESSIONS = 500;
+/**
+ * 「会话列表」面板的置顶会话，按 Host 保存（与项目、工作区置顶一样跨设备共享）。
+ * 会话 ID 在 Host 内唯一，因此不按工作区分组；越靠前越晚置顶。
+ */
+export const sessionPinSettings = defineSettings({
+  id: "session-pins",
+  scope: "host",
+  version: 1,
+  schema: z.object({
+    agentIds: z.array(z.string().min(1).max(512)).max(MAX_PINNED_SESSIONS).default([]),
+  }),
+});
 export const analysisSchema = z.object({
   summary: z.string().trim().min(1).max(12000),
   title: z.string().trim().min(1).max(400),
