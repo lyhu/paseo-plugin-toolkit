@@ -8,8 +8,8 @@ import {
   type SortKey,
 } from "./navigation-sort";
 
-/** 折叠偏好的存储范围：各浏览方式独立保存，工作区折叠状态与浏览方式无关。 */
-export type CollapsedScope = Mode | "collapsed-workspaces";
+/** 折叠偏好的存储范围：各浏览方式独立保存，项目行与工作区折叠状态与浏览方式无关。 */
+export type CollapsedScope = Mode | "collapsed-workspaces" | "collapsed-projects";
 
 const trialListeners = new Map<string, Set<() => void>>();
 
@@ -209,6 +209,7 @@ const COLLAPSED_SCOPES: readonly CollapsedScope[] = [
   "name",
   "group",
   "collapsed-workspaces",
+  "collapsed-projects",
 ];
 
 /** 把本设备的浏览方式、排序、含归档选项与全部折叠状态恢复为默认值。 */

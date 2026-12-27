@@ -12,8 +12,11 @@ export type FeatureId =
   | "readonly"
   | "runningBorder"
   | "enhance"
+  | "composerPrediction"
   | "quickQuestions"
   | "archiveNew"
+  | "branchFromReply"
+  | "dshPlanModeDefaultOff"
   | "markdownFind"
   | "sessionTitle"
   | "sessionList"
@@ -114,6 +117,18 @@ export const FEATURES: readonly FeatureMeta[] = [
     model: "required",
   },
   {
+    id: "composerPrediction",
+    group: "composer",
+    tab: "conversation",
+    title: "输入框预测",
+    description:
+      "一轮结束后根据当前会话上下文预测你的下一条消息，在输入框显示提示；按 Tab 接受为可编辑草稿（不发送）。",
+    scope: "host",
+    source: { doc: "toolkit", key: "composerPredictionEnabled" },
+    webOnly: true,
+    model: "required",
+  },
+  {
     id: "quickQuestions",
     group: "composer",
     tab: "conversation",
@@ -132,6 +147,26 @@ export const FEATURES: readonly FeatureMeta[] = [
     scope: "host",
     source: { doc: "toolkit", key: "archiveNewEnabled" },
     webOnly: true,
+  },
+  {
+    id: "branchFromReply",
+    group: "composer",
+    tab: "conversation",
+    title: "Fork对话（过渡）",
+    description:
+      "会话结束后，在每条 AI 回复的原生「分叉消息」旁加入「Fork对话」，可分叉到新标签页或新工作区，只继承到该回复为止并平铺显示。过渡功能，Paseo 提供回复操作接口后将移除。",
+    scope: "host",
+    source: { doc: "toolkit", key: "branchFromReplyEnabled" },
+    webOnly: true,
+  },
+  {
+    id: "dshPlanModeDefaultOff",
+    group: "composer",
+    tab: "conversation",
+    title: "DSH 计划模式默认关闭",
+    description: "新建 DSH 草稿时自动把上一次记住的 Plan mode 关掉；手动打开仍然有效。",
+    scope: "host",
+    source: { doc: "toolkit", key: "dshPlanModeDefaultOffEnabled" },
   },
   {
     id: "markdownFind",
