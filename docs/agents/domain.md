@@ -4,9 +4,8 @@
 
 ## 探索之前，先读这些
 
-- 仓库根目录的 **`GLOSSARY.md`**，或
-- 根目录的 **`GLOSSARY-MAP.md`**（若存在）：它指向每个上下文各自的 `GLOSSARY.md`，只读与当前主题相关的那几份。
-- **`docs/adr/`**：读取涉及当前工作区域的 ADR。多上下文仓库还需检查 `src/<context>/docs/adr/` 中的上下文级决策。
+- 仓库根目录的 **`GLOSSARY.md`**。
+- **`docs/adr/`**：读取涉及当前工作区域的 ADR。
 
 这些文件不存在时，**静默继续**。不要主动提示其缺失，也不要在一开始就建议创建。`/domain-modeling` skill（通过 `/grill-with-docs` 与 `/improve-codebase-architecture` 触达）会在术语或决策真正确定时按需创建。
 
@@ -20,9 +19,9 @@
 ├── docs/adr/
 ├── index.client.tsx      客户端入口与生命周期注册
 ├── index.server.ts       服务端入口与生命周期注册
-├── client/               快捷问题、模型配置、会话展示等 UI
-├── server/               历史读取、摘要任务、持久化与端点探测
-└── shared/               RPC 契约、校验 schema、i18n 词典
+├── client/               工作台导航、活动页签、机器人、会话列表、快捷提问、输入框预测、对话增强与设置 UI
+├── server/               工作台服务、机器人运行时、历史读取、摘要与预测任务、持久化与模型代理
+└── shared/               RPC 契约、设置 schema、领域纯函数与 i18n 词典
 ```
 
 `client/`、`server/`、`shared/` 是同一上下文内的代码分层，不是独立领域上下文：它们共享一套术语，不各自维护 glossary 或 ADR。

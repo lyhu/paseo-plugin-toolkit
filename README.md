@@ -45,6 +45,8 @@ Requires **Paseo 0.22.1 or later** (`>=0.22.1`), with no upper version limit. Bo
 | Read-only messages                 | Available                                                  | Unavailable (relies on web viewport adapter)                                     |
 | Compact activity                   | Available                                                  | Cross-platform timeline renderers; physical-device verification suggested        |
 | Prompt enhancement                 | Composer action, in-place rewrite and undo                 | Composer action, in-place rewrite and undo                                       |
+| Composer prediction                | Ghost suggestion in idle composer; Tab to accept           | Unavailable (relies on web composer adapter)                                     |
+| Bots                               | Available (including work items and session list)          | Compact component tests; physical-device verification pending                    |
 
 ## Install and Manage
 
@@ -123,10 +125,10 @@ Once enabled, browse projects, hosts, names, or groups from the sidebar. Opening
 - **All projects and Locate**: the header shows **All projects** with a count; click it to return to the full list. **Locate current** scrolls to and highlights the workspace you are in.
 - **Search and filters**: search matches projects, hosts, branches and sessions; Shift+Cmd/Ctrl+S focuses the search box. To its right sit **Collapse all / Expand all**, **Filter** (multi-select status, provider, host, group and connection, with **Clear filters**) and **Sort & view** (workspace sort, session sort, include archived in search). Active conditions are summarized and can be cleared at once.
 - **Four browse modes**: switch between **Project / Host / Name / Groups** with the tabs below the search bar. Project mode sorts by recent activity and merges linked projects across hosts; Host mode groups by host; Name mode sorts alphabetically; Groups mode follows the custom groups saved on the configuration Host and lists **Ungrouped** projects.
-- **Three-level tree**: project → workspace → session, with thin guide lines between levels. Project rows show the project icon, a host pill ("N hosts" when linked across hosts) and **+** (hands off to Paseo's native project entry to create a workspace); in Host and Groups views, clicking a project row or its leading chevron collapses or expands its workspaces (saved per device; a collapsed project shows its workspace count and top-priority status), and its context menu opens from the trailing "…" button shown on hover/focus or via right-click/long-press. Workspace rows show the name and a branch pill; clicking the row or its leading chevron collapses or expands its sessions (saved per device), and a collapsed workspace shows its session count and top-priority status. Session rows start with the provider's official icon and are ordered by the latest user input.
-- **Live agent state**: each session ends with a plain status dot — a blue spinner while running, a haloed green dot for unread finished turns, yellow for needs input, red for errors and a small grey dot when idle; the status text lives in the accessibility label. The live status strip under the search bar is hidden by default and can be shown or hidden with the activity icon button in the **All projects** header (saved per device); when shown, it lists sessions that need input, errored, are running, starting or finished unread, and tapping one opens it and reveals it in the tree.
+- **Three-level tree**: project → workspace → session (including standalone workspace terminals), with thin guide lines between levels. Project rows show the project icon, a host pill ("N hosts" when linked across hosts) and a hover **+** (hands off to Paseo's native project entry to create a workspace); in Host and Groups views, clicking a project row or its leading chevron collapses or expands its workspaces (saved per device; a collapsed project shows its workspace count and top-priority status), and its context menu opens from the trailing "…" button shown on hover/focus or via right-click/long-press. Workspace rows stay compact with the name and last activity time (branch, host and PR details live in the hover summary card); clicking the row or its leading chevron collapses or expands its sessions and terminals (empty workspaces open on click), and a collapsed workspace shows its count and top-priority status. Session rows start with the provider's official icon and are ordered by the latest user input.
+- **Live agent state**: read (idle) sessions show their relative last-activity time at the row end; active or attention states replace it with a status dot — a blue spinner while running, a haloed green dot for unread finished turns, yellow for needs input and red for errors (the status text lives in the accessibility label). The live status strip under the search bar is hidden by default and can be shown or hidden with the activity icon button in the **All projects** header (saved per device); when shown, it lists sessions that need input, errored, are running, starting or finished unread, and tapping one opens it and reveals it in the tree.
 - **Pins**: both projects and workspaces can be pinned (sessions cannot) into a **Pinned** area shared by all four modes, mixed and reorderable by drag. A pinned item appears only once: it is no longer repeated under its host, project or group. A pinned project shows as a project node containing all its workspaces (linked instances across hosts are pinned together); workspaces that are also pinned individually appear only inside that node with their pin kept, and return as separate rows once the project is unpinned. Pinned workspaces expand their sessions too and show their project and host inline. Pin changes show immediately, are saved in order to the configuration Host, and retry once on concurrent edits from another device.
-- **New session and terminal**: the top of each workspace's "…" / right-click (long-press on mobile) menu offers **New Agent session** (web/desktop: opens the workspace and triggers Paseo's native `Cmd/Ctrl+Shift+A` shortcut) and **New terminal**; mobile offers **Open workspace**. A separator divides them from pin, rename, copy path and archive. Workspace rows no longer show a separate **+** button.
+- **New session and terminal**: hovering or focusing a workspace row on desktop/web reveals a **+** button between pin and archive to start a new Agent session (hidden when not hovered); the top of each workspace's "…" / right-click (long-press on mobile) menu also offers **New Agent session** (web/desktop: opens the workspace and triggers Paseo's native `Cmd/Ctrl+Shift+A` shortcut) and **New terminal**, while mobile offers **Open workspace**. A separator divides them from pin, rename, copy path and archive.
 - **Context menus**: right-click, long-press, or use the **More** button shown on hover or keyboard focus (the keyboard menu key or Shift+F10 also work) on project, empty-project, group, workspace and session rows:
   - Project: **Pin project**, **Rename project**, **Manage group membership**;
   - Group: rename, delete (deletes only the group, never projects, workspaces or sessions);
@@ -286,7 +288,7 @@ The main feature switches and global preferences share one settings screen (**Se
 > Interface screenshot: the English settings overview in Toolkit v0.8.0, listing feature switches, scopes and sync state. Switch values come from the author's host configuration; the host name is shown as Local, and no keys, model endpoints, sessions or bot content are included.
 
 - **Overview**: every feature grouped as Conversation display / Composer tools / File preview / Sessions / Workbench / Bots, with its status (enabled, disabled, needs setup, not supported on this platform, requires parent feature, failed to load). Search names and descriptions, toggle a switch in place or jump to its tab; the **Needs attention** filter shows only features that need setup or failed to load.
-- **Conversation & input**: compact activity (with layout and palette), sticky questions, read-only message protection, running border; prompt enhancement, quick questions, Archive & new; Markdown find preview.
+- **Conversation & input**: compact activity (with layout and palette), sticky questions, read-only message protection, running border; prompt enhancement, composer prediction (with local stats and reset), quick questions, Archive & new, Fork conversation (transitional), DSH Plan mode default off; Markdown find preview.
 - **Sessions**: smart session titles (auto-naming switch, turns 1–20, max title length 1–100), the always-available `/session-title` command, and the session list panel switch.
 - **Workbench**: the workbench switch and view name (Host); this device's sidebar: new sidebar, hover summary card, a summary of the current navigation preferences and **Reset to defaults** (device).
 - **Bots**: the Bots switch (off by default). When on, it shows a summary (bots / routines / teams), an **Open Bots** entry and new-bot defaults. Turning it off asks for confirmation.
@@ -312,6 +314,9 @@ Data is managed centrally under the host `PASEO_HOME` directory:
 | `~/.paseo/toolkit/quick-questions/<workspace-hash>.json`  | Workspace question library, limits, and summary prompt                                       |
 | `~/.paseo/toolkit/session-title/`                         | Session naming summary state and failure diagnostics (`failures.jsonl`)                      |
 | `~/.paseo/plugin-settings/toolkit/session-title.json`     | Smart naming switch, turn count, and title length                                            |
+| `~/.paseo/toolkit/composer-prediction-stats.json`         | Local composer-prediction outcome counters (no conversation text)                            |
+| `~/.paseo/plugin-data/toolkit-bots/`                      | Bot definitions, memory, routines, teams, and dispatch ledgers                               |
+| `~/.paseo/toolkit/mcp/host.key`                           | Host encryption key for protected MCP credential fields                                      |
 | `~/.paseo/plugin-settings/toolkit/chat-view-display.json` | Feature switches, language, compact activity display mode and palette                        |
 
 The new sidebar switch, view selection and collapsed state are device preferences stored locally on the client.
@@ -329,31 +334,51 @@ Paseo 0.18 already provides folded activity groups and Mermaid rendering nativel
 index.client.tsx       Client entry point and lifecycle registration
 index.server.ts        Server entry point and lifecycle registration
 client/
-  project-tree/        Workbench sidebar: classic group view, project-first navigation, pins & menus
-  workbench/           Knowledge & Action, project selection, and themes
-  session-title/       Sessions panel, /session-title, and Archive & new
-  quick-questions/     Quick questions UI, candidate management, and progress views
+  activity-tabs/       Toolkit Tab v1 registry, SDK, and checklist example
+  bots/                Bots surface, chat views, inbox/work items, routines, teams, and library
+  branch-chat/         Fork-conversation entry and flat branched-session rendering
   chat-view/           Sticky questions, read-only guard, prompt enhancement, settings fan-out
   compact/             Compact activity timeline transforms and renderers (based on compact-agent-activity)
+  composer-prediction/ Composer prediction overlay, keyboard handling, and subscription controller
+  dsh-plan-mode/       Default-off DSH Plan mode handler for new drafts
+  markdown/            Markdown find preview panel
   models/              Shared model configuration UI
-  settings/            Unified Toolkit settings console
+  project-tree/        Workbench sidebar: classic group view, project-first navigation, activity rail, pins & menus
+  quick-questions/     Quick questions UI, candidate management, and progress views
+  running-border/      Animated running border around active composers
+  runtime/             Feature controller and toggleable registration helpers
+  session-title/       Sessions panel, /session-title, and Archive & new
+  settings/            Unified Toolkit settings console and feature registry
+  ui/                  Shared UI primitives and global tooltips
+  web/                 Web DOM helpers, composer bridge, and route observers
+  workbench/           Knowledge & Action, project selection, and themes
   agent-directory.ts   Shared agent directory and session discovery
 server/
-  project-tree/        Workbench RPC handlers and persistence services
-  workbench/           Preference state, personal AI tools, creation plans, and history search
-  session-title/       Session naming, history readers, deletion, and failure log
-  quick-questions/     History readers, summary job orchestrators, and persistence
-  models/              Model storage repository and endpoint probes
+  bots/                Bot storage, scheduler, delegations, work items, tasks, fleet, and MCP OAuth
+  branch-chat/         Branched-session creation and inherited-history service
   chat-view/           Prompt enhancement service and context extractors
+  composer-prediction/ On-demand prediction generation, history reading, and local stats
+  dsh-plan-mode/       DSH Plan mode metadata cleanup
+  models/              Model storage repository, secret redaction, and endpoint probes
+  paseo/               Shared host timeline pagination helpers
+  project-tree/        Workbench RPC handlers and persistence services
+  quick-questions/     History readers, summary job orchestrators, persistence, and recovery script
+  session-delete/      Permanent deletion for Paseo and local Codex / Claude / Grok histories
+  session-title/       Session naming, history readers, and failure diagnostics log
   storage/             Revisioned atomic JSON storage layer
+  workbench/           Preference state, personal AI tools, creation plans, and history search
 shared/
-  project-tree/        Workbench data model, pure action reducers & RPC contracts
-  workbench/           Workbench state, search, and AI contracts
-  session-title/       Session title rules and contracts
-  quick-questions/     Quick questions RPC contracts & summary prompt templates
-  compact/             Compact activity presentation model, palettes, and tool parsers
-  models/              Model definitions and contracts
+  bots/                Shared bot, work-item, routine, and task contracts
+  branch-chat/         Branched-session contracts and constants
   chat-view/           Display enhancement settings & prompt-enhancement contracts
+  compact/             Compact activity presentation model, palettes, and tool parsers
+  composer-prediction/ Composer prediction contracts and stats types
+  models/              Model definitions and contracts
+  project-tree/        Workbench data model, pure action reducers & RPC contracts
+  quick-questions/     Quick questions RPC contracts & summary prompt templates
+  session-title/       Session title rules and contracts
+  settings/            Global plugin settings schema and definitions
+  workbench/           Workbench state, search, and AI contracts
   i18n.ts              Internationalization dictionaries and formatters
 ```
 
@@ -381,5 +406,6 @@ Before submitting changes, read [Contributing](CONTRIBUTING.md) and record user-
 
 This project is released under the MIT license and includes the following component and reference-implementation license notices:
 
+- [LICENSE.bots](LICENSE.bots)
 - [LICENSE.chat-view](LICENSE.chat-view)
 - [LICENSE.compact](LICENSE.compact): Compact Activity, based on [compact-agent-activity](https://github.com/cnaron/compact-agent-activity)
