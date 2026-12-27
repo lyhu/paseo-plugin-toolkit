@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createElement, act, type ReactNode } from "react";
+import { createElement, act, useSyncExternalStore, type ReactNode } from "react";
 import { createRequire } from "node:module";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
@@ -13,7 +13,25 @@ const api = vi.hoisted(() => ({
   list: vi.fn(),
   statuses: [] as Array<{ agentId: string; at: string; phase: string }>,
   copy: vi.fn(async (_text: string) => {}),
+  layout: {
+    state: { tabs: [], focusedTabId: null } as {
+      tabs: Array<{ id: string; panelId: string; params: Record<string, string> }>;
+      focusedTabId: string | null;
+    },
+    listeners: new Set<() => void>(),
+  },
 }));
+function focusTab(focusedTabId: string | null) {
+  api.layout.state = {
+    focusedTabId,
+    tabs: [
+      { id: "tab-old", panelId: "paseo/agent", params: { agentId: "old" } },
+      { id: "tab-new", panelId: "paseo/agent", params: { agentId: "new" } },
+      { id: "tab-file", panelId: "paseo/file", params: { path: "a.ts" } },
+    ],
+  };
+  for (const listener of api.layout.listeners) listener();
+}
 vi.mock("react-native", () => ({
   ActivityIndicator: () => createElement("span", { role: "progressbar" }),
   useWindowDimensions: () => ({ width: 1280, height: 800 }),
@@ -102,6 +120,16 @@ vi.mock("@getpaseo/plugin/client/react-native", () => ({
 vi.mock("@getpaseo/plugin/client", () => ({
   usePaseo: () => ({ agents: { list: api.list } }),
   useRpc: (contract: { name: string }) => (input: unknown) => api.call(contract.name, input),
+  useWorkspaceLayout: (_workspaceId: string, selector: (state: unknown) => unknown) =>
+    selector(
+      useSyncExternalStore(
+        (listener) => {
+          api.layout.listeners.add(listener);
+          return () => api.layout.listeners.delete(listener);
+        },
+        () => api.layout.state,
+      ),
+    ),
 }));
 vi.mock("../i18n", () => ({
   useLocale: () => "zh-CN",
@@ -118,6 +146,8 @@ afterEach(async () => {
   document.body.innerHTML = "";
   vi.clearAllMocks();
   api.statuses = [];
+  api.layout.state = { tabs: [], focusedTabId: null };
+  api.layout.listeners.clear();
 });
 const entries = [
   {
@@ -579,4 +609,34 @@ it.each([false, true])("异常会话的菜单按活动轮次判断操作资格�
   } finally {
     entries[1] = original;
   }
+});
+
+it("高亮当前选中会话标签对应的条目，并随标签切换移动", async () => {
+  focusTab("tab-new");
+  const { node } = await mount();
+  const row = (title: string) =>
+    node.querySelector(`button[aria-label="${title}"]`)!.parentElement!.parentElement!;
+  const highlighted = () =>
+    [...node.querySelectorAll('[data-testid="toolkit-session-row-current"]')].map((element) =>
+      element.querySelector("button")!.getAttribute("aria-label"),
+    );
+  expect(highlighted()).toEqual(["订单退款"]);
+  expect(row("订单退款").style.borderColor).toBe("rgb(0, 85, 204)");
+  expect(
+    row("订单退款").querySelector('[data-testid="toolkit-session-row-current-bar"]'),
+  ).not.toBeNull();
+  expect(row("会员续费").style.borderColor).toBe("rgb(119, 119, 119)");
+
+  await act(async () => focusTab("tab-old"));
+  expect(highlighted()).toEqual(["会员续费"]);
+  expect(row("订单退款").style.borderColor).toBe("rgb(119, 119, 119)");
+
+  // 单击条目只用于双击打开，不会额外产生第二个高亮。
+  await act(async () =>
+    node.querySelector<HTMLButtonElement>('button[aria-label="订单退款"]')!.click(),
+  );
+  expect(highlighted()).toEqual(["会员续费"]);
+
+  await act(async () => focusTab("tab-file"));
+  expect(highlighted()).toEqual([]);
 });
