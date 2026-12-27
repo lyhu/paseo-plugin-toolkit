@@ -1,0 +1,78 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "输入框预测：一轮结束 → 按 Tab 接受",
+    "locale": "zh-CN",
+    "quality_profile": "showcase",
+    "output": ".archify/workflow-composer-prediction-20261227-173528/composer-prediction.html"
+  },
+  "lanes": [
+    { "id": "server", "label": "服务端 · 宿主" },
+    { "id": "client", "label": "客户端 · Web / 桌面" },
+    { "id": "lifecycle", "label": "失效与退出", "variant": "exception" }
+  ],
+  "phases": [
+    { "id": "gen", "label": "结束一轮 → 生成预测", "fromCol": 0, "toCol": 2, "variant": "emphasis" },
+    { "id": "show", "label": "缓存 → 提示", "fromCol": 3, "toCol": 4 },
+    { "id": "decide", "label": "接受 / 忽略", "fromCol": 5, "toCol": 5 }
+  ],
+  "mainPath": ["turnEnd", "history", "model", "cache", "read", "overlay", "accept"],
+  "nodes": [
+    { "id": "turnEnd", "lane": "server", "col": 0, "type": "backend", "label": "一轮结束", "sublabel": "仅 completed 且非后台" },
+    { "id": "history", "lane": "server", "col": 1, "type": "database", "label": "当前线程历史", "sublabel": "仅 user / assistant 文本" },
+    { "id": "model", "lane": "server", "col": 2, "type": "cloud", "label": "共享模型", "sublabel": "OpenAI 兼容 · 只出 JSON" },
+    { "id": "cache", "lane": "server", "col": 3, "type": "backend", "label": "预测缓存", "sublabel": "agentId · sourceTurnId" },
+    { "id": "read", "lane": "client", "col": 3, "type": "frontend", "label": "轮询读取预测", "sublabel": "空闲输入框 500 / 600ms" },
+    { "id": "overlay", "lane": "client", "col": 4, "type": "frontend", "label": "半透明预测文本", "sublabel": "空输入框 · 提示按 Tab 接受" },
+    { "id": "accept", "lane": "client", "col": 5, "type": "frontend", "label": "按 Tab 接受", "sublabel": "写草稿并聚焦 · 不发送" },
+    { "id": "invalidate", "lane": "lifecycle", "col": 0, "type": "security", "label": "新一轮 · 归档 · 关闭", "sublabel": "及开关关闭 / 卸载", "icon": "stop" },
+    { "id": "clear", "lane": "lifecycle", "col": 1, "type": "security", "label": "中止生成并清空", "sublabel": "abort · 删除该 Agent", "icon": "failure" },
+    { "id": "failed", "lane": "lifecycle", "col": 2, "type": "security", "label": "静默失败", "sublabel": "不显示 · 输入框原样", "icon": "neutral" },
+    { "id": "ignore", "lane": "lifecycle", "col": 4, "type": "security", "label": "继续输入 / 离开", "sublabel": "抑制并丢弃该轮", "icon": "neutral" },
+    { "id": "dismiss", "lane": "lifecycle", "col": 5, "type": "security", "label": "隐藏并 dismiss", "sublabel": "服务端删除该预测", "icon": "success" }
+  ],
+  "edges": [
+    { "id": "turn-history", "from": "turnEnd", "to": "history", "role": "main" },
+    { "id": "history-model", "from": "history", "to": "model", "label": "仅历史文本", "variant": "emphasis", "role": "main" },
+    { "id": "model-cache", "from": "model", "to": "cache", "label": "有效建议", "variant": "emphasis", "role": "main", "toSide": "left" },
+    { "id": "cache-read", "from": "cache", "to": "read", "label": "RPC 读取", "variant": "emphasis", "role": "main" },
+    { "id": "read-overlay", "from": "read", "to": "overlay", "label": "空闲且输入为空", "variant": "emphasis", "role": "main" },
+    { "id": "overlay-accept", "from": "overlay", "to": "accept", "label": "Tab", "variant": "emphasis", "role": "main" },
+    { "id": "accept-dismiss", "from": "accept", "to": "dismiss", "label": "已接受", "variant": "default", "role": "branch" },
+    { "id": "overlay-ignore", "from": "overlay", "to": "ignore", "label": "输入 / 离开", "variant": "dashed", "role": "branch" },
+    { "id": "ignore-dismiss", "from": "ignore", "to": "dismiss", "label": "隐藏", "variant": "dashed", "role": "branch" },
+    { "id": "model-failed", "from": "model", "to": "failed", "label": "失败 / 空", "variant": "dashed", "role": "error" },
+    { "id": "invalidate-clear", "from": "invalidate", "to": "clear", "label": "失效", "variant": "security", "role": "branch" },
+    { "id": "clear-cache", "from": "clear", "to": "cache", "label": "删除缓存", "variant": "security", "role": "branch", "toSide": "top" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "数据边界",
+      "items": [
+        "历史只来自当前 Agent 的线程时间线；仅取 user / assistant 文本，跳过工具与推理",
+        "不读取记忆、附件、其他线程或外部应用；模型请求不调用任何工具",
+        "上限：24 条 / 24000 字符，单条 8000 字符截断"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "状态与生命周期",
+      "items": [
+        "缓存按 agentId 隔离，最多 128 条；每条绑定 sourceTurnId 与 generatedAt",
+        "新一轮开始、创建 / 归档 / 关闭、开关关闭或卸载 → 中止请求并清空缓存",
+        "接受或继续输入后 dismiss 该轮预测；dismiss 失败也先在本地抑制"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "与 Codex cumberbatch 的对应",
+      "items": [
+        "对应 Codex：轮末触发 → 缓存预测 → 输入框 ghost text → 接受为草稿不发送",
+        "本实现用用户配置的共享 OpenAI 兼容模型，替代云端 /wham/predictions/config",
+        "只接受 Tab；未实现 ArrowRight / Enter 接受，也没有云端采样率与 feature flag"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "command": "deliver",
+  "status": "pending",
+  "receiptId": "8ac2abda-6ccd-4656-9395-f336b5d7871e",
+  "input": "/Users/lyhu/project/paseo-plugin-toolkit/.archify/workflow-composer-prediction-20261227-173528/candidate.json",
+  "output": "/Users/lyhu/project/paseo-plugin-toolkit/.archify/workflow-composer-prediction-20261227-173528/composer-prediction.html"
+}
