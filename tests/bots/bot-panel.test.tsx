@@ -31,6 +31,9 @@ vi.mock("../../client/bots/panel/controls", () => ({
 }));
 vi.mock("../../client/bots/ui/settings-page", () => ({ PAGE_STYLE: {}, PageTitle: "PageTitle" }));
 vi.mock("../../client/bots/panel/IdentitySection", () => ({ IdentitySection: "IdentitySection" }));
+vi.mock("../../client/bots/panel/IdentityDraft", () => ({
+  IdentityDraft: "IdentityDraft",
+}));
 vi.mock("../../client/bots/panel/KnowledgeSections", () => ({
   SoulSection: "SoulSection",
   SkillsSection: "SkillsSection",
@@ -146,6 +149,20 @@ describe("BotPanel desktop settings page", () => {
     expect(ofType("IdentitySection")).toHaveLength(1);
     expect(ofType("OverviewSection")).toHaveLength(0);
     expect(pageTitle()).toBe("Identity");
+  });
+
+  it("wraps only the Identity page in the edit draft with its save/cancel footer", async () => {
+    const props = await render({ section: "identity", bottomInset: 20 });
+    const frame = root!.root.findByType("IdentityDraft" as never);
+    expect(frame.props.bot).toBe(props.bot);
+    expect(frame.props.onPatch).toBe(props.onPatch);
+    expect(frame.props.flush).toBe(props.flush);
+    expect(frame.props.bottomInset).toBe(20);
+    expect(frame.findAllByType("IdentitySection" as never)).toHaveLength(1);
+    await act(async () => root!.unmount());
+    root = undefined;
+    await render({ section: "overview" });
+    expect(ofType("IdentityDraft")).toHaveLength(0);
   });
 
   it("filters the sidebar by search and reports no hits", async () => {

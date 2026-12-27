@@ -56,7 +56,11 @@ describe("features 注册表", () => {
     ).toBe("error");
     expect(featureStatus(sticky, snapshot({ toolkit: null }))).toBe("loading");
     expect(featureStatus(sticky, snapshot({ platform: "ios" }))).toBe("unsupported");
-    const toolkit = { ...toolkitSettings.schema.parse({}), enhanceEnabled: false };
+    const toolkit = {
+      ...toolkitSettings.schema.parse({}),
+      enhanceEnabled: false,
+      composerPredictionEnabled: false,
+    };
     expect(featureStatus(enhance, snapshot({ toolkit, modelConfigured: false }))).toBe("disabled");
     expect(featureStatus(enhance, snapshot({ modelConfigured: false }))).toBe("needsSetup");
     expect(featureStatus(enhance, snapshot({ modelConfigured: null }))).toBe("loading");
@@ -108,7 +112,11 @@ describe("features 注册表", () => {
   it("模型页仅在已启用功能依赖未配置的模型时警告", () => {
     expect(tabSummary("models", snapshot())).toBeNull();
     expect(tabSummary("models", snapshot({ modelConfigured: false }))?.attention).toBe("warning");
-    const toolkit = { ...toolkitSettings.schema.parse({}), enhanceEnabled: false };
+    const toolkit = {
+      ...toolkitSettings.schema.parse({}),
+      enhanceEnabled: false,
+      composerPredictionEnabled: false,
+    };
     expect(
       tabSummary(
         "models",
