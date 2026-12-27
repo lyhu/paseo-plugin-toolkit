@@ -2,6 +2,10 @@ import { cleanupAll } from "./shared/cleanup";
 import type { PluginClientContext, PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { observeAgents } from "./client/agent-directory";
 import registerBots from "./client/bots/register";
+import { registerBranchChat } from "./client/branch-chat/register";
+import { createReplyBranch } from "./client/branch-chat/reply-dom";
+import { registerComposerPrediction } from "./client/composer-prediction/register";
+import { registerDshPlanModeDefaultOff } from "./client/dsh-plan-mode";
 import { subscribeLocale, tr } from "./client/i18n";
 import { registerMarkdownFindPanel } from "./client/markdown/register";
 import { registerProjectTree } from "./client/project-tree/register";
@@ -20,8 +24,16 @@ export default function contribute(client: PluginClientContext) {
   // 以下贡献点均由 Toolkit 设置中的开关控制，初始未挂载，等待设置下发。
   const markdownFind = createToggleRegistration(() => registerMarkdownFindPanel(client));
   const runningBorder = createToggleRegistration(() => registerRunningBorder(client));
+  const composerPrediction = createToggleRegistration(() => registerComposerPrediction(client));
   const questions = registerQuickQuestions(client);
   const titles = registerSessionTitle(client);
+  // 分支对话的时间线渲染器始终注册，保证已有分支始终平铺显示。
+  const branch = registerBranchChat(client);
+  // 过渡方案 A2：Fork对话（网页 DOM 注入），独立开关，上游回复操作接口可用后移除。
+  const replyBranch = createReplyBranch(client);
+  const dshPlanModeDefaultOff = createToggleRegistration(() =>
+    registerDshPlanModeDefaultOff(client),
+  );
   const lifecycleQueue = createSerialQueue();
   let disposed = false;
   let disposeBots: ReturnType<typeof registerBots> | undefined;
@@ -31,10 +43,13 @@ export default function contribute(client: PluginClientContext) {
     questions.setEnabled(values.quickQuestionsEnabled);
     markdownFind.setEnabled(values.markdownFindEnabled);
     runningBorder.setEnabled(values.runningBorderEnabled);
+    composerPrediction.setEnabled(values.composerPredictionEnabled);
     titles.setEnabled({
       sessionList: values.sessionListEnabled,
       archiveNew: values.archiveNewEnabled,
     });
+    replyBranch.setEnabled(values.branchFromReplyEnabled);
+    dshPlanModeDefaultOff.setEnabled(values.dshPlanModeDefaultOffEnabled);
     lifecycleQueue.enqueue(() => {
       if (disposed) return;
       if (values.botsEnabled) {
@@ -81,6 +96,7 @@ export default function contribute(client: PluginClientContext) {
     // 注册期文案（文件面板标题等）随语言重建。
     markdownFind.refresh();
     runningBorder.refresh();
+    composerPrediction.refresh();
     lifecycleQueue.enqueue(async () => {
       if (disposed) return;
       const previous = removeSettings;
@@ -104,10 +120,14 @@ export default function contribute(client: PluginClientContext) {
       () => lifecycleQueue.flush(),
       () => disposeBots?.(),
       () => titles.dispose(),
+      () => branch.dispose(),
+      () => replyBranch.dispose(),
+      () => dshPlanModeDefaultOff.dispose(),
       () => removeSettings?.(),
       () => projectTree.dispose(),
       () => markdownFind.dispose(),
       () => runningBorder.dispose(),
+      () => composerPrediction.dispose(),
       () => questions.dispose(),
       removeTooltips,
     );
