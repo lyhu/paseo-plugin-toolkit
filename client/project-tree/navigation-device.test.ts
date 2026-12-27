@@ -139,6 +139,7 @@ describe("navigation device preferences", () => {
     });
     writeNavigationCollapsed("host-a", "group", new Set(["g1"]));
     writeNavigationCollapsed("host-a", "collapsed-workspaces", new Set(["w1"]));
+    writeNavigationCollapsed("host-a", "collapsed-projects", new Set(["p1"]));
     setNavigationMemoryContext("host-a", {
       mode: "group",
       filters: clearFilters(),
@@ -157,6 +158,7 @@ describe("navigation device preferences", () => {
     });
     expect([...readNavigationCollapsed("host-a", "group")]).toEqual([]);
     expect([...readNavigationCollapsed("host-a", "collapsed-workspaces")]).toEqual([]);
+    expect([...readNavigationCollapsed("host-a", "collapsed-projects")]).toEqual([]);
     expect(getNavigationMemoryContext("host-a")).toBeUndefined();
     expect(readSidebarTrial("host-a")).toBe(true);
     expect(readHoverCardEnabled("host-a")).toBe(false);
