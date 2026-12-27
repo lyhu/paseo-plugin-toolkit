@@ -27,6 +27,8 @@ const mocks = vi.hoisted(() => ({
   workspaceRef: vi.fn(),
   writeDevicePreference: vi.fn(),
   actionHandlers: new Map<string, () => void>(),
+  terminalGroups: [] as Array<{ key: string; items: any[] }>,
+  terminalTitles: new Map<string, string>(),
 }));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const React = await import("react");
@@ -122,7 +124,11 @@ vi.mock("@getpaseo/plugin/client", () => ({
   useProjects: () => [bEmptyProjectRef],
   useWorkspaces: () => [aWsRef, bWsRef],
   useAgents: () => [localAgentRef, miniAgentRef],
-  useTerminals: () => [],
+  useTerminals: (query?: { groupBy?: unknown }) => (query?.groupBy ? mocks.terminalGroups : []),
+  useTerminal: (ref: any, selector?: (snapshot: any) => unknown) => {
+    const snapshot = { ref, title: mocks.terminalTitles.get(ref.key) ?? "" };
+    return selector ? selector(snapshot) : snapshot;
+  },
   useActionHandler: (action: string, handler: () => void) => {
     mocks.actionHandlers.set(action, handler);
   },
@@ -434,6 +440,31 @@ describe("NavigationView", () => {
       );
       expect(container.textContent).toContain("刷新");
     } finally {
+      await dispose();
+    }
+  });
+
+  it("与标签栏一致：展示已结束（closed）的会话与工作区独立终端", async () => {
+    const terminal = { kind: "terminal", key: "terminal:d:t1", hostId: "d", id: "t1" };
+    const untitled = { kind: "terminal", key: "terminal:d:t2", hostId: "d", id: "t2" };
+    mocks.terminalGroups = [{ key: JSON.stringify(["d", "w1"]), items: [terminal, untitled] }];
+    mocks.terminalTitles = new Map([[terminal.key, "/grill-me"]]);
+    const { container, button, clickButton, navigation, search, dispose } = await renderView();
+    try {
+      expect(button("已关闭 · 空闲")).not.toBeNull();
+      expect(container.textContent).toMatch(/staging[\s\S]*检查路由[\s\S]*已关闭[\s\S]*\/grill-me/);
+      await clickButton("终端：/grill-me");
+      await clickButton("终端：终端");
+      expect(navigation.openTerminal.mock.calls).toEqual([[terminal], [untitled]]);
+      // 终端不是 Agent：没有归档与更多操作。
+      expect(button("归档会话：/grill-me")).toBeNull();
+      // 按会话标题搜索只展示命中的会话，不混入终端。
+      await search("检查路由");
+      expect(button("检查路由 · 运行中")).not.toBeNull();
+      expect(button("终端：/grill-me")).toBeNull();
+    } finally {
+      mocks.terminalGroups = [];
+      mocks.terminalTitles = new Map();
       await dispose();
     }
   });
