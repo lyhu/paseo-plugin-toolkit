@@ -139,6 +139,12 @@ Once enabled, browse projects, hosts, names, or groups from the sidebar. Opening
 > [!WARNING]
 > Workbench preferences now use a pin-based format (old favorites migrate to a regular group named 「原收藏」, shown according to the UI language). Upgrade the plugin on every device; older plugin versions get an upgrade prompt when saving workbench settings and cannot overwrite the new data.
 
+#### Extend the activity rail
+
+On web and desktop, client plugins can add tabs to the new sidebar above Bots and Projects. Open panels keep their state when you switch tabs. If the selected activity becomes unavailable, the sidebar shows Projects and restores the saved selection when the activity returns. You can select a different tab in the meantime.
+
+During client plugin setup, listen for `paseo-activities:collect` on `window` and call `event.detail.add({ id, label, icon, Component })` synchronously in the listener. Give each activity a stable, unique ID. The built-in IDs are `bots` and `projects`, and the first contribution for a given ID wins. Pass display text for `label`, a Lucide icon name for `icon`, and a React component that receives `{ theme, layout, dismiss }`. Remove the listener during plugin cleanup. After adding or removing it, dispatch `new Event("paseo-activities:changed")` on `window` so the mounted sidebar refreshes.
+
 ### Classic sidebar (Workbench view / Native view)
 
 Without the new sidebar, web and desktop show **Workbench view / Native view** buttons at the top of the sidebar; there is no dropdown. Workbench view lists every custom group as a root folder, with its associated projects and workspaces beneath it in the saved order; **All projects** is not another root folder. Repeated projects can appear in multiple groups and expand independently. Native view restores Paseo's original project tree. Project rows reveal native-style plus and More controls on hover. Plus opens native workspace creation; More reuses the original settings, new-window, file-manager and removal menu as supported by the host, including native confirmation and Host scope. A group's More menu offers **Show workspaces only** to hide its project level; this setting persists with the group. The selected view is a device preference; group contents and order persist on the configuration Host. On mobile a single sidebar row opens the workbench screen.

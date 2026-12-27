@@ -1,6 +1,10 @@
-import { useSettings, type PluginScreenProps } from "@getpaseo/plugin/client";
+import {
+  useSettings,
+  type PluginScreenProps,
+  type PluginSidebarViewProps,
+} from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { toolkitSettings } from "../../shared/settings/plugin";
 import { BotsSurface } from "../bots/BotsSurface";
@@ -9,13 +13,23 @@ import { tooltip } from "../ui/tooltip";
 import { tr } from "../i18n";
 import { loadDevicePreferences, readDevicePreference, writeDevicePreference } from "./device";
 
+type ActivityViewProps = Pick<PluginSidebarViewProps, "theme" | "layout" | "dismiss">;
+
+export type ActivityContribution = {
+  id: string;
+  label: string;
+  icon: string;
+  Component: ComponentType<ActivityViewProps>;
+};
+
 type Props = Pick<PluginScreenProps, "theme" | "layout" | "navigation"> & {
   local: PluginScreenProps["host"];
   open: PluginScreenProps["openScreen"];
+  dismiss?: ActivityViewProps["dismiss"];
   children: ReactNode;
 };
 
-const activities = [
+const builtInActivities = [
   {
     id: "bots",
     label: "机器人",
@@ -37,16 +51,61 @@ const activities = [
 
 export function ActivitySidebar(props: Props) {
   const {
+    dismiss,
     local,
+    layout: { platform },
     theme: { colors },
   } = props;
   const settings = useSettings(toolkitSettings);
   const enabled = settings.status === "ready" && settings.values.botsEnabled;
   const key = JSON.stringify([local.id, "activity"]);
-  const [current, setCurrent] = useState(() => readDevicePreference(key) ?? "projects");
+  const [preferredId, setPreferredId] = useState(() => readDevicePreference(key) ?? "projects");
   const [visited, setVisited] = useState(() => new Set(["projects"]));
-  const items = activities.filter((item) => item.id !== "bots" || enabled);
-  const active = items.find((item) => item.id === current)?.id ?? "projects";
+  const [contributions, setContributions] = useState<ActivityContribution[]>([]);
+  const canCollect = dismiss !== undefined && platform === "web";
+  const items = [
+    ...(canCollect
+      ? contributions.map(({ Component, ...item }) => ({
+          ...item,
+          render: ({ theme, layout }: Props) => (
+            <Component theme={theme} layout={layout} dismiss={dismiss} />
+          ),
+        }))
+      : []),
+    ...builtInActivities
+      .filter((item) => item.id !== "bots" || enabled)
+      .map((item) => ({ ...item, label: tr(item.label) })),
+  ];
+  const visibleId = items.find((item) => item.id === preferredId)?.id ?? "projects";
+
+  useEffect(() => {
+    if (!canCollect || typeof window === "undefined") return;
+    let revision = 0;
+    const collect = () => {
+      const startedAt = ++revision;
+      const ids = new Set<string>(builtInActivities.map(({ id }) => id));
+      const next: ActivityContribution[] = [];
+      let collecting = true;
+      window.dispatchEvent(
+        new window.CustomEvent("paseo-activities:collect", {
+          detail: {
+            add(activity: ActivityContribution) {
+              if (!collecting || !activity.id || ids.has(activity.id)) return;
+              ids.add(activity.id);
+              next.push(activity);
+            },
+          },
+        }),
+      );
+      collecting = false;
+      if (startedAt !== revision) return;
+      setContributions(next);
+      setVisited((previous) => new Set([...previous].filter((id) => ids.has(id))));
+    };
+    window.addEventListener("paseo-activities:changed", collect);
+    collect();
+    return () => window.removeEventListener("paseo-activities:changed", collect);
+  }, [canCollect]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -56,7 +115,7 @@ export function ActivitySidebar(props: Props) {
     let cancelled = false;
     void loadDevicePreferences([key])
       .then(() => {
-        if (!cancelled) setCurrent(readDevicePreference(key) ?? "projects");
+        if (!cancelled) setPreferredId(readDevicePreference(key) ?? "projects");
       })
       .catch(() => {});
     return () => {
@@ -64,12 +123,14 @@ export function ActivitySidebar(props: Props) {
     };
   }, [key]);
   useEffect(() => {
-    if (settings.status === "ready" && !enabled && current === "bots") {
-      setCurrent("projects");
+    if (settings.status === "ready" && !enabled && preferredId === "bots") {
+      setPreferredId("projects");
       writeDevicePreference(key, "projects");
     }
-    setVisited((previous) => (previous.has(active) ? previous : new Set(previous).add(active)));
-  }, [active, current, enabled, key, settings.status]);
+    setVisited((previous) =>
+      previous.has(visibleId) ? previous : new Set(previous).add(visibleId),
+    );
+  }, [visibleId, preferredId, enabled, key, settings.status]);
 
   return (
     <View style={{ flex: 1, minHeight: 0, flexDirection: "row", backgroundColor: colors.surface0 }}>
@@ -86,8 +147,8 @@ export function ActivitySidebar(props: Props) {
         }}
       >
         {items.map((item) => {
-          const selected = item.id === active;
-          const label = tr(item.label);
+          const selected = item.id === visibleId;
+          const { label } = item;
           return (
             <Pressable
               key={item.id}
@@ -97,8 +158,12 @@ export function ActivitySidebar(props: Props) {
               accessibilityState={{ selected }}
               {...tooltip(label, "bottom")}
               onPress={() => {
-                if (selected) return;
-                setCurrent(item.id);
+                if (
+                  item.id === preferredId ||
+                  (selected && (!canCollect || preferredId === "bots"))
+                )
+                  return;
+                setPreferredId(item.id);
                 writeDevicePreference(key, item.id);
               }}
               style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
@@ -120,7 +185,7 @@ export function ActivitySidebar(props: Props) {
         })}
       </ScrollView>
       {items.map((item) =>
-        item.id === active || visited.has(item.id) ? (
+        item.id === visibleId || visited.has(item.id) ? (
           <View
             key={item.id}
             testID={"view-" + item.id}
@@ -128,7 +193,7 @@ export function ActivitySidebar(props: Props) {
               flex: 1,
               minWidth: 0,
               minHeight: 0,
-              display: item.id === active ? "flex" : "none",
+              display: item.id === visibleId ? "flex" : "none",
             }}
           >
             {item.render(props)}
