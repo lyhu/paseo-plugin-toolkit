@@ -98,6 +98,7 @@ it("收集扩展活动，切换时保留面板，注销时卸载，重新注册�
   let disposeOnCollect = false;
   const collect = vi.fn((event: Event) => {
     const { add } = (event as CustomEvent<{ add(activity: ActivityContribution): void }>).detail;
+    add({ id: "example-activity", label: "缺少组件" } as ActivityContribution);
     add({ id: "example-activity", label: "扩展", icon: "LayoutList", Component });
     if (disposeOnCollect) {
       window.removeEventListener("paseo-activities:collect", collect);

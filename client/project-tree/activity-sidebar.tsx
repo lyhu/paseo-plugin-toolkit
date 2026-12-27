@@ -90,7 +90,16 @@ export function ActivitySidebar(props: Props) {
         new window.CustomEvent("paseo-activities:collect", {
           detail: {
             add(activity: ActivityContribution) {
-              if (!collecting || !activity.id || ids.has(activity.id)) return;
+              if (
+                !collecting ||
+                typeof activity?.id !== "string" ||
+                !activity.id ||
+                ids.has(activity.id) ||
+                typeof activity.label !== "string" ||
+                typeof activity.icon !== "string" ||
+                typeof activity.Component !== "function"
+              )
+                return;
               ids.add(activity.id);
               next.push(activity);
             },
