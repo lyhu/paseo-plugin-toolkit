@@ -191,12 +191,12 @@ describe("OverviewTab", () => {
       />,
     );
     const chips = node.querySelectorAll("[data-chip]");
-    expect(chips[1]!.textContent).toBe("需要处理 2");
+    expect(chips[1]!.textContent).toBe("需要处理 3");
     await act(async () => (chips[1] as HTMLButtonElement).click());
     const rows = [...node.querySelectorAll("[data-testid^='row-']")].map((row) =>
       row.getAttribute("data-testid"),
     );
-    expect(rows).toEqual(["row-enhance", "row-sessionTitle"]);
+    expect(rows).toEqual(["row-enhance", "row-composerPrediction", "row-sessionTitle"]);
     await act(async () => root.unmount());
   });
 });
