@@ -27,6 +27,8 @@ const mocks = vi.hoisted(() => ({
   workspaceRef: vi.fn(),
   writeDevicePreference: vi.fn(),
   actionHandlers: new Map<string, () => void>(),
+  terminalGroups: [] as Array<{ key: string; items: any[] }>,
+  terminalTitles: new Map<string, string>(),
 }));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const React = await import("react");
@@ -122,7 +124,11 @@ vi.mock("@getpaseo/plugin/client", () => ({
   useProjects: () => [bEmptyProjectRef],
   useWorkspaces: () => [aWsRef, bWsRef],
   useAgents: () => [localAgentRef, miniAgentRef],
-  useTerminals: () => [],
+  useTerminals: (query?: { groupBy?: unknown }) => (query?.groupBy ? mocks.terminalGroups : []),
+  useTerminal: (ref: any, selector?: (snapshot: any) => unknown) => {
+    const snapshot = { ref, title: mocks.terminalTitles.get(ref.key) ?? "" };
+    return selector ? selector(snapshot) : snapshot;
+  },
   useActionHandler: (action: string, handler: () => void) => {
     mocks.actionHandlers.set(action, handler);
   },
@@ -438,6 +444,31 @@ describe("NavigationView", () => {
     }
   });
 
+  it("与标签栏一致：展示已结束（closed）的会话与工作区独立终端", async () => {
+    const terminal = { kind: "terminal", key: "terminal:d:t1", hostId: "d", id: "t1" };
+    const untitled = { kind: "terminal", key: "terminal:d:t2", hostId: "d", id: "t2" };
+    mocks.terminalGroups = [{ key: JSON.stringify(["d", "w1"]), items: [terminal, untitled] }];
+    mocks.terminalTitles = new Map([[terminal.key, "/grill-me"]]);
+    const { container, button, clickButton, navigation, search, dispose } = await renderView();
+    try {
+      expect(button("已关闭 · 空闲")).not.toBeNull();
+      expect(container.textContent).toMatch(/staging[\s\S]*检查路由[\s\S]*已关闭[\s\S]*\/grill-me/);
+      await clickButton("终端：/grill-me");
+      await clickButton("终端：终端");
+      expect(navigation.openTerminal.mock.calls).toEqual([[terminal], [untitled]]);
+      // 终端不是 Agent：没有归档与更多操作。
+      expect(button("归档会话：/grill-me")).toBeNull();
+      // 按会话标题搜索只展示命中的会话，不混入终端。
+      await search("检查路由");
+      expect(button("检查路由 · 运行中")).not.toBeNull();
+      expect(button("终端：/grill-me")).toBeNull();
+    } finally {
+      mocks.terminalGroups = [];
+      mocks.terminalTitles = new Map();
+      await dispose();
+    }
+  });
+
   it("目录晚到且下一页仍在等待时可打开首批会话，重复展开不重读", async () => {
     mocks.slowHost = "b";
     mocks.list.mockClear();
@@ -625,6 +656,83 @@ describe("NavigationView", () => {
     expect(button("展开/折叠：backup")).toBeNull();
     await clickButton("展开/折叠：release");
     expect(button("验证发布包 · 运行中")).not.toBeNull();
+    await dispose();
+  });
+
+  it("Host 与分组视图的项目行可独立折叠并按设备保存，折叠后显示工作区数与最高优先级状态", async () => {
+    mocks.writeDevicePreference.mockClear();
+    const { container, button, clickButton, selectMode, search, dispose } = await renderView();
+    await selectMode("Host");
+    expect(button("展开/折叠：toolkit")?.getAttribute("aria-expanded")).toBe("true");
+    expect(button("侧栏回归 · 异常")).not.toBeNull();
+    await clickButton("展开/折叠：toolkit");
+    expect(button("侧栏回归 · 异常")).toBeNull();
+    expect(button("展开/折叠：toolkit")?.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector('[aria-label="异常"]')).not.toBeNull();
+    expect(container.textContent).toContain("1");
+    expect(mocks.writeDevicePreference).toHaveBeenCalledWith(
+      JSON.stringify(["a", "sidebar-v2", "collapsed", "collapsed-projects"]),
+      JSON.stringify([JSON.stringify(["project-row", '["a","t"]'])]),
+    );
+    // 搜索期间仍展示命中内容，清空搜索后恢复此前的折叠状态。
+    await search("侧栏回归");
+    expect(button("侧栏回归 · 异常")).not.toBeNull();
+    await search("");
+    expect(button("侧栏回归 · 异常")).toBeNull();
+    // 分组视图的项目行同样可折叠。
+    await selectMode("分组");
+    await clickButton("展开/折叠：toolkit");
+    expect(button("侧栏回归 · 异常")).not.toBeNull();
+    await clickButton("展开/折叠：toolkit");
+    expect(button("侧栏回归 · 异常")).toBeNull();
+    await dispose();
+  });
+
+  it("点击项目条目本身折叠 / 展开，快捷菜单由悬停出现的更多按钮打开", async () => {
+    const { button, clickButton, hover, selectMode, dispose } = await renderView();
+    await selectMode("Host");
+    expect(button("更多操作：toolkit")).toBeNull();
+    await clickButton("toolkit");
+    expect(button("重命名项目")).toBeNull();
+    expect(button("侧栏回归 · 异常")).toBeNull();
+    expect(button("toolkit")?.getAttribute("aria-expanded")).toBe("false");
+    await clickButton("toolkit");
+    expect(button("侧栏回归 · 异常")).not.toBeNull();
+    expect(button("toolkit")?.getAttribute("aria-expanded")).toBe("true");
+    await hover("toolkit");
+    await clickButton("更多操作：toolkit");
+    expect(button("重命名项目")).not.toBeNull();
+    expect(button("置顶项目")).not.toBeNull();
+    await dispose();
+  });
+
+  it("全部折叠 / 全部展开同时作用于 Host 视图的项目行", async () => {
+    const { button, clickButton, selectMode, dispose } = await renderView();
+    await selectMode("Host");
+    await clickButton("全部折叠");
+    await clickButton("170");
+    expect(button("展开/折叠：toolkit")?.getAttribute("aria-expanded")).toBe("false");
+    expect(button("侧栏回归 · 异常")).toBeNull();
+    await clickButton("170");
+    await clickButton("全部展开");
+    expect(button("展开/折叠：toolkit")?.getAttribute("aria-expanded")).toBe("true");
+    expect(button("侧栏回归 · 异常")).not.toBeNull();
+    await dispose();
+  });
+
+  it("定位当前工作区与实时状态条会展开被折叠的项目行", async () => {
+    const { button, clickButton, selectMode, dispose } = await renderView();
+    await selectMode("Host");
+    await clickButton("展开/折叠：tom-product");
+    expect(button("接口文档 · 空闲")).toBeNull();
+    await clickButton("定位当前");
+    expect(button("展开/折叠：tom-product")?.getAttribute("aria-expanded")).toBe("true");
+    expect(button("接口文档 · 空闲")).not.toBeNull();
+    await clickButton("展开/折叠：toolkit");
+    expect(button("侧栏回归 · 异常")).toBeNull();
+    await clickButton("侧栏回归 · 异常 · sidebar");
+    expect(button("展开/折叠：toolkit")?.getAttribute("aria-expanded")).toBe("true");
+    expect(button("侧栏回归 · 异常")).not.toBeNull();
     await dispose();
   });
 
