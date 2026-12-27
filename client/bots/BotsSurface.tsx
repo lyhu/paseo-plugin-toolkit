@@ -495,7 +495,7 @@ function BotsSurfaceContent({
     openDisplayMenu,
     openBotMenuFromPane,
     toggleChatPin,
-    confirmArchiveChat,
+    archiveChat,
   } = createSurfaceMenus({
     menu,
     queryClient,
@@ -569,7 +569,7 @@ function BotsSurfaceContent({
       onBotMenu={openBotMenu}
       onChatMenu={openChatMenu}
       onToggleChatPin={toggleChatPin}
-      onArchiveChat={confirmArchiveChat}
+      onArchiveChat={(bot, chat, _anchor, pinned) => void archiveChat(bot, chat, pinned)}
       onDisplayMenu={openDisplayMenu}
       onEditTeam={(team) => dispatch({ type: "EDIT_TEAM", team })}
       onTeamMap={() =>

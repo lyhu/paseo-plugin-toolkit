@@ -5,6 +5,25 @@ export const chat: Record<string, string> = {
   "Back to conversation": "返回对话",
   "Saved messages": "已保存的消息",
   "Show bot settings": "显示 Bot 设置",
+
+  // 右侧会话列表
+  "Chat list": "会话列表",
+  "Chat list ({{count}})": "会话列表（{{count}}）",
+  Refresh: "刷新",
+  "Search chats": "搜索会话",
+  "Couldn't load chats. Refresh to try again.": "会话列表读取失败，请刷新重试。",
+  "Couldn't load naming status. Refresh to try again.": "命名状态读取失败，请刷新重试。",
+  "Couldn't save pins. Refresh and try again.": "置顶设置保存失败，请刷新后重试。",
+  "This bot runs on another host. Title tools work only for bots on this host.":
+    "该 Bot 运行在其他主机，生成标题、重新命名与删除仅支持本机 Bot。",
+  "Loading chats…": "正在读取会话列表…",
+  "No matching chats": "暂无匹配会话",
+  "No chats yet": "暂无会话",
+  "Archived “{{title}}”": "已归档「{{title}}」",
+  "Undo archive": "撤销归档",
+  "Unarchiving...": "正在撤销归档…",
+  "Couldn't unarchive: {{error}}": "撤销归档失败：{{error}}",
+
   "Add an example to your draft": "选择示例，添加到草稿",
   "Project update": "项目进展",
   "Summarize the last 24 hours of linked project activity by host and environment. Include manual changes, blockers and pending decisions.":

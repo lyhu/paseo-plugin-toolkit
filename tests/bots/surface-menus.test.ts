@@ -53,6 +53,7 @@ import {
 import type { PaseoAgent } from "../../client/bots/paseo";
 import type { MenuEntry, MenuSpec } from "../../client/bots/ui/Menu";
 import { createSurfaceMenus, type SurfaceMenuDeps } from "../../client/bots/surface/menus";
+import { readSessionList, runArchiveUndo } from "../../client/bots/chat/session-list-store";
 import { makeBot } from "./helpers";
 
 type ItemEntry = Exclude<MenuEntry, { kind: "separator" }>;
@@ -272,31 +273,38 @@ describe("Bots surface menus", () => {
     );
   });
 
-  it("confirms before archiving a chat from the row shortcut", async () => {
+  it("archives a chat from the row shortcut without confirming and offers undo", async () => {
     const bot = makeBot();
     const chat = { id: "chat-1", title: "[Atlas] 设计方案" } as PaseoAgent;
     const archive = vi.fn(async () => undefined);
+    const unarchive = vi.fn(async () => undefined);
+    const refresh = vi.fn(async () => ({ agent: { archivedAt: null } }));
     const invalidateQueries = vi.fn(async () => undefined);
     const { menus, opened, updateUi } = setup({
       resolveHost: () => ({
         key: "host-1",
         online: true,
-        api: { agents: { ref: () => ({ archive }) } } as never,
+        api: { agents: { ref: () => ({ archive, unarchive, refresh }) } } as never,
       }),
       queryClient: { getQueryData: () => [], invalidateQueries } as never,
     });
-    const anchor = { x: 1, y: 2, width: 3, height: 4 };
-    menus.confirmArchiveChat(bot, chat, anchor, true);
-    expect(archive).not.toHaveBeenCalled();
-    expect(opened[0]).toMatchObject({ anchor, heading: "设计方案", title: "Archive chat?" });
-    expect(labels(opened[0]!.entries)).toEqual(["Archive"]);
-
-    await item(opened[0]!.entries, "Archive")!.onSelect();
+    await menus.archiveChat(bot, chat, true);
+    expect(opened).toEqual([]);
     expect(archive).toHaveBeenCalledOnce();
     expect(updateUi).toHaveBeenCalledOnce();
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: ["paseo-bots", "chats", "host-1", bot.id],
     });
+    const undo = readSessionList().undo;
+    expect(undo).toMatchObject({ hostKey: "host-1", botId: bot.id, chatId: "chat-1" });
+    expect(readSessionList().open).toBe(true);
+
+    await runArchiveUndo(String);
+    expect(unarchive).toHaveBeenCalledOnce();
+    expect(readSessionList().undo).toBeNull();
+    // 撤销后恢复归档前的置顶。
+    const repin = updateUi.mock.calls[1]![0] as (current: BotListUi) => BotListUi;
+    expect(repin(ui()).pinnedChats).toEqual([{ botId: bot.id, chatId: "chat-1" }]);
   });
 
   it("reflects display preferences and only offers routines with openScreen", () => {

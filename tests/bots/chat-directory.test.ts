@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { listBotChats } from "../../client/bots/chat-directory";
+import { listAllBotChats, listBotChats, unarchiveBotChat } from "../../client/bots/chat-directory";
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
 
 const agent = (id: string, updatedAt: string, archivedAt: string | null = null) => ({
@@ -59,5 +59,54 @@ describe("bot chat directory", () => {
       listBotChats({ agents: { list } } as never, "bot-x", abort.signal),
     ).rejects.toMatchObject({ name: "AbortError" });
     expect(list).toHaveBeenCalledTimes(1);
+  });
+  it("lists live and archived chats, newest user message first", async () => {
+    const entry = (
+      id: string,
+      archivedAt: string | null,
+      createdAt: string,
+      lastUserMessageAt: string | null = null,
+    ) => ({ agent: { id, updatedAt: createdAt, archivedAt, createdAt, lastUserMessageAt } });
+    const list = vi.fn().mockResolvedValueOnce({
+      entries: [
+        entry("live", null, "2026-11-20"),
+        entry("older", "2026-11-18", "2026-11-01", "2026-11-10"),
+        entry("newer", "2026-11-17", "2026-11-02", "2026-11-15"),
+        entry("fresh", "2026-11-19", "2026-11-12"),
+      ],
+      pageInfo: { hasMore: false },
+    });
+    const result = await listAllBotChats({ agents: { list } } as never, "bot-x");
+    expect(result.map((item) => item.id)).toEqual(["live", "newer", "fresh", "older"]);
+    expect(list.mock.calls[0]?.[0]).toMatchObject({
+      filter: { labels: { "paseo-bots.bot": "bot-x" }, includeArchived: true },
+    });
+  });
+  it("unarchives through the handle when Paseo offers it, else through reload", async () => {
+    const refresh = vi.fn(async () => ({ agent: { archivedAt: null } }));
+    const unarchive = vi.fn(async () => undefined);
+    const reload = vi.fn(async () => null);
+    await unarchiveBotChat(
+      { agents: { ref: () => ({ unarchive, reload, refresh }) } } as never,
+      "chat-1",
+    );
+    expect(unarchive).toHaveBeenCalledOnce();
+    expect(reload).not.toHaveBeenCalled();
+
+    await unarchiveBotChat({ agents: { ref: () => ({ reload, refresh }) } } as never, "chat-1");
+    expect(reload).toHaveBeenCalledOnce();
+
+    const stillArchived = vi.fn(async () => ({ agent: { archivedAt: "2026-11-20" } }));
+    await expect(
+      unarchiveBotChat(
+        { agents: { ref: () => ({ reload, refresh: stillArchived }) } } as never,
+        "c",
+      ),
+    ).rejects.toThrow("could not unarchive");
+  });
+  it("does not request archived chats for the live directory", async () => {
+    const list = vi.fn().mockResolvedValue({ entries: [], pageInfo: { hasMore: false } });
+    await listBotChats({ agents: { list } } as never, "bot-x");
+    expect(list.mock.calls[0]?.[0].filter).not.toHaveProperty("includeArchived");
   });
 });

@@ -1,11 +1,11 @@
 import { getPaseoClient, usePaseo, useHosts } from "@getpaseo/plugin/client";
-import type { PaseoApi } from "./paseo";
+import type { PaseoAgent, PaseoApi } from "./paseo";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { BOT_LABEL } from "../../shared/bots/bot";
 import { paseoToolsState, type PaseoToolsConfig } from "../../shared/bots/paseo-tools";
 import { providerEntries } from "../../shared/bots/providers";
-import { listBotChats, type BotChat } from "./chat-directory";
+import { listAllBotChats, listBotChats, type BotChat } from "./chat-directory";
 import { observeChatActivity } from "./chat-activity";
 import { botIdOfAgent, startChatSubscription } from "./chat-subscription";
 import { dropAgentTimelines } from "./chat/timeline-cache";
@@ -115,6 +115,20 @@ export function botChatQuery(host: BotHost, botId: string) {
     refetchInterval: host.isLocal ? false : 15_000,
     refetchIntervalInBackground: false,
     queryFn: ({ signal }): Promise<BotChat[]> => listBotChats(host.api!, botId, signal, host.key),
+  });
+}
+
+/**
+ * 机器人的全部会话（含已归档），供对话页右侧「会话列表」使用。
+ * 键挂在 `chats` 之下，归档、新建与 Agent 推送刷新机器人会话目录时一并刷新。
+ */
+export function botSessionListQuery(host: BotHost, botId: string) {
+  return queryOptions({
+    queryKey: ["paseo-bots", "chats", host.key, botId, "all"],
+    enabled: !!host.api,
+    refetchInterval: host.isLocal ? false : 15_000,
+    refetchIntervalInBackground: false,
+    queryFn: ({ signal }): Promise<PaseoAgent[]> => listAllBotChats(host.api!, botId, signal),
   });
 }
 

@@ -23,6 +23,8 @@ import type { Translate } from "../../../shared/bots/translate";
 import { fullTimeline } from "../useChat";
 import type { PaseoAgent } from "../paseo";
 import type { SurfaceAction, SurfacePanel } from "./state";
+import { unarchiveBotChat } from "../chat-directory";
+import { showArchiveUndo } from "../chat/session-list-store";
 
 /** 菜单只用到 host 的 key/online/api。 */
 export type SurfaceMenuHost = Pick<BotHost, "key" | "online" | "api">;
@@ -132,8 +134,8 @@ export interface SurfaceMenus {
   openBotMenuFromPane(bot: Bot, chat?: PaseoAgent): void;
   /** 会话行快捷操作：置顶 / 取消置顶。 */
   toggleChatPin(bot: Bot, chat: PaseoAgent, pinned: boolean): void;
-  /** 会话行快捷操作：在按钮处弹出确认菜单后归档会话。 */
-  confirmArchiveChat(bot: Bot, chat: PaseoAgent, anchor: LayoutRectangle, pinned: boolean): void;
+  /** 会话行快捷操作：直接归档会话，右侧会话列表顶部随即提供几秒「撤销归档」。 */
+  archiveChat(bot: Bot, chat: PaseoAgent, pinned: boolean): Promise<void>;
 }
 
 /** 构造五个菜单工厂。调用方每次渲染重建，保持与原来的内联闭包一致。 */
@@ -302,6 +304,30 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
           },
     );
 
+  const refreshBotChats = (hostKey: string, botId: string) =>
+    queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", hostKey, botId] });
+
+  /** 撤销归档：取消归档并恢复归档前的置顶。 */
+  const unarchiveChat = async (bot: Bot, chat: PaseoAgent, pinned: boolean) => {
+    const botHost = resolveHost(bot.hostId);
+    if (!botHost.api) throw new Error(tr("Host is not connected"));
+    try {
+      await unarchiveBotChat(botHost.api, chat.id);
+    } finally {
+      await refreshBotChats(botHost.key, bot.id);
+    }
+    if (pinned)
+      updateUi((current) =>
+        current.pinnedChats.some((pin) => pin.chatId === chat.id)
+          ? current
+          : {
+              ...current,
+              pinnedChats: [...current.pinnedChats, { botId: bot.id, chatId: chat.id }],
+            },
+      );
+  };
+
+  // 归档不再二次确认：误操作可在右侧会话列表顶部「撤销归档」。
   const archiveChat = async (bot: Bot, chat: PaseoAgent, pinned: boolean) => {
     const botHost = resolveHost(bot.hostId);
     if (!botHost.api) {
@@ -313,36 +339,18 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
       if (selection?.chatId === chat.id && selectionRef.current === selectionKey)
         dispatch({ type: "SET_SELECTION", selection: { botId: bot.id, chatId: null } });
       if (pinned) updateUi(unpinChat(chat.id));
-      await queryClient.invalidateQueries({
-        queryKey: ["paseo-bots", "chats", botHost.key, bot.id],
+      showArchiveUndo({
+        hostKey: botHost.key,
+        botId: bot.id,
+        chatId: chat.id,
+        title: chat.title ?? null,
+        undo: () => unarchiveChat(bot, chat, pinned),
       });
+      await refreshBotChats(botHost.key, bot.id);
     } catch (error) {
       toast.error(tr("Failed to archive chat: {{error}}", { error: errorText(error) }));
     }
   };
-
-  const confirmArchiveChat = (
-    bot: Bot,
-    chat: PaseoAgent,
-    anchor: LayoutRectangle,
-    pinned: boolean,
-  ) =>
-    menu.open({
-      anchor,
-      align: "end",
-      width: 200,
-      title: tr("Archive chat?"),
-      heading: displayTitle(chat.title),
-      entries: [
-        {
-          label: tr("Archive"),
-          icon: "Archive",
-          destructive: true,
-          pendingLabel: tr("Archiving..."),
-          onSelect: () => archiveChat(bot, chat, pinned),
-        },
-      ],
-    });
 
   const openChatMenu = (
     bot: Bot,
@@ -473,6 +481,6 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
     openDisplayMenu,
     openBotMenuFromPane,
     toggleChatPin,
-    confirmArchiveChat,
+    archiveChat,
   };
 }

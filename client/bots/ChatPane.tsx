@@ -13,6 +13,8 @@ import { Composer } from "./chat/Composer";
 import { NativeChat } from "./chat/NativeChat";
 import { ChatStream } from "./chat/Stream";
 import { BookmarksSheet, useMessageBookmarks } from "./chat/Bookmarks";
+import { SessionList, SessionListColumn } from "./chat/SessionList";
+import { setSessionListOpen, setSessionListWidth, useSessionList } from "./chat/session-list-store";
 import {
   pendingBookmarkReveal,
   requestBookmarkReveal,
@@ -109,6 +111,24 @@ export function ChatPane({
   }, [host.key, bot.id, chatId]);
   const [findOpen, setFindOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // 右侧「会话列表」（该机器人全部会话，含已归档）；状态跨会话保留，切换会话后列表仍展开。
+  const sessionList = useSessionList();
+  const sessionListPane = sessionList.open ? (
+    <SessionList
+      theme={theme}
+      botId={bot.id}
+      host={host}
+      chatId={chatId}
+      compact={layout.compact}
+      platform={layout.platform}
+      onOpenChat={(id) => {
+        // 窄屏上列表覆盖聊天区，打开会话后收起以显示对话。
+        if (layout.compact) setSessionListOpen(false);
+        if (id !== chatId) onOpenChat(id);
+      }}
+      onClose={() => setSessionListOpen(false)}
+    />
+  ) : null;
   const draftStore = useDraftStore();
   const nativeAvailable = chatId !== null && typeof AgentChat === "function";
   const useNativeChat = nativeAvailable && !findOpen && !historyOpen && !revealBookmark;
@@ -159,123 +179,145 @@ export function ChatPane({
             : undefined
         }
         onBookmarks={() => setBookmarksOpen(true)}
+        sessionListOpen={sessionList.open}
+        onToggleSessionList={() => setSessionListOpen(!sessionList.open)}
       />
-      {useNativeChat ? (
-        <NativeChat
-          key={chatId}
-          agentId={chatId}
-          workspaceId={chat.agent?.workspaceId}
-          host={host}
-          theme={theme}
-          running={running}
-          sticky={
-            layout.platform === "web" && display.status === "ready" && display.values.stickyEnabled
-          }
-        />
-      ) : chatId === null || (empty && !revealBookmark) ? (
-        <ScrollView
-          style={{ flex: 1 }}
-          contentContainerStyle={{
-            flexGrow: 1,
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 12,
-            padding: 24,
-          }}
-        >
-          <Avatar avatar={bot.avatar} size={56} />
-          <Text style={{ color: colors.foreground, fontSize: ui(18), fontWeight: "500" }}>
-            {bot.name}
-          </Text>
-          {bot.description ? (
-            <Text
-              style={{
-                color: colors.foregroundMuted,
-                fontSize: ui(14),
-                textAlign: "center",
-                maxWidth: 420,
+      <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          {useNativeChat ? (
+            <NativeChat
+              key={chatId}
+              agentId={chatId}
+              workspaceId={chat.agent?.workspaceId}
+              host={host}
+              theme={theme}
+              running={running}
+              sticky={
+                layout.platform === "web" &&
+                display.status === "ready" &&
+                display.values.stickyEnabled
+              }
+            />
+          ) : chatId === null || (empty && !revealBookmark) ? (
+            <ScrollView
+              style={{ flex: 1 }}
+              contentContainerStyle={{
+                flexGrow: 1,
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 12,
+                padding: 24,
               }}
             >
-              {bot.description}
-            </Text>
-          ) : null}
-          {chatId === null && !(layout.compact && keyboardOpen) ? (
-            <DraftExamples
+              <Avatar avatar={bot.avatar} size={56} />
+              <Text style={{ color: colors.foreground, fontSize: ui(18), fontWeight: "500" }}>
+                {bot.name}
+              </Text>
+              {bot.description ? (
+                <Text
+                  style={{
+                    color: colors.foregroundMuted,
+                    fontSize: ui(14),
+                    textAlign: "center",
+                    maxWidth: 420,
+                  }}
+                >
+                  {bot.description}
+                </Text>
+              ) : null}
+              {chatId === null && !(layout.compact && keyboardOpen) ? (
+                <DraftExamples
+                  colors={colors}
+                  bot={bot}
+                  host={host}
+                  compact={layout.compact}
+                  drafts={draftStore}
+                  onInsert={applyDraft}
+                />
+              ) : null}
+            </ScrollView>
+          ) : (
+            <ChatStream
+              key={chatId}
+              colors={colors}
+              chat={chat}
+              api={host.api}
+              agentId={chatId}
+              sessionKey={composerDraftKey(host.key, bot.id, chatId)}
+              compact={layout.compact}
+              foldActivity={foldActivity}
+              platform={layout.platform}
+              typeVersion={typeVersion}
+              onOpenChat={onOpenChat}
+              onOpenBotChat={onOpenBotChat}
+              voice={bot.voice}
+              findOpen={findOpen}
+              onCloseFind={() => setFindOpen(false)}
+              onUseDraft={(text) => void applyDraft(text)}
+              onQuote={(row) => {
+                try {
+                  void applyDraft(quoteMessage(row.text, row.kind));
+                } catch (error) {
+                  toast.error(errorText(error));
+                }
+              }}
+              bookmarkedRows={saved.savedRows}
+              onBookmark={
+                saved.ready
+                  ? (row, keep) =>
+                      void saved.change(
+                        {
+                          botId: bot.id,
+                          hostId: host.key,
+                          chatId,
+                          rowKey: row.key,
+                          role: row.kind,
+                          chatTitle: title.slice(0, 200),
+                          messageAt: row.timestamp,
+                          createdAt: new Date().toISOString(),
+                        },
+                        keep,
+                      )
+                  : undefined
+              }
+              revealBookmark={revealBookmark}
+              onRevealComplete={() => {
+                setHistoryOpen(true);
+                setRevealBookmark(null);
+              }}
+              {...(host.isLocal ? { botId: bot.id } : {})}
+            />
+          )}
+          {!useNativeChat && (
+            <Composer
               colors={colors}
               bot={bot}
               host={host}
-              compact={layout.compact}
-              drafts={draftStore}
-              onInsert={applyDraft}
+              agentId={chatId}
+              agent={chat.agent}
+              running={running}
+              layout={layout}
+              keyboardOpen={keyboardOpen}
+              onStart={onStart}
+              onOpenModelSettings={onOpenModelSettings}
             />
-          ) : null}
-        </ScrollView>
-      ) : (
-        <ChatStream
-          key={chatId}
-          colors={colors}
-          chat={chat}
-          api={host.api}
-          agentId={chatId}
-          sessionKey={composerDraftKey(host.key, bot.id, chatId)}
-          compact={layout.compact}
-          foldActivity={foldActivity}
-          platform={layout.platform}
-          typeVersion={typeVersion}
-          onOpenChat={onOpenChat}
-          onOpenBotChat={onOpenBotChat}
-          voice={bot.voice}
-          findOpen={findOpen}
-          onCloseFind={() => setFindOpen(false)}
-          onUseDraft={(text) => void applyDraft(text)}
-          onQuote={(row) => {
-            try {
-              void applyDraft(quoteMessage(row.text, row.kind));
-            } catch (error) {
-              toast.error(errorText(error));
-            }
-          }}
-          bookmarkedRows={saved.savedRows}
-          onBookmark={
-            saved.ready
-              ? (row, keep) =>
-                  void saved.change(
-                    {
-                      botId: bot.id,
-                      hostId: host.key,
-                      chatId,
-                      rowKey: row.key,
-                      role: row.kind,
-                      chatTitle: title.slice(0, 200),
-                      messageAt: row.timestamp,
-                      createdAt: new Date().toISOString(),
-                    },
-                    keep,
-                  )
-              : undefined
-          }
-          revealBookmark={revealBookmark}
-          onRevealComplete={() => {
-            setHistoryOpen(true);
-            setRevealBookmark(null);
-          }}
-          {...(host.isLocal ? { botId: bot.id } : {})}
-        />
-      )}
-      {!useNativeChat && (
-        <Composer
-          colors={colors}
-          bot={bot}
-          host={host}
-          agentId={chatId}
-          agent={chat.agent}
-          running={running}
-          layout={layout}
-          keyboardOpen={keyboardOpen}
-          onStart={onStart}
-          onOpenModelSettings={onOpenModelSettings}
-        />
-      )}
+          )}
+        </View>
+        {sessionListPane && !layout.compact ? (
+          <SessionListColumn
+            colors={colors}
+            width={sessionList.width}
+            onResize={setSessionListWidth}
+          >
+            {sessionListPane}
+          </SessionListColumn>
+        ) : null}
+        {sessionListPane && layout.compact ? (
+          <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>
+            {sessionListPane}
+          </View>
+        ) : null}
+      </View>
       {bookmarksOpen ? (
         <BookmarksSheet
           colors={colors}
@@ -397,6 +439,9 @@ interface HeaderProps {
   onFind?: () => void;
   onCloseHistory?: () => void;
   onBookmarks(): void;
+  /** 右侧会话列表是否展开。 */
+  sessionListOpen: boolean;
+  onToggleSessionList(): void;
 }
 
 // Paseo's workspace header (components/headers/screen-header.tsx, workspace-screen.tsx):
@@ -416,6 +461,8 @@ function Header({
   onFind,
   onCloseHistory,
   onBookmarks,
+  sessionListOpen,
+  onToggleSessionList,
   hostHeader,
 }: HeaderProps) {
   const tr = useT();
@@ -510,6 +557,14 @@ function Header({
           />
         </View>
       ) : null}
+      <HeaderButton
+        colors={colors}
+        compact={compact}
+        icon="MessagesSquare"
+        label={tr("Chat list")}
+        expanded={sessionListOpen}
+        onPress={onToggleSessionList}
+      />
       {onFind ? (
         <HeaderButton
           colors={colors}
