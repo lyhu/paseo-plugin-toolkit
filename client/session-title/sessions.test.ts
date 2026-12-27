@@ -1,6 +1,12 @@
 import { expect, it, vi } from "vitest";
 import type { PaseoApi, PaseoAgent } from "@getpaseo/client";
-import { formatSessionTime, readWorkspaceSessions, sessionActionError } from "./sessions";
+import type { PluginWorkspaceLayoutState } from "@getpaseo/plugin/client";
+import {
+  focusedAgentId,
+  formatSessionTime,
+  readWorkspaceSessions,
+  sessionActionError,
+} from "./sessions";
 it("shows the deletion error without the daemon RPC envelope", () => {
   const message = "此 Provider 尚不支持原始历史物理删除，尚未删除会话。";
   expect(
@@ -101,4 +107,26 @@ it("supports year boundaries, invalid times, and future timestamps", () => {
   expect(formatSessionTime(new Date(now - 60000).toISOString(), now, "en-US")).toContain(
     "(1m ago)",
   );
+});
+
+it("只把当前选中的会话标签识别为对应会话", () => {
+  const state = (focusedTabId: string | null) =>
+    ({
+      panes: [],
+      focusedPaneId: "main",
+      focusedTabId,
+      explorer: { visible: true },
+      tabs: [
+        { id: "t1", panelId: "paseo/agent", params: { agentId: "a1" } },
+        { id: "t2", panelId: "paseo/agent", params: { agentId: "a2" } },
+        { id: "f", panelId: "paseo/file", params: { path: "a.ts" } },
+        { id: "bad", panelId: "paseo/agent", params: {} },
+      ],
+    }) as unknown as PluginWorkspaceLayoutState;
+  expect(focusedAgentId(state("t1"))).toBe("a1");
+  expect(focusedAgentId(state("t2"))).toBe("a2");
+  expect(focusedAgentId(state("f"))).toBeNull();
+  expect(focusedAgentId(state("bad"))).toBeNull();
+  expect(focusedAgentId(state("missing"))).toBeNull();
+  expect(focusedAgentId(state(null))).toBeNull();
 });
