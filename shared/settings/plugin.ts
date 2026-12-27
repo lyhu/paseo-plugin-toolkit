@@ -12,14 +12,18 @@ export type LanguageMode = z.output<typeof languageModeSchema>;
  * 新增字段只追加并提供默认值，迁移保持恒等，由 zod 默认值补齐缺失字段。
  * - v8：新增运行中边框、Markdown 查找预览、会话列表面板、归档新建四个开关（默认开启，
  *   与升级前行为一致）；机器人默认改为关闭（只影响尚未保存过该字段的配置）。
+ * - v9：新增过渡方案 A2「Fork对话」开关（默认开启，仅桌面与浏览器），上游提供回复操作接口后关闭并移除。
+ * - v10：新增「DSH 计划模式默认关闭」开关（默认开启）。
+ * - v11：新增「输入框预测」开关（默认开启，依赖共享 AI 模型，仅桌面与浏览器）。
  */
 export const toolkitSettings = defineSettings({
   id: "chat-view-display",
   scope: "host",
-  version: 8,
+  version: 11,
   schema: z.object({
     botsEnabled: z.boolean().default(false),
     quickQuestionsEnabled: z.boolean().default(true),
+    composerPredictionEnabled: z.boolean().default(true),
     compactEnabled: z.boolean().default(true),
     compactDisplayMode: displayModeSchema.default("folded"),
     compactPalette: paletteModeSchema.default("vivid"),
@@ -30,6 +34,8 @@ export const toolkitSettings = defineSettings({
     markdownFindEnabled: z.boolean().default(true),
     sessionListEnabled: z.boolean().default(true),
     archiveNewEnabled: z.boolean().default(true),
+    branchFromReplyEnabled: z.boolean().default(true),
+    dshPlanModeDefaultOffEnabled: z.boolean().default(true),
     language: languageModeSchema.default("zh-CN"),
   }),
   migrate: (values) => values,
