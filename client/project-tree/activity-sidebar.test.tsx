@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 
-import { useEffect, type ComponentProps } from "react";
+import { lazy, Suspense, useEffect, type ComponentProps } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { expect, it, vi } from "vitest";
+import { registerActivityTab } from "../activity-tabs/sdk";
+import { ActivityRail } from "./activity-rail";
 import { ActivitySidebar, type ActivityContribution } from "./activity-sidebar";
-const state = vi.hoisted(() => ({ enabled: true, saved: "" }));
+const state = vi.hoisted(() => ({ enabled: true, saved: "", layout: "" }));
 vi.mock("react-native", () => ({
   View: "View",
+  Text: "Text",
   Pressable: "Pressable",
   ScrollView: "ScrollView",
   Platform: { OS: "web" },
@@ -18,9 +21,11 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({ Icon: "Icon" }));
 vi.mock("../bots/BotsSurface", () => ({ BotsSurface: () => "Bots 列表" }));
 vi.mock("../ui/tooltip", () => ({ tooltip: () => ({}) }));
 vi.mock("./device", () => ({
-  readDevicePreference: () => state.saved,
-  writeDevicePreference: (_: string, value: string) => {
-    state.saved = value;
+  readDevicePreference: (key: string) =>
+    key.includes("activity-layout") ? state.layout : state.saved,
+  writeDevicePreference: (key: string, value: string) => {
+    if (key.includes("activity-layout")) state.layout = value;
+    else state.saved = value;
   },
   loadDevicePreferences: async () => {},
 }));
@@ -185,4 +190,211 @@ it("收集扩展活动，切换时保留面板，注销时卸载，重新注册�
   }
   expect(unmounted).toHaveBeenCalledTimes(2);
   expect(collect).toHaveBeenCalledTimes(5);
+});
+
+function sidebar() {
+  return (
+    <ActivitySidebar
+      dismiss={vi.fn()}
+      local={{ id: "local", label: "本机" }}
+      theme={{ colors: {} } as never}
+      layout={{ compact: false, platform: "web" }}
+      open={vi.fn()}
+    >
+      全部项目
+    </ActivitySidebar>
+  );
+}
+
+it("v1 迁移选择和顺序，隐藏阻止激活，卸载重装恢复偏好，重置后可以重新激活", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  state.enabled = true;
+  state.saved = "old-logs";
+  state.layout = JSON.stringify({ order: ["projects", "old-logs", "bots"], hidden: [] });
+  const mounted = vi.fn();
+  function Panel() {
+    useEffect(() => {
+      mounted();
+    }, []);
+    return "监控";
+  }
+  const register = () =>
+    registerActivityTab("monitor", {
+      id: "logs",
+      legacyId: "old-logs",
+      title: "日志",
+      icon: "Book",
+      Component: Panel,
+    });
+  let tab = register();
+  let tree!: ReactTestRenderer;
+  const rail = () => tree.root.findByType(ActivityRail).props;
+  try {
+    await act(async () => {
+      tree = create(sidebar());
+    });
+    expect(rail().visibleIds).toEqual(["projects", "monitor.logs", "bots"]);
+    expect(rail().selectedId).toBe("monitor.logs");
+    // 发现仍在进行，不能提前覆盖可能被其他插件使用的旧标识。
+    expect(state.saved).toBe("old-logs");
+    let other!: ReturnType<typeof registerActivityTab>;
+    await act(async () => {
+      other = registerActivityTab("other", {
+        id: "logs",
+        legacyId: "old-logs",
+        title: "另一份日志",
+        icon: "Book",
+        Component: () => null,
+      });
+    });
+    try {
+      expect(rail().selectedId).toBe("projects");
+    } finally {
+      await act(async () => other.dispose());
+    }
+    await act(async () => rail().onSelect("monitor.logs"));
+    expect(state.saved).toBe("monitor.logs");
+    expect(JSON.parse(state.layout).order).toEqual(rail().visibleIds);
+    await act(async () => tab.update({ title: "日志详情", badge: { count: 121 } }));
+    expect(
+      tree.root.findByProps({ testID: "activity-monitor.logs" }).props.accessibilityLabel,
+    ).toBe("日志详情");
+    expect(tree.root.findAllByType("Text" as never).some((x) => x.children.includes("99+"))).toBe(
+      true,
+    );
+    expect(mounted).toHaveBeenCalledTimes(1);
+    // 同批次重新加载使用相同组件的插件也必须释放上一个实例。
+    await act(async () => {
+      tab.dispose();
+      tab = register();
+    });
+    expect(mounted).toHaveBeenCalledTimes(2);
+    await act(async () => rail().onMove("bots", "projects"));
+    expect(rail().visibleIds).toEqual(["bots", "projects", "monitor.logs"]);
+    await act(async () => rail().onToggle("monitor.logs"));
+    expect(rail().selectedId).toBe("projects");
+    expect(tab.activate()).toBe(false);
+    await act(async () => tab.dispose());
+    await act(async () => {
+      tab = register();
+    });
+    expect(rail().visibleIds).toEqual(["bots", "projects"]);
+    await act(async () => tree.unmount());
+    await act(async () => {
+      tree = create(sidebar());
+    });
+    expect(rail().visibleIds).toEqual(["bots", "projects"]);
+    await act(async () => rail().onReset());
+    expect(rail().visibleIds).toEqual(["monitor.logs", "bots", "projects"]);
+    await act(async () => {
+      expect(tab.activate()).toBe(true);
+    });
+    expect(rail().selectedId).toBe("monitor.logs");
+    await act(async () => tab.dispose());
+    expect(rail().selectedId).toBe("projects");
+    await act(async () => {
+      tab = register();
+      expect(tab.activate()).toBe(true);
+    });
+    expect(rail().selectedId).toBe("monitor.logs");
+  } finally {
+    await act(async () => tree?.unmount());
+    tab.dispose();
+    state.layout = "";
+    vi.unstubAllGlobals();
+  }
+});
+
+it("扩展渲染失败只影响该页签，内置页签可用，重试无需重新注册", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  state.enabled = true;
+  state.saved = "sample.errors";
+  let broken = true;
+  const tab = registerActivityTab("sample", {
+    id: "errors",
+    title: "示例",
+    icon: "Book",
+    Component: () => {
+      if (broken) throw new Error("模拟扩展异常");
+      return "已恢复";
+    },
+  });
+  let tree!: ReactTestRenderer;
+  try {
+    await act(async () => {
+      tree = create(sidebar());
+    });
+    const panel = () => tree.root.findByProps({ testID: "view-sample.errors" });
+    const retry = () => panel().findByProps({ accessibilityRole: "button" });
+    expect(retry()).toBeDefined();
+    await act(async () => tree.root.findByProps({ testID: "activity-projects" }).props.onPress());
+    expect(panel().props.style.display).toBe("none");
+    await act(async () => {
+      expect(tab.activate()).toBe(true);
+    });
+    broken = false;
+    await act(async () => retry().props.onPress());
+    expect(panel().findAllByProps({ accessibilityRole: "button" })).toHaveLength(0);
+    expect(JSON.stringify(tree.toJSON())).toContain("已恢复");
+    await act(async () => tree.unmount());
+    expect(tab.activate()).toBe(false);
+  } finally {
+    await act(async () => tree?.unmount());
+    tab.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("同批次连续激活后，重开时恢复最后选中的页签", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  state.saved = "sample.a";
+  const register = (id: string) =>
+    registerActivityTab("sample", { id, title: id, icon: "Book", Component: () => null });
+  const a = register("a");
+  const b = register("b");
+  let tree!: ReactTestRenderer;
+  try {
+    await act(async () => {
+      tree = create(sidebar());
+    });
+    await act(async () => {
+      expect(b.activate()).toBe(true);
+      expect(a.activate()).toBe(true);
+    });
+    expect(tree.root.findByType(ActivityRail).props.selectedId).toBe(a.id);
+    await act(async () => tree.unmount());
+    await act(async () => {
+      tree = create(sidebar());
+    });
+    expect(tree.root.findByType(ActivityRail).props.selectedId).toBe(a.id);
+  } finally {
+    await act(async () => tree?.unmount());
+    a.dispose();
+    b.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("扩展异步加载期间仍可切换到项目", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  state.saved = "sample.pending";
+  const tab = registerActivityTab("sample", {
+    id: "pending",
+    title: "异步",
+    icon: "Book",
+    Component: lazy(() => new Promise<never>(() => {})),
+  });
+  let tree!: ReactTestRenderer;
+  try {
+    await act(async () => {
+      tree = create(<Suspense fallback="宿主等待">{sidebar()}</Suspense>);
+    });
+    expect(JSON.stringify(tree.toJSON())).not.toContain("宿主等待");
+    await act(async () => tree.root.findByProps({ testID: "activity-projects" }).props.onPress());
+    expect(tree.root.findByType(ActivityRail).props.selectedId).toBe("projects");
+  } finally {
+    await act(async () => tree?.unmount());
+    tab.dispose();
+    vi.unstubAllGlobals();
+  }
 });

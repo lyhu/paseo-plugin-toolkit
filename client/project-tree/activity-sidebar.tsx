@@ -1,214 +1,275 @@
 import {
   useSettings,
+  type PluginClientContext,
   type PluginScreenProps,
-  type PluginSidebarViewProps,
 } from "@getpaseo/plugin/client";
-import { Icon } from "@getpaseo/plugin/client/ui";
-import { useEffect, useState, type ComponentType, type ReactNode } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import {
+  Component,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { Pressable, Text, View } from "react-native";
 import { toolkitSettings } from "../../shared/settings/plugin";
+import { subscribeActivityTabs } from "../activity-tabs/registry";
+import type { ActivityContribution, ActivityViewProps } from "../activity-tabs/sdk";
 import { BotsSurface } from "../bots/BotsSurface";
 import { attachBotSidebar } from "../bots/sidebar-state";
-import { tooltip } from "../ui/tooltip";
 import { tr } from "../i18n";
+import { ShortcutEditor, useActivityShortcuts } from "./activity-shortcuts";
+import { ActivityCommands } from "./activity-commands";
+import {
+  activityLayout,
+  migrateActivities,
+  moveActivity,
+  parseActivityLayout,
+  toggleActivity,
+  type ActivityPreferences,
+} from "./activity-layout";
+import { ActivityRail, type ActivityRailItem } from "./activity-rail";
 import { loadDevicePreferences, readDevicePreference, writeDevicePreference } from "./device";
 
-type ActivityViewProps = Pick<PluginSidebarViewProps, "theme" | "layout" | "dismiss">;
-
-export type ActivityContribution = {
-  id: string;
-  label: string;
-  icon: string;
-  Component: ComponentType<ActivityViewProps>;
-};
+export type { ActivityContribution } from "../activity-tabs/sdk";
 
 type Props = Pick<PluginScreenProps, "theme" | "layout" | "navigation"> & {
   local: PluginScreenProps["host"];
   open: PluginScreenProps["openScreen"];
   dismiss?: ActivityViewProps["dismiss"];
+  client?: PluginClientContext;
   children: ReactNode;
 };
 
-const builtInActivities = [
-  {
-    id: "bots",
-    label: "机器人",
-    icon: "Bot",
-    render: ({ local, open, theme, layout, navigation }: Props) => (
-      <BotsSurface
-        sidebarOnly
-        host={local}
-        layout={layout}
-        theme={theme}
-        navigation={navigation}
-        params={{}}
-        openScreen={open}
-      />
-    ),
-  },
-  { id: "projects", label: "项目", icon: "FolderTree", render: ({ children }: Props) => children },
-] as const;
+class ExtensionPanel extends Component<
+  ActivityViewProps & { component: ActivityContribution["Component"] },
+  { failed: boolean; previous: ActivityContribution["Component"] }
+> {
+  state = { failed: false, previous: this.props.component };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  static getDerivedStateFromProps(props: ExtensionPanel["props"], state: ExtensionPanel["state"]) {
+    return state.previous === props.component ? null : { previous: props.component, failed: false };
+  }
+
+  render() {
+    const { component: Panel, ...props } = this.props;
+    const { colors } = props.theme;
+    if (!this.state.failed)
+      return (
+        <Suspense
+          fallback={<Text style={{ color: colors.foregroundMuted }}>{tr("正在加载…")}</Text>}
+        >
+          <Panel {...props} />
+        </Suspense>
+      );
+    return (
+      <View style={{ padding: 16, gap: 12 }}>
+        <Text style={{ color: colors.foreground }}>{tr("此活动页签加载失败。")}</Text>
+        <Pressable accessibilityRole="button" onPress={() => this.setState({ failed: false })}>
+          <Text style={{ color: colors.accent }}>{tr("重试")}</Text>
+        </Pressable>
+      </View>
+    );
+  }
+}
 
 export function ActivitySidebar(props: Props) {
-  const {
-    dismiss,
-    local,
-    layout: { platform },
-    theme: { colors },
-  } = props;
+  const editable = props.dismiss !== undefined && props.layout.platform === "web";
+  return (
+    <Sidebar key={JSON.stringify([props.local.id, editable])} {...props} editable={editable} />
+  );
+}
+
+function Sidebar(props: Props & { editable: boolean }) {
+  const { dismiss, local, layout, theme, editable, client } = props;
+  const canBind =
+    editable &&
+    typeof client?.addAction === "function" &&
+    typeof client.addCommandCenterItem === "function" &&
+    typeof client.addKeybinding === "function";
+  const bindings = useActivityShortcuts(local.id, canBind);
   const settings = useSettings(toolkitSettings);
   const enabled = settings.status === "ready" && settings.values.botsEnabled;
   const key = JSON.stringify([local.id, "activity"]);
-  const [preferredId, setPreferredId] = useState(() => readDevicePreference(key) ?? "projects");
+  const layoutKey = JSON.stringify([local.id, "activity-layout.v1"]);
+  const read = (): ActivityPreferences => ({
+    preferred: readDevicePreference(key) || "projects",
+    ...parseActivityLayout(editable ? readDevicePreference(layoutKey) : null),
+  });
+  const [saved, setSaved] = useState(read);
   const [visited, setVisited] = useState(() => new Set(["projects"]));
-  const [contributions, setContributions] = useState<ActivityContribution[]>([]);
-  const canCollect = dismiss !== undefined && platform === "web";
-  const items = [
-    ...(canCollect
-      ? contributions.map(({ Component, ...item }) => ({
-          ...item,
-          render: ({ theme, layout }: Props) => (
-            <Component theme={theme} layout={layout} dismiss={dismiss} />
-          ),
-        }))
-      : []),
-    ...builtInActivities
-      .filter((item) => item.id !== "bots" || enabled)
-      .map((item) => ({ ...item, label: tr(item.label) })),
-  ];
-  const visibleId = items.find((item) => item.id === preferredId)?.id ?? "projects";
+  const [tabs, setTabs] = useState<ActivityContribution[]>([]);
+  // 发现可能分批到达，旧标识先按当前快照解析，等用户修改偏好再落盘。
+  const preferences = migrateActivities(saved, tabs);
+  function save(next: ActivityPreferences) {
+    writeDevicePreference(key, next.preferred);
+    if (editable && (next.hidden !== saved.hidden || next.order !== saved.order)) {
+      writeDevicePreference(layoutKey, JSON.stringify({ order: next.order, hidden: next.hidden }));
+    }
+    setSaved(next);
+  }
+
+  const items = new Map<string, ActivityRailItem>(tabs.map((tab) => [tab.id, tab]));
+  if (enabled) items.set("bots", { id: "bots", label: tr("机器人"), icon: "Bot" });
+  items.set("projects", { id: "projects", label: tr("项目"), icon: "FolderTree" });
+  const available = [...items.keys()];
+  const { ordered, visible, selected } = activityLayout(
+    available,
+    preferences,
+    preferences.preferred,
+  );
+
+  function select(id: string) {
+    if (!visible.includes(id)) return;
+    if (!editable && id === selected) return;
+    save({
+      ...preferences,
+      preferred: id,
+      hidden: preferences.hidden.includes(id)
+        ? preferences.hidden.filter((hidden) => hidden !== id)
+        : preferences.hidden,
+    });
+  }
+
+  function toggle(id: string) {
+    const next = toggleActivity(available, preferences, id);
+    if (next === preferences) return;
+    const preferred =
+      id === preferences.preferred && next.hidden.includes(id)
+        ? activityLayout(available, next).selected
+        : preferences.preferred;
+    save({ ...next, preferred });
+  }
 
   useEffect(() => {
-    if (!canCollect || typeof window === "undefined") return;
-    let revision = 0;
-    const collect = () => {
-      const startedAt = ++revision;
-      const ids = new Set<string>(builtInActivities.map(({ id }) => id));
-      const next: ActivityContribution[] = [];
-      let collecting = true;
-      window.dispatchEvent(
-        new window.CustomEvent("paseo-activities:collect", {
-          detail: {
-            add(activity: ActivityContribution) {
-              if (
-                !collecting ||
-                typeof activity?.id !== "string" ||
-                !activity.id ||
-                ids.has(activity.id) ||
-                typeof activity.label !== "string" ||
-                typeof activity.icon !== "string" ||
-                typeof activity.Component !== "function"
-              )
-                return;
-              ids.add(activity.id);
-              next.push(activity);
-            },
-          },
-        }),
-      );
-      collecting = false;
-      if (startedAt !== revision) return;
-      setContributions(next);
-      setVisited((previous) => new Set([...previous].filter((id) => ids.has(id))));
-    };
-    window.addEventListener("paseo-activities:changed", collect);
-    collect();
-    return () => window.removeEventListener("paseo-activities:changed", collect);
-  }, [canCollect]);
-
-  useEffect(() => {
-    if (!enabled) return;
-    return attachBotSidebar(local.id);
-  }, [enabled, local.id]);
-  useEffect(() => {
+    if (layout.platform === "web") return;
     let cancelled = false;
     void loadDevicePreferences([key])
       .then(() => {
-        if (!cancelled) setPreferredId(readDevicePreference(key) ?? "projects");
+        if (!cancelled) setSaved(read());
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, [key]);
+
   useEffect(() => {
-    if (settings.status === "ready" && !enabled && preferredId === "bots") {
-      setPreferredId("projects");
-      writeDevicePreference(key, "projects");
-    }
-    setVisited((previous) =>
-      previous.has(visibleId) ? previous : new Set(previous).add(visibleId),
+    if (enabled) return attachBotSidebar(local.id);
+  }, [enabled, local.id]);
+
+  // 注册后可以在同一轮同步激活，不能等下一次 React 渲染才识别新标识。
+  const activate = useRef<(id: string, current: ActivityContribution[]) => boolean>(() => false);
+  useLayoutEffect(() => {
+    activate.current = (id, current) => {
+      const next = migrateActivities(saved, current);
+      if (next.hidden.includes(id)) return false;
+      save({ ...next, preferred: id });
+      return true;
+    };
+  });
+  useEffect(() => {
+    if (!editable || typeof window === "undefined") return;
+    let current: ActivityContribution[] = [];
+    return subscribeActivityTabs(
+      (next) => {
+        current = next;
+        setTabs(next);
+        const present = new Set(["projects", "bots", ...next.map((tab) => tab.id)]);
+        setVisited((previous) => new Set([...previous].filter((id) => present.has(id))));
+      },
+      (id) => activate.current(id, current),
     );
-  }, [visibleId, preferredId, enabled, key, settings.status]);
+  }, [editable]);
+
+  useEffect(() => {
+    if (settings.status === "ready" && !enabled && saved.preferred === "bots") {
+      save({ ...saved, preferred: selected });
+    }
+    setVisited((previous) => (previous.has(selected) ? previous : new Set(previous).add(selected)));
+  }, [selected, saved, enabled, settings.status]);
 
   return (
-    <View style={{ flex: 1, minHeight: 0, flexDirection: "row", backgroundColor: colors.surface0 }}>
-      <ScrollView
-        accessibilityRole="tablist"
-        showsVerticalScrollIndicator={false}
-        style={{
-          width: 48,
-          flexGrow: 0,
-          flexShrink: 0,
-          borderRightWidth: 1,
-          borderRightColor: colors.border,
-          backgroundColor: colors.surface1,
-        }}
-      >
-        {items.map((item) => {
-          const selected = item.id === visibleId;
-          const { label } = item;
-          return (
-            <Pressable
-              key={item.id}
-              testID={"activity-" + item.id}
-              accessibilityRole="tab"
-              accessibilityLabel={label}
-              accessibilityState={{ selected }}
-              {...tooltip(label, "bottom")}
-              onPress={() => {
-                if (
-                  item.id === preferredId ||
-                  (selected && (!canCollect || preferredId === "bots"))
-                )
-                  return;
-                setPreferredId(item.id);
-                writeDevicePreference(key, item.id);
-              }}
-              style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
-                height: 48,
-                alignItems: "center",
-                justifyContent: "center",
-                borderLeftWidth: 2,
-                borderLeftColor: selected ? colors.accent : "transparent",
-                backgroundColor: pressed || hovered ? colors.surface2 : "transparent",
-              })}
-            >
-              <Icon
-                name={item.icon}
-                size={22}
-                color={selected ? colors.foreground : colors.foregroundMuted}
-              />
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-      {items.map((item) =>
-        item.id === visibleId || visited.has(item.id) ? (
+    <View
+      style={{
+        flex: 1,
+        minHeight: 0,
+        flexDirection: "row",
+        backgroundColor: theme.colors.surface0,
+      }}
+    >
+      <ActivityRail
+        items={ordered.map((id) => items.get(id)!)}
+        visibleIds={visible}
+        selectedId={selected}
+        theme={theme}
+        editable={editable}
+        onSelect={select}
+        menuFooter={
+          canBind
+            ? (item) => (
+                <ShortcutEditor key={item.id} tab={item} bindings={bindings} theme={theme} />
+              )
+            : undefined
+        }
+        onToggle={toggle}
+        onMove={(id, target) =>
+          save({ ...preferences, ...moveActivity(available, preferences, id, target) })
+        }
+        onReset={() => save({ preferred: selected, order: [], hidden: [] })}
+      />
+      {editable && client ? (
+        <ActivityCommands
+          client={client}
+          shortcuts={bindings.shortcuts}
+          onShortcutError={bindings.onShortcutError}
+          items={visible.map((id) => items.get(id)!)}
+          selectedId={selected}
+          onSelect={select}
+        />
+      ) : null}
+      {available.map((id) => {
+        if (id !== selected && !visited.has(id)) return null;
+        const tab = tabs.find((t) => t.id === id);
+        return (
           <View
-            key={item.id}
-            testID={"view-" + item.id}
+            key={id}
+            testID={"view-" + id}
             style={{
               flex: 1,
               minWidth: 0,
               minHeight: 0,
-              display: item.id === visibleId ? "flex" : "none",
+              display: id === selected ? "flex" : "none",
             }}
           >
-            {item.render(props)}
+            {tab && dismiss ? (
+              <ExtensionPanel
+                component={tab.Component}
+                theme={theme}
+                layout={layout}
+                dismiss={dismiss}
+              />
+            ) : id === "bots" ? (
+              <BotsSurface
+                sidebarOnly
+                host={local}
+                layout={layout}
+                theme={theme}
+                navigation={props.navigation}
+                params={{}}
+                openScreen={props.open}
+              />
+            ) : (
+              props.children
+            )}
           </View>
-        ) : null,
-      )}
+        );
+      })}
     </View>
   );
 }

@@ -156,11 +156,11 @@ paseo plugin enable toolkit
 > [!WARNING]
 > 工作台偏好已改用置顶数据格式（旧「收藏」迁移为名为「原收藏」的普通分组）。请在所有设备上升级插件；旧版插件保存工作台设置时会收到升级提示，不会覆盖新数据。
 
-#### 扩展活动栏
+#### Toolkit Tab API v1
 
-网页和桌面端的新版侧栏可显示其他客户端插件提供的活动页签，位置在机器人和项目之前。已打开的面板在切换页签时保留状态。提供当前活动的插件停用时，侧栏显示项目，并在该活动恢复时返回上次选择。用户可以在此期间选择其他页签。
+桌面端和网页端的新版侧栏可同时显示项目、按设置启用的机器人和独立插件提供的活动页签。拖动页签可排序，右键菜单可调整显隐、上移、下移或重置布局。偏好保存在本设备，重新安装扩展后可恢复。命令中心可直接选择页签或循环切换可见页签，右键选择「设置页签快捷键」可自行绑定组合键，默认不占用快捷键。
 
-客户端插件启动时在 `window` 上监听 `paseo-activities:collect`，并在事件处理函数内同步调用 `event.detail.add({ id, label, icon, Component })`。每项活动使用稳定且唯一的 `id`。`bots` 和 `projects` 为内置标识，重复标识只保留首项。`label` 是显示文本，`icon` 是 Lucide 图标名称，`Component` 是接收 `{ theme, layout, dismiss }` 的 React 组件。插件清理时移除监听器。添加或移除后，在 `window` 上派发 `new Event("paseo-activities:changed")`，让已挂载的侧栏刷新。
+开发者可将 [TypeScript SDK](client/activity-tabs/sdk.tsx) 复制到自己的客户端插件。详见[接入指南](docs/toolkit-tab.md)与[巡检清单示例](client/activity-tabs/example.tsx)，涵盖注册、动态角标、菜单、激活与注销。切换时已打开的导航树保留状态。扩展面板加载失败时可单独重试。经典侧栏和移动端沿用原有交互。
 
 ### 经典侧栏（工作台视图 / 原生视图）
 

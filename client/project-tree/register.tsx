@@ -255,6 +255,7 @@ export function registerProjectTree(client: PluginClientContext) {
     if (!hostId) return null;
     return (
       <ActivitySidebar
+        client={client}
         dismiss={props.dismiss}
         layout={props.layout}
         local={{ id: hostId, label: configurationLabel || hostId }}

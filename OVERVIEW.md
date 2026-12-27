@@ -4,6 +4,8 @@
 
 Toolkit adds cross-Host sidebar navigation, personal AI sessions, workspace quick questions, and conversation display tools to Paseo. The new sidebar has Project, Host, Name, and Groups views. Use the header and context menus to create, edit, delete, and reorder groups, change project membership, or sort projects within a group. Opening a workspace retains Paseo’s native Agent and Terminal tabs.
 
+On desktop and web, the new sidebar supports independent activity tabs through Toolkit Tab API v1. Drag to reorder tabs, right-click to manage visibility, or switch from the Command Center.
+
 Workbench is off by default. Enable it on one stable configuration Host for shared organization; one switch controls the screen, sidebar tree, and themes. Knowledge & Action is available from the classic sidebar and reuses a native workspace and its conversations. The native header opens a right-side panel for skills, memory and reference projects. Workbench omits remove/delete actions for this entry; other native deletion surfaces are outside plugin control. Only confirmed, enabled memory in the matching scope enters context. Skills are real files; disable removes them from discovery and future context. Existing sessions may retain loaded content, so start a new session after skill changes. Reloading the plugin also requires a new personal AI session to reconnect its tools. Provider permissions still apply.
 
 Creation requests become editable plans before the user confirms execution. Remote operations target the selected Host and require an existing directory there. Partial and unknown outcomes are shown without automatically repeating creation. History search covers explicitly indexed sessions, shows coverage, and reads user and assistant text rather than tool output. The configuration Host stores memory and indexed text; personal AI sends selected context to the chosen Provider. Four Workbench palettes are available through Paseo’s Settings → Appearance.
@@ -21,6 +23,8 @@ Requires Paseo 0.22.1 or later on client and daemon, built and tested with 0.22.
 Toolkit 为 Paseo 提供跨 Host 侧栏导航、个人 AI 会话、工作区快捷提问和对话展示工具。新版侧栏提供项目、Host、名称与分组四种视图，可通过标题栏及右键菜单新建、编辑和删除分组，调整项目归属，并对分组与组内项目排序。打开工作区保留原生 Agent 与 Terminal 标签。
 
 机器人默认关闭。启用后可在「收件箱 → 工作项」按机器人、主机和环境跟进委派、项目派发及已开启的编排任务，从工作项回到原对话或执行会话。项目动态可追溯主机直接操作，例程列表会标出漏跑或连续失败。跨机审批仍在目标主机处理。
+
+桌面端和网页端的新版侧栏通过 Toolkit Tab API v1 接受独立插件提供的活动页签，支持拖动排序、右键管理显隐和命令中心切换。
 
 工作台默认关闭，在一台稳定的配置 Host 启用并保存共享组织；同一开关控制页面、侧栏树和主题贡献。经典侧栏的「知行空间」入口位于分组上方，复用原生工作区和历史对话；原生标题栏入口在右侧面板管理技能、记忆和参考项目。工作台不提供该入口的删除/移除操作；插件无法拦截其他原生入口的删除。只有已确认、已启用且作用域匹配的记忆进入上下文。技能保存为真实文件，禁用后移出发现目录和后续上下文；已有会话可能保留已加载内容，修改技能后需新建会话。插件重载后也需新建个人 AI 会话重新连接工具。Provider 权限确认仍然生效。
 

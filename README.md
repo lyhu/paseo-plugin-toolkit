@@ -139,11 +139,11 @@ Once enabled, browse projects, hosts, names, or groups from the sidebar. Opening
 > [!WARNING]
 > Workbench preferences now use a pin-based format (old favorites migrate to a regular group named 「原收藏」, shown according to the UI language). Upgrade the plugin on every device; older plugin versions get an upgrade prompt when saving workbench settings and cannot overwrite the new data.
 
-#### Extend the activity rail
+#### Toolkit Tab API v1
 
-On web and desktop, client plugins can add tabs to the new sidebar above Bots and Projects. Open panels keep their state when you switch tabs. If the selected activity becomes unavailable, the sidebar shows Projects and restores the saved selection when the activity returns. You can select a different tab in the meantime.
+On desktop and web, use the new sidebar’s activity rail to switch between Projects, Bots (when enabled) and independent extensions. Drag a tab to reorder it. Right-click a tab to show or hide tabs, move them, or reset the layout. Device preferences survive reinstalls. Use the Command Center to switch to a tab or cycle through visible tabs. Use **Set tab shortcuts** in the context menu to assign your own shortcuts. None are reserved by default.
 
-During client plugin setup, listen for `paseo-activities:collect` on `window` and call `event.detail.add({ id, label, icon, Component })` synchronously in the listener. Give each activity a stable, unique ID. The built-in IDs are `bots` and `projects`, and the first contribution for a given ID wins. Pass display text for `label`, a Lucide icon name for `icon`, and a React component that receives `{ theme, layout, dismiss }`. Remove the listener during plugin cleanup. After adding or removing it, dispatch `new Event("paseo-activities:changed")` on `window` so the mounted sidebar refreshes.
+Plugin authors can copy the [TypeScript SDK](client/activity-tabs/sdk.tsx) into their client plugin. See the [integration guide](docs/toolkit-tab.md) and [checklist example](client/activity-tabs/example.tsx) for registration, live badges, menus, activation and cleanup. Extension panels keep their state when switching. A failed panel can be retried independently. The classic sidebar and mobile clients keep their existing behavior.
 
 ### Classic sidebar (Workbench view / Native view)
 
