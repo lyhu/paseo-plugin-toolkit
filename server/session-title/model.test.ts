@@ -268,3 +268,23 @@ it("always terminates under extreme reserve budget and escaped long messages", (
   expect(context.messages.length).toBeLessThanOrEqual(18);
   expect(context.messages.every((message) => !message.text.includes("undefined"))).toBe(true);
 });
+
+it("hides obvious secrets before sending the conversation to the model", async () => {
+  const complete = vi.fn().mockResolvedValue(output("配置模型"));
+  await analyzeConversation({
+    history: {
+      ...history,
+      messages: [
+        { role: "user", text: "用 sk-proj-AbCdEf0123456789xyzXYZ 配置模型", seq: 1, key: "1" },
+      ],
+    },
+    previousTitle: null,
+    maxLength: 30,
+    client: { complete, listModels: vi.fn() },
+    signal: new AbortController().signal,
+    progress: vi.fn(),
+  });
+  const [request] = complete.mock.calls[0]!;
+  expect(JSON.stringify(request)).not.toContain("sk-proj-AbCdEf0123456789xyzXYZ");
+  expect(request[1].content).toContain("[已隐藏]");
+});

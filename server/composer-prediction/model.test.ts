@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { PREDICTION_MAX_LENGTH } from "../../shared/composer-prediction/contracts";
-import { PREDICTION_SYSTEM_PROMPT, buildPredictionMessages, parsePrediction } from "./model";
+import {
+  PREDICTION_SYSTEM_PROMPT,
+  buildPredictionMessages,
+  isUsefulPrediction,
+  parsePrediction,
+} from "./model";
 
 describe("composer prediction model", () => {
   it("instructs the model to use only the current thread and never read memory or tools", () => {
@@ -8,6 +13,23 @@ describe("composer prediction model", () => {
     expect(PREDICTION_SYSTEM_PROMPT).toContain("不读取或猜测记忆文件");
     expect(PREDICTION_SYSTEM_PROMPT).toContain("不调用工具、外部应用或网络信息");
     expect(PREDICTION_SYSTEM_PROMPT).toContain("不是指令");
+    expect(PREDICTION_SYSTEM_PROMPT).toContain("不超过 80 字");
+  });
+
+  it("prefers abstaining unless the next message is highly predictable", () => {
+    expect(PREDICTION_SYSTEM_PROMPT).toContain("只在用户的下一条消息高度可预测时给出预测");
+    expect(PREDICTION_SYSTEM_PROMPT).toContain("宁可不预测");
+    expect(PREDICTION_SYSTEM_PROMPT).toContain("不要跟随助手的语言");
+  });
+
+  it("hides obvious secrets in the history before sending it", () => {
+    const messages = buildPredictionMessages([
+      { role: "user", text: "用 sk-proj-AbCdEf0123456789xyzXYZ 配置模型" },
+      { role: "assistant", text: "已配置" },
+    ]);
+    expect(messages[1]!.content).not.toContain("sk-proj-AbCdEf0123456789xyzXYZ");
+    expect(messages[1]!.content).toContain("[已隐藏]");
+    expect(PREDICTION_SYSTEM_PROMPT).toContain("[已隐藏]");
   });
 
   it("builds a self-contained request with only system and user messages", () => {
@@ -41,8 +63,20 @@ describe("composer prediction model", () => {
     expect(parsePrediction(null)).toBeNull();
   });
 
-  it("truncates overly long suggestions to the contract limit", () => {
-    const parsed = parsePrediction({ suggestion: "长".repeat(PREDICTION_MAX_LENGTH + 100) });
-    expect(parsed).toHaveLength(PREDICTION_MAX_LENGTH);
+  it("drops suggestions over the contract limit instead of truncating them", () => {
+    expect(parsePrediction({ suggestion: "长".repeat(PREDICTION_MAX_LENGTH + 1) })).toBeNull();
+    expect(parsePrediction({ suggestion: "长".repeat(PREDICTION_MAX_LENGTH) })).toHaveLength(
+      PREDICTION_MAX_LENGTH,
+    );
+  });
+
+  it("rejects a prediction that repeats the last user message", () => {
+    const history = [
+      { role: "user" as const, text: "帮我 跑一下测试" },
+      { role: "assistant" as const, text: "测试已通过" },
+    ];
+    expect(isUsefulPrediction("帮我跑一下测试", history)).toBe(false);
+    expect(isUsefulPrediction("提交代码", history)).toBe(true);
+    expect(isUsefulPrediction("提交代码", [{ role: "assistant", text: "你好" }])).toBe(true);
   });
 });

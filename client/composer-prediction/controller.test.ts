@@ -6,7 +6,13 @@ import { createComposerPredictionController } from "./controller";
 
 const OVERLAY = '[data-testid="toolkit-composer-prediction"]';
 
-function setup(prediction: { text: string; sourceTurnId: string; generatedAt: string } | null) {
+function setup(
+  prediction: {
+    text: string;
+    sourceTurnId: string;
+    generatedAt: string;
+  } | null,
+) {
   const dom = new JSDOM(
     '<body><div data-testid="message-input-root"><textarea data-composer-input></textarea></div></body>',
     { pretendToBeVisual: true },
@@ -41,6 +47,7 @@ function setup(prediction: { text: string; sourceTurnId: string; generatedAt: st
     },
   );
   const dismissPrediction = vi.fn().mockResolvedValue(undefined);
+  const markShown = vi.fn().mockResolvedValue(undefined);
   const writeDraft = vi.fn((_agentId: string, text: string, node: { value?: string }) => {
     node.value = text;
     return true;
@@ -48,6 +55,7 @@ function setup(prediction: { text: string; sourceTurnId: string; generatedAt: st
   const controller = createComposerPredictionController({
     watchPrediction,
     dismissPrediction,
+    markShown,
     writeDraft,
   });
   const detach = controller.attach("agent-1", () => root, "按 Tab 接受");
@@ -60,6 +68,7 @@ function setup(prediction: { text: string; sourceTurnId: string; generatedAt: st
     unwatch,
     push: (value: typeof prediction) => push?.(value),
     dismissPrediction,
+    markShown,
     writeDraft,
     controller,
     detach,
@@ -77,6 +86,26 @@ afterEach(() => {
 });
 
 describe("composer prediction controller", () => {
+  it("reports each prediction as shown once, across re-syncs and attachments", async () => {
+    const { dom, root, input, controller, markShown, push } = setup({
+      text: "下一步",
+      sourceTurnId: "t1",
+      generatedAt: "now",
+    });
+    await overlay(dom);
+    expect(markShown).toHaveBeenCalledWith("agent-1", "t1");
+    // 重新同步（输入后清空）与同一会话的第二个挂载都不重复上报。
+    input.value = "x";
+    input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    controller.attach("agent-1", () => root, "按 Tab 接受");
+    push({ text: "再下一步", sourceTurnId: "t2", generatedAt: "now" });
+    input.value = "";
+    input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    await vi.waitFor(() => expect(markShown).toHaveBeenCalledWith("agent-1", "t2"));
+    expect(markShown).toHaveBeenCalledTimes(2);
+    controller.dispose();
+  });
+
   it("shows the prediction and hint in an empty idle composer", async () => {
     const { dom, controller } = setup({
       text: "下一步跑测试",
@@ -101,7 +130,11 @@ describe("composer prediction controller", () => {
     input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
     await vi.waitFor(() => expect(dom.window.document.querySelector(OVERLAY)).toBeNull());
     input.dispatchEvent(
-      new dom.window.KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }),
+      new dom.window.KeyboardEvent("keydown", {
+        key: "Tab",
+        bubbles: true,
+        cancelable: true,
+      }),
     );
     expect(writeDraft).not.toHaveBeenCalled();
     controller.dispose();
@@ -125,7 +158,7 @@ describe("composer prediction controller", () => {
     expect(writeDraft.mock.calls[0]?.[1]).toBe("下一步跑测试");
     expect(writeDraft.mock.calls[0]?.[2]).toBe(input);
     expect(input.value).toBe("下一步跑测试");
-    expect(dismissPrediction).toHaveBeenCalledWith("agent-1", "t1");
+    expect(dismissPrediction).toHaveBeenCalledWith("agent-1", "t1", "accepted");
     expect(dom.window.document.querySelector(OVERLAY)).toBeNull();
     controller.dispose();
   });
@@ -138,7 +171,11 @@ describe("composer prediction controller", () => {
     });
     await overlay(dom);
     input.dispatchEvent(
-      new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      new win.KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
     );
     input.dispatchEvent(
       new win.KeyboardEvent("keydown", {
@@ -153,6 +190,148 @@ describe("composer prediction controller", () => {
     controller.dispose();
   });
 
+  it("lets Ctrl/Alt/Meta+Tab, repeated Tab and composing Tab through to the host", async () => {
+    const { dom, win, input, controller, writeDraft } = setup({
+      text: "下一步",
+      sourceTurnId: "t1",
+      generatedAt: "now",
+    });
+    await overlay(dom);
+    for (const init of [
+      { ctrlKey: true },
+      { altKey: true },
+      { metaKey: true },
+      { repeat: true },
+      { isComposing: true },
+    ]) {
+      const event = new win.KeyboardEvent("keydown", {
+        key: "Tab",
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      input.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+    expect(writeDraft).not.toHaveBeenCalled();
+    expect(dom.window.document.querySelector(OVERLAY)).not.toBeNull();
+    controller.dispose();
+  });
+
+  it("dismisses the prediction with Escape without writing a draft", async () => {
+    const { dom, win, input, controller, writeDraft, dismissPrediction, push } = setup({
+      text: "下一步",
+      sourceTurnId: "t1",
+      generatedAt: "now",
+    });
+    await overlay(dom);
+    const event = new win.KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    input.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(writeDraft).not.toHaveBeenCalled();
+    expect(input.value).toBe("");
+    expect(dismissPrediction).toHaveBeenCalledWith("agent-1", "t1", "dismissed");
+    expect(dom.window.document.querySelector(OVERLAY)).toBeNull();
+    // 即使服务端还没确认忽略又推送了同一轮，也不再显示；没有预测时 Escape 交还宿主。
+    push({ text: "下一步", sourceTurnId: "t1", generatedAt: "now" });
+    expect(dom.window.document.querySelector(OVERLAY)).toBeNull();
+    const again = new win.KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    input.dispatchEvent(again);
+    expect(again.defaultPrevented).toBe(false);
+    controller.dispose();
+  });
+
+  it("does not swallow Tab or hide when writing the draft fails", async () => {
+    const { dom, win, input, controller, writeDraft, dismissPrediction } = setup({
+      text: "下一步",
+      sourceTurnId: "t1",
+      generatedAt: "now",
+    });
+    await overlay(dom);
+    writeDraft.mockReturnValueOnce(false);
+    const event = new win.KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      cancelable: true,
+    });
+    input.dispatchEvent(event);
+    expect(writeDraft).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(false);
+    expect(dismissPrediction).not.toHaveBeenCalled();
+    expect(dom.window.document.querySelector(OVERLAY)).not.toBeNull();
+    controller.dispose();
+  });
+
+  it("hides the placeholder while shown and restores it on hide and dispose", async () => {
+    const { dom, input, push, controller } = setup({
+      text: "下一步",
+      sourceTurnId: "t1",
+      generatedAt: "now",
+    });
+    await overlay(dom);
+    expect(input.getAttribute("data-toolkit-prediction-placeholder")).toBe("true");
+    expect(dom.window.document.querySelectorAll("style")).toHaveLength(1);
+    push(null);
+    expect(input.hasAttribute("data-toolkit-prediction-placeholder")).toBe(false);
+    push({ text: "又一条", sourceTurnId: "t2", generatedAt: "now" });
+    expect(input.getAttribute("data-toolkit-prediction-placeholder")).toBe("true");
+    controller.dispose();
+    expect(input.hasAttribute("data-toolkit-prediction-placeholder")).toBe(false);
+    expect(dom.window.document.querySelectorAll("style")).toHaveLength(0);
+  });
+
+  it("rebinds to a replaced input and follows window resizes", async () => {
+    const { dom, win, root, input, controller, writeDraft, push } = setup({
+      text: "下一步",
+      sourceTurnId: "t1",
+      generatedAt: "now",
+    });
+    const layer = (await overlay(dom)) as HTMLElement;
+    expect(layer.style.top).toBe("10px");
+    // 输入框移动后，窗口缩放在下一帧触发重新对齐。
+    input.getBoundingClientRect = () =>
+      ({
+        top: 50,
+        left: 20,
+        right: 320,
+        bottom: 110,
+        width: 300,
+        height: 60,
+      }) as DOMRect;
+    win.dispatchEvent(new win.Event("resize"));
+    // 只等一帧：不能依赖 500ms 的兜底轮询。
+    await new Promise<void>((resolve) => win.requestAnimationFrame(() => resolve()));
+    expect((dom.window.document.querySelector(OVERLAY) as HTMLElement).style.top).toBe("50px");
+
+    // 宿主重建了文本域：旧节点不再响应，新节点接管 Tab。
+    const replacement = win.document.createElement("textarea");
+    replacement.setAttribute("data-composer-input", "");
+    replacement.getBoundingClientRect = input.getBoundingClientRect;
+    input.replaceWith(replacement);
+    push({ text: "下一步", sourceTurnId: "t1", generatedAt: "now" });
+    input.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    expect(writeDraft).not.toHaveBeenCalled();
+    replacement.dispatchEvent(
+      new win.KeyboardEvent("keydown", {
+        key: "Tab",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(writeDraft).toHaveBeenCalledTimes(1);
+    expect(writeDraft.mock.calls[0]?.[2]).toBe(replacement);
+    expect((root as unknown as HTMLElement).contains(replacement)).toBe(true);
+    controller.dispose();
+  });
+
   it("hides and dismisses the prediction once the user types", async () => {
     const { dom, win, input, controller, dismissPrediction } = setup({
       text: "下一步",
@@ -163,7 +342,7 @@ describe("composer prediction controller", () => {
     input.value = "新的";
     input.dispatchEvent(new win.Event("input", { bubbles: true }));
     expect(dom.window.document.querySelector(OVERLAY)).toBeNull();
-    expect(dismissPrediction).toHaveBeenCalledWith("agent-1", "t1");
+    expect(dismissPrediction).toHaveBeenCalledWith("agent-1", "t1", "typed");
     controller.dispose();
     expect(dismissPrediction).toHaveBeenCalledTimes(1);
   });
@@ -246,7 +425,11 @@ describe("composer prediction controller", () => {
       await vi.advanceTimersByTimeAsync(1_000);
       expect(vi.getTimerCount()).toBe(1);
       input.dispatchEvent(
-        new win.KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }),
+        new win.KeyboardEvent("keydown", {
+          key: "Tab",
+          bubbles: true,
+          cancelable: true,
+        }),
       );
       await vi.advanceTimersByTimeAsync(2_000);
       expect(vi.getTimerCount()).toBe(0);

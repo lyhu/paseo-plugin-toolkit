@@ -3,23 +3,32 @@ import type { ModelConnection } from "../../shared/models/contracts";
 import type { ToolkitSettings } from "../../shared/settings/plugin";
 import {
   dismissComposerPrediction,
+  markComposerPredictionShown,
+  readComposerPredictionStats,
+  resetComposerPredictionStats,
   watchComposerPrediction,
   type ComposerPrediction,
 } from "../../shared/composer-prediction/contracts";
 import type { ModelStore } from "../models/storage";
 import { createComposerPredictionService, type PredictionClient } from "./service";
+import { createPredictionStats, type PredictionStatsStore } from "./stats";
 
 export function registerComposerPrediction(
   server: PluginServerContext,
   models: Pick<ModelStore, "resolve">,
   readFeatures: () => Promise<Pick<ToolkitSettings, "composerPredictionEnabled">>,
   subscribeSettings: (listener: (enabled: boolean) => void) => () => void,
-  options: { client?: (connection: ModelConnection) => PredictionClient } = {},
+  options: {
+    client?: (connection: ModelConnection) => PredictionClient;
+    stats?: PredictionStatsStore;
+  } = {},
 ) {
+  const stats = options.stats ?? createPredictionStats();
   const service = createComposerPredictionService({
     models,
     readFeatures,
     client: options.client,
+    stats,
   });
   let receivedUpdate = false;
   const unsubscribe = subscribeSettings((enabled) => {
@@ -36,29 +45,37 @@ export function registerComposerPrediction(
     });
 
   // 推送而非轮询：订阅时先发当前值，之后每次生成、忽略或失效都推送；断线重连后宿主会重新订阅。
-  server.handle(watchComposerPrediction, ({ agentId }, { push }) => {
+  // 订阅同时是「有人在看」的信号：待生成的轮次在这里才真正调用模型。
+  server.handle(watchComposerPrediction, ({ agentId }, { push, paseo }) => {
     const send = (prediction: ComposerPrediction | null) => {
       void push({ prediction }).catch(() => {
         // 订阅已结束时推送会被丢弃，无需处理。
       });
     };
-    const unsubscribe = service.subscribe(agentId, send);
+    const unsubscribe = service.subscribe(agentId, send, paseo);
     send(service.read(agentId));
     return unsubscribe;
   });
-  server.handle(dismissComposerPrediction, ({ agentId, sourceTurnId }) => ({
-    dismissed: service.dismiss(agentId, sourceTurnId),
+  server.handle(dismissComposerPrediction, ({ agentId, sourceTurnId, reason }) => ({
+    dismissed: service.dismiss(agentId, sourceTurnId, reason),
   }));
+  server.handle(markComposerPredictionShown, ({ agentId, sourceTurnId }) => ({
+    recorded: service.markShown(agentId, sourceTurnId),
+  }));
+  server.handle(readComposerPredictionStats, () => stats.read());
+  server.handle(resetComposerPredictionStats, () => stats.reset());
 
-  const removeTurnStarted = server.addHook("agent.turn.before", async ({ agent }) => {
-    service.invalidate(agent.id);
+  const removeTurnStarted = server.addHook("agent.turn.before", async ({ agent, turnId }) => {
+    service.onTurnStarted(agent.id, turnId);
   });
   const removeTurnEnded = server.addHook(
     "agent.turn.after",
     async ({ agent, turnId, outcome }, { paseo }) => {
+      // 统计「接受后实际发送」不区分本轮结果：取消或出错的一轮也已发出用户消息。
+      service.onTurnEnded(paseo, agent.id, turnId);
       if (outcome.kind !== "completed" || !turnId || agent.parentAgentId || agent.background)
         return;
-      void service.generate(paseo, agent, turnId);
+      service.onTurnCompleted(paseo, agent, turnId);
     },
   );
   const removeCreated = server.addHook("agent.create.after", async ({ agent }) => {
@@ -79,5 +96,6 @@ export function registerComposerPrediction(
     removeArchived();
     removeClosed();
     await service.dispose();
+    stats.dispose();
   };
 }

@@ -1,0 +1,27 @@
+import type { PluginClientContext } from "@getpaseo/plugin/client";
+import type { Element } from "../chat-view/dom";
+import { createComposerAccess } from "../web/composer-bridge";
+
+/**
+ * 把预测写成可编辑草稿，返回是否写入成功；只写入不发送。
+ * 优先用宿主输入框 API（`setPrompt` 后把光标放到末尾）；没有可用输入框或调用抛错时，
+ * 回退为直接写入当前可见文本域（原生 setter + input 事件，React 状态同步更新）。
+ */
+export function writePredictionDraft(
+  client: Pick<PluginClientContext, "composers">,
+  agentId: string,
+  text: string,
+  input: Element,
+): boolean {
+  const composer = client.composers({ agentId })[0];
+  if (composer) {
+    try {
+      composer.setPrompt(text);
+      void composer.focus({ selection: { start: text.length, end: text.length } }).catch(() => {});
+      return true;
+    } catch {
+      // 输入框 API 暂不可用时回退到直接写入当前可见文本域。
+    }
+  }
+  return createComposerAccess(input)?.write(text) ?? false;
+}

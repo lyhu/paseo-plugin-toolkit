@@ -6,9 +6,12 @@ import type { ToolkitSettings } from "../../../shared/settings/plugin";
 import { tr } from "../../i18n";
 import { InlineError, ModelDependency, NoteRow, Section } from "../components";
 import { type SwitchProps, featureMeta, type FeatureId } from "../features";
+import { PredictionStatsNote } from "./prediction-stats";
 
 interface ConversationTabProps {
   theme: PluginSurfaceProps["theme"];
+  /** 当前 Host，用于区分各 Host 的预测统计查询缓存。 */
+  hostId: string;
   settings: ToolkitSettings;
   onRetry?: () => void;
   switchProps: SwitchProps;
@@ -22,6 +25,7 @@ interface ConversationTabProps {
 /** 对话与输入：对话显示、输入框工具与文件预览，全部为 Host 级开关。 */
 export function ConversationTab({
   theme,
+  hostId,
   settings,
   switchProps,
   onRetry,
@@ -95,11 +99,12 @@ export function ConversationTab({
           {toggle("branchFromReply")}
           {toggle("dshPlanModeDefaultOff")}
         </SettingsCard>
-        {settings.enhanceEnabled ? (
+        {/* 提示词增强与输入框预测共用同一条模型依赖提示，避免出现两行相同的说明。 */}
+        {settings.enhanceEnabled || settings.composerPredictionEnabled ? (
           <ModelDependency configured={modelConfigured} theme={theme} onConfigure={onOpenModels} />
         ) : null}
         {settings.composerPredictionEnabled ? (
-          <ModelDependency configured={modelConfigured} theme={theme} onConfigure={onOpenModels} />
+          <PredictionStatsNote hostId={hostId} theme={theme} />
         ) : null}
         {settings.quickQuestionsEnabled ? (
           <>

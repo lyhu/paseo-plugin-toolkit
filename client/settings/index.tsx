@@ -514,6 +514,7 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
         <ConversationTab
           switchProps={switchProps}
           theme={theme}
+          hostId={host.id}
           settings={toolkit.values}
           saving={toolkit.saving}
           onRetry={toolkit.canRetry ? toolkit.retry : undefined}

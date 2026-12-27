@@ -1,5 +1,5 @@
 import type { ComposerPrediction } from "../../shared/composer-prediction/contracts";
-import type { Document, Element, Window } from "../chat-view/dom";
+import type { Document, Element, ResizeObserverApi, Window } from "../chat-view/dom";
 import { isPageHidden, scheduleVisiblePoll } from "../web/visibility";
 
 declare const document: Document;
@@ -17,6 +17,9 @@ const OVERLAY_Z_INDEX = "900";
 const SHOWN_POLL_MS = 500;
 /** 有预测但暂不可显示（输入框隐藏、切换面板等）时检查可显示条件的间隔（纯 DOM 检查）。 */
 const HIDDEN_POLL_MS = 600;
+/** 「按 Tab 接受」提示距覆盖层右边缘的距离，以及与预测文本之间的最小间隔。 */
+const HINT_RIGHT_PX = 10;
+const HINT_GAP_PX = 6;
 
 interface PredictionElement extends Element {
   addEventListener(name: string, callback: (event: unknown) => void, capture?: boolean): void;
@@ -72,7 +75,13 @@ export interface ComposerPredictionControllerDeps {
     agentId: string,
     onPrediction: (prediction: ComposerPrediction | null) => void,
   ): () => void;
-  dismissPrediction(agentId: string, sourceTurnId: string): Promise<void>;
+  dismissPrediction(
+    agentId: string,
+    sourceTurnId: string,
+    reason: "accepted" | "dismissed" | "typed",
+  ): Promise<void>;
+  /** 某条预测首次显示时上报（只用于本机效果统计）；同一控制器内每条预测只上报一次。 */
+  markShown?(agentId: string, sourceTurnId: string): Promise<void>;
   /** 把预测写成可编辑草稿；返回是否成功。不得触发发送。 */
   writeDraft(agentId: string, text: string, input: Element): boolean;
 }
@@ -91,7 +100,6 @@ interface Attachment {
   locateRoot: () => Element | null;
   hint: string;
   stopped: boolean;
-  root: Element | null;
   input: PredictionElement | null;
   overlay: PredictionElement | null;
   content: PredictionElement | null;
@@ -101,6 +109,8 @@ interface Attachment {
   visible: boolean;
   unwatch: (() => void) | undefined;
   cancelPoll: (() => void) | undefined;
+  /** 显示期间跟随输入框尺寸、滚动与窗口缩放重新对齐；隐藏时停止。 */
+  stopLayout: (() => void) | undefined;
   inputHandler: () => void;
   compositionStartHandler: () => void;
   compositionEndHandler: () => void;
@@ -112,8 +122,10 @@ interface Attachment {
  *
  * Paseo 插件 API 没有原生 inline ghost text 扩展点，因此这里在输入框上方叠加一层
  * `pointer-events: none` 的只读文本，并把 Tab 键限制在「覆盖层可见且输入为空」时。
- * 接受只写入草稿并聚焦，不发送；用户输入或按 Tab 都会通知服务端丢弃该预测。
- * 预测由服务端订阅推送；只有存在待显示的预测时才定时做纯 DOM 检查（跟随输入框位置与可见性）。
+ * 接受只写入草稿并聚焦，不发送；用户输入、按 Tab 接受或按 Esc 忽略都会通知服务端丢弃该预测，
+ * 并注明原因（与首次显示一起用于本机效果统计）。
+ * 预测由服务端订阅推送；只有存在待显示的预测时才定时做纯 DOM 检查（可见性、输入框替换），
+ * 显示期间另外监听尺寸、滚动与窗口缩放，在下一帧重新对齐。
  */
 export function createComposerPredictionController(
   deps: ComposerPredictionControllerDeps,
@@ -121,6 +133,8 @@ export function createComposerPredictionController(
   const attachments = new Set<Attachment>();
   /** 已被接受或忽略的预测所属轮次；每轮只处理一次。 */
   const suppressed = new Map<string, string>();
+  /** 已上报显示的预测所属轮次。 */
+  const reportedShown = new Map<string, string>();
   let placeholderStyle: PredictionElement | null = null;
   let disposed = false;
 
@@ -136,6 +150,15 @@ export function createComposerPredictionController(
   const removePlaceholderStyle = () => {
     placeholderStyle?.remove();
     placeholderStyle = null;
+  };
+
+  /** 设置 `style` 对象没有驼峰别名的属性（如带厂商前缀的 line-clamp）。 */
+  const setCss = (element: PredictionElement, name: string, value: string) => {
+    (
+      element.style as unknown as {
+        setProperty?(name: string, value: string): void;
+      }
+    ).setProperty?.(name, value);
   };
 
   const isVisible = (input: PredictionElement) => {
@@ -172,6 +195,9 @@ export function createComposerPredictionController(
       const content = document.createElement("div") as PredictionElement;
       content.style.position = "absolute";
       content.style.overflow = "hidden";
+      // 按可容纳的行数截断并显示省略号，让用户知道还有未显示的内容（接受时写入全文）。
+      content.style.display = "-webkit-box";
+      setCss(content, "-webkit-box-orient", "vertical");
       content.style.whiteSpace = "pre-wrap";
       content.style.overflowWrap = "anywhere";
       content.style.wordBreak = "break-word";
@@ -180,7 +206,7 @@ export function createComposerPredictionController(
       const hintNode = document.createElement("div") as PredictionElement;
       hintNode.style.position = "absolute";
       hintNode.style.top = "4px";
-      hintNode.style.right = "10px";
+      hintNode.style.right = `${HINT_RIGHT_PX}px`;
       hintNode.style.padding = "1px 6px";
       hintNode.style.borderRadius = "6px";
       hintNode.style.background = "rgba(127, 127, 127, 0.18)";
@@ -210,10 +236,22 @@ export function createComposerPredictionController(
     overlay.style.top = `${rect.top}px`;
     overlay.style.width = `${rect.width}px`;
     overlay.style.height = `${rect.height}px`;
+    hintNode.textContent = attachment.hint;
+    // 给右上角的提示留出位置，避免与第一行预测文本重叠（未布局时宽度为 0，不预留）。
+    const hintWidth = hintNode.getBoundingClientRect?.().width ?? 0;
+    const insetTop = px("borderTopWidth") + px("paddingTop");
+    const insetBottom = px("borderBottomWidth") + px("paddingBottom");
+    const insetRight = px("borderRightWidth") + px("paddingRight");
     content.style.left = `${px("borderLeftWidth") + px("paddingLeft")}px`;
-    content.style.top = `${px("borderTopWidth") + px("paddingTop")}px`;
-    content.style.right = `${px("borderRightWidth") + px("paddingRight")}px`;
-    content.style.bottom = `${px("borderBottomWidth") + px("paddingBottom")}px`;
+    content.style.top = `${insetTop}px`;
+    content.style.right = `${Math.max(insetRight, hintWidth > 0 ? HINT_RIGHT_PX + hintWidth + HINT_GAP_PX : 0)}px`;
+    content.style.bottom = `${insetBottom}px`;
+    const lineHeight = px("lineHeight") || px("fontSize") * 1.4;
+    const lines =
+      lineHeight > 0
+        ? Math.max(1, Math.floor((rect.height - insetTop - insetBottom) / lineHeight))
+        : 1;
+    setCss(content, "-webkit-line-clamp", String(lines));
     content.style.fontFamily = prop("fontFamily");
     content.style.fontSize = prop("fontSize");
     content.style.fontWeight = prop("fontWeight");
@@ -227,10 +265,40 @@ export function createComposerPredictionController(
     content.style.opacity = "0.45";
     hintNode.style.color = prop("color");
     if (attachment.prediction) content.textContent = attachment.prediction.text;
-    hintNode.textContent = attachment.hint;
+  };
+
+  /** 显示期间监听输入框尺寸变化、任意滚动与窗口缩放，合并到下一帧重新对齐。 */
+  const watchLayout = (attachment: Attachment) => {
+    const input = attachment.input;
+    if (attachment.stopLayout || !input) return;
+    let frame: number | undefined;
+    const realign = () => {
+      if (frame !== undefined) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = undefined;
+        sync(attachment);
+      });
+    };
+    window.addEventListener("resize", realign, true);
+    window.addEventListener("scroll", realign, true);
+    const Observer = (
+      globalThis as unknown as {
+        ResizeObserver?: new (callback: () => void) => ResizeObserverApi;
+      }
+    ).ResizeObserver;
+    const observer = Observer ? new Observer(realign) : undefined;
+    observer?.observe(input);
+    attachment.stopLayout = () => {
+      attachment.stopLayout = undefined;
+      window.removeEventListener("resize", realign, true);
+      window.removeEventListener("scroll", realign, true);
+      observer?.disconnect();
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+    };
   };
 
   const hideOverlay = (attachment: Attachment) => {
+    attachment.stopLayout?.();
     attachment.visible = false;
     attachment.input?.removeAttribute(PLACEHOLDER_ATTR);
     attachment.overlay?.remove();
@@ -248,7 +316,6 @@ export function createComposerPredictionController(
     }
     if (input !== attachment.input) {
       unbindInput(attachment);
-      attachment.root = root;
       attachment.input = input;
       bindInput(attachment, input);
     }
@@ -270,19 +337,36 @@ export function createComposerPredictionController(
     input.setAttribute(PLACEHOLDER_ATTR, "true");
     composeOverlay(attachment, input);
     attachment.visible = true;
+    watchLayout(attachment);
+    if (reportedShown.get(attachment.agentId) !== prediction.sourceTurnId) {
+      reportedShown.set(attachment.agentId, prediction.sourceTurnId);
+      void deps.markShown?.(attachment.agentId, prediction.sourceTurnId).catch(() => {});
+    }
   };
 
-  const suppressCurrent = (attachment: Attachment) => {
+  const suppressCurrent = (attachment: Attachment, reason: "dismissed" | "typed") => {
     const prediction = attachment.prediction;
     if (!prediction || suppressed.get(attachment.agentId) === prediction.sourceTurnId) return;
     suppressed.set(attachment.agentId, prediction.sourceTurnId);
-    void deps.dismissPrediction(attachment.agentId, prediction.sourceTurnId).catch(() => {});
+    void deps
+      .dismissPrediction(attachment.agentId, prediction.sourceTurnId, reason)
+      .catch(() => {});
   };
 
+  const consume = (e: KeyboardEventLike) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation?.();
+  };
+
+  /**
+   * 覆盖层可见且输入为空时：`Tab` 接受为草稿（写入成功才拦截按键），`Esc` 忽略本轮预测。
+   * 带修饰键、长按重复或输入法组合中的按键一律放行给宿主。
+   */
   const onKeyDown = (attachment: Attachment) => (event: unknown) => {
     const e = event as KeyboardEventLike;
     if (
-      e.key !== "Tab" ||
+      (e.key !== "Tab" && e.key !== "Escape") ||
       e.shiftKey ||
       e.ctrlKey ||
       e.altKey ||
@@ -298,13 +382,19 @@ export function createComposerPredictionController(
     if (!prediction || suppressed.get(attachment.agentId) === prediction.sourceTurnId) return;
     const input = attachment.input;
     if ((input.value ?? "") !== "") return;
+    if (e.key === "Escape") {
+      consume(e);
+      suppressCurrent(attachment, "dismissed");
+      hideOverlay(attachment);
+      return;
+    }
     if (!deps.writeDraft(attachment.agentId, prediction.text, input)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    e.stopImmediatePropagation?.();
+    consume(e);
     suppressed.set(attachment.agentId, prediction.sourceTurnId);
     hideOverlay(attachment);
-    void deps.dismissPrediction(attachment.agentId, prediction.sourceTurnId).catch(() => {});
+    void deps
+      .dismissPrediction(attachment.agentId, prediction.sourceTurnId, "accepted")
+      .catch(() => {});
   };
 
   const onInput = (attachment: Attachment) => () => {
@@ -312,7 +402,7 @@ export function createComposerPredictionController(
     sync(attachment);
     const input = attachment.input;
     if (!input) return;
-    if ((input.value ?? "") !== "") suppressCurrent(attachment);
+    if ((input.value ?? "") !== "") suppressCurrent(attachment, "typed");
     sync(attachment);
   };
 
@@ -336,6 +426,7 @@ export function createComposerPredictionController(
 
   function unbindInput(attachment: Attachment) {
     const input = attachment.input;
+    attachment.stopLayout?.();
     if (!input) return;
     input.removeAttribute(PLACEHOLDER_ATTR);
     input.removeEventListener("input", attachment.inputHandler);
@@ -391,7 +482,6 @@ export function createComposerPredictionController(
       locateRoot,
       hint,
       stopped: false,
-      root: null,
       input: null,
       overlay: null,
       content: null,
@@ -401,6 +491,7 @@ export function createComposerPredictionController(
       visible: false,
       unwatch: undefined,
       cancelPoll: undefined,
+      stopLayout: undefined,
       inputHandler: () => {},
       compositionStartHandler: () => {},
       compositionEndHandler: () => {},
@@ -424,7 +515,6 @@ export function createComposerPredictionController(
       unbindInput(attachment);
       hideOverlay(attachment);
       attachment.input = null;
-      attachment.root = null;
       attachment.prediction = null;
       attachments.delete(attachment);
       if (!attachments.size) removePlaceholderStyle();
@@ -446,6 +536,7 @@ export function createComposerPredictionController(
       }
       attachments.clear();
       suppressed.clear();
+      reportedShown.clear();
       removePlaceholderStyle();
     },
   };

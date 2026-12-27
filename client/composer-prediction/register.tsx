@@ -5,13 +5,16 @@ import {
 } from "@getpaseo/plugin/client";
 import { useEffect, useRef } from "react";
 import { Platform, View } from "react-native";
-import { dismissComposerPrediction } from "../../shared/composer-prediction/contracts";
+import {
+  dismissComposerPrediction,
+  markComposerPredictionShown,
+} from "../../shared/composer-prediction/contracts";
 import { domNode } from "../bots/web";
 import type { Element } from "../chat-view/dom";
 import { tr, useLocale } from "../i18n";
 import { findComposerRoot } from "../running-border/dom";
-import { createComposerAccess } from "../web/composer-bridge";
 import { createComposerPredictionController } from "./controller";
+import { writePredictionDraft } from "./draft";
 import { subscribePrediction } from "./watch";
 
 const ANCHOR_STYLE = { position: "absolute", width: 0, height: 0 } as const;
@@ -54,24 +57,13 @@ export function registerComposerPrediction(
     return () => {};
   const controller = createComposerPredictionController({
     watchPrediction: (agentId, onPrediction) => subscribePrediction(client, agentId, onPrediction),
-    dismissPrediction: async (agentId, sourceTurnId) => {
-      await client.rpc(dismissComposerPrediction, { agentId, sourceTurnId });
+    dismissPrediction: async (agentId, sourceTurnId, reason) => {
+      await client.rpc(dismissComposerPrediction, { agentId, sourceTurnId, reason });
     },
-    writeDraft: (agentId, text, input) => {
-      const composer = client.composers({ agentId })[0];
-      if (composer) {
-        try {
-          composer.setPrompt(text);
-          void composer
-            .focus({ selection: { start: text.length, end: text.length } })
-            .catch(() => {});
-          return true;
-        } catch {
-          // 输入框 API 暂不可用时回退到直接写入当前可见文本域。
-        }
-      }
-      return createComposerAccess(input)?.write(text) ?? false;
+    markShown: async (agentId, sourceTurnId) => {
+      await client.rpc(markComposerPredictionShown, { agentId, sourceTurnId });
     },
+    writeDraft: (agentId, text, input) => writePredictionDraft(client, agentId, text, input),
   });
   const removePill = client.addComposerPillItem({
     id: "composer-prediction",

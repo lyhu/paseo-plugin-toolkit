@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ModelConnection } from "../../shared/models/contracts";
+import { PREDICTION_MAX_LENGTH } from "../../shared/composer-prediction/contracts";
+import { ProviderFailure } from "../../shared/models/failure";
 import { createComposerPredictionService, type PredictionClient } from "./service";
 
 const connection: ModelConnection = {
@@ -20,7 +22,10 @@ function timelinePage(texts: string[]) {
     startCursor: null,
     entries: texts.map((text, index) => ({
       seqStart: index + 1,
-      item: { type: index % 2 === 0 ? "user_message" : "assistant_message", text },
+      item: {
+        type: index % 2 === 0 ? "user_message" : "assistant_message",
+        text,
+      },
     })),
   };
 }
@@ -40,14 +45,29 @@ function setup(
     .fn()
     .mockResolvedValue({ composerPredictionEnabled: options.enabled ?? true });
   const fallbackComplete = vi.fn().mockResolvedValue({ suggestion: "帮我跑测试" });
-  const client: PredictionClient = options.client ?? { completeJson: fallbackComplete };
+  const client: PredictionClient = options.client ?? {
+    completeJson: fallbackComplete,
+  };
+  const log = vi.fn();
+  const stats = { record: vi.fn() };
   const service = createComposerPredictionService({
     models: { resolve } as never,
     readFeatures,
     client: () => client,
     now: () => new Date("2025-01-02T03:04:05.000Z"),
+    log,
+    stats,
   });
-  return { service, paseo: paseo as never, refetch, resolve, readFeatures, client };
+  return {
+    service,
+    paseo: paseo as never,
+    refetch,
+    resolve,
+    readFeatures,
+    client,
+    log,
+    stats,
+  };
 }
 
 describe("composer prediction service", () => {
@@ -64,7 +84,11 @@ describe("composer prediction service", () => {
       generatedAt: "2025-01-02T03:04:05.000Z",
     });
     expect(refetch).toHaveBeenCalledWith(
-      expect.objectContaining({ direction: "tail", projection: "canonical", limit: 100 }),
+      expect.objectContaining({
+        direction: "tail",
+        projection: "canonical",
+        limit: 100,
+      }),
     );
     const [messages, options] = completeJson.mock.calls[0]!;
     expect(messages.map((message: { role: string }) => message.role)).toEqual(["system", "user"]);
@@ -76,14 +100,17 @@ describe("composer prediction service", () => {
       { role: "assistant", text: "已经修好" },
       { role: "user", text: "帮我跑测试看看" },
     ]);
-    expect(options).toMatchObject({ maxTokens: 512, temperature: 0.4 });
+    expect(options).toMatchObject({ maxTokens: 1024, temperature: 0.4 });
     expect(options.signal).toBeInstanceOf(AbortSignal);
     expect("tools" in options).toBe(false);
   });
 
   it("does not call the model when the feature is disabled or no model is configured", async () => {
     const disabledComplete = vi.fn();
-    const disabled = setup({ enabled: false, client: { completeJson: disabledComplete } });
+    const disabled = setup({
+      enabled: false,
+      client: { completeJson: disabledComplete },
+    });
     await disabled.service.generate(disabled.paseo, { id: "a", workspaceId: "w" }, "t");
     expect(disabledComplete).not.toHaveBeenCalled();
     expect(disabled.service.read("a")).toBeNull();
@@ -172,6 +199,128 @@ describe("composer prediction service", () => {
     expect(service.read("a")).toBeNull();
   });
 
+  it("only calls the model once someone is watching the agent", async () => {
+    const completeJson = vi.fn().mockResolvedValue({ suggestion: "下一步" });
+    const { service, paseo } = setup({ client: { completeJson } });
+    service.onTurnCompleted(paseo, { id: "a", workspaceId: "w" }, "turn-1");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(completeJson).not.toHaveBeenCalled();
+
+    const listener = vi.fn();
+    service.subscribe("a", listener);
+    await vi.waitFor(() =>
+      expect(listener).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sourceTurnId: "turn-1" }),
+      ),
+    );
+    expect(completeJson).toHaveBeenCalledTimes(1);
+
+    // 待生成的轮次只消费一次；重新订阅直接复用缓存。
+    service.subscribe("a", vi.fn());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(completeJson).toHaveBeenCalledTimes(1);
+
+    // 已有订阅者时，轮次结束立即生成。
+    service.onTurnCompleted(paseo, { id: "a", workspaceId: "w" }, "turn-2");
+    await vi.waitFor(() => expect(service.read("a")).toMatchObject({ sourceTurnId: "turn-2" }));
+    expect(completeJson).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops pending turns on a new turn, on disable and beyond the cache limit", async () => {
+    const completeJson = vi.fn().mockResolvedValue({ suggestion: "下一步" });
+    const { service, paseo } = setup({ client: { completeJson } });
+    service.onTurnCompleted(paseo, { id: "a", workspaceId: "w" }, "turn-1");
+    service.invalidate("a");
+    service.subscribe("a", vi.fn());
+
+    service.onTurnCompleted(paseo, { id: "b", workspaceId: "w" }, "turn-1");
+    service.setEnabled(false);
+    service.setEnabled(true);
+    service.subscribe("b", vi.fn());
+
+    for (let index = 0; index <= 128; index += 1) {
+      service.onTurnCompleted(paseo, { id: `agent-${index}`, workspaceId: "w" }, "t");
+    }
+    service.subscribe("agent-0", vi.fn());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(completeJson).not.toHaveBeenCalled();
+
+    service.subscribe("agent-128", vi.fn());
+    await vi.waitFor(() => expect(completeJson).toHaveBeenCalledTimes(1));
+  });
+
+  it("keeps at most 128 cached predictions and evicts the oldest", async () => {
+    const { service, paseo } = setup();
+    for (let index = 0; index <= 128; index += 1) {
+      await service.generate(paseo, { id: `agent-${index}`, workspaceId: "w" }, "t");
+    }
+    expect(service.read("agent-0")).toBeNull();
+    expect(service.read("agent-1")).not.toBeNull();
+    expect(service.read("agent-128")).not.toBeNull();
+  });
+
+  it("aborts the in-flight request when the turn is invalidated or the feature is disabled", async () => {
+    const signals: AbortSignal[] = [];
+    const resolvers: Array<(value: unknown) => void> = [];
+    // 模拟不理会 abort 的模型服务：请求被取消后仍然迟到返回结果。
+    const completeJson = vi.fn(
+      (_messages: unknown, options?: { signal?: AbortSignal }) =>
+        new Promise((resolve) => {
+          signals.push(options!.signal!);
+          resolvers.push(resolve);
+        }),
+    );
+    const { service, paseo } = setup({
+      client: { completeJson } as PredictionClient,
+    });
+    const first = service.generate(paseo, { id: "a", workspaceId: "w" }, "turn-1");
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    service.invalidate("a");
+    expect(signals[0]!.aborted).toBe(true);
+    resolvers[0]!({ suggestion: "迟到的预测" });
+    await first;
+    expect(service.read("a")).toBeNull();
+
+    const second = service.generate(paseo, { id: "a", workspaceId: "w" }, "turn-2");
+    await vi.waitFor(() => expect(signals).toHaveLength(2));
+    service.setEnabled(false);
+    expect(signals[1]!.aborted).toBe(true);
+    resolvers[1]!({ suggestion: "迟到的预测" });
+    await second;
+    service.setEnabled(true);
+    expect(service.read("a")).toBeNull();
+  });
+
+  it("drops predictions that repeat the last user message", async () => {
+    const completeJson = vi.fn().mockResolvedValue({ suggestion: "帮我跑测试" });
+    const { service, paseo } = setup({
+      texts: ["帮我跑测试", "好的"],
+      client: { completeJson },
+    });
+    await service.generate(paseo, { id: "a", workspaceId: "w" }, "turn-1");
+    expect(completeJson).toHaveBeenCalledTimes(1);
+    expect(service.read("a")).toBeNull();
+  });
+
+  it("logs only the failure kind, once per kind, and never the conversation", async () => {
+    const completeJson = vi
+      .fn()
+      .mockRejectedValueOnce(new ProviderFailure("http", "secret prompt echoed", 400))
+      .mockRejectedValueOnce(new ProviderFailure("http", "secret prompt echoed", 400))
+      .mockRejectedValueOnce(new ProviderFailure("aborted", ""))
+      .mockResolvedValueOnce({ suggestion: "好" })
+      .mockRejectedValueOnce(new ProviderFailure("http", "again", 400));
+    const { service, paseo, log } = setup({ client: { completeJson } });
+    for (let turn = 1; turn <= 5; turn += 1) {
+      await service.generate(paseo, { id: "a", workspaceId: "w" }, `turn-${turn}`);
+    }
+    expect(log.mock.calls).toEqual([
+      ["[Toolkit] 输入框预测未生成：http 400"],
+      ["[Toolkit] 输入框预测未生成：http 400"],
+    ]);
+    expect(JSON.stringify(log.mock.calls)).not.toContain("secret");
+  });
+
   it("drops a stale async result when a newer turn starts", async () => {
     let resolveFirst: ((value: unknown) => void) | undefined;
     const first = new Promise((resolve) => {
@@ -188,6 +337,96 @@ describe("composer prediction service", () => {
     await current;
     resolveFirst?.({ suggestion: "上一轮" });
     await old;
-    expect(service.read("a")).toMatchObject({ text: "第二轮", sourceTurnId: "turn-2" });
+    expect(service.read("a")).toMatchObject({
+      text: "第二轮",
+      sourceTurnId: "turn-2",
+    });
+  });
+  it("counts generated, abstained and failed outcomes but not aborted requests", async () => {
+    const completeJson = vi
+      .fn()
+      .mockResolvedValueOnce({ suggestion: "确认" })
+      .mockResolvedValueOnce({ suggestion: null })
+      .mockResolvedValueOnce({ suggestion: "x".repeat(PREDICTION_MAX_LENGTH + 1) })
+      .mockRejectedValueOnce(new ProviderFailure("http", "boom", 500))
+      .mockRejectedValueOnce(new ProviderFailure("aborted", ""));
+    const { service, paseo, stats } = setup({ client: { completeJson } });
+    for (let turn = 1; turn <= 5; turn += 1) {
+      await service.generate(paseo, { id: "a", workspaceId: "w" }, `turn-${turn}`);
+    }
+    expect(stats.record.mock.calls).toEqual([
+      ["generated"],
+      ["abstained"],
+      ["abstained"],
+      ["failed"],
+    ]);
+  });
+
+  it("counts a prediction as shown once and records why it was dismissed", async () => {
+    const { service, paseo, stats } = setup();
+    await service.generate(paseo, { id: "a", workspaceId: "w" }, "turn-1");
+    stats.record.mockClear();
+    expect(service.markShown("a", "other")).toBe(false);
+    expect(service.markShown("a", "turn-1")).toBe(true);
+    expect(service.markShown("a", "turn-1")).toBe(false);
+    expect(service.dismiss("a", "turn-1", "dismissed")).toBe(true);
+    expect(service.markShown("a", "turn-1")).toBe(false);
+    expect(service.dismiss("a", "turn-1", "typed")).toBe(false);
+    expect(stats.record.mock.calls).toEqual([["shown"], ["dismissed"]]);
+
+    // 旧客户端不带原因：只丢弃，不计数。
+    await service.generate(paseo, { id: "a", workspaceId: "w" }, "turn-2");
+    stats.record.mockClear();
+    expect(service.dismiss("a", "turn-2")).toBe(true);
+    expect(stats.record).not.toHaveBeenCalled();
+  });
+
+  it("compares the message sent after accepting with the prediction", async () => {
+    const { service, paseo, refetch, stats } = setup();
+    const sentPage = (turnId: string, text: string) => ({
+      ...timelinePage([]),
+      entries: [
+        { seqStart: 9, turnId, item: { type: "user_message", text } },
+        { seqStart: 10, turnId, item: { type: "assistant_message", text: "好的" } },
+      ],
+    });
+    const accept = async (turnId: string) => {
+      await service.generate(paseo, { id: "a", workspaceId: "w" }, turnId);
+      expect(service.dismiss("a", turnId, "accepted")).toBe(true);
+    };
+
+    await accept("turn-1");
+    refetch.mockResolvedValueOnce(sentPage("turn-2", "帮我跑测试，顺便看下覆盖率"));
+    service.onTurnStarted("a", "turn-2");
+    service.onTurnEnded(paseo, "a", "turn-2");
+    await vi.waitFor(() => expect(stats.record).toHaveBeenCalledWith("sentEdited"));
+    expect(refetch).toHaveBeenLastCalledWith(
+      expect.objectContaining({ direction: "tail", limit: 1, wholeTurns: true }),
+    );
+
+    await accept("turn-3");
+    refetch.mockResolvedValueOnce(sentPage("turn-4", "帮我跑测试"));
+    service.onTurnStarted("a", "turn-4");
+    service.onTurnEnded(paseo, "a", "turn-4");
+    await vi.waitFor(() => expect(stats.record).toHaveBeenCalledWith("sentUnchanged"));
+
+    // 没有接受过预测、结束的不是发送的那一轮、或接受后连续开始两轮：都不读取、不计数。
+    const reads = refetch.mock.calls.length;
+    stats.record.mockClear();
+    service.onTurnStarted("a", "turn-5");
+    service.onTurnEnded(paseo, "a", "turn-5");
+    await accept("turn-6");
+    service.onTurnStarted("a", "turn-7");
+    service.onTurnEnded(paseo, "a", "turn-8");
+    await accept("turn-9");
+    service.onTurnStarted("a", "turn-10");
+    service.onTurnStarted("a", "turn-11");
+    service.onTurnEnded(paseo, "a", "turn-11");
+    await service.dispose();
+    // 后两次 accept 各自生成一次预测（每次读取一页历史），没有额外的结算读取。
+    expect(refetch.mock.calls.length).toBe(reads + 2);
+    expect(stats.record.mock.calls.flat().filter((key) => String(key).startsWith("sent"))).toEqual(
+      [],
+    );
   });
 });

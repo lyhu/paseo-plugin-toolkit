@@ -317,7 +317,7 @@ Data is managed centrally under the host `PASEO_HOME` directory:
 The new sidebar switch, view selection and collapsed state are device preferences stored locally on the client.
 
 - **Permission Hardening**: Sensitive configuration files (models, credentials, question libraries) are created with restrictive `0600` file permissions.
-- **Zero Third-party Intermediaries**: History summaries, prompt enhancement, composer prediction (only user and assistant text from the current thread) and session naming send only the necessary text to your configured endpoint. Requests are dispatched directly from the daemon host without external telemetry or intermediate relay services.
+- **Zero Third-party Intermediaries**: History summaries, prompt enhancement, composer prediction (only user and assistant text from the current thread, and only while that chat is open in a web or desktop composer) and session naming send only the necessary text to your configured endpoint, with obvious secrets (API keys, tokens, private keys, links carrying keys) hidden first. Composer prediction keeps only local counts of its results, never conversation text. Requests are dispatched directly from the daemon host without external telemetry or intermediate relay services.
 
 ## Compatibility
 

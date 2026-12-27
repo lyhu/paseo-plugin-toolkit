@@ -201,10 +201,12 @@ describe("model summary", () => {
     if (!address || typeof address === "string") throw new Error("Missing HTTP address");
     const result = await summarize(
       { baseUrl: `http://127.0.0.1:${address.port}/v1`, model: "test", apiKey: "" },
-      evidence,
+      [{ ...evidence[0]!, context: "token=ghp_abcdefghijklmnopqrstuvwxyz0123" }, evidence[1]!],
       new AbortController().signal,
     );
     expect(result[0].frequency).toBe(5);
+    // 发给模型前隐藏上下文中的密钥。
+    expect(JSON.stringify(received)).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz0123");
     expect((received.messages as { content: string }[])[0].content).toContain(
       DEFAULT_SUMMARY_PROMPT,
     );

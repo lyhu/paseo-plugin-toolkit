@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { readPredictionHistory } from "./history";
+import { clipMessage, readPredictionHistory } from "./history";
 
 interface Entry {
   seqStart: number;
+  turnId?: string;
   item: { type: string; text?: string };
 }
 
@@ -130,8 +131,40 @@ describe("composer prediction history", () => {
       .mockResolvedValue(page([message(1, "user_message", "长".repeat(9000))]));
     const result = await readPredictionHistory({ refetch } as never, new AbortController().signal);
     expect(result).toHaveLength(1);
-    expect(result[0]!.text).toContain("内容过长已截断");
-    expect(result[0]!.text.length).toBeLessThan(9000);
+    expect(result[0]!.text).toContain("中间内容过长已省略");
+    expect(result[0]!.text.length).toBeLessThanOrEqual(8000);
+  });
+
+  it("keeps both the head and the tail of an oversized message", () => {
+    const text = `开头${"中".repeat(10_000)}要我继续补充测试吗？`;
+    const clipped = clipMessage(text);
+    expect(clipped.length).toBe(8000);
+    expect(clipped.startsWith("开头")).toBe(true);
+    // 助手回复的结论与下一步建议在结尾，必须保留。
+    expect(clipped.endsWith("要我继续补充测试吗？")).toBe(true);
+    expect(clipMessage("短消息")).toBe("短消息");
+  });
+
+  it("gives up when a newer turn started before the read", async () => {
+    const refetch = vi.fn().mockResolvedValue(
+      page([
+        { ...message(1, "user_message", "旧问题"), turnId: "t1" },
+        { ...message(2, "assistant_message", "旧回答"), turnId: "t1" },
+        { ...message(3, "user_message", "新问题"), turnId: "t2" },
+      ]),
+    );
+    const signal = new AbortController().signal;
+    await expect(
+      readPredictionHistory({ refetch } as never, signal, { turnId: "t1" }),
+    ).resolves.toEqual([]);
+    await expect(
+      readPredictionHistory({ refetch } as never, signal, { turnId: "t2" }),
+    ).resolves.toHaveLength(3);
+    // 条目没有轮次标识时无法判断，按原样读取。
+    refetch.mockResolvedValue(page([message(1, "user_message", "问题")]));
+    await expect(
+      readPredictionHistory({ refetch } as never, signal, { turnId: "t9" }),
+    ).resolves.toHaveLength(1);
   });
 
   it("stops following pagination when the model context budget is full", async () => {

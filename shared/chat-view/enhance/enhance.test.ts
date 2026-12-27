@@ -227,3 +227,26 @@ it("carries no invented requirements when context is bare", async () => {
   expect(messages[1].content).toContain("<policy>");
   expect(messages[1].content).toContain("focus: 无");
 });
+
+it("sends the draft to the model verbatim, without hiding secrets the user typed", async () => {
+  // 提示词增强改写的是用户自己的草稿，必须保持原样：不能套用其他模型功能的密钥隐藏。
+  const raw =
+    "用 sk-proj-AbCdEf0123456789xyzXYZ 和 Bearer abcDEF0123456789ghiJKL 调用 https://relay.example.com/srv?key=uGm2BOEWkLOTVWgzHkK2IQ1Md";
+  // 模型原样返回草稿时判定为等价、不改写。
+  const provider = completion(wrapped(raw));
+  const result = await runEnhancement({ raw, profile: profile(), provider });
+  const sent = JSON.stringify(sentMessages(provider));
+  expect(sent).toContain("sk-proj-AbCdEf0123456789xyzXYZ");
+  expect(sent).toContain("abcDEF0123456789ghiJKL");
+  expect(sent).toContain("uGm2BOEWkLOTVWgzHkK2IQ1Md");
+  expect(sent).not.toContain("[已隐藏]");
+  // 未改写时原样退回草稿；改写结果也原样返回模型输出，不做隐藏。
+  expect(result).toMatchObject({ enhanced: raw, applied: false });
+  const rewritten = `请用 sk-proj-AbCdEf0123456789xyzXYZ 调用接口并检查返回值`;
+  const applied = await runEnhancement({
+    raw,
+    profile: profile(),
+    provider: completion(wrapped(rewritten)),
+  });
+  expect(applied).toEqual({ enhanced: rewritten, applied: true });
+});

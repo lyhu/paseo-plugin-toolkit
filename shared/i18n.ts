@@ -909,6 +909,11 @@ const english: Record<string, string> = {
   "一轮结束后根据当前会话上下文预测你的下一条消息，在输入框显示提示；按 Tab 接受为可编辑草稿（不发送）。":
     "After each turn, predicts your next message from the current conversation and shows it in the composer; press Tab to accept it as an editable draft without sending.",
   "按 Tab 接受": "Press Tab to accept",
+  "预测效果（自 {0} 起，仅本机计数）：显示 {1} 次，接受 {2} 次（{3}），Esc 忽略 {4} 次，直接输入 {5} 次":
+    "Prediction results (since {0}, counted on this host only): shown {1}, accepted {2} ({3}), dismissed with Esc {4}, typed over {5}",
+  "模型给出预测 {0} 次、主动不预测 {1} 次、失败 {2} 次；接受后原样发送 {3} 次、修改后发送 {4} 次、改写 {5} 次":
+    "Model predicted {0}, abstained {1}, failed {2}; after accepting, sent unchanged {3}, edited {4}, rewritten {5}",
+  重置统计: "Reset stats",
   "输入框话术浮层、工作区提问维护与历史总结推荐。":
     "Composer prompt overlay, per-workspace questions, and history-based suggestions.",
   "输入框旁一键提交 /clear 归档当前会话，并在后台生成标题。":
