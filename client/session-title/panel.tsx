@@ -1,7 +1,12 @@
 import { isAgentBusy } from "../../shared/paseo-helpers";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { usePaseo, useRpc, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
+import {
+  usePaseo,
+  useRpc,
+  useWorkspaceLayout,
+  type PluginWorkspacePanelProps,
+} from "@getpaseo/plugin/client";
 import { copyText, Icon } from "@getpaseo/plugin/client/react-native";
 import type { PaseoAgent } from "../paseo-types";
 import {
@@ -27,6 +32,7 @@ import { validManualTitle } from "../../shared/session-title/title";
 import { tr, useLocale } from "../i18n";
 import { Button, Field, Label, Surface } from "../ui/primitives";
 import {
+  focusedAgentId,
   formatSessionTime,
   readWorkspaceSessions,
   sessionTime,
@@ -80,7 +86,8 @@ export function SessionTitlePanel(props: PluginWorkspacePanelProps) {
   });
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
-  const [selected, select] = useState<string | null>(null);
+  // 高亮跟随工作区当前选中的会话标签，同一时间最多一个条目处于高亮状态。
+  const current = useWorkspaceLayout(props.workspaceId, focusedAgentId);
   const [visible, setVisible] = useState<Set<string>>(new Set());
   const viewable = useRef(({ viewableItems }: { viewableItems: ViewToken<PaseoAgent>[] }) =>
     setVisible(new Set(viewableItems.map(({ item }) => item.id))),
@@ -220,9 +227,8 @@ export function SessionTitlePanel(props: PluginWorkspacePanelProps) {
               ]);
               void status.refetch();
             }}
-            selected={selected === item.id}
+            current={current === item.id}
             visible={visible.has(item.id) || (!visible.size && index < 12)}
-            select={() => select(item.id)}
             open={() => open(item.id)}
           />
         )}
@@ -237,9 +243,8 @@ function SessionRow({
   time,
   status,
   started,
-  selected,
+  current,
   visible,
-  select,
   open,
 }: {
   agent: PaseoAgent;
@@ -248,9 +253,9 @@ function SessionRow({
   time: string;
   status?: NamingStatus;
   started(job: TitleJob): void;
-  selected: boolean;
+  /** 对应工作区当前选中的会话标签。 */
+  current: boolean;
   visible: boolean;
-  select(): void;
   open(): void;
 }) {
   const colors = props.theme.colors;
@@ -333,7 +338,6 @@ function SessionRow({
   const stage = phase === "summarizing" || phase === "applying" ? "生成标题" : "总结对话";
   const title = agent.title?.trim() || tr("未命名会话");
   const press = () => {
-    select();
     const now = Date.now();
     if (lastPress.current !== null && now - lastPress.current < 400) {
       lastPress.current = null;
@@ -350,14 +354,31 @@ function SessionRow({
     <View
       onPointerEnter={() => hover(true)}
       onPointerLeave={() => hover(false)}
+      testID={current ? "toolkit-session-row-current" : undefined}
       style={{
         marginBottom: 2,
         borderWidth: 1,
         borderRadius: 8,
-        borderColor: selected || hovered ? colors.accent : colors.border,
-        backgroundColor: selected || hovered ? colors.surface1 : colors.surface0,
+        overflow: "hidden",
+        borderColor: current || hovered ? colors.accent : colors.border,
+        backgroundColor: current ? colors.surface2 : hovered ? colors.surface1 : colors.surface0,
       }}
     >
+      {current ? (
+        <View
+          testID="toolkit-session-row-current-bar"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 3,
+            backgroundColor: colors.accent,
+          }}
+        />
+      ) : null}
       <View
         style={{
           flexDirection: "row",
@@ -368,7 +389,13 @@ function SessionRow({
         }}
       >
         <Text
-          style={{ width: 28, textAlign: "center", color: colors.foregroundMuted, fontSize: 12 }}
+          style={{
+            width: 28,
+            textAlign: "center",
+            color: current ? colors.accent : colors.foregroundMuted,
+            fontSize: 12,
+            fontWeight: current ? "600" : "400",
+          }}
         >
           {index + 1}
         </Text>
@@ -376,13 +403,18 @@ function SessionRow({
           accessibilityRole="button"
           accessibilityLabel={title}
           accessibilityHint={tr("双击打开会话")}
-          accessibilityState={{ selected }}
+          accessibilityState={{ selected: current }}
           onPress={press}
           style={{ flex: 1, minWidth: 0, paddingHorizontal: 6, paddingVertical: 2, gap: 2 }}
         >
           <Text
             numberOfLines={1}
-            style={{ color: colors.foreground, fontSize: 14, lineHeight: 18 }}
+            style={{
+              color: colors.foreground,
+              fontSize: 14,
+              lineHeight: 18,
+              fontWeight: current ? "600" : "400",
+            }}
           >
             {title}
           </Text>
@@ -410,7 +442,8 @@ function SessionRow({
           accessibilityLabel={tr("打开会话：{0}", { "0": title })}
           disabled={!props.navigation}
           onPress={open}
-          style={{ padding: 8 }}
+          // 右侧内边距收窄，使「打开会话」与「…」图标间距由 20px 缩小到 10px。
+          style={{ paddingVertical: 8, paddingLeft: 8, paddingRight: 1 }}
         >
           <Icon name="ArrowUpRight" size={16} color={colors.foregroundMuted} />
         </Pressable>
@@ -429,7 +462,8 @@ function SessionRow({
             setMenu(!menu);
           }}
           style={{
-            padding: 8,
+            paddingVertical: 8,
+            paddingHorizontal: 5,
             borderRadius: 6,
             backgroundColor: menu ? colors.surface2 : "transparent",
           }}

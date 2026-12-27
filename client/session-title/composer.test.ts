@@ -288,3 +288,14 @@ it("等待中用户修改草稿时不回滚用户输入", async () => {
   expect(await getTitleComposer("a")!.submitClear(new AbortController().signal)).toBe(false);
   expect(input.value).toBe("继续编辑");
 });
+
+it("宿主在 onPress 期间用加载动画替换 pill 图标（标记消失）时仍提交 /clear", async () => {
+  const { input, dom } = fixture();
+  const access = getTitleComposer("a")!;
+  const click = vi.fn();
+  dom.window.document.querySelector("#current button")!.addEventListener("click", click);
+  dom.window.document.querySelector("#current span")!.remove();
+  expect(await access.submitClear(new AbortController().signal)).toBe(true);
+  expect(click).toHaveBeenCalledOnce();
+  expect(input.value).toBe("/clear");
+});
