@@ -189,11 +189,13 @@ function titleComposerAccess(
     if (!visibleNode(input) || !editable(input)) return false;
     if (options.requireFocus && document.activeElement !== input) return false;
     if (options.markerId === undefined) return true;
-    const markers = Array.from(owner.querySelectorAll(TITLE_MARKER_SELECTOR)).filter(visibleNode);
+    // 宿主在 action 型 pill 的 onPress 未结束期间会用加载动画替换按钮图标，标题标记随之
+    // 从 DOM 中消失，因此标记缺席不算切换；只有面板里出现其他会话的标记才视为已切换。
+    const switched = Array.from(owner.querySelectorAll(TITLE_MARKER_SELECTOR)).some(
+      (node) => visibleNode(node) && node.getAttribute("data-testid") !== options.markerId,
+    );
     return (
-      markers.length === 1 &&
-      markers[0]!.getAttribute("data-testid") === options.markerId &&
-      pickComposerInput(owner.querySelectorAll(COMPOSER_INPUT_SELECTOR)) === input
+      !switched && pickComposerInput(owner.querySelectorAll(COMPOSER_INPUT_SELECTOR)) === input
     );
   };
   // 存在附件时宿主必定渲染发送按钮，找不到卡片即说明当前没有附件。
