@@ -135,8 +135,26 @@ vi.mock("../session-title/register", () => ({
 vi.mock("../markdown/register", () => ({
   registerMarkdownFindPanel: vi.fn(() => vi.fn()),
 }));
+vi.mock("../branch-chat/reply-dom", () => ({
+  createReplyBranch: vi.fn(() => ({
+    setEnabled: vi.fn(),
+    dispose: () => {
+      mocks.events.push("reply-branch-dispose");
+    },
+  })),
+}));
+vi.mock("../branch-chat/register", () => ({
+  registerBranchChat: vi.fn(() => ({
+    dispose: () => {
+      mocks.events.push("branch-chat-dispose");
+    },
+  })),
+}));
 vi.mock("../running-border/register", () => ({
   registerRunningBorder: vi.fn(() => vi.fn()),
+}));
+vi.mock("../dsh-plan-mode", () => ({
+  registerDshPlanModeDefaultOff: vi.fn(() => vi.fn()),
 }));
 vi.mock("../bots/register", () => ({
   default: mocks.registerBots,
@@ -264,6 +282,8 @@ it("串行化异步 botsEnabled 切换与语言变更重建设置页，并在 di
     "features-cleanup",
     "bots-dispose-end",
     "session-title-dispose",
+    "branch-chat-dispose",
+    "reply-branch-dispose",
     "settings-remove-start-2",
     "settings-remove-end-2",
     "project-tree-dispose",
@@ -278,6 +298,8 @@ it("按 Toolkit 开关挂载 / 卸载 Markdown 查找预览、运行中边框与
   const { registerMarkdownFindPanel } = await import("../markdown/register");
   const { registerRunningBorder } = await import("../running-border/register");
   const { registerSessionTitle } = await import("../session-title/register");
+  const { registerBranchChat } = await import("../branch-chat/register");
+  const { createReplyBranch } = await import("../branch-chat/reply-dom");
   const dispose = contribute({
     paseo: {},
     addSettingsScreen: mocks.addSettingsScreen,
@@ -295,6 +317,11 @@ it("按 Toolkit 开关挂载 / 卸载 Markdown 查找预览、运行中边框与
     setEnabled: ReturnType<typeof vi.fn>;
   };
   expect(titles.setEnabled).toHaveBeenLastCalledWith({ sessionList: true, archiveNew: true });
+  expect(registerBranchChat).toHaveBeenCalledOnce();
+  const replyBranch = vi.mocked(createReplyBranch).mock.results[0]!.value as {
+    setEnabled: ReturnType<typeof vi.fn>;
+  };
+  expect(replyBranch.setEnabled).toHaveBeenLastCalledWith(true);
   // 机器人默认关闭。
   expect(mocks.registerBots).not.toHaveBeenCalled();
 
@@ -306,11 +333,14 @@ it("按 Toolkit 开关挂载 / 卸载 Markdown 查找预览、运行中边框与
     runningBorderEnabled: false,
     sessionListEnabled: false,
     archiveNewEnabled: false,
+    branchFromReplyEnabled: false,
   });
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(removeMarkdown).toHaveBeenCalledOnce();
   expect(removeBorder).toHaveBeenCalledOnce();
   expect(titles.setEnabled).toHaveBeenLastCalledWith({ sessionList: false, archiveNew: false });
+  // 关闭 A2 只移除回复旁按钮，平铺渲染器保持注册。
+  expect(replyBranch.setEnabled).toHaveBeenLastCalledWith(false);
 
   await dispose();
   expect(registerMarkdownFindPanel).toHaveBeenCalledOnce();

@@ -14,6 +14,7 @@ import { useBotHost, type LocalHost } from "../data";
 import { nativeTokens, useHover } from "../native";
 import { ui } from "../typography";
 import { AccessSection, ModelSection, PermissionsSection } from "./AgentSections";
+import { IdentityDraft } from "./IdentityDraft";
 import { Alert, SearchField, useCompact } from "./controls";
 import { IdentitySection } from "./IdentitySection";
 import { MemorySection, PlaybooksSection, SkillsSection, SoulSection } from "./KnowledgeSections";
@@ -303,17 +304,21 @@ export function BotPanel(props: BotPanelProps) {
             />
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <ScrollView
-              key={shown.id}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={[
-                PAGE_STYLE,
-                { maxWidth: 520, paddingBottom: PAGE_STYLE.paddingBottom + bottomInset },
-              ]}
-            >
-              <PageTitle colors={colors} title={translate(locale, shown.label)} />
-              {renderSection(shown.id, props)}
-            </ScrollView>
+            {pageFrame(
+              shown.id,
+              props,
+              <ScrollView
+                key={shown.id}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={[
+                  PAGE_STYLE,
+                  { maxWidth: 520, paddingBottom: PAGE_STYLE.paddingBottom + bottomInset },
+                ]}
+              >
+                <PageTitle colors={colors} title={translate(locale, shown.label)} />
+                {renderSection(shown.id, props)}
+              </ScrollView>,
+            )}
           </View>
         </View>
         {sheetModal}
@@ -333,12 +338,16 @@ export function BotPanel(props: BotPanelProps) {
             onClose={onClose}
           />
         )}
-        <ScrollView
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ padding: 16, paddingTop: 24, paddingBottom: 32 + bottomInset }}
-        >
-          {renderSection(open.id, props)}
-        </ScrollView>
+        {pageFrame(
+          open.id,
+          props,
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ padding: 16, paddingTop: 24, paddingBottom: 32 + bottomInset }}
+          >
+            {renderSection(open.id, props)}
+          </ScrollView>,
+        )}
       </View>
     );
   }
@@ -485,6 +494,25 @@ function SettingsNav({
         ))
       )}
     </ScrollView>
+  );
+}
+
+/**
+ * section 页面外框。身份页的修改需点「保存」才生效，因此用 IdentityDraft 包住滚动内容，
+ * 并把保存/取消操作栏固定在页面底部。
+ */
+function pageFrame(id: SectionId, props: BotPanelProps, page: ReactNode): ReactNode {
+  if (id !== "identity") return page;
+  return (
+    <IdentityDraft
+      colors={props.colors}
+      bot={props.bot}
+      onPatch={props.onPatch}
+      flush={props.flush}
+      bottomInset={props.bottomInset}
+    >
+      {page}
+    </IdentityDraft>
   );
 }
 

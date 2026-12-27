@@ -289,6 +289,8 @@ const english: Record<string, string> = {
   "新建 Agent 会话": "New Agent session",
   "新建 Agent 会话：{0}": "New Agent session: {0}",
   新建终端: "New terminal",
+  终端: "Terminal",
+  "终端：{0}": "Terminal: {0}",
   打开工作区: "Open workspace",
   "复制 agentId": "Copy agentId",
   "已复制 agentId": "agentId copied",
@@ -899,6 +901,10 @@ const english: Record<string, string> = {
   提示词增强: "Prompt enhancement",
   "输入框按钮与 /enhance 命令，结合项目上下文改写草稿并支持还原。":
     "A composer button and /enhance command that rewrite drafts with project context, with undo.",
+  输入框预测: "Composer prediction",
+  "一轮结束后根据当前会话上下文预测你的下一条消息，在输入框显示提示；按 Tab 接受为可编辑草稿（不发送）。":
+    "After each turn, predicts your next message from the current conversation and shows it in the composer; press Tab to accept it as an editable draft without sending.",
+  "按 Tab 接受": "Press Tab to accept",
   "输入框话术浮层、工作区提问维护与历史总结推荐。":
     "Composer prompt overlay, per-workspace questions, and history-based suggestions.",
   "输入框旁一键提交 /clear 归档当前会话，并在后台生成标题。":
@@ -1045,6 +1051,42 @@ const english: Record<string, string> = {
   当前导航偏好: "Current navigation preferences",
   "保存失败，请重试。": "Save failed. Please try again.",
   "设置已在其他客户端更改，请重试。": "Settings changed on another client. Please try again.",
+  // 分支对话的平铺显示 (Branch chat)
+  从聊天中继续: "Continued from chat",
+  打开原对话: "Open the original chat",
+  "更早的 {0} 条消息未显示，模型仍可参考":
+    "{0} earlier messages are not shown; the model can still refer to them",
+  "内容过长，仅显示开头部分": "Too long; only the beginning is shown",
+  原对话不存在或已被删除: "The original chat no longer exists.",
+  "原对话已归档，无法分支": "The original chat is archived and cannot be branched.",
+  "原对话不属于任何工作区，无法分支":
+    "The original chat is not in a workspace and cannot be branched.",
+  内部会话不支持分支: "Internal chats cannot be branched.",
+  "对话仍在运行，请等待本轮结束后再分支":
+    "The chat is still running. Wait for this turn to finish, then branch.",
+  "无法确定当前模型，暂不能分支":
+    "Could not determine the current model, so the chat cannot be branched yet.",
+  当前对话还没有可分支的内容: "This chat has nothing to branch yet.",
+  "读取对话历史失败，请重试": "Could not read the chat history. Please try again.",
+  "原工作区不存在，无法分支":
+    "The original workspace no longer exists, so the chat cannot be branched.",
+  "创建分支对话失败，请重试": "Could not create the branched chat. Please try again.",
+  "分支对话已创建，但无法自动打开，请在会话列表中查看":
+    "The branched chat was created but could not be opened. Find it in the chat list.",
+  // Fork对话（过渡方案 A2）
+  "Fork对话（过渡）": "Fork chat (interim)",
+  "在每条 AI 回复的原生「分叉消息」旁加入「Fork对话」，只继承到该回复为止并平铺显示。过渡功能，Paseo 提供回复操作接口后将移除。":
+    "Adds “Fork chat” next to Paseo’s fork button on every AI reply, inheriting the chat up to that reply and showing it inline. Interim feature; it will be removed once Paseo offers a reply action API.",
+  Fork对话: "Fork chat",
+  "无法定位这条回复，请改用原生分叉": "Could not locate this reply. Use Paseo’s fork instead.",
+  "找不到这条回复，可能已被回退或改写":
+    "This reply no longer exists; it may have been rewound or rewritten.",
+  "无法唯一确定这条回复，请改用原生分叉":
+    "Could not identify this reply uniquely. Use Paseo’s fork instead.",
+  // DSH 计划模式默认关闭 (DSH plan mode off by default)
+  "DSH 计划模式默认关闭": "DSH plan mode off by default",
+  "新建 DSH 草稿时自动把上一次记住的 Plan mode 关掉；手动打开仍然有效。":
+    "Turns off the Plan mode DSH remembered from the last draft when you start a new one; turning it on by hand still works.",
 };
 export type TranslationValues = Record<string, string | number>;
 function render(template: string, values: TranslationValues) {
