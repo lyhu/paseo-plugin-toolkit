@@ -21,11 +21,21 @@ import { canSpeak, speak, useVoices } from "../speech";
 import { canPickFiles } from "../web";
 import { Button, DrillRow, InputField, SheetActions, TextAreaField } from "./controls";
 import { ColourRow, pickPicture, PictureSource } from "./picture";
+import { useIdentityDraft } from "./IdentityDraft";
 import { translate, useI18n, useT } from "../i18n";
 
 const DESCRIPTION_MAX = 4000;
 
-export function IdentitySection({ colors, bot, onPatch }: PanelProps) {
+/**
+ * 身份页。在 IdentityDraft 内时修改先进入草稿，点底部「保存」才生效；
+ * 「取消」后按草稿版本重建内容，输入框恢复为已保存的值。
+ */
+export function IdentitySection(props: PanelProps) {
+  const { bot, onPatch, version } = useIdentityDraft(props.bot, props.onPatch);
+  return <IdentityContent key={version} colors={props.colors} bot={bot} onPatch={onPatch} />;
+}
+
+function IdentityContent({ colors, bot, onPatch }: Pick<PanelProps, "colors" | "bot" | "onPatch">) {
   const tr = useT();
   const { locale } = useI18n();
   const avatar = useRef(bot.avatar);
