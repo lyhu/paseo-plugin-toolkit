@@ -275,6 +275,10 @@ Navigate to **Settings → Plugins → toolkit (··· menu) → Toolkit Setting
 
 The main feature switches and global preferences share one settings screen (**Settings → Plugins → toolkit → Toolkit Settings**) with tab navigation on the left and settings on the right, switching to top tabs on narrow screens. A status bar at the top shows the Toolkit version, the required Paseo version, the current host and the sync state (synced / saving / failed to load / update failed).
 
+![Toolkit settings overview in English](assets/screenshot-settings-en.png)
+
+> Interface screenshot: the English settings overview in Toolkit v0.8.0, listing feature switches, scopes and sync state. Switch values come from the author's host configuration; the host name is shown as Local, and no keys, model endpoints, sessions or bot content are included.
+
 - **Overview**: every feature grouped as Conversation display / Composer tools / File preview / Sessions / Workbench / Bots, with its status (enabled, disabled, needs setup, not supported on this platform, requires parent feature, failed to load). Search names and descriptions, toggle a switch in place or jump to its tab; the **Needs attention** filter shows only features that need setup or failed to load.
 - **Conversation & input**: compact activity (with layout and palette), sticky questions, read-only message protection, running border; prompt enhancement, quick questions, Archive & new; Markdown find preview.
 - **Sessions**: smart session titles (auto-naming switch, turns 1–20, max title length 1–100), the always-available `/session-title` command, and the session list panel switch.
