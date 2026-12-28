@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ActivityIndicator } from "react-native";
 import {
   useComposer,
   type PluginClientContext,
   type PluginComposerItemProps,
+  type PluginIcon,
+  type PluginIconProps,
 } from "@getpaseo/plugin/client";
 import {
   Action,
@@ -35,9 +38,13 @@ export interface EnhanceItemDependencies {
   sessionForAgent(agentId: string): EnhanceSession;
 }
 
-const STATUS_VIEW: Record<EnhanceStatus, { titleKey: TranslationKey; icon: string }> = {
+function EnhanceLoadingIcon({ size, color }: PluginIconProps) {
+  return <ActivityIndicator size={size} color={color} />;
+}
+
+const STATUS_VIEW: Record<EnhanceStatus, { titleKey: TranslationKey; icon: PluginIcon }> = {
   idle: { titleKey: "enhance.actionTitle", icon: "Sparkles" },
-  loading: { titleKey: "enhance.loadingTitle", icon: "Loader" },
+  loading: { titleKey: "enhance.loadingTitle", icon: EnhanceLoadingIcon },
   applied: { titleKey: "enhance.undoTitle", icon: "Undo2" },
   error: { titleKey: "enhance.retryTitle", icon: "RotateCcw" },
 };

@@ -7,7 +7,8 @@ import type { PaseoApi } from "./paseo";
 // 一处回答“这个 chat 属于谁、是否还活着、最后一条回复是什么”。
 // 工具、调度器、交互卡片与通知投递都只声明需要的归属规则，不再各自 refresh 后拼判定。
 
-export type BotChatState = "running" | "permission" | "error" | "idle";
+import { getBotChat, type BotChatSnapshot } from "../../shared/bots/sdk";
+export type { BotChatSnapshot, BotChatState } from "../../shared/bots/sdk";
 
 /** 调用方声明的归属规则。错误文案仍由调用方决定，避免把 UI 措辞带进这里。 */
 export type ChatAccess =
@@ -15,19 +16,6 @@ export type ChatAccess =
   | { kind: "delegation"; targetBotId: string; requesterBotId: string }
   | { kind: "asked-by"; requesterBotId: string }
   | { kind: "routine"; botId: string; routineId: string };
-
-export interface BotChatSnapshot {
-  agentId: string;
-  title: string | null;
-  labels: Record<string, string>;
-  archived: boolean;
-  busy: boolean;
-  state: BotChatState;
-  pendingPermission: boolean;
-  pendingPermissionId: string | null;
-  error: string | null;
-  metadata: Record<string, unknown> | null;
-}
 
 /** 纯谓词：测试与调用方共用同一套 label 规则。 */
 export function chatHasAccess(chat: Pick<BotChatSnapshot, "labels">, access: ChatAccess): boolean {
@@ -58,35 +46,8 @@ export async function inspectBotChat(
   agentId: string,
   options: { access?: ChatAccess; deniedMessage?: string; throwOnError?: boolean } = {},
 ): Promise<BotChatSnapshot | null> {
-  const read = paseo.agents.ref(agentId).refresh();
-  const snapshot = options.throwOnError ? await read : await read.catch(() => null);
-  const agent = snapshot?.agent;
-  if (!agent) return null;
-  const labels = agent.labels ?? {};
-  const status = agent.status ?? "idle";
-  const pendingPermission = (agent.pendingPermissions?.length ?? 0) > 0;
-  const busy =
-    status === "running" ||
-    status === "initializing" ||
-    Boolean((agent as { activeTurn?: unknown }).activeTurn);
-  const chat: BotChatSnapshot = {
-    agentId,
-    title: agent.title ?? null,
-    labels,
-    archived: Boolean(agent.archivedAt),
-    busy,
-    state: pendingPermission
-      ? "permission"
-      : busy
-        ? "running"
-        : status === "error"
-          ? "error"
-          : "idle",
-    pendingPermission,
-    pendingPermissionId: agent.pendingPermissions?.[0]?.id ?? null,
-    error: agent.lastError ?? null,
-    metadata: agent.metadata ?? null,
-  };
+  const chat = await getBotChat(paseo, agentId, { throwOnError: options.throwOnError });
+  if (!chat) return null;
   if (options.access && !chatHasAccess(chat, options.access)) {
     throw new Error(options.deniedMessage ?? "This chat belongs to another bot.");
   }
