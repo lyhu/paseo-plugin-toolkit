@@ -48,6 +48,8 @@
 
 工作项默认覆盖本机机器人的普通委派和项目派发。已开启 `PASEO_BOTS_TASKS=1` 的主机还可查看编排任务及验收依据。只看列表不会派发、答复或验收任务。详见[功能对照与协作规则](docs/product/prd.md#37-机器人协作与跨机项目管理)，可预览[宽屏任务详情](docs/images/bots-work-items.zh.png)和[窄屏审批提示](docs/images/bots-work-items-compact.zh.png)。
 
+开发者可通过 [Toolkit Bot 会话 SDK](docs/bot-sdk.md) 查询已有会话和投递消息。
+
 机器人数据保存在 `$PASEO_HOME/plugin-data/toolkit-bots`。启动时迁移旧数据目录并保留原路径链接。新旧目录并存时保留冲突数据，请核对 Host 日志后再处理。机器人设置由宿主按插件 ID 隔离，不会自动从独立版 paseo-bots 插件复制：已有用户请先从独立版导出机器人或团队，停用独立版后在 Toolkit 中导入，避免两套例程同时运行。机器人或团队也可通过导出文件在不同 Host 之间迁移。
 
 ## 环境要求与平台支持

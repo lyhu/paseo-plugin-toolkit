@@ -7,8 +7,7 @@ import { PASEO_MCP_NAME, PASEO_TOOLS_PROMPT } from "./paseo-tools";
 import { renderPlaybooks } from "./playbooks";
 import { MAX_MESSAGE_BOOKMARKS, MessageBookmarkSchema } from "./bookmarks";
 
-/** Agent label carrying the bot id. Chats are found by filtering on it. */
-export const BOT_LABEL = "paseo-bots.bot";
+export { BOT_LABEL } from "./sdk";
 
 const StringRecord = z.record(z.string(), z.string());
 
