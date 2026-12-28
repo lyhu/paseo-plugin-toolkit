@@ -1,4 +1,7 @@
 import {
+  getPaseoClient,
+  useHosts,
+  usePaseo,
   useSettings,
   type PluginClientContext,
   type PluginScreenProps,
@@ -13,6 +16,9 @@ import {
   type ReactNode,
 } from "react";
 import { Pressable, Text, View } from "react-native";
+import { BOT_LABEL } from "../../shared/bots/bot";
+import { observeAgents } from "../agent-directory";
+import { bucket } from "./agent-state";
 import { toolkitSettings } from "../../shared/settings/plugin";
 import { subscribeActivityTabs } from "../activity-tabs/registry";
 import type { ActivityContribution, ActivityViewProps } from "../activity-tabs/sdk";
@@ -85,6 +91,59 @@ export function ActivitySidebar(props: Props) {
   );
 }
 
+function useUnreadBotCount(localId: string, enabled: boolean) {
+  const local = usePaseo();
+  const hosts = useHosts();
+  const remoteIds = JSON.stringify(
+    hosts
+      .filter((host) => host.status === "online" && host.serverId !== localId)
+      .map((host) => host.serverId)
+      .sort(),
+  );
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    setCount(0);
+    if (!enabled) return;
+    let total = 0;
+    function watch(api: ReturnType<typeof getPaseoClient>) {
+      const unread = new Set<string>();
+      function update(id: string, active: boolean) {
+        if (unread.has(id) === active) return;
+        if (active) unread.add(id);
+        else unread.delete(id);
+        total += active ? 1 : -1;
+        setCount(total);
+      }
+      return observeAgents(api, {
+        upsert(agent) {
+          update(
+            agent.id,
+            !!agent.labels?.[BOT_LABEL] && !agent.archivedAt && bucket(agent) === "finished",
+          );
+        },
+        remove: (id) => update(id, false),
+        reset() {
+          total -= unread.size;
+          unread.clear();
+          setCount(total);
+        },
+      });
+    }
+    const stops = [watch(local)];
+    for (const id of JSON.parse(remoteIds) as string[]) {
+      let api;
+      try {
+        api = getPaseoClient(id);
+      } catch {
+        continue;
+      }
+      stops.push(watch(api));
+    }
+    return () => stops.forEach((stop) => stop());
+  }, [enabled, local, remoteIds]);
+  return count;
+}
+
 function Sidebar(props: Props & { editable: boolean }) {
   const { dismiss, local, layout, theme, editable, client } = props;
   const canBind =
@@ -115,7 +174,14 @@ function Sidebar(props: Props & { editable: boolean }) {
   }
 
   const items = new Map<string, ActivityRailItem>(tabs.map((tab) => [tab.id, tab]));
-  if (enabled) items.set("bots", { id: "bots", label: tr("机器人"), icon: "Bot" });
+  const unread = useUnreadBotCount(local.id, enabled);
+  if (enabled)
+    items.set("bots", {
+      id: "bots",
+      label: tr("机器人"),
+      icon: "Bot",
+      badge: unread ? { count: unread } : undefined,
+    });
   items.set("projects", { id: "projects", label: tr("项目"), icon: "FolderTree" });
   const available = [...items.keys()];
   const { ordered, visible, selected } = activityLayout(
