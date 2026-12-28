@@ -1,4 +1,7 @@
 import {
+  getPaseoClient,
+  useHosts,
+  usePaseo,
   useSettings,
   type PluginClientContext,
   type PluginScreenProps,
@@ -13,6 +16,9 @@ import {
   type ReactNode,
 } from "react";
 import { Pressable, Text, View } from "react-native";
+import { BOT_LABEL } from "../../shared/bots/bot";
+import { observeAgents } from "../agent-directory";
+import { bucket, isVisibleSidebarAgent } from "./agent-state";
 import { toolkitSettings } from "../../shared/settings/plugin";
 import { subscribeActivityTabs } from "../activity-tabs/registry";
 import type { ActivityContribution, ActivityViewProps } from "../activity-tabs/sdk";
@@ -85,6 +91,60 @@ export function ActivitySidebar(props: Props) {
   );
 }
 
+function useUnreadCounts(localId: string) {
+  const local = usePaseo();
+  const hosts = useHosts();
+  const remoteIds = JSON.stringify(
+    hosts
+      .filter((host) => host.status === "online" && host.serverId !== localId)
+      .map((host) => host.serverId)
+      .sort(),
+  );
+  const [counts, setCounts] = useState({ bots: 0, projects: 0 });
+  useEffect(() => {
+    const totals = { bots: 0, projects: 0 };
+    setCounts({ ...totals });
+    function watch(api: ReturnType<typeof getPaseoClient>) {
+      const unread = new Map<string, keyof typeof totals>();
+      function update(id: string, next?: keyof typeof totals) {
+        const previous = unread.get(id);
+        if (previous === next) return;
+        if (previous) totals[previous]--;
+        if (next) {
+          unread.set(id, next);
+          totals[next]++;
+        } else unread.delete(id);
+        setCounts({ ...totals });
+      }
+      return observeAgents(api, {
+        upsert(agent) {
+          if (agent.archivedAt || bucket(agent) !== "finished") return update(agent.id);
+          if (agent.labels?.[BOT_LABEL]) return update(agent.id, "bots");
+          update(agent.id, isVisibleSidebarAgent(agent) ? "projects" : undefined);
+        },
+        remove: (id) => update(id),
+        reset() {
+          for (const category of unread.values()) totals[category]--;
+          unread.clear();
+          setCounts({ ...totals });
+        },
+      });
+    }
+    const stops = [watch(local)];
+    for (const id of JSON.parse(remoteIds) as string[]) {
+      let api;
+      try {
+        api = getPaseoClient(id);
+      } catch {
+        continue;
+      }
+      stops.push(watch(api));
+    }
+    return () => stops.forEach((stop) => stop());
+  }, [local, remoteIds]);
+  return counts;
+}
+
 function Sidebar(props: Props & { editable: boolean }) {
   const { dismiss, local, layout, theme, editable, client } = props;
   const canBind =
@@ -115,8 +175,20 @@ function Sidebar(props: Props & { editable: boolean }) {
   }
 
   const items = new Map<string, ActivityRailItem>(tabs.map((tab) => [tab.id, tab]));
-  if (enabled) items.set("bots", { id: "bots", label: tr("机器人"), icon: "Bot" });
-  items.set("projects", { id: "projects", label: tr("项目"), icon: "FolderTree" });
+  const unread = useUnreadCounts(local.id);
+  if (enabled)
+    items.set("bots", {
+      id: "bots",
+      label: tr("机器人"),
+      icon: "Bot",
+      badge: unread.bots ? { count: unread.bots } : undefined,
+    });
+  items.set("projects", {
+    id: "projects",
+    label: tr("项目"),
+    icon: "FolderTree",
+    badge: unread.projects ? { count: unread.projects } : undefined,
+  });
   const available = [...items.keys()];
   const { ordered, visible, selected } = activityLayout(
     available,

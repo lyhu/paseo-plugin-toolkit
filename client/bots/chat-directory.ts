@@ -1,4 +1,4 @@
-import { BOT_LABEL } from "../../shared/bots/bot";
+import { listBotAgents } from "../../shared/bots/sdk";
 import type { PaseoAgent, PaseoApi } from "./paseo";
 import { observeChatActivity } from "./chat-activity";
 import { orderChats } from "../../shared/bots/sidebar";
@@ -12,11 +12,9 @@ export async function listBotChats(
   signal?: AbortSignal,
   host = "local",
 ): Promise<BotChat[]> {
-  const agents = await readBotAgents(api, botId, signal, false);
+  const agents = await listBotAgents(api, botId, { signal });
   return orderChats(
-    agents
-      .filter((agent) => !agent.archivedAt)
-      .map((agent) => ({ ...agent, activityAt: observeChatActivity(host, agent) })),
+    agents.map((agent) => ({ ...agent, activityAt: observeChatActivity(host, agent) })),
     "activity",
   );
 }
@@ -29,7 +27,7 @@ export async function listAllBotChats(
   botId: string,
   signal?: AbortSignal,
 ): Promise<PaseoAgent[]> {
-  const agents = await readBotAgents(api, botId, signal, true);
+  const agents = await listBotAgents(api, botId, { signal, includeArchived: true });
   const at = (agent: PaseoAgent) => Date.parse(agent.lastUserMessageAt ?? agent.createdAt) || 0;
   return agents.sort((a, b) => at(b) - at(a) || a.id.localeCompare(b.id));
 }
@@ -49,39 +47,4 @@ export async function unarchiveBotChat(api: PaseoApi, chatId: string): Promise<v
   else await handle.reload();
   const result = await handle.refresh();
   if (result?.agent?.archivedAt) throw new Error("Paseo could not unarchive this chat.");
-}
-
-async function readBotAgents(
-  api: PaseoApi,
-  botId: string,
-  signal: AbortSignal | undefined,
-  includeArchived: boolean,
-): Promise<PaseoAgent[]> {
-  const agents = new Map<string, PaseoAgent>();
-  const cursors = new Set<string>();
-  let cursor: string | null = null;
-  do {
-    if (signal?.aborted)
-      throw Object.assign(new Error("Loading chats was canceled."), { name: "AbortError" });
-    const result: Awaited<ReturnType<PaseoApi["agents"]["list"]>> = await api.agents.list({
-      filter: {
-        labels: { [BOT_LABEL]: botId },
-        includeBackground: true,
-        ...(includeArchived ? { includeArchived: true } : {}),
-      },
-      sort: [{ key: "updated_at", direction: "desc" }],
-      page: { limit: 200, ...(cursor ? { cursor } : {}) },
-      ...(signal ? { signal } : {}),
-    });
-    for (const { agent } of result.entries) {
-      const previous = agents.get(agent.id);
-      if (!previous || (Date.parse(agent.updatedAt) || 0) >= (Date.parse(previous.updatedAt) || 0))
-        agents.set(agent.id, agent);
-    }
-    cursor = result.pageInfo?.hasMore ? result.pageInfo.nextCursor : null;
-    if (result.pageInfo?.hasMore && (!cursor || cursors.has(cursor)))
-      throw new Error("Paseo could not load the next page of chats. Retry the chat list.");
-    if (cursor) cursors.add(cursor);
-  } while (cursor);
-  return [...agents.values()];
 }
