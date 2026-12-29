@@ -1457,10 +1457,15 @@ export function NavigationView({
       ),
     );
     const hosts = [...hostIds].map(hostName).join("、");
+    const path = ids
+      .flatMap((id) => projectLookup.get(id)?.instances ?? [])
+      .map((instance) => instance.path)
+      .find((value) => value.length > 0);
     return {
       kind: "project",
       coordinate: formatProjectCoordinate(hosts, displayName),
       name: project.label,
+      path,
       originalName: (project.ids[0] && nativeNames.get(project.ids[0])) || project.label,
       pinKey: project.key,
       aliases: project.aliases ?? [project.key],

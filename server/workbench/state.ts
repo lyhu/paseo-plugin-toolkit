@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { paseoHome } from "../models/storage";
 import { createRevisionedJsonStore } from "../storage/revisioned-json";
@@ -12,8 +11,6 @@ import {
   workbenchStateSchema,
   readWorkbenchState,
   saveWorkbenchPreferences,
-  saveWorkbenchMemory,
-  removeWorkbenchMemory,
 } from "../../shared/workbench/state";
 const legacyPreferences = z.looseObject({
   tabs: z.array(z.looseObject({ id: z.string(), kind: z.string() })).max(100),
@@ -65,19 +62,5 @@ export function registerWorkbenchState(server: PluginServerContext) {
     if (!parsed.success) throw new Error(OUTDATED_CLIENT_ERROR);
     return store.update(revision, (state) => ({ ...state, preferences: parsed.data }));
   });
-  server.handle(saveWorkbenchMemory, ({ revision, id, ...memory }) =>
-    store.update(revision, (state) => {
-      if (id && !state.memories.some((m) => m.id === id))
-        throw new Error("记忆不存在，请刷新后重试。");
-      const next = { ...memory, id: id ?? randomUUID(), updatedAt: new Date().toISOString() };
-      return { ...state, memories: [next, ...state.memories.filter((m) => m.id !== id)] };
-    }),
-  );
-  server.handle(removeWorkbenchMemory, ({ revision, id }) =>
-    store.update(revision, (state) => ({
-      ...state,
-      memories: state.memories.filter((m) => m.id !== id),
-    })),
-  );
   return store;
 }

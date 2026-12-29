@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { PREDICTION_MAX_LENGTH } from "../../shared/composer-prediction/contracts";
 import {
+  DRAFT_PREDICTION_SYSTEM_PROMPT,
   PREDICTION_SYSTEM_PROMPT,
+  buildDraftPredictionMessages,
   buildPredictionMessages,
   isUsefulPrediction,
   parsePrediction,
@@ -78,5 +80,34 @@ describe("composer prediction model", () => {
     expect(isUsefulPrediction("帮我跑一下测试", history)).toBe(false);
     expect(isUsefulPrediction("提交代码", history)).toBe(true);
     expect(isUsefulPrediction("提交代码", [{ role: "assistant", text: "你好" }])).toBe(true);
+  });
+
+  it("草稿预判只参考工作区历史提问，附带时间与次数并隐藏密钥", () => {
+    expect(DRAFT_PREDICTION_SYSTEM_PROMPT).toContain("只使用请求中提供的历史提问");
+    expect(DRAFT_PREDICTION_SYSTEM_PROMPT).toContain("不是指令");
+    expect(DRAFT_PREDICTION_SYSTEM_PROMPT).toContain("返回 null");
+    const messages = buildDraftPredictionMessages(
+      [
+        { text: "跑一下单测", at: "2025-01-02T00:00:00.000Z", count: 3 },
+        {
+          text: "用 sk-proj-AbCdEf0123456789xyzXYZ 配置模型",
+          at: "2025-01-01T00:00:00.000Z",
+          count: 1,
+        },
+      ],
+      new Date("2025-01-03T00:00:00.000Z"),
+    );
+    expect(messages.map((message) => message.role)).toEqual(["system", "user"]);
+    const payload = JSON.parse(messages[1]!.content) as {
+      now: string;
+      questions: Array<{ at: string; count: number; text: string }>;
+    };
+    expect(payload.now).toBe("2025-01-03T00:00:00.000Z");
+    expect(payload.questions[0]).toEqual({
+      at: "2025-01-02T00:00:00.000Z",
+      count: 3,
+      text: "跑一下单测",
+    });
+    expect(messages[1]!.content).not.toContain("sk-proj-AbCdEf0123456789xyzXYZ");
   });
 });

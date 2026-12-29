@@ -104,9 +104,6 @@ export function LegacySidebar({
       snapshot: { ...projected, organizationError: displayError || projected.organizationError },
       theme: props.theme,
       readOnly: true,
-      knowledgeSpace: {
-        open: () => props.openScreen({ screenId: "workbench", params: { page: "ai" } }),
-      },
       scope: {
         active: sidebarScope,
         allCount: nonSystemProjects.length,
@@ -452,16 +449,6 @@ export function LegacyProjectTreeScreen({
           </Pressable>
         ))}
       </View>
-      {selectedMode === "custom" && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={tr("知行空间")}
-          onPress={() => client.openScreen({ screenId: "workbench", params: { page: "ai" } })}
-          style={{ padding: 12, borderRadius: 8, backgroundColor: colors.surface1 }}
-        >
-          <Text style={{ color: colors.foreground, fontWeight: "600" }}>{tr("知行空间")}</Text>
-        </Pressable>
-      )}
       {selectedMode === "custom" && (
         <View style={{ flexDirection: "row", gap: 6 }}>
           {(

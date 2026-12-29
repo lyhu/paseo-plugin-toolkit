@@ -1545,36 +1545,6 @@ it("does not recreate a queued sidebar after disposal with a menu open", async (
   expect(document.querySelector("[data-toolkit-project-tree]")).toBeNull();
 });
 
-it("keeps Knowledge Space pinned outside the scrolling groups with no destructive controls", () => {
-  const { document, update } = setup();
-  const catalog = createCatalog();
-  catalog.restore();
-  const open = vi.fn();
-  const render = (container: Parameters<typeof renderProjectSidebar>[0]) =>
-    renderProjectSidebar(container, {
-      snapshot: catalog.read(),
-      theme: { colors: {} } as never,
-      readOnly: true,
-      collapsed: new Set(),
-      toggle() {},
-      open() {},
-      native() {},
-      knowledgeSpace: { open },
-    });
-  update(render);
-  const pinned = document.querySelector<HTMLButtonElement>("[data-toolkit-knowledge-space]")!;
-  expect(pinned.textContent).toContain("知行空间");
-  expect(pinned.getAttribute("draggable")).not.toBe("true");
-  expect(pinned.querySelector("[data-toolkit-tree-actions]")).toBeNull();
-  expect(pinned.nextElementSibling).toBe(
-    document.querySelector("[data-toolkit-project-tree]")!.lastElementChild,
-  );
-  pinned.click();
-  expect(open).toHaveBeenCalledOnce();
-  update(render);
-  expect(document.querySelectorAll("[data-toolkit-knowledge-space]")).toHaveLength(1);
-});
-
 it("uses native project creation and the unchanged native menu in every read-only group, retaining hover and the anchor during refresh", async () => {
   const { document, update, original } = setup();
   const Mouse = document.defaultView!.MouseEvent;

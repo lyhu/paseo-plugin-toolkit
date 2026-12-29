@@ -1357,6 +1357,22 @@ describe("NavigationView", () => {
     await dispose();
   });
 
+  it("从项目右键菜单复制项目根目录的绝对路径", async () => {
+    mocks.copyText.mockClear();
+    const { clickButton, rightClick, dispose } = await renderView();
+    for (const [row, path] of [
+      ["tom-product", "/a/tom"],
+      ["toolkit", "/a/tools"],
+      ["blank · mini · 暂无工作区", "/b/blank"],
+    ]) {
+      await rightClick(row);
+      await clickButton("复制路径");
+      expect(mocks.copyText).toHaveBeenLastCalledWith(path);
+    }
+    expect(mocks.copyText).toHaveBeenCalledTimes(3);
+    await dispose();
+  });
+
   it("在分组菜单中选择已有项目并保存", async () => {
     const { container, clickButton, hover, selectMode, model, dispose } = await renderView();
     await selectMode("分组");

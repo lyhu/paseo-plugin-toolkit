@@ -2,6 +2,7 @@ import type { ModelConnection } from "../../shared/models/contracts";
 import type { ToolkitSettings } from "../../shared/settings/plugin";
 import type {
   ComposerPrediction,
+  PredictionRequestStatus,
   PredictionStatKey,
 } from "../../shared/composer-prediction/contracts";
 import { ProviderFailure } from "../../shared/models/failure";
@@ -10,8 +11,14 @@ import { createChatClient, type ChatMessage, type CompleteOptions } from "../mod
 import type { ModelStore } from "../models/storage";
 import { TimelineWalkError } from "../paseo/timeline";
 import { readPredictionHistory, readTurnUserMessage } from "./history";
-import { buildPredictionMessages, isUsefulPrediction, parsePrediction } from "./model";
+import {
+  buildDraftPredictionMessages,
+  buildPredictionMessages,
+  isUsefulPrediction,
+  parsePrediction,
+} from "./model";
 import { classifySentDraft } from "./stats";
+import { readWorkspaceQuestions } from "./workspace";
 
 export interface PredictionClient {
   completeJson<T = unknown>(messages: ChatMessage[], options?: CompleteOptions): Promise<T>;
@@ -25,6 +32,14 @@ export interface PredictionAgent {
 }
 
 const MAX_CACHED_PREDICTIONS = 128;
+/**
+ * 主动预判生成的预测使用「轮次 + 序号」作为 sourceTurnId：客户端按 sourceTurnId 记住已忽略的预测，
+ * 同一轮再次主动预判时必须换一个标识，否则新结果会被当成已忽略而不显示。
+ */
+const MANUAL_SOURCE_SEPARATOR = "#manual-";
+
+/** 一次生成的结果：`skipped` 表示未调用模型或被中止（历史为空、轮次过期、功能关闭等）。 */
+export type GenerateOutcome = "generated" | "abstained" | "failed" | "skipped";
 
 interface PendingTurn {
   paseo: PaseoApi;
@@ -87,17 +102,20 @@ export function createComposerPredictionService(options: {
   const settling = new Set<Promise<void>>();
   const pending = new Map<string, PendingTurn>();
   const active = new Map<string, { runId: number; controller: AbortController }>();
-  const tasks = new Set<Promise<void>>();
+  const tasks = new Set<Promise<unknown>>();
   const watchers = new Map<string, Set<PredictionListener>>();
+  /** 进行中的草稿预判请求，停用或卸载时中止。 */
+  const drafts = new Set<AbortController>();
   let runId = 0;
+  let manualSeq = 0;
   let enabled = true;
   /** 上一次输出的失败类别：同类失败只输出一次，成功后重置，避免每轮刷屏。 */
   let lastFailure: string | null = null;
 
-  function reportFailure(error: unknown) {
+  function reportFailure(error: unknown, options: { count?: boolean } = {}) {
     const kind = failureKind(error);
     if (!kind) return;
-    record("failed");
+    if (options.count !== false) record("failed");
     if (kind === lastFailure) return;
     lastFailure = kind;
     log(`[Toolkit] 输入框预测未生成：${kind}`);
@@ -125,6 +143,8 @@ export function createComposerPredictionService(options: {
   function clearPredictions() {
     for (const entry of active.values()) entry.controller.abort();
     active.clear();
+    for (const controller of drafts) controller.abort();
+    drafts.clear();
     pending.clear();
     shownTurns.clear();
     accepted.clear();
@@ -149,17 +169,19 @@ export function createComposerPredictionService(options: {
     turnId: string,
     current: number,
     controller: AbortController,
-  ) {
-    if (!enabled) return;
+    sourceTurnId: string,
+  ): Promise<GenerateOutcome> {
+    if (!enabled) return "skipped";
     const features = await options.readFeatures().catch(() => null);
-    if (!features?.composerPredictionEnabled || !enabled || controller.signal.aborted) return;
+    if (!features?.composerPredictionEnabled || !enabled || controller.signal.aborted)
+      return "skipped";
     const connection = options.models.resolve(agent.workspaceId ?? undefined);
-    if (!connection.baseUrl.trim() || !connection.model.trim()) return;
+    if (!connection.baseUrl.trim() || !connection.model.trim()) return "skipped";
     const timeline = paseo.agents.ref(agent.id).timeline;
     const history = await readPredictionHistory(timeline, controller.signal, {
       turnId,
     });
-    if (!history.length || controller.signal.aborted) return;
+    if (!history.length || controller.signal.aborted) return "skipped";
     const raw = await clientFor(connection).completeJson(buildPredictionMessages(history), {
       signal: controller.signal,
       // 预测本身很短；留出余量给会先输出思考内容的推理模型，避免因长度截断而失败。
@@ -170,22 +192,33 @@ export function createComposerPredictionService(options: {
     const text = parsePrediction(raw);
     if (!text || !isUsefulPrediction(text, history)) {
       // 模型主动不预测（或结果无效、过长、重复），是弃权策略的正常结果。
-      if (!controller.signal.aborted) record("abstained");
-      return;
+      if (controller.signal.aborted) return "skipped";
+      record("abstained");
+      return "abstained";
     }
-    if (!enabled) return;
+    if (!enabled) return "skipped";
     const currentRun = active.get(agent.id);
-    if (!currentRun || currentRun.runId !== current || currentRun.controller.signal.aborted) return;
+    if (!currentRun || currentRun.runId !== current || currentRun.controller.signal.aborted)
+      return "skipped";
     setPrediction(agent.id, {
       text,
-      sourceTurnId: turnId,
+      sourceTurnId,
       generatedAt: now().toISOString(),
     });
     record("generated");
+    return "generated";
   }
 
-  /** 立即为该轮生成预测（不检查订阅者）；同 Agent 的旧请求被中止，旧预测被删除。 */
-  function generate(paseo: PaseoApi, agent: PredictionAgent, turnId: string): Promise<void> {
+  /**
+   * 立即为该轮生成预测（不检查订阅者）；同 Agent 的旧请求被中止，旧预测被删除。
+   * `sourceTurnId` 缺省为 `turnId`，主动预判时传入带序号的标识。
+   */
+  function generate(
+    paseo: PaseoApi,
+    agent: PredictionAgent,
+    turnId: string,
+    sourceTurnId: string = turnId,
+  ): Promise<GenerateOutcome> {
     pending.delete(agent.id);
     const previous = active.get(agent.id);
     previous?.controller.abort();
@@ -194,10 +227,12 @@ export function createComposerPredictionService(options: {
     const controller = new AbortController();
     const current = ++runId;
     active.set(agent.id, { runId: current, controller });
-    const task = run(paseo, agent, turnId, current, controller)
-      .catch((error: unknown) => {
+    const task = run(paseo, agent, turnId, current, controller, sourceTurnId)
+      .catch((error: unknown): GenerateOutcome => {
         // 预测是增强体验：模型不可用、超时或历史暂时读不到时保持输入框原样，只输出失败类别。
-        if (!controller.signal.aborted) reportFailure(error);
+        if (controller.signal.aborted || !failureKind(error)) return "skipped";
+        reportFailure(error);
+        return "failed";
       })
       .finally(() => {
         if (active.get(agent.id)?.runId === current) active.delete(agent.id);
@@ -223,6 +258,66 @@ export function createComposerPredictionService(options: {
       const oldest = pending.keys().next().value;
       if (oldest !== undefined) pending.delete(oldest);
     }
+  }
+
+  /**
+   * 主动预判：用户点击输入框上方按钮时，针对最近一轮立即重新生成预测（会替换当前预测）。
+   * 复用自动预测的同一条生成链路与统计，结果照常通过订阅推送到输入框覆盖层；
+   * 返回值只用于按钮上的简短反馈。
+   */
+  async function request(
+    paseo: PaseoApi,
+    agent: PredictionAgent,
+    turnId: string,
+  ): Promise<PredictionRequestStatus> {
+    if (!enabled) return "disabled";
+    const features = await options.readFeatures().catch(() => null);
+    if (!features?.composerPredictionEnabled || !enabled) return "disabled";
+    const connection = options.models.resolve(agent.workspaceId ?? undefined);
+    if (!connection.baseUrl.trim() || !connection.model.trim()) return "unconfigured";
+    const sourceTurnId = `${turnId}${MANUAL_SOURCE_SEPARATOR}${++manualSeq}`;
+    const outcome = await generate(paseo, agent, turnId, sourceTurnId);
+    return outcome === "skipped" ? "no-context" : outcome;
+  }
+
+  /**
+   * 草稿输入框（新建 Agent）的主动预判：没有当前会话，改为参考该工作区最近的用户历史提问。
+   * 不进入按 Agent 的缓存与订阅，结果直接返回；也不计入效果统计（统计只覆盖覆盖层预测）。
+   */
+  async function requestDraft(
+    paseo: PaseoApi,
+    workspaceId: string,
+  ): Promise<{ status: PredictionRequestStatus; text?: string }> {
+    if (!enabled) return { status: "disabled" };
+    const features = await options.readFeatures().catch(() => null);
+    if (!features?.composerPredictionEnabled || !enabled) return { status: "disabled" };
+    const connection = options.models.resolve(workspaceId);
+    if (!connection.baseUrl.trim() || !connection.model.trim()) return { status: "unconfigured" };
+    const controller = new AbortController();
+    drafts.add(controller);
+    const task = (async (): Promise<{ status: PredictionRequestStatus; text?: string }> => {
+      try {
+        const questions = await readWorkspaceQuestions(paseo, workspaceId, controller.signal);
+        if (!questions.length || controller.signal.aborted) return { status: "no-context" };
+        const raw = await clientFor(connection).completeJson(
+          buildDraftPredictionMessages(questions, now()),
+          { signal: controller.signal, maxTokens: 1024, temperature: 0.4 },
+        );
+        lastFailure = null;
+        if (controller.signal.aborted) return { status: "disabled" };
+        const text = parsePrediction(raw);
+        return text ? { status: "generated", text } : { status: "abstained" };
+      } catch (error) {
+        if (controller.signal.aborted || !failureKind(error)) return { status: "disabled" };
+        reportFailure(error, { count: false });
+        return { status: "failed" };
+      } finally {
+        drafts.delete(controller);
+      }
+    })();
+    tasks.add(task);
+    void task.then(() => tasks.delete(task));
+    return task;
   }
 
   function invalidate(agentId: string) {
@@ -331,6 +426,8 @@ export function createComposerPredictionService(options: {
 
   return {
     generate,
+    request,
+    requestDraft,
     onTurnCompleted,
     onTurnStarted,
     onTurnEnded,

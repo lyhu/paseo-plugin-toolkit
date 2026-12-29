@@ -12,7 +12,7 @@ const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-it("persists preferences and memories, rejects stale revisions and leaves corrupt files intact", () => {
+it("persists preferences, rejects stale revisions and leaves corrupt files intact", () => {
   const root = mkdtempSync(join(tmpdir(), "workbench-state-"));
   roots.push(root);
   const store = createWorkbenchStateStore(root);
@@ -36,25 +36,7 @@ it("persists preferences and memories, rejects stale revisions and leaves corrup
   expect(changed.revision).toBe(1);
   expect(createWorkbenchStateStore(root).read()).toEqual(changed);
   expect(() => store.update(0, (state) => state)).toThrow("其他设备");
-  const updated = store.update(1, (state) => ({
-    ...state,
-    memories: [
-      {
-        id: "memory",
-        title: "Title",
-        body: "Reference",
-        scope: "personal",
-        confirmed: false,
-        enabled: false,
-        updatedAt: "2026-10-24",
-      },
-    ],
-  }));
-  expect(updated.memories[0]?.confirmed).toBe(false);
-  expect(() =>
-    store.update(2, (state) => ({ ...state, memories: [{ ...state.memories[0]!, body: "" }] })),
-  ).toThrow();
-  expect(store.read().revision).toBe(2);
+  expect(store.read().revision).toBe(1);
   writeFileSync(join(root, "toolkit", "workbench", "state.json"), "corrupt");
   expect(() => store.read()).toThrow();
 });

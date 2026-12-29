@@ -193,9 +193,9 @@ describe("composer prediction service", () => {
   it("keeps failures silent and resolves generate", async () => {
     const completeJson = vi.fn().mockRejectedValue(new Error("provider unavailable"));
     const { service, paseo } = setup({ client: { completeJson } });
-    await expect(
-      service.generate(paseo, { id: "a", workspaceId: "w" }, "turn-1"),
-    ).resolves.toBeUndefined();
+    await expect(service.generate(paseo, { id: "a", workspaceId: "w" }, "turn-1")).resolves.toBe(
+      "failed",
+    );
     expect(service.read("a")).toBeNull();
   });
 
@@ -428,5 +428,94 @@ describe("composer prediction service", () => {
     expect(stats.record.mock.calls.flat().filter((key) => String(key).startsWith("sent"))).toEqual(
       [],
     );
+  });
+
+  it("主动预判针对同一轮生成带新序号的预测，替换当前预测", async () => {
+    const { service, paseo } = setup();
+    await service.generate(paseo, { id: "a", workspaceId: "w" }, "turn-1");
+    expect(service.dismiss("a", "turn-1", "dismissed")).toBe(true);
+    await expect(service.request(paseo, { id: "a", workspaceId: "w" }, "turn-1")).resolves.toBe(
+      "generated",
+    );
+    const first = service.read("a");
+    expect(first?.sourceTurnId).toMatch(/^turn-1#manual-\d+$/);
+    await service.request(paseo, { id: "a", workspaceId: "w" }, "turn-1");
+    const second = service.read("a");
+    expect(second?.sourceTurnId).not.toBe(first?.sourceTurnId);
+    expect(service.dismiss("a", second!.sourceTurnId, "accepted")).toBe(true);
+  });
+
+  it("主动预判报告未生成的原因", async () => {
+    const disabled = setup({ enabled: false });
+    await expect(
+      disabled.service.request(disabled.paseo, { id: "a", workspaceId: "w" }, "t"),
+    ).resolves.toBe("disabled");
+    const noModel = setup({ connection: { baseUrl: "", model: "", apiKey: "" } });
+    await expect(
+      noModel.service.request(noModel.paseo, { id: "a", workspaceId: "w" }, "t"),
+    ).resolves.toBe("unconfigured");
+    const abstain = setup({ client: { completeJson: vi.fn().mockResolvedValue({}) } });
+    await expect(
+      abstain.service.request(abstain.paseo, { id: "a", workspaceId: "w" }, "t"),
+    ).resolves.toBe("abstained");
+    const failing = setup({
+      client: { completeJson: vi.fn().mockRejectedValue(new Error("boom")) },
+    });
+    await expect(
+      failing.service.request(failing.paseo, { id: "a", workspaceId: "w" }, "t"),
+    ).resolves.toBe("failed");
+    const empty = setup({ texts: [] });
+    await expect(
+      empty.service.request(empty.paseo, { id: "a", workspaceId: "w" }, "t"),
+    ).resolves.toBe("no-context");
+  });
+
+  it("草稿预判读取工作区历史提问并直接返回结果，不进入缓存与统计", async () => {
+    const completeJson = vi.fn().mockResolvedValue({ suggestion: "跑一下单测" });
+    const { service, stats } = setup({ client: { completeJson } });
+    const list = vi.fn().mockResolvedValue({
+      entries: [
+        { agent: { id: "a1", workspaceId: "w", lastUserMessageAt: "2025-01-01T00:00:00.000Z" } },
+      ],
+      pageInfo: { nextCursor: null },
+    });
+    const refetch = vi.fn().mockResolvedValue({
+      entries: [
+        {
+          seqStart: 1,
+          timestamp: "2025-01-01T00:00:00.000Z",
+          item: { type: "user_message", text: "跑一下单测" },
+        },
+      ],
+    });
+    const paseo = { agents: { list, ref: () => ({ timeline: { refetch } }) } } as never;
+    await expect(service.requestDraft(paseo, "w")).resolves.toEqual({
+      status: "generated",
+      text: "跑一下单测",
+    });
+    const payload = JSON.parse(completeJson.mock.calls[0]![0][1].content) as {
+      questions: Array<{ text: string }>;
+    };
+    expect(payload.questions.map((question) => question.text)).toEqual(["跑一下单测"]);
+    expect(stats.record).not.toHaveBeenCalled();
+    expect(service.read("a1")).toBeNull();
+  });
+
+  it("草稿预判报告未生成的原因", async () => {
+    const emptyPaseo = {
+      agents: { list: vi.fn().mockResolvedValue({ entries: [], pageInfo: {} }) },
+    } as never;
+    const disabled = setup({ enabled: false });
+    await expect(disabled.service.requestDraft(emptyPaseo, "w")).resolves.toEqual({
+      status: "disabled",
+    });
+    const noModel = setup({ connection: { baseUrl: "", model: "", apiKey: "" } });
+    await expect(noModel.service.requestDraft(emptyPaseo, "w")).resolves.toEqual({
+      status: "unconfigured",
+    });
+    const empty = setup();
+    await expect(empty.service.requestDraft(emptyPaseo, "w")).resolves.toEqual({
+      status: "no-context",
+    });
   });
 });

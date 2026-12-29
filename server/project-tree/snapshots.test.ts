@@ -42,17 +42,6 @@ function fixture() {
       scenarioProjects: { research: ["p"] },
       focusTasks: [{ id: "task", title: "Before", done: false }],
     },
-    memories: [
-      {
-        id: "memory",
-        title: "Secret",
-        body: "MEMORY MUST NEVER BE SNAPSHOTTED",
-        scope: "personal",
-        confirmed: true,
-        enabled: true,
-        updatedAt: "today",
-      },
-    ],
   }));
   const tree = createProjectTreeStore(home, workbench);
   tree.change(0, { type: "folder", id: "folder", name: "Saved folder", parentId: null });
@@ -66,12 +55,11 @@ function fixture() {
       scenarioProjects: { coding: ["new"] },
       focusTasks: [{ id: "task", title: "Latest", done: true }],
     },
-    memories: [{ ...state.memories[0]!, body: "LATEST PRIVATE MEMORY" }],
   }));
   tree.change(2, { type: "rename", id: "folder", name: "Latest folder" });
   return { home, workbench, tree, id };
 }
-it("captures scoped preferences, previews changes and restores without touching focus or memories", () => {
+it("captures scoped preferences, previews changes and restores without touching focus", () => {
   const { home, workbench, tree, id } = fixture();
   expect(tree.history()).toMatchObject({
     workbenchRevision: 2,
@@ -96,15 +84,12 @@ it("captures scoped preferences, previews changes and restores without touching 
     hiddenProjects: [],
     focusTasks: [{ id: "task", title: "Latest", done: true }],
   });
-  expect(state.memories[0]?.body).toBe("LATEST PRIVATE MEMORY");
   for (const filename of [
     join(home, "toolkit", "project-tree.json"),
     join(home, "toolkit", "project-tree.before-restore.json"),
     join(home, "toolkit", "workbench", "display-preferences.before-restore.json"),
   ]) {
     const text = readFileSync(filename, "utf8");
-    expect(text).not.toContain("PRIVATE MEMORY");
-    expect(text).not.toContain("MEMORY MUST");
     expect(text).not.toContain('"focusTasks"');
   }
   expect(tree.history().canUndo).toBe(true);
@@ -163,7 +148,6 @@ it("rolls back scoped preferences if the tree commit fails and retains both reco
   expect(() => tree.restoreSnapshot(3, id, 2)).toThrow("simulated tree commit failure");
   expect(tree.read()).toEqual(beforeTree);
   expect(workbench.read().preferences).toEqual(before.preferences);
-  expect(workbench.read().memories).toEqual(before.memories);
   expect(workbench.read().revision).toBe(4);
   expect(
     JSON.parse(readFileSync(join(home, "toolkit", "project-tree.before-restore.json"), "utf8"))

@@ -201,7 +201,7 @@ export const FEATURES: readonly FeatureMeta[] = [
     group: "workbench",
     tab: "workbench",
     title: "工作台",
-    description: "跨 Host 侧栏导航、项目分组、知行空间与主题。",
+    description: "跨 Host 侧栏导航、项目分组与主题。",
     scope: "host",
     source: { doc: "projectTree" },
   },

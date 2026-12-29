@@ -115,10 +115,7 @@ export function WorkbenchTab({
             hint={tr("提供跨 Host 侧栏导航与项目分组。")}
             {...workbench}
           />
-          <SettingsRow
-            label={tr("视图名称")}
-            hint={tr("侧栏与工作台页面显示的标题（留空恢复默认）。")}
-          >
+          <SettingsRow label={tr("视图名称")} hint={tr("侧栏显示的标题（留空恢复默认）。")}>
             <View style={{ gap: 6, width: "100%", maxWidth: 280 }}>
               <TextInput
                 value={draft}

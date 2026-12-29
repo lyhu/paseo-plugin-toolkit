@@ -927,7 +927,7 @@ function isWeb(): boolean {
   return Platform.OS === "web" && typeof document !== "undefined";
 }
 
-function visibleImportPill(): Element | undefined {
+export function visibleImportPill(): Element | undefined {
   if (!isWeb()) return undefined;
   const pills = document.body.querySelectorAll(IMPORT_PILL);
   for (let index = 0; index < pills.length; index += 1) {
@@ -937,7 +937,7 @@ function visibleImportPill(): Element | undefined {
   return undefined;
 }
 
-function workspaceIdFor(pill: Element): string {
+export function workspaceIdFor(pill: Element): string {
   const entry = pill.closest(DECK_ENTRY);
   if (!entry || !isWeb()) return "";
   const testId = entry.getAttribute("data-testid") ?? "";
@@ -954,7 +954,7 @@ function isVisible(element: Element): boolean {
   return style.display !== "none" && style.visibility !== "hidden";
 }
 
-function labelElement(pill: Element): Element | undefined {
+export function labelElement(pill: Element): Element | undefined {
   const nodes = pill.querySelectorAll("*");
   for (let index = nodes.length - 1; index >= 0; index -= 1) {
     const node = nodes[index];
@@ -964,7 +964,7 @@ function labelElement(pill: Element): Element | undefined {
   return undefined;
 }
 
-function createIcon(paths: string[], size: number): Element {
+export function createIcon(paths: string[], size: number): Element {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("width", String(size));
@@ -989,11 +989,11 @@ function opaque(color: string | undefined): boolean {
   return normalized !== "transparent" && !normalized.endsWith(",0)") && !normalized.endsWith("/0)");
 }
 
-function mix(color: string, tint: string, tintPercent: number): string {
+export function mix(color: string, tint: string, tintPercent: number): string {
   return `color-mix(in srgb, ${color} ${100 - tintPercent}%, ${tint} ${tintPercent}%)`;
 }
 
-function stopEvent(event: unknown) {
+export function stopEvent(event: unknown) {
   const candidate = event as { preventDefault?(): void; stopPropagation?(): void };
   candidate.preventDefault?.();
   candidate.stopPropagation?.();

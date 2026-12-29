@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { clipMessage, readPredictionHistory } from "./history";
+import { clipMessage, readLatestTurnId, readPredictionHistory } from "./history";
 
 interface Entry {
   seqStart: number;
@@ -188,5 +188,21 @@ describe("composer prediction history", () => {
       readPredictionHistory({ refetch } as never, controller.signal),
     ).rejects.toMatchObject({ code: "canceled" });
     expect(refetch).not.toHaveBeenCalled();
+  });
+
+  it("读取尾部最新一轮的轮次标识", async () => {
+    const refetch = vi.fn().mockResolvedValue(
+      page([
+        { seqStart: 1, turnId: "turn-1", item: { type: "user_message", text: "a" } },
+        { seqStart: 3, item: { type: "assistant_message", text: "c" } },
+        { seqStart: 2, turnId: "turn-2", item: { type: "assistant_message", text: "b" } },
+      ]),
+    );
+    await expect(readLatestTurnId({ refetch } as never)).resolves.toBe("turn-2");
+    expect(refetch).toHaveBeenCalledWith(
+      expect.objectContaining({ direction: "tail", limit: 1, wholeTurns: true }),
+    );
+    refetch.mockResolvedValue(page([]));
+    await expect(readLatestTurnId({ refetch } as never)).resolves.toBeNull();
   });
 });

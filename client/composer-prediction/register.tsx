@@ -15,6 +15,8 @@ import { tr, useLocale } from "../i18n";
 import { findComposerRoot } from "../running-border/dom";
 import { createComposerPredictionController } from "./controller";
 import { writePredictionDraft } from "./draft";
+import { createDraftPredictionButton } from "./draft-button";
+import { registerPredictionRequestPills } from "./request-pills";
 import { subscribePrediction } from "./watch";
 
 const ANCHOR_STYLE = { position: "absolute", width: 0, height: 0 } as const;
@@ -45,7 +47,10 @@ function createPredictionAnchor(controller: ReturnType<typeof createComposerPred
   };
 }
 
-/** 输入框预测：在空闲 Agent 的输入框内显示下一步用户消息预测（仅 Web / 桌面端）。 */
+/**
+ * 输入框预测：在空闲 Agent 的输入框内显示下一步用户消息预测（仅 Web / 桌面端）；
+ * 同时在输入框上方提供「意图预判」按钮，可随时主动触发一次预测。
+ */
 export function registerComposerPrediction(
   client: PluginClientContext,
 ): () => void | Promise<void> {
@@ -70,7 +75,13 @@ export function registerComposerPrediction(
     title: tr("输入框预测"),
     Component: createPredictionAnchor(controller),
   });
+  const removeRequestPills =
+    typeof client.addComposerPill === "function" ? registerPredictionRequestPills(client) : null;
+  // 新建 Agent 的草稿输入框没有会话，「意图预判」改为参考工作区历史提问。
+  const removeDraftButton = createDraftPredictionButton(client);
   return async () => {
+    removeDraftButton();
+    removeRequestPills?.();
     removePill();
     controller.dispose();
   };

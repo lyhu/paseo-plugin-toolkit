@@ -231,6 +231,40 @@ describe("NavigationActionMenu", () => {
     expect(view.onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("在项目菜单中复制项目绝对路径，失败时保持菜单打开", async () => {
+    api.copyText.mockClear();
+    const view = renderMenu({
+      ...projectTarget,
+      path: "/repos/idol-bot",
+      projectIds: ["p"],
+    });
+    const labels = [...view.container.querySelectorAll("button[role=menuitem]")].map((el) =>
+      el.getAttribute("aria-label"),
+    );
+    expect(labels).toEqual([
+      "置顶项目",
+      "重命名项目",
+      "复制路径",
+      "复制坐标",
+      "管理所属分组",
+      "移除项目",
+    ]);
+    await view.click("复制路径");
+    expect(api.copyText).toHaveBeenCalledExactlyOnceWith("/repos/idol-bot");
+    expect(view.onClose).toHaveBeenCalledTimes(1);
+
+    api.copyText.mockRejectedValueOnce(new Error("denied"));
+    const failedView = renderMenu({ ...projectTarget, path: "/repos/idol-bot" });
+    await failedView.click("复制路径");
+    expect(failedView.container.textContent).toContain("复制失败");
+    expect(failedView.onClose).not.toHaveBeenCalled();
+  });
+
+  it("项目缺少路径时不显示复制路径菜单项", () => {
+    const view = renderMenu(projectTarget);
+    expect(view.button("复制路径")).toBeNull();
+  });
+
   it("在项目菜单中同步修改手动分组归属", async () => {
     const view = renderMenu({ ...projectTarget, projectIds: ["p"], fromGroup: "g" });
     view.model.preferences.tabs[1].projectIds = ["p", "keep"];

@@ -1,8 +1,7 @@
 import type { NativeProjectGroup } from "../project-tree/native-groups";
 import type { IndexStatus } from "../../shared/workbench/search";
-import type { PersonalAIState } from "../../shared/workbench/ai";
 
-export type SearchScope = "all" | "project" | "workspace" | "session" | "host" | "memory";
+export type SearchScope = "all" | "project" | "workspace" | "session" | "host";
 export interface WorkbenchHost {
   id: string;
   name: string;
@@ -64,43 +63,6 @@ export interface WorkbenchPreferences {
   hiddenProjects?: string[];
   focusTasks: FocusTask[];
 }
-export interface WorkbenchMemory {
-  id: string;
-  title: string;
-  body: string;
-  scope: string;
-  confirmed: boolean;
-  enabled: boolean;
-  source?: string;
-  session?: WorkbenchSession;
-}
-export interface WorkbenchSkill {
-  id: string;
-  name: string;
-  description: string;
-  path: string;
-  enabled: boolean;
-  builtin?: boolean;
-  loaded?: boolean;
-  content?: string;
-}
-export interface WorkbenchPlan {
-  sourceAgentId?: string;
-  provider?: string;
-  prompt?: string;
-  id: string;
-  revision: number;
-  title: string;
-  kind: string;
-  status: string;
-  serverId: string;
-  path?: string;
-  projectId?: string;
-  workspaceId?: string;
-  error?: string;
-  steps?: string[];
-  result?: { serverId: string; workspaceId?: string; agentId?: string };
-}
 export interface WorkbenchSearchResult {
   id: string;
   kind: Exclude<SearchScope, "all">;
@@ -123,20 +85,9 @@ export interface WorkbenchModel {
   workspaces: WorkbenchWorkspace[];
   sessions: WorkbenchSession[];
   preferences: WorkbenchPreferences;
-  memories: WorkbenchMemory[];
-  skills: WorkbenchSkill[];
-  plans: WorkbenchPlan[];
   loading: boolean;
   editable: boolean;
   error?: string;
-  ai: {
-    initialized: boolean;
-    root?: string;
-    workspaceId?: string;
-    serverId: string;
-    error?: string;
-    referenceProject?: PersonalAIState["referenceProject"];
-  };
   refresh(): Promise<void>;
   savePreferences(update: Partial<WorkbenchPreferences>): Promise<void>;
   /**
@@ -152,30 +103,4 @@ export interface WorkbenchModel {
   cancelIndex?(session?: IndexStatus): Promise<void>;
   clearSearchIndex?(session?: IndexStatus): Promise<void>;
   readIndexStatus?(): Promise<IndexStatus[]>;
-  setAIReference(project?: PersonalAIState["referenceProject"]): Promise<void>;
-  saveMemory(input: {
-    id?: string;
-    title: string;
-    body: string;
-    scope: string;
-    confirmed: boolean;
-    enabled: boolean;
-    source?: string;
-    session?: WorkbenchSession;
-  }): Promise<void>;
-  removeMemory(id: string): Promise<void>;
-  toggleSkill(id: string, enabled: boolean): Promise<void>;
-  saveSkill(input: { name: string; slug: string; content: string }): Promise<void>;
-  executePlan(id: string, revision: number): Promise<void>;
-  cancelPlan(id: string, revision: number): Promise<void>;
-  editPlan?(
-    plan: WorkbenchPlan,
-    update: {
-      title: string;
-      serverId: string;
-      path: string;
-      workspaceId?: string;
-      prompt?: string;
-    },
-  ): Promise<void>;
 }

@@ -318,14 +318,6 @@ const english: Record<string, string> = {
   "会话命名设置不可用，请刷新后重试。":
     "Session title settings are unavailable. Refresh and retry.",
   全域总览: "Global Overview",
-  知行空间: "Knowledge & Action",
-  打开知行空间: "Open Knowledge & Action",
-  固定: "Pinned",
-  "固定工作区，工作台内不提供删除或移除操作。":
-    "Pinned workspace. Workbench does not offer delete or remove actions.",
-  "请更新 Paseo 后打开知行空间。": "Update Paseo to open Knowledge & Action.",
-  "知行空间尚未准备好，请重试。": "Knowledge & Action is not ready. Try again.",
-  "正在打开原生工作区…": "Opening native workspace…",
   未命名会话: "Untitled session",
   显示会话列表: "Show session list",
   隐藏会话列表: "Hide session list",
@@ -985,6 +977,16 @@ const english: Record<string, string> = {
   "一轮结束后根据当前会话上下文预测你的下一条消息，在输入框显示提示；按 Tab 接受为可编辑草稿（不发送）。":
     "After each turn, predicts your next message from the current conversation and shows it in the composer; press Tab to accept it as an editable draft without sending.",
   "按 Tab 接受": "Press Tab to accept",
+  意图预判: "Anticipate",
+  "预判中…": "Anticipating…",
+  暂无合适预判: "No confident guess",
+  会话进行中: "Agent is running",
+  输入框预测已停用: "Prediction is off",
+  未配置模型: "No model configured",
+  暂无可预判内容: "Nothing to predict yet",
+  预判失败: "Prediction failed",
+  无法写入输入框: "Couldn't write to the composer",
+  "已有草稿，再次点击替换": "Draft exists, click again to replace",
   "预测效果（自 {0} 起，仅本机计数）：显示 {1} 次，接受 {2} 次（{3}），Esc 忽略 {4} 次，直接输入 {5} 次":
     "Prediction results (since {0}, counted on this host only): shown {1}, accepted {2} ({3}), dismissed with Esc {4}, typed over {5}",
   "模型给出预测 {0} 次、主动不预测 {1} 次、失败 {2} 次；接受后原样发送 {3} 次、修改后发送 {4} 次、改写 {5} 次":
@@ -1002,8 +1004,8 @@ const english: Record<string, string> = {
   会话列表面板: "Session list panel",
   "Explorer 中的会话列表与命令中心入口，含重命名与永久删除。":
     "Session list in the Explorer and the command center entry, with rename and permanent delete.",
-  "跨 Host 侧栏导航、项目分组、知行空间与主题。":
-    "Cross-host sidebar navigation, project groups, knowledge space, and themes.",
+  "跨 Host 侧栏导航、项目分组与主题。":
+    "Cross-host sidebar navigation, project groups, and themes.",
   新版侧栏: "New sidebar",
   "全部项目优先的四维导航与实时 Agent 状态。":
     "All-projects-first navigation in four views with live agent status.",
@@ -1140,8 +1142,7 @@ const english: Record<string, string> = {
     "View mode, sorting, the archived-search option, and all collapsed states will be reset. Groups and pins are not affected.",
   启用工作台: "Enable workbench",
   视图名称: "View name",
-  "侧栏与工作台页面显示的标题（留空恢复默认）。":
-    "Title shown in the sidebar and workbench page (leave empty for the default).",
+  "侧栏显示的标题（留空恢复默认）。": "Title shown in the sidebar (leave empty for the default).",
   本设备侧栏: "Sidebar on this device",
   "需先启用工作台。": "Turn on the workbench first.",
   当前导航偏好: "Current navigation preferences",

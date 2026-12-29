@@ -35,7 +35,7 @@ vi.mock("react-native", () => ({ View: "div", Platform: { OS: "web" } }));
 vi.mock("@getpaseo/plugin/client", () => ({ useHosts: () => state.hosts }));
 vi.mock("@getpaseo/plugin/client/ui", () => ({ SidebarRow: () => null }));
 vi.mock("@getpaseo/plugin/client/react-native", () => ({ Icon: () => null }));
-vi.mock("../workbench/register", () => ({ registerWorkbench: () => () => {} }));
+vi.mock("../workbench/register", () => ({ registerWorkbenchThemes: () => () => {} }));
 vi.mock("./view-switcher", () => ({
   mountSidebarViewSwitcher: () => ({ update() {}, dispose() {} }),
 }));

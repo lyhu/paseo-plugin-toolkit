@@ -39,6 +39,60 @@ export const dismissComposerPrediction = defineRpc({
   output: z.object({ dismissed: z.boolean() }),
 });
 
+/**
+ * 主动预判的结果：
+ * - generated：已生成，通过 {@link watchComposerPrediction} 推送到输入框覆盖层；
+ * - abstained：模型认为没有把握，主动不预测；failed：模型调用失败；
+ * - busy：会话仍在运行；disabled：输入框预测已停用；unconfigured：未配置共用模型；
+ * - no-context：当前会话还没有可用于预测的已完成轮次或文本。
+ */
+export const predictionRequestStatusSchema = z.enum([
+  "generated",
+  "abstained",
+  "failed",
+  "busy",
+  "disabled",
+  "unconfigured",
+  "no-context",
+]);
+export type PredictionRequestStatus = z.infer<typeof predictionRequestStatusSchema>;
+
+/**
+ * 主动预判：用户点击输入框上方的「意图预判」按钮，针对该 Agent 最近一轮立即重新生成预测。
+ * 等待生成结束后返回结果；预测本身仍经订阅推送，不在此返回正文。
+ */
+export const requestComposerPrediction = defineRpc({
+  name: "composer-prediction.request",
+  input: agentScope,
+  output: z.object({ status: predictionRequestStatusSchema }),
+});
+
+const workspaceScope = z.object({ workspaceId: z.string().min(1) });
+
+/**
+ * 新建 Agent 草稿输入框的归属确认：多个 Host 都会加载插件，只有拥有该工作区的 Host
+ * 才在草稿输入框上方挂载「意图预判」按钮。
+ */
+export const claimDraftPredictionWorkspace = defineRpc({
+  name: "composer-prediction.draft.claim",
+  input: workspaceScope,
+  output: z.object({ claimed: z.boolean() }),
+});
+
+/**
+ * 草稿输入框的主动预判：草稿还没有会话，改为根据该工作区最近的用户历史提问，
+ * 预测新会话最可能发送的第一条消息。生成成功时直接返回正文，由客户端写入草稿（不发送）。
+ * 不会返回 `busy`。
+ */
+export const requestDraftPrediction = defineRpc({
+  name: "composer-prediction.draft.request",
+  input: workspaceScope,
+  output: z.object({
+    status: predictionRequestStatusSchema,
+    text: z.string().max(PREDICTION_MAX_LENGTH).optional(),
+  }),
+});
+
 /** 客户端首次把某条预测显示出来时上报；同一条预测在服务端只计一次。 */
 export const markComposerPredictionShown = defineRpc({
   name: "composer-prediction.shown",

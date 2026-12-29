@@ -5,7 +5,7 @@ import { nativeProjectGroups } from "../project-tree/native-groups";
 
 export function nativeWorkbenchProjects(
   catalog: CatalogSnapshot,
-  ai: { serverId?: string; projectId?: string } = {},
+  system: { serverId?: string; projectId?: string } = {},
 ): WorkbenchProject[] {
   const groups = nativeProjectGroups(Object.values(catalog.catalogs).flatMap((c) => c.projects));
   return Object.values(catalog.catalogs).flatMap((c) => {
@@ -32,7 +32,7 @@ export function nativeWorkbenchProjects(
         ),
         workspaceCount: entries.length,
         workspaceRefs: entries.map((w) => ({ serverId: w.serverId, id: w.id })),
-        system: p.serverId === ai.serverId && p.projectId === ai.projectId,
+        system: p.serverId === system.serverId && p.projectId === system.projectId,
         instances: [
           {
             serverId: p.serverId,

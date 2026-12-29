@@ -2,23 +2,23 @@
 
 [English](README.md) | [简体中文](README_zh.md) | [Product PRD (zh)](docs/product/prd.md) | [Docs Center](docs/README.md) | [Glossary](GLOSSARY.md) | [Changelog](CHANGELOG.md) | [Contributing](CONTRIBUTING.md)
 
-`paseo-plugin-toolkit` provides Paseo with a cross-Host workbench and project-first navigation, personal AI sessions, a session list with smart titles, a workspace quick-question library, conversation display tools (sticky questions, read-only messages, compact activity, prompt enhancement), composer prediction, shared AI model configuration, and bot chats. The plugin installation ID is `toolkit`.
+`paseo-plugin-toolkit` provides Paseo with a cross-Host workbench and project-first navigation, a session list with smart titles, a workspace quick-question library, conversation display tools (sticky questions, read-only messages, compact activity, prompt enhancement), composer prediction, shared AI model configuration, and bot chats. The plugin installation ID is `toolkit`.
 
 ## Features
 
-| Module                   | What it does                                                                                                                                                         | Default                | Where to find it                                    |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | --------------------------------------------------- |
-| Workbench                | Cross-host sidebar navigation, project groups, Knowledge & Action entry                                                                                              | Off                    | Sidebar / Toolkit Settings → Workbench              |
-| Project-first navigation | New sidebar: Project / Host / Name / Groups browse modes, pins, context menus, live agent state                                                                      | Off (per device)       | Toolkit Settings → Workbench → new sidebar switch   |
-| Sessions                 | Automatic titles, right-side session list, `/session-title`, Archive & new, permanent delete                                                                         | On                     | Right Explorer "Sessions" panel, composer           |
-| Quick questions          | Workspace question library, composer popover, manual editing, AI suggestions from history                                                                            | On                     | "Quick questions" above the composer                |
-| Sticky questions         | Keeps the active user question pinned while scrolling; expand or copy it                                                                                             | On                     | Automatic; per-conversation "Sticky Questions" pill |
-| Read-only messages       | Hides sent-message revert actions on web/desktop to avoid accidental branch overwrites                                                                               | On                     | Automatic                                           |
-| Compact activity         | Folds reasoning and tool calls per turn or shows them as cards, three palettes (based on [compact-agent-activity](https://github.com/cnaron/compact-agent-activity)) | On                     | Automatic; Toolkit Settings → Conversation & input  |
-| Prompt enhancement       | Rewrites a draft into a clearer, more executable prompt using project context, with restore                                                                          | On                     | Composer "Enhance prompt", `/enhance`               |
-| Composer prediction      | After each turn, predicts your next message from the current chat; press Tab to accept as an editable draft without sending                                          | On                     | Idle composer, press Tab to accept                  |
-| Shared models            | Host-default and workspace-override models shared by summaries, enhancement and session titles                                                                       | Requires configuration | Toolkit Settings → AI model                         |
-| Bots                     | [Bot chats](README_zh.md#机器人对话), memory, routines, teams, skills and tools                                                                                      | Off                    | Toolkit Settings → Bots                             |
+| Module                   | What it does                                                                                                                                                                                                                                  | Default                | Where to find it                                    |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | --------------------------------------------------- |
+| Workbench                | Cross-host sidebar navigation, project groups, session history full-text search                                                                                                                                                               | Off                    | Sidebar / Toolkit Settings → Workbench              |
+| Project-first navigation | New sidebar: Project / Host / Name / Groups browse modes, pins, context menus, live agent state                                                                                                                                               | Off (per device)       | Toolkit Settings → Workbench → new sidebar switch   |
+| Sessions                 | Automatic titles, right-side session list, `/session-title`, Archive & new, permanent delete                                                                                                                                                  | On                     | Right Explorer "Sessions" panel, composer           |
+| Quick questions          | Workspace question library, composer popover, manual editing, AI suggestions from history                                                                                                                                                     | On                     | "Quick questions" above the composer                |
+| Sticky questions         | Keeps the active user question pinned while scrolling; expand or copy it                                                                                                                                                                      | On                     | Automatic; per-conversation "Sticky Questions" pill |
+| Read-only messages       | Hides sent-message revert actions on web/desktop to avoid accidental branch overwrites                                                                                                                                                        | On                     | Automatic                                           |
+| Compact activity         | Folds reasoning and tool calls per turn or shows them as cards, three palettes (based on [compact-agent-activity](https://github.com/cnaron/compact-agent-activity))                                                                          | On                     | Automatic; Toolkit Settings → Conversation & input  |
+| Prompt enhancement       | Rewrites a draft into a clearer, more executable prompt using project context, with restore                                                                                                                                                   | On                     | Composer "Enhance prompt", `/enhance`               |
+| Composer prediction      | After each turn, predicts your next message from the current chat; press Tab to accept as an editable draft without sending. Tap **Anticipate** above the composer to predict on demand (new-agent drafts use the workspace's past questions) | On                     | Idle composer, press Tab to accept                  |
+| Shared models            | Host-default and workspace-override models shared by summaries, enhancement and session titles                                                                                                                                                | Requires configuration | Toolkit Settings → AI model                         |
+| Bots                     | [Bot chats](README_zh.md#机器人对话), memory, routines, teams, skills and tools                                                                                                                                                               | Off                    | Toolkit Settings → Bots                             |
 
 > [!NOTE]
 > Features that depend on shared models (history summaries, prompt enhancement, composer prediction, smart session titles) do not call any model until an endpoint is configured; the UI tells you it is missing.
@@ -130,11 +130,12 @@ Once enabled, browse projects, hosts, names, or groups from the sidebar. Opening
 - **Pins**: both projects and workspaces can be pinned (sessions cannot) into a **Pinned** area shared by all four modes, mixed and reorderable by drag. A pinned item appears only once: it is no longer repeated under its host, project or group. A pinned project shows as a project node containing all its workspaces (linked instances across hosts are pinned together); workspaces that are also pinned individually appear only inside that node with their pin kept, and return as separate rows once the project is unpinned. Pinned workspaces expand their sessions too and show their project and host inline. Pin changes show immediately, are saved in order to the configuration Host, and retry once on concurrent edits from another device.
 - **New session and terminal**: hovering or focusing a workspace row on desktop/web reveals a **+** button between pin and archive to start a new Agent session (hidden when not hovered); the top of each workspace's "…" / right-click (long-press on mobile) menu also offers **New Agent session** (web/desktop: opens the workspace and triggers Paseo's native `Cmd/Ctrl+Shift+A` shortcut) and **New terminal**, while mobile offers **Open workspace**. A separator divides them from pin, rename, copy path and archive.
 - **Context menus**: right-click, long-press, or use the **More** button shown on hover or keyboard focus (the keyboard menu key or Shift+F10 also work) on project, empty-project, group, workspace and session rows:
-  - Project: **Pin project**, **Rename project**, **Manage group membership**;
+  - Project: **Pin project**, **Rename project**, **Copy path**, **Manage group membership**;
   - Group: rename, delete (deletes only the group, never projects, workspaces or sessions);
   - Workspace: pin, rename, copy path, archive (confirmed; unpins on success);
   - Session (hover or keyboard focus shows an archive icon to the left of "…"): the archive icon and the menu item archive directly without confirmation, then open the right-side **Sessions** panel with an **Undo archive** prompt at its top for about 8 seconds; rename, generate title, **Copy agentId** (with a toast), permanently delete (confirmed). Running or initializing sessions block rename, generate title, archive and delete; Copy agentId is always available.
 - **Rename project** changes the display name in plugin navigation. Clear it to restore the original.
+- **Copy path** copies the project's absolute folder path; linked multi-host projects use the first instance with a path.
 - **Archived**: the **Archived** section at the bottom of the sidebar starts collapsed. Expanded, it lists archived sessions from online hosts by project → workspace (the latest 5 per workspace, with **Show more**); each session's "…" menu offers **Restore session**, **Copy agentId** and **Delete permanently** (confirmed). Turn on **Include archived in search** under **Sort & view** to match archived session titles while searching. Archived workspaces cannot yet be listed or restored through the public SDK; use Paseo's native UI for them.
 - **Header**: The **Manage groups** icon to the left of **Locate current** opens the sidebar group menu.
 
@@ -157,21 +158,7 @@ Use **Manage groups** in the new sidebar header to create or reorder groups. Ope
 
 Drag the handles on desktop or web, or use the up and down arrows. Select **Done** to save or **Cancel** to discard the draft. Deleting a group clears its membership and keeps its projects, workspaces, and sessions.
 
-### Knowledge & Action
-
-The classic sidebar offers a **Knowledge & Action** entry. Opening it creates or reuses the native workspace under `$PASEO_HOME/workbench`, preserving existing conversations. Native conversations keep Paseo’s model selection, composer, tool calls and permissions. The right Explorer **Knowledge context** panel and the **Skills and memory** header button (along with their skills, memory, reference-project, and creation-plan management UI) have been removed.
-
-The entry cannot be reordered or removed in Workbench, and the system project is omitted from custom group navigation. Plugins cannot veto removal from other native surfaces; a missing workspace keeps its saved identity and reports a recovery error rather than silently creating a replacement.
-
-Personal memory records support editing, confirmation, enable/disable, and deletion. Only confirmed, enabled records matching the context scope are included. Personal AI receives the personal scope, with a bounded context budget. Records are reference material with provenance, not execution authorization. History indexing does not automatically turn conversations into memory.
-
-Skills are real `SKILL.md` files. Enabled skills live in `.agents/skills`; disabled skills move outside that discovery directory and are excluded from personal AI tool context. Native sessions created in the reserved directory also receive Workbench tools, enabled skills and confirmed scoped memory within a budget. The reference project never changes the execution directory. Existing sessions may retain previously loaded content: start a new session after changing skills. Plugin reload or restart expires existing Workbench tool connections; create a new personal AI session afterward.
-
-### Confirmed creation and history search
-
-Creating a project, workspace, or session first saves an editable plan with its target Host, directory or workspace, Provider/model, and prompt. **Confirm and execute** performs the real SDK operation. AI tools can prepare plans and read their results; they cannot execute them. Completed, failed, partial, cancelled, and unknown outcomes remain distinct, and handled plans cannot run twice. Partial results preserve known resource identities. Unknown outcomes require checking the target before preparing another request.
-
-A local new project can create its final directory if the parent already exists. A remote target must already contain the selected directory; the plugin does not create it on the configuration Host. Remote operations use the target Host's SDK connection.
+### History search and display snapshots
 
 History search covers explicitly indexed sessions and shows coverage and errors. It reads user and assistant text, excludes tool output, and preserves the previous complete index if cancellation, missing pages, or limits interrupt indexing. A session is limited to 10,000 text entries and 16 million characters per indexing run. Search results identify the source Host, workspace, and session. Unindexed or failed sessions are not presented as fully searched.
 
@@ -305,20 +292,19 @@ The main feature switches and global preferences share one settings screen (**Se
 
 Data is managed centrally under the host `PASEO_HOME` directory:
 
-| Path                                                      | Content                                                                                      |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `~/.paseo/toolkit/project-tree.json`                      | Workbench structure, cross-Host project references, and revision                             |
-| `~/.paseo/plugin-settings/toolkit/project-tree.json`      | Workbench switch and view name on the configuration Host                                     |
-| `~/.paseo/toolkit/workbench/`                             | Preferences and pins, memory, personal AI identity, creation plans, and history index shards |
-| `~/.paseo/workbench/`                                     | Personal AI workspace and enabled/disabled skill files                                       |
-| `~/.paseo/toolkit/models.json`                            | Host default model, workspace overrides, and credentials                                     |
-| `~/.paseo/toolkit/quick-questions/<workspace-hash>.json`  | Workspace question library, limits, and summary prompt                                       |
-| `~/.paseo/toolkit/session-title/`                         | Session naming summary state and failure diagnostics (`failures.jsonl`)                      |
-| `~/.paseo/plugin-settings/toolkit/session-title.json`     | Smart naming switch, turn count, and title length                                            |
-| `~/.paseo/toolkit/composer-prediction-stats.json`         | Local composer-prediction outcome counters (no conversation text)                            |
-| `~/.paseo/plugin-data/toolkit-bots/`                      | Bot definitions, memory, routines, teams, and dispatch ledgers                               |
-| `~/.paseo/toolkit/mcp/host.key`                           | Host encryption key for protected MCP credential fields                                      |
-| `~/.paseo/plugin-settings/toolkit/chat-view-display.json` | Feature switches, language, compact activity display mode and palette                        |
+| Path                                                      | Content                                                                 |
+| --------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `~/.paseo/toolkit/project-tree.json`                      | Workbench structure, cross-Host project references, and revision        |
+| `~/.paseo/plugin-settings/toolkit/project-tree.json`      | Workbench switch and view name on the configuration Host                |
+| `~/.paseo/toolkit/workbench/`                             | Preferences and pins, and history index shards                          |
+| `~/.paseo/toolkit/models.json`                            | Host default model, workspace overrides, and credentials                |
+| `~/.paseo/toolkit/quick-questions/<workspace-hash>.json`  | Workspace question library, limits, and summary prompt                  |
+| `~/.paseo/toolkit/session-title/`                         | Session naming summary state and failure diagnostics (`failures.jsonl`) |
+| `~/.paseo/plugin-settings/toolkit/session-title.json`     | Smart naming switch, turn count, and title length                       |
+| `~/.paseo/toolkit/composer-prediction-stats.json`         | Local composer-prediction outcome counters (no conversation text)       |
+| `~/.paseo/plugin-data/toolkit-bots/`                      | Bot definitions, memory, routines, teams, and dispatch ledgers          |
+| `~/.paseo/toolkit/mcp/host.key`                           | Host encryption key for protected MCP credential fields                 |
+| `~/.paseo/plugin-settings/toolkit/chat-view-display.json` | Feature switches, language, compact activity display mode and palette   |
 
 The new sidebar switch, view selection and collapsed state are device preferences stored locally on the client.
 
@@ -352,7 +338,7 @@ client/
   settings/            Unified Toolkit settings console and feature registry
   ui/                  Shared UI primitives and global tooltips
   web/                 Web DOM helpers, composer bridge, and route observers
-  workbench/           Knowledge & Action, project selection, and themes
+  workbench/           Project selection and themes
   agent-directory.ts   Shared agent directory and session discovery
 server/
   bots/                Bot storage, scheduler, delegations, work items, tasks, fleet, and MCP OAuth
@@ -367,7 +353,7 @@ server/
   session-delete/      Permanent deletion for Paseo and local Codex / Claude / Grok histories
   session-title/       Session naming, history readers, and failure diagnostics log
   storage/             Revisioned atomic JSON storage layer
-  workbench/           Preference state, personal AI tools, creation plans, and history search
+  workbench/           Preference state and history search
 shared/
   bots/                Shared bot, work-item, routine, and task contracts
   branch-chat/         Branched-session contracts and constants

@@ -37,6 +37,8 @@ export type NavigationMenuTarget = {
       /** 该项目下的所有工作区键（[hostId, workspaceId]），移除项目时用于同步取消置顶。 */
       workspaceKeys?: string[];
       name: string;
+      /** 项目根目录的绝对路径；多 Host 关联项目取首个有路径的实例。 */
+      path?: string;
       /** Paseo 原生项目名；自定义名称清空或与它相同时移除覆盖记录。 */
       originalName?: string;
       removalScope?: string;

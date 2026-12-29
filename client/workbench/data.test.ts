@@ -17,21 +17,7 @@ import {
   defaultWorkbenchState,
   readWorkbenchState,
   saveWorkbenchPreferences,
-  saveWorkbenchMemory,
-  removeWorkbenchMemory,
 } from "../../shared/workbench/state";
-import {
-  readPersonalAI,
-  setPersonalAIReference,
-  saveWorkbenchSkill,
-  toggleWorkbenchSkill,
-} from "../../shared/workbench/ai";
-import {
-  listCreationPlans,
-  executeCreationPlan,
-  editCreationPlan,
-  cancelCreationPlan,
-} from "../../shared/workbench/operations";
 import {
   readSearchStatus,
   searchWorkbenchHistory,
@@ -105,18 +91,6 @@ async function setup(emptyProject = false) {
   catalog.connection(true);
   let saved = { ...defaultWorkbenchState(), revision: 5 };
   const responses = new Map<unknown, unknown>([
-    [
-      readPersonalAI,
-      {
-        root: "/ai",
-        initialized: true,
-        serverId: "pro",
-        projectId: "p",
-        workspaceId: "w",
-        skills: [],
-      },
-    ],
-    [listCreationPlans, []],
     [readSearchStatus, []],
     [searchWorkbenchHistory, { hits: [], coverage: [] }],
   ]);
@@ -128,10 +102,6 @@ async function setup(emptyProject = false) {
         revision: saved.revision + 1,
         preferences: input.preferences as typeof saved.preferences,
       };
-      return saved;
-    }
-    if (contract === saveWorkbenchMemory || contract === removeWorkbenchMemory) {
-      saved = { ...saved, revision: saved.revision + 1 };
       return saved;
     }
     return responses.get(contract);
@@ -176,7 +146,7 @@ it("唯一匹配的旧隐藏键恢复隐藏，其他项目仍可单独重命名"
   const key = branches().find((branch) => branch.label === "rd-team")!.key;
   await act(async () => h.model.savePreferences({ hiddenProjects: [key] }));
   await act(async () => h.model.refresh());
-  expect(branches().map((branch) => branch.label)).toEqual(["Project mini"]);
+  expect(branches().map((branch) => branch.label)).toEqual(["Project mini", "Project pro"]);
   const other = branches()[0]!.key;
   await act(async () => h.model.savePreferences({ projectNames: { [other]: "新名称" } }));
   expect(branches().find((branch) => branch.key === other)?.label).toBe("新名称");
@@ -266,21 +236,6 @@ it("hydrates host catalog and device layout, and saves with the latest accepted 
     saveWorkbenchPreferences,
     expect.objectContaining({ revision: 5 }),
   );
-  await act(async () =>
-    h.model.saveMemory({
-      title: "Remember",
-      body: "Reference",
-      scope: "personal",
-      confirmed: true,
-      enabled: true,
-    }),
-  );
-  expect(h.rpc).toHaveBeenCalledWith(
-    saveWorkbenchMemory,
-    expect.objectContaining({ revision: 6, confirmed: true }),
-  );
-  await act(async () => h.model.removeMemory("memory"));
-  expect(h.rpc).toHaveBeenCalledWith(removeWorkbenchMemory, { id: "memory", revision: 7 });
 });
 it("serializes concurrent preference and pin writes and ignores a delayed poll older than a successful mutation", async () => {
   const h = await setup(),
@@ -364,8 +319,7 @@ it("resets store state cleanly when switching host.id", async () => {
   let activeHost = "pro";
   const rpc = vi.fn(async (contract: unknown) => {
     if (contract === readWorkbenchState) return activeHost === "pro" ? stateA : stateB;
-    if (contract === readPersonalAI) return { root: "", initialized: false, skills: [] };
-    if (contract === listCreationPlans || contract === readSearchStatus) return [];
+    if (contract === readSearchStatus) return [];
     return undefined;
   });
   let model!: WorkbenchModel;
@@ -428,30 +382,6 @@ it("maps index cancellation and clearing to each stored host/session address", a
   await act(async () => h.model.clearSearchIndex!());
   expect(h.rpc).toHaveBeenCalledWith(clearWorkbenchIndex, statuses[0]);
   expect(h.rpc).toHaveBeenCalledWith(clearWorkbenchIndex, statuses[1]);
-});
-it("passes skill and creation-plan identifiers through public RPCs", async () => {
-  const h = await setup(),
-    personal = { root: "/ai", initialized: true, skills: [] };
-  h.responses.set(saveWorkbenchSkill, personal);
-  h.responses.set(toggleWorkbenchSkill, personal);
-  h.responses.set(setPersonalAIReference, personal);
-  await act(async () => h.model.setAIReference());
-  expect(h.rpc).toHaveBeenCalledWith(setPersonalAIReference, { project: undefined });
-  await act(async () =>
-    h.model.saveSkill({ slug: "example", name: "Example", content: "Instructions" }),
-  );
-  expect(h.rpc).toHaveBeenCalledWith(saveWorkbenchSkill, {
-    slug: "example",
-    name: "Example",
-    description: "Example",
-    content: "Instructions",
-  });
-  await act(async () => h.model.toggleSkill("example", false));
-  expect(h.rpc).toHaveBeenCalledWith(toggleWorkbenchSkill, { slug: "example", enabled: false });
-  await act(async () => h.model.executePlan("plan", 4));
-  expect(h.rpc).toHaveBeenCalledWith(executeCreationPlan, { id: "plan", revision: 4 });
-  await act(async () => h.model.cancelPlan("plan", 5));
-  expect(h.rpc).toHaveBeenCalledWith(cancelCreationPlan, { id: "plan", revision: 5 });
 });
 it("surfaces a failed refresh and recovers editability after the host returns", async () => {
   const h = await setup(),
@@ -573,7 +503,7 @@ it("置顶重试仍失败时回滚乐观结果并抛出错误", async () => {
   expect(h.model.preferences.pinnedWorkspaces).toEqual([]);
 });
 
-it("uses tiered polling: sidebar only polls readWorkbenchState and full mode upgrades immediately", async () => {
+it("polls only readWorkbenchState across sidebar and full subscriptions", async () => {
   vi.useFakeTimers();
   dom = new JSDOM("<div id='root'></div>");
   vi.stubGlobal("window", dom.window);
@@ -587,8 +517,7 @@ it("uses tiered polling: sidebar only polls readWorkbenchState and full mode upg
   const saved = { ...defaultWorkbenchState(), revision: 1 };
   const rpc = vi.fn(async (contract: unknown) => {
     if (contract === readWorkbenchState) return saved;
-    if (contract === readPersonalAI) return { root: "/ai", initialized: true, skills: [] };
-    if (contract === listCreationPlans || contract === readSearchStatus) return [];
+    if (contract === readSearchStatus) return [];
     return undefined;
   });
   const count = (target: unknown) =>
@@ -617,82 +546,29 @@ it("uses tiered polling: sidebar only polls readWorkbenchState and full mode upg
 
   root = createRoot(document.getElementById("root")!);
   await act(async () => root!.render(createElement("div", null, createElement(Sidebar))));
-  // 侧栏首次挂载：仅读 readWorkbenchState + readPersonalAI
   expect(count(readWorkbenchState)).toBe(1);
-  expect(count(readPersonalAI)).toBe(1);
-  expect(count(listCreationPlans)).toBe(0);
   expect(count(readSearchStatus)).toBe(0);
 
-  // 后续 15s 轮询：仅读 readWorkbenchState
   await act(async () => vi.advanceTimersByTimeAsync(15_000));
   expect(count(readWorkbenchState)).toBe(2);
-  expect(count(readPersonalAI)).toBe(1);
-  expect(count(listCreationPlans)).toBe(0);
   expect(count(readSearchStatus)).toBe(0);
 
-  // 全屏订阅者挂载（保留同一 Sidebar 实例）：立即补拉全量（含 readPersonalAI / listCreationPlans）
   await act(async () =>
     root!.render(createElement("div", null, createElement(Sidebar), createElement(Full))),
   );
-  expect(count(readWorkbenchState)).toBe(3);
-  expect(count(readPersonalAI)).toBe(2);
-  expect(count(listCreationPlans)).toBe(1);
+  expect(count(readWorkbenchState)).toBe(2);
   expect(count(readSearchStatus)).toBe(0);
 
-  // 全屏打开期间的 15s 轮询包含 readPersonalAI + listCreationPlans，但不含 readSearchStatus
   await act(async () => vi.advanceTimersByTimeAsync(15_000));
-  expect(count(readWorkbenchState)).toBe(4);
-  expect(count(readPersonalAI)).toBe(3);
-  expect(count(listCreationPlans)).toBe(2);
+  expect(count(readWorkbenchState)).toBe(3);
   expect(count(readSearchStatus)).toBe(0);
 
-  // 全屏卸载后仅剩侧栏：下一轮 15s 轮询自动退回仅 readWorkbenchState
   await act(async () => root!.render(createElement("div", null, createElement(Sidebar))));
   await act(async () => vi.advanceTimersByTimeAsync(15_000));
-  expect(count(readWorkbenchState)).toBe(5);
-  expect(count(readPersonalAI)).toBe(3);
-  expect(count(listCreationPlans)).toBe(2);
+  expect(count(readWorkbenchState)).toBe(4);
   expect(count(readSearchStatus)).toBe(0);
 });
 
-it.each([" 编辑后\n🙂  ", ""])("修改方案只提交用户确认的提示词 %s", async (prompt) => {
-  const h = await setup();
-  const payload = {
-    kind: "session",
-    serverId: "pro",
-    workspaceId: "w",
-    name: "测试",
-    provider: "codex/model",
-    prompt: "旧",
-  };
-  h.responses.set(listCreationPlans, [{ id: "plan", revision: 3, payload, status: "pending" }]);
-  await act(async () => h.model.refresh());
-  await act(async () =>
-    h.model.editPlan!(h.model.plans[0]!, { title: "测试", serverId: "pro", path: "", prompt }),
-  );
-  expect(h.rpc).toHaveBeenCalledWith(editCreationPlan, {
-    id: "plan",
-    revision: 3,
-    payload: { ...payload, prompt: prompt || undefined },
-  });
-});
-it("已保存或清空的参考项目不被旧读取覆盖", async () => {
-  const h = await setup();
-  const ai = { root: "/ai", initialized: true, skills: [] };
-  const project = { id: "p", name: "本地", instances: [] };
-  for (const next of [project, undefined]) {
-    const old = deferred<unknown>();
-    h.responses.set(readPersonalAI, old.promise);
-    const refresh = h.model.refresh();
-    h.responses.set(setPersonalAIReference, { ...ai, referenceProject: next });
-    await act(async () => h.model.setAIReference(next));
-    await act(async () => {
-      old.resolve({ ...ai, referenceProject: next ? undefined : project });
-      await refresh;
-    });
-    expect(h.model.ai.referenceProject).toEqual(next);
-  }
-});
 it("最后一个订阅释放后重新挂载时不残留排队的乐观置顶", async () => {
   const h = await setup(),
     first = deferred<void>();

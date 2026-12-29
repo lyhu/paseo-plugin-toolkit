@@ -5,7 +5,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import { useWorkbenchModel } from "./data";
 import { createCatalog } from "../project-tree/catalog";
 import { defaultWorkbenchState, readWorkbenchState } from "../../shared/workbench/state";
-import { readPersonalAI } from "../../shared/workbench/ai";
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 interface Root {
   render(node: ReactNode): void;
@@ -40,11 +39,7 @@ async function setup(
   const catalog = createCatalog();
   catalog.restore();
   const rpc = vi.fn(async (contract: unknown) =>
-    contract === readWorkbenchState
-      ? readState()
-      : contract === readPersonalAI
-        ? { root: "", initialized: false, skills: [] }
-        : [],
+    contract === readWorkbenchState ? readState() : [],
   );
   function Harness() {
     useWorkbenchModel(

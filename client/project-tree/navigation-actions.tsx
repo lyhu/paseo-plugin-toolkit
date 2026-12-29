@@ -595,6 +595,11 @@ export function NavigationActionMenu({
               { disabled: pending || !model.editable },
             )}
             {menuItem("重命名项目", "Pencil", openRename)}
+            {target.path
+              ? menuItem("复制路径", "Copy", () => void copyMenuText(target.path!), {
+                  disabled: pending,
+                })
+              : null}
             {copyCoordinateItem}
             {membershipItems}
             {projectIds.length > 0 &&

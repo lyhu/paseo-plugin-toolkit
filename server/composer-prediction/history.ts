@@ -37,6 +37,20 @@ export async function readTurnUserMessage(
   return null;
 }
 
+/** 读取时间线尾部最新一轮的轮次标识（主动预判用）；没有带轮次标识的条目时返回 null。 */
+export async function readLatestTurnId(
+  timeline: Pick<PaseoAgentTimelineHandle, "refetch">,
+): Promise<string | null> {
+  const page = await timeline.refetch({
+    direction: "tail",
+    projection: "canonical",
+    limit: 1,
+    wholeTurns: true,
+  });
+  const newestFirst = [...page.entries].sort((a, b) => b.seqStart - a.seqStart);
+  return newestFirst.find((entry) => entry.turnId)?.turnId ?? null;
+}
+
 /**
  * 只读取当前 Agent 线程的 user/assistant 文本，作为输入框预测的上下文。
  * 不读取其他线程、工作台记忆、附件或外部应用；工具调用和推理内容不进入提示词。

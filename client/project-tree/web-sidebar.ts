@@ -1101,7 +1101,6 @@ export function renderProjectSidebar(
     native(): void;
     viewName?: string;
     readOnly?: boolean;
-    knowledgeSpace?: { open(): void };
     scope?: {
       active: "all" | "groups";
       allCount: number;
@@ -1658,27 +1657,6 @@ export function renderProjectSidebar(
   settings.setAttribute("aria-label", settingsLabel);
   settings.setAttribute("title", settingsLabel);
   settings.setAttribute("aria-haspopup", "menu");
-  if (options.knowledgeSpace) {
-    const pinned = button(container, "", () => options.knowledgeSpace?.open());
-    if (scrollBody) container.insertBefore(pinned, scrollBody);
-    pinned.setAttribute("data-toolkit-knowledge-space", "true");
-    pinned.setAttribute("aria-label", tr("知行空间"));
-    pinned.setAttribute("title", tr("固定工作区，工作台内不提供删除或移除操作。"));
-    Object.assign(pinned.style, {
-      display: "flex",
-      alignItems: "center",
-      gap: "10px",
-      margin: "4px 8px 8px",
-      padding: "10px 14px",
-      flexShrink: "0",
-    });
-    const mark = icon(pinned, "session");
-    mark.style.color = colors.accent;
-    const name = element("span", pinned, tr("知行空间"));
-    Object.assign(name.style, { flex: "1", fontWeight: "600", textAlign: "left" });
-    const pin = element("span", pinned, tr("固定"));
-    Object.assign(pin.style, { fontSize: "11px", color: colors.foregroundMuted });
-  }
   if (options.scope) {
     const scope = options.scope;
     const bar = element("div", container);

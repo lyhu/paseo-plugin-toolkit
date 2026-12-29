@@ -7,10 +7,8 @@ import { toolkitSettings } from "./shared/settings/plugin";
 import { registerEnhance } from "./server/chat-view/enhance";
 import { LocalizedError } from "./shared/i18n-core";
 import { registerProjectTree } from "./server/project-tree/register";
-import { registerWorkbenchAI } from "./server/workbench/register-ai";
 import { registerWorkbenchState } from "./server/workbench/state";
 import { registerWorkbenchSearch } from "./server/workbench/search";
-import { memoryContext } from "./shared/workbench/state";
 import { registerSessionTitle } from "./server/session-title/register";
 import registerBots from "./server/bots/register";
 import { registerBranchChat } from "./server/branch-chat/register";
@@ -62,9 +60,6 @@ export default function contribute(server: PluginServerContext) {
   const workbench = registerWorkbenchState(sharedServer);
   registerProjectTree(sharedServer, workbench);
   const disposeSearch = registerWorkbenchSearch(sharedServer);
-  const disposeAI = registerWorkbenchAI(sharedServer, {
-    readContext: async (scope) => memoryContext(workbench.read().memories, scope ?? "personal"),
-  });
   const models = createModelStore();
   registerModels(sharedServer, models);
   registerBranchChat(sharedServer);
@@ -95,7 +90,6 @@ export default function contribute(server: PluginServerContext) {
       disposeQuestions,
       disposePredictions,
       disposeSearch,
-      disposeAI,
       disposeDshPlanMode,
       () => hostApiListeners.clear(),
     );

@@ -7,24 +7,8 @@ import {
   defaultWorkbenchState,
   readWorkbenchState,
   saveWorkbenchPreferences,
-  saveWorkbenchMemory,
-  removeWorkbenchMemory,
   type WorkbenchState,
 } from "../../shared/workbench/state";
-import {
-  readPersonalAI,
-  setPersonalAIReference,
-  saveWorkbenchSkill,
-  toggleWorkbenchSkill,
-  type PersonalAIState,
-} from "../../shared/workbench/ai";
-import {
-  listCreationPlans,
-  executeCreationPlan,
-  cancelCreationPlan,
-  editCreationPlan,
-  type CreationPlan,
-} from "../../shared/workbench/operations";
 import {
   readSearchStatus,
   searchWorkbenchHistory,
@@ -37,8 +21,6 @@ import type { WorkbenchModel, WorkbenchSearchResult } from "./types";
 
 interface StoreSnapshot {
   state: WorkbenchState;
-  ai: PersonalAIState;
-  plans: CreationPlan[];
   loading: boolean;
   error: string;
   optimisticPins: string[] | null;
@@ -49,11 +31,6 @@ interface PinEntry {
 }
 
 export type WorkbenchAcquireMode = "sidebar" | "full";
-
-interface RefreshOptions {
-  includePersonalAI: boolean;
-  includePlans: boolean;
-}
 
 interface WorkbenchHostStore {
   subscribe(listener: () => void): () => void;
@@ -71,9 +48,6 @@ interface WorkbenchHostStore {
     catalog: CatalogSnapshot,
     hideProjectIds?: readonly string[],
   ): Promise<void>;
-  saveMemory(input: Parameters<WorkbenchModel["saveMemory"]>[0]): Promise<void>;
-  removeMemory(id: string): Promise<void>;
-  setAI(next: PersonalAIState): void;
 }
 
 const POLL_INTERVAL_MS = 15000;
@@ -87,8 +61,6 @@ function jsonEqual(a: unknown, b: unknown): boolean {
 function createHostStore(client: PluginClientContext): WorkbenchHostStore {
   let snapshot: StoreSnapshot = {
     state: defaultWorkbenchState(),
-    ai: { root: "", initialized: false, skills: [] },
-    plans: [],
     loading: true,
     error: "",
     optimisticPins: null,
@@ -97,11 +69,8 @@ function createHostStore(client: PluginClientContext): WorkbenchHostStore {
   let mutating = false;
   let mutationQueue: Promise<void> = Promise.resolve();
   const pinOps: PinEntry[] = [];
-  let aiVersion = 0;
-  let planVersion = 0;
   let cancelPoll: (() => void) | undefined;
   let subscribers = 0;
-  let fullSubscribers = 0;
   let epoch = 0;
   let pollId = 0;
   const listeners = new Set<() => void>();
@@ -122,24 +91,11 @@ function createHostStore(client: PluginClientContext): WorkbenchHostStore {
     emit({ optimisticPins: pinOps.length ? projectPins() : null });
   };
 
-  async function fetchState(options: RefreshOptions) {
+  async function fetchState() {
     const token = epoch;
-    const aiToken = options.includePersonalAI ? ++aiVersion : undefined;
-    const planToken = options.includePlans ? ++planVersion : undefined;
-    const statePromise = client.rpc(readWorkbenchState, {});
-    const aiPromise = options.includePersonalAI ? client.rpc(readPersonalAI, {}) : undefined;
-    const plansPromise = options.includePlans ? client.rpc(listCreationPlans, {}) : undefined;
-    const [next, personal, operations] = await Promise.all([statePromise, aiPromise, plansPromise]);
+    const next = await client.rpc(readWorkbenchState, {});
     if (subscribers === 0 || token !== epoch) return;
     const patch: Partial<StoreSnapshot> = {};
-    if (aiToken === aiVersion && personal !== undefined && !jsonEqual(personal, snapshot.ai))
-      patch.ai = personal;
-    if (
-      planToken === planVersion &&
-      operations !== undefined &&
-      !jsonEqual(operations, snapshot.plans)
-    )
-      patch.plans = operations;
     if (snapshot.error !== "") patch.error = "";
     if (!mutating && next.revision >= snapshot.state.revision) {
       if (next.revision !== snapshot.state.revision || !jsonEqual(next, snapshot.state)) {
@@ -156,10 +112,7 @@ function createHostStore(client: PluginClientContext): WorkbenchHostStore {
   }
 
   function refresh() {
-    return fetchState({
-      includePersonalAI: true,
-      includePlans: true,
-    });
+    return fetchState();
   }
 
   function scheduleNext(token: number, activePollId: number) {
@@ -172,17 +125,12 @@ function createHostStore(client: PluginClientContext): WorkbenchHostStore {
     }, POLL_INTERVAL_MS);
   }
 
-  async function poll(token: number, options?: RefreshOptions) {
+  async function poll(token: number) {
     const activePollId = ++pollId;
     cancelPoll?.();
     cancelPoll = undefined;
-    const effectiveOptions: RefreshOptions =
-      options ??
-      (fullSubscribers > 0
-        ? { includePersonalAI: true, includePlans: true }
-        : { includePersonalAI: false, includePlans: false });
     try {
-      await fetchState(effectiveOptions);
+      await fetchState();
     } catch (cause) {
       if (subscribers > 0 && token === epoch && activePollId === pollId)
         emit({ error: String(cause) });
@@ -229,32 +177,18 @@ function createHostStore(client: PluginClientContext): WorkbenchHostStore {
     setCatalog(catalog) {
       catalogRef = catalog;
     },
-    acquire(mode: WorkbenchAcquireMode = "full") {
+    acquire(_mode: WorkbenchAcquireMode = "full") {
       subscribers += 1;
-      const isFull = mode === "full";
-      if (isFull) fullSubscribers += 1;
       if (subscribers === 1) {
         const token = ++epoch;
-        // 首次挂载：侧栏仅拉 state + personalAI；全屏补拉创建方案，正文状态仅在打开检索时读取。
-        void poll(
-          token,
-          isFull
-            ? { includePersonalAI: true, includePlans: true }
-            : { includePersonalAI: true, includePlans: false },
-        );
-      } else if (isFull && fullSubscribers === 1) {
-        // 由仅侧栏升级到全屏工作台：立即补拉一次全量并切换周期轮询为全量。
-        void poll(epoch, {
-          includePersonalAI: true,
-          includePlans: true,
-        });
+        // 首次挂载只拉取工作台偏好；历史正文状态仅在打开检索时读取。
+        void poll(token);
       }
       let released = false;
       return () => {
         if (released) return;
         released = true;
         subscribers = Math.max(0, subscribers - 1);
-        if (isFull) fullSubscribers = Math.max(0, fullSubscribers - 1);
         if (subscribers === 0) {
           epoch += 1;
           pinOps.length = 0;
@@ -331,28 +265,6 @@ function createHostStore(client: PluginClientContext): WorkbenchHostStore {
         }
       });
     },
-    saveMemory(input) {
-      return enqueueMutation(async () => {
-        const next = await client.rpc(saveWorkbenchMemory, {
-          ...input,
-          revision: snapshot.state.revision,
-        });
-        acceptState(next);
-      });
-    },
-    removeMemory(id) {
-      return enqueueMutation(async () => {
-        const next = await client.rpc(removeWorkbenchMemory, {
-          id,
-          revision: snapshot.state.revision,
-        });
-        acceptState(next);
-      });
-    },
-    setAI(next) {
-      aiVersion++;
-      emit({ ai: next });
-    },
   };
 }
 
@@ -389,7 +301,7 @@ export function useWorkbenchModel(
     return store.acquire(mode);
   }, [store, mode]);
 
-  const { state, ai, plans, loading, error, optimisticPins } = storeSnapshot;
+  const { state, loading, error, optimisticPins } = storeSnapshot;
   const hosts = useMemo(
     () =>
       catalog.hosts.map((host) => ({
@@ -432,13 +344,13 @@ export function useWorkbenchModel(
   );
   const projects = useMemo(
     () =>
-      nativeWorkbenchProjects(catalog, ai).map((project) => ({
+      nativeWorkbenchProjects(catalog).map((project) => ({
         ...project,
         tags: Object.entries(preferences.scenarioProjects ?? {})
           .filter(([, ids]) => ids.includes(project.id))
           .map(([id]) => id),
       })),
-    [catalog, ai, preferences.scenarioProjects],
+    [catalog, preferences.scenarioProjects],
   );
   return {
     hosts,
@@ -447,10 +359,6 @@ export function useWorkbenchModel(
     workspaces,
     sessions,
     preferences,
-    memories: state.memories,
-    skills: ai.skills.map((s) => ({ ...s, id: s.slug, loaded: false })),
-    plans: plans.map((p) => ({ ...p, ...p.payload, title: p.payload.name })),
-    ai: { ...ai, serverId: ai.serverId ?? props.host.id },
     loading,
     editable: catalog.editable && !error,
     error: error || catalog.organizationError || undefined,
@@ -503,12 +411,6 @@ export function useWorkbenchModel(
                 detail: h.status,
                 serverId: h.id,
               })),
-              ...state.memories.map((m) => ({
-                id: m.id,
-                kind: "memory" as const,
-                title: m.title,
-                detail: m.body,
-              })),
             ].filter(
               (r) =>
                 (scope === "all" || r.kind === scope) &&
@@ -555,54 +457,6 @@ export function useWorkbenchModel(
     async clearSearchIndex(session) {
       for (const item of session ? [session] : await client.rpc(readSearchStatus, {}))
         await client.rpc(clearWorkbenchIndex, item);
-    },
-    async setAIReference(project) {
-      store.setAI(await client.rpc(setPersonalAIReference, { project }));
-    },
-    saveMemory(input) {
-      return store.saveMemory(input);
-    },
-    removeMemory(id) {
-      return store.removeMemory(id);
-    },
-    async toggleSkill(id, enabled) {
-      store.setAI(await client.rpc(toggleWorkbenchSkill, { slug: id, enabled }));
-    },
-    async saveSkill(input) {
-      store.setAI(await client.rpc(saveWorkbenchSkill, { ...input, description: input.name }));
-    },
-    async executePlan(id, revision) {
-      await client.rpc(executeCreationPlan, { id, revision });
-      await Promise.all([store.refresh(), refreshCatalog()]);
-    },
-    async cancelPlan(id, revision) {
-      await client.rpc(cancelCreationPlan, { id, revision });
-      await store.refresh();
-    },
-    async editPlan(plan, update) {
-      const previous = plans.find((p) => p.id === plan.id);
-      if (!previous || previous.revision !== plan.revision) throw new Error("计划已变化，请刷新。");
-      const hostChanged = previous.payload.serverId !== update.serverId;
-      const nextWorkspaceId =
-        "workspaceId" in update
-          ? update.workspaceId
-          : hostChanged
-            ? undefined
-            : previous.payload.workspaceId;
-      await client.rpc(editCreationPlan, {
-        id: plan.id,
-        revision: plan.revision,
-        payload: {
-          ...previous.payload,
-          name: update.title,
-          ...("prompt" in update ? { prompt: update.prompt || undefined } : {}),
-          ...(previous.payload.serverId !== update.serverId ? { projectId: undefined } : {}),
-          serverId: update.serverId,
-          workspaceId: nextWorkspaceId,
-          ...(previous.payload.kind !== "session" ? { path: update.path } : {}),
-        },
-      });
-      await store.refresh();
     },
   };
 }

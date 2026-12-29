@@ -19,7 +19,7 @@ import {
   projectTreeViewName,
 } from "../../shared/project-tree/contracts";
 import { createWorkbenchSync } from "./sync";
-import { registerWorkbench } from "../workbench/register";
+import { registerWorkbenchThemes } from "../workbench/register";
 import { useWorkbenchModel } from "../workbench/data";
 import { ActivitySidebar } from "./activity-sidebar";
 import { NavigationView } from "./navigation-view";
@@ -275,7 +275,7 @@ export function registerProjectTree(client: PluginClientContext) {
   }
 
   const registerCommon = () => [
-    registerWorkbench(client),
+    registerWorkbenchThemes(client),
     client.addScreen({ id: "project-tree", title: viewName, Component: Screen }),
   ];
 
