@@ -2,6 +2,7 @@ import { JSDOM } from "jsdom";
 import { afterEach, expect, it, vi } from "vitest";
 const platform = vi.hoisted(() => ({ OS: "web" }));
 vi.mock("react-native", () => ({ Platform: platform }));
+import { installRichEditor } from "../../tests/support/rich-editor";
 import { getFocusedComposer, getTitleComposer } from "../web";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -298,4 +299,76 @@ it("宿主在 onPress 期间用加载动画替换 pill 图标（标记消失）�
   expect(await access.submitClear(new AbortController().signal)).toBe(true);
   expect(click).toHaveBeenCalledOnce();
   expect(input.value).toBe("/clear");
+});
+
+/** Paseo 0.23+：Web / 桌面端输入框为 Tiptap 富文本编辑器，嵌套比 textarea 多一层 EditorContent。 */
+function richFixture(draft = "") {
+  platform.OS = "web";
+  const dom = new JSDOM(`<main>
+    <section><span data-testid="session-title-composer-other"></span><div><div contenteditable="true" data-prompt-editor=""></div></div></section>
+    <section id="current"><span data-testid="session-title-composer-a"></span>
+      <div class="card"><div class="surface"><div class="scroll"><div class="editor-content">
+        <div class="paseo-prompt-editor" contenteditable="true" data-prompt-editor="" id="editor"></div>
+      </div></div></div><div class="toolbar"><div class="send"><button role="button" aria-label="发送消息"></button></div></div></div>
+    </section>
+  </main>`);
+  vi.stubGlobal("document", dom.window.document);
+  vi.stubGlobal("window", dom.window);
+  vi.stubGlobal("MouseEvent", dom.window.MouseEvent);
+  for (const node of dom.window.document.querySelectorAll("span, [data-prompt-editor]")) {
+    Object.defineProperties(node, { clientWidth: { value: 400 }, clientHeight: { value: 40 } });
+  }
+  const element = dom.window.document.querySelector("#editor")!;
+  const other = installRichEditor(
+    dom.window.document.querySelector("section [data-prompt-editor]"),
+    "other",
+  );
+  const editor = installRichEditor(element, draft);
+  return { dom, element, editor, other };
+}
+
+it("rich editor: fills only the clicked conversation through the editor", () => {
+  const { editor, other } = richFixture();
+  const access = getTitleComposer("a")!;
+  expect(access.read()).toBe("");
+  expect(access.write("/clear")).toBe(true);
+  expect(editor.text()).toBe("/clear");
+  expect(other.text()).toBe("other");
+});
+
+it("rich editor: submits /clear through the host send button and keeps the draft on failure", async () => {
+  const { dom, editor } = richFixture();
+  const submitted: string[] = [];
+  dom.window.document
+    .querySelector("#current button")!
+    .addEventListener("click", () => submitted.push(editor.text()));
+  expect(await getTitleComposer("a")!.submitClear(new AbortController().signal)).toBe(true);
+  expect(submitted).toEqual(["/clear"]);
+
+  const second = richFixture("草稿");
+  second.dom.window.document
+    .querySelector("#current button")!
+    .setAttribute("aria-disabled", "true");
+  expect(await getTitleComposer("a")!.submitClear(new AbortController().signal)).toBe(false);
+  expect(second.editor.text()).toBe("草稿");
+});
+
+it("rich editor: accepts the new Chinese interrupt label while a turn runs", async () => {
+  const { dom, editor } = richFixture();
+  const button = dom.window.document.querySelector("#current button")!;
+  button.setAttribute("aria-label", "中断智能体");
+  const submitted: string[] = [];
+  button.addEventListener("click", () => submitted.push(editor.text()));
+  expect(await getTitleComposer("a")!.submitClear(new AbortController().signal)).toBe(true);
+  expect(submitted).toEqual(["/clear"]);
+});
+
+it("rich editor: targets the focused editor and refuses read-only editors", () => {
+  const { element, editor } = richFixture();
+  (element as unknown as HTMLElement).focus();
+  expect(getFocusedComposer()?.write("/clear")).toBe(true);
+  expect(editor.text()).toBe("/clear");
+  element.setAttribute("aria-readonly", "true");
+  expect(getTitleComposer("a")!.write("x")).toBe(false);
+  expect(editor.text()).toBe("/clear");
 });

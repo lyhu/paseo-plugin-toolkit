@@ -33,7 +33,7 @@
 
 ## Requirements and Platform Support
 
-Requires **Paseo 0.22.1 or later** (`>=0.22.1`), with no upper version limit. Both client and daemon must meet this minimum. Built against Paseo SDK 0.22.1.
+Requires **Paseo 0.23.0 or later** (`>=0.23.0`), with no upper version limit. Both client and daemon must meet this minimum. Built against Paseo SDK 0.22.1; **Remove project** and the rich-text composer support rely on Paseo 0.23 features.
 
 | Feature                            | Desktop / Browser                                          | iOS / Android                                                                    |
 | ---------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -133,7 +133,7 @@ Once enabled, browse projects, hosts, names, or groups from the sidebar. Opening
   - Project: **Pin project**, **Rename project**, **Manage group membership**;
   - Group: rename, delete (deletes only the group, never projects, workspaces or sessions);
   - Workspace: pin, rename, copy path, archive (confirmed; unpins on success);
-  - Session (hover or keyboard focus shows an archive icon to the left of "…"): the archive icon and the menu item open the same confirmation; rename, generate title, **Copy agentId** (with a toast), permanently delete (confirmed). Running or initializing sessions block rename, generate title, archive and delete; Copy agentId is always available.
+  - Session (hover or keyboard focus shows an archive icon to the left of "…"): the archive icon and the menu item archive directly without confirmation, then open the right-side **Sessions** panel with an **Undo archive** prompt at its top for about 8 seconds; rename, generate title, **Copy agentId** (with a toast), permanently delete (confirmed). Running or initializing sessions block rename, generate title, archive and delete; Copy agentId is always available.
 - **Rename project** changes the display name in plugin navigation. Clear it to restore the original.
 - **Archived**: the **Archived** section at the bottom of the sidebar starts collapsed. Expanded, it lists archived sessions from online hosts by project → workspace (the latest 5 per workspace, with **Show more**); each session's "…" menu offers **Restore session**, **Copy agentId** and **Delete permanently** (confirmed). Turn on **Include archived in search** under **Sort & view** to match archived session titles while searching. Archived workspaces cannot yet be listed or restored through the public SDK; use Paseo's native UI for them.
 - **Header**: The **Manage groups** icon to the left of **Locate current** opens the sidebar group menu.
@@ -185,6 +185,7 @@ Sessions is on by default and reuses the [shared AI models](#shared-ai-models) (
 
 - Shows all sessions by default, including archived and unnamed ones, most recent first, with number, title, time and turn count;
 - Search plus **All / Active / Archived** filters; double-click to open a session;
+- Archiving a session from the left project navigation or the bot sidebar opens this panel with an **Undo archive** prompt at the top for about 8 seconds;
 - The trailing **More** menu offers **Generate title** (silent background naming), **Copy title**, **Rename**, and **Permanently delete**. Permanent deletion also removes the Paseo session, Toolkit summary and search index, and the matching local Codex / Claude / Grok provider history, while keeping project files. Running sessions, shared provider histories, and sessions whose ownership cannot be verified cannot be deleted.
 
 **Manual naming**: send `/session-title` (no arguments) in an agent composer. Toolkit reads all readable user and assistant text (long histories in segments) and silently sets the title, without opening a panel or asking for confirmation.

@@ -9,6 +9,8 @@ import * as oauthRpc from "../../shared/bots/mcp-oauth";
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
 import { ensureBotsHome, migrateRenamedPluginData } from "./bot-home";
 import { CommandAllowlist } from "./commands";
+import { legacyChatRecordsDir } from "./chat-archive/store";
+import { BotChatArchive } from "./chat-archive/service";
 import { MemoryJournal } from "./journal";
 import { RoutineScheduler } from "./scheduler";
 import { migrateBotSkills } from "./library";
@@ -177,6 +179,15 @@ function startBots(
   const scheduler = new RoutineScheduler(host, relay);
   const journal = new MemoryJournal();
   const commands = new CommandAllowlist();
+  // 会话存档：归属账本始终保存；正文副本可在设置中关闭（默认开启）。
+  const chatArchive = new BotChatArchive({
+    transcriptsEnabled: async () => (await host.values())?.chatArchive?.transcripts !== false,
+  });
+  void chatArchive
+    .migrateLegacy(legacyChatRecordsDir())
+    .catch((error: unknown) =>
+      console.error("toolkit-bots: couldn't migrate the v1 chat archive", error),
+    );
   // Every handler and hook receives the plugin's Paseo API; features that start chats need it.
   const attach = ({ paseo }: PluginHandlerContext) => host.attach(paseo);
 
@@ -189,6 +200,7 @@ function startBots(
     recoverInteractions: interactionsHandle.recover,
     retryProposals: proposalsHandle.retryForAgent,
     notifyHandoff: handoffsHandle.onTurnAfter,
+    chatArchive,
   });
 
   registerCore(server, { host, scheduler, library, attach });
@@ -198,7 +210,7 @@ function startBots(
   registerTaskRpc(server, host, relay, attach);
   registerCommands(server, { commands });
   registerProjects(server, { host, attach });
-  registerSimpleRoutes(server, { host, scheduler, library, attach });
+  registerSimpleRoutes(server, { host, scheduler, library, attach, chatArchive });
 
   return async () => {
     unsubscribeHostApi?.();

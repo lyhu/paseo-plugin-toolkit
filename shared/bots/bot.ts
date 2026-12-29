@@ -7,8 +7,7 @@ import { PASEO_MCP_NAME, PASEO_TOOLS_PROMPT } from "./paseo-tools";
 import { renderPlaybooks } from "./playbooks";
 import { MAX_MESSAGE_BOOKMARKS, MessageBookmarkSchema } from "./bookmarks";
 
-/** Agent label carrying the bot id. Chats are found by filtering on it. */
-export const BOT_LABEL = "paseo-bots.bot";
+export { BOT_LABEL } from "./sdk";
 
 const StringRecord = z.record(z.string(), z.string());
 
@@ -353,6 +352,8 @@ export const botSettings = defineSettings({
       .optional(),
     /** Invalidates a delayed client's prepared application when retired receipts are removed. */
     proposalDecisionEpoch: z.number().int().nonnegative().optional(),
+    /** 会话存档：归属账本始终保存；`transcripts` 关闭时不再保存正文副本。缺省视为开启。 */
+    chatArchive: z.object({ transcripts: z.boolean() }).optional(),
   }),
   migrate: (values, fromVersion) => {
     let migrated = values;

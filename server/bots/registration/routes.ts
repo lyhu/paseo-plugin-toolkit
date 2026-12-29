@@ -1,6 +1,10 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import type { Library } from "../../../shared/bots/bot";
 import {
+  botChatArchiveStatsRpc,
+  botChatRecordRpc,
+  botChatRecordsRpc,
+  botChatTranscriptsPurgeRpc,
   exportBotRpc,
   exportTeamRpc,
   fleetApplyRpc,
@@ -24,6 +28,7 @@ import {
   uploadRpc,
 } from "../../../shared/bots/rpc";
 import { applyFleetRequest, planFleetRequest } from "../fleet/service";
+import type { BotChatArchive } from "../chat-archive/service";
 import type { BotsHost } from "../host";
 import { deleteSkill, importSkills, readSkill, writeSkill } from "../library";
 import { diagnoseBots, listPendingWork } from "../pending";
@@ -38,6 +43,7 @@ export interface SimpleRoutesDeps {
   scheduler: RoutineScheduler;
   library: () => Promise<Library>;
   attach: Attach;
+  chatArchive: BotChatArchive;
 }
 
 /**
@@ -46,8 +52,21 @@ export interface SimpleRoutesDeps {
  */
 export function registerSimpleRoutes(
   server: PluginServerContext,
-  { host, scheduler, library, attach }: SimpleRoutesDeps,
+  { host, scheduler, library, attach, chatArchive }: SimpleRoutesDeps,
 ): void {
+  // 会话存档：先与 Paseo 对账（最多等待片刻，未完成则在后台继续），再返回账本。
+  server.handle(botChatRecordsRpc, ({ botId }, context) => {
+    attach(context);
+    return chatArchive.records(context.paseo, botId);
+  });
+  server.handle(botChatRecordRpc, ({ botId, chatId, messages }) =>
+    chatArchive.get(botId, chatId, messages === true),
+  );
+  server.handle(botChatArchiveStatsRpc, () => chatArchive.stats());
+  server.handle(botChatTranscriptsPurgeRpc, async () => ({
+    removed: await chatArchive.purgeTranscripts(),
+  }));
+
   // 共享 skill library
   server.handle(skillImportRpc, importSkills);
   server.handle(skillReadRpc, readSkill);

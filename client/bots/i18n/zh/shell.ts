@@ -17,9 +17,13 @@ export const shell: Record<string, string> = {
   "{{host}} offline": "{{host}} 离线",
   "Loading chats": "正在加载聊天",
   "Find bots and chats…": "搜索机器人或对话…",
+  "Only show unread chats": "仅显示未读会话",
+  "Show all chats": "显示全部会话",
   Pinned: "已固定",
 
   // 空态
+  "No unread chats": "没有未读会话",
+  "Turn off the unread filter to see all chats.": "关闭未读筛选即可查看全部会话。",
   "No matching bots": "没有匹配的 Bot",
   "Search by name, role or description.": "按名称、角色或描述搜索。",
   "Clear search": "清除搜索",

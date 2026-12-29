@@ -147,6 +147,7 @@ export function BotSidebar(props: BotSidebarProps) {
   const tr = useT();
   const tokens = nativeTokens(colors);
   const [query, setQuery] = useState("");
+  const [unreadOnly, setUnreadOnly] = useState(false);
   const listRef = useRef<NativeScrollView>(null);
   const capturePosition = useRef(() => {});
   // A Chat route gets a fresh list. Only lists with the same host, team and
@@ -155,6 +156,7 @@ export function BotSidebar(props: BotSidebarProps) {
     props.localHost.id,
     openTab?.id ?? null,
     query,
+    unreadOnly,
     listUi.chatSort,
     listUi.showArchived,
     listUi.collapsed,
@@ -180,19 +182,34 @@ export function BotSidebar(props: BotSidebarProps) {
   const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const available = openTab?.bots ?? bots;
   const resolveHost = useHostResolver(props.localHost);
+  const needsChats = terms.length > 0 || unreadOnly;
   const results = useQueries({
-    queries: terms.length
+    queries: needsChats
       ? available.map((bot) => botChatQuery(resolveHost(bot.hostId), bot.id))
       : [],
   });
   const matches = (text: string) => terms.every((term) => text.toLocaleLowerCase().includes(term));
   const matchingChats = new Map<string, Set<string>>();
+  const unreadLoading = unreadOnly && results.some((result) => result.isLoading);
   const shown = available.filter((bot, index) => {
-    if (matches(`${bot.name} ${bot.title} ${bot.description}`)) return true;
+    const botMatches = matches(`${bot.name} ${bot.title} ${bot.description}`);
+    const chats = results[index]?.data ?? [];
+    if (unreadOnly) {
+      const ids = new Set(
+        chats
+          .filter(
+            (chat) =>
+              projectSessionState(chat) === "finished" &&
+              (botMatches || matches(displayTitle(chat.title))),
+          )
+          .map((chat) => chat.id),
+      );
+      matchingChats.set(bot.id, ids);
+      return ids.size > 0;
+    }
+    if (botMatches) return true;
     const ids = new Set(
-      (results[index]?.data ?? [])
-        .filter((chat) => matches(displayTitle(chat.title)))
-        .map((chat) => chat.id),
+      chats.filter((chat) => matches(displayTitle(chat.title))).map((chat) => chat.id),
     );
     matchingChats.set(bot.id, ids);
     return ids.size > 0;
@@ -244,6 +261,8 @@ export function BotSidebar(props: BotSidebarProps) {
         <SectionHeader
           colors={colors}
           count={available.length}
+          unreadOnly={unreadOnly}
+          onToggleUnread={() => setUnreadOnly((value) => !value)}
           onNewBot={onNewBot}
           onDisplayMenu={props.onDisplayMenu}
         />
@@ -278,7 +297,20 @@ export function BotSidebar(props: BotSidebarProps) {
             pinnedIds={pinnedIds}
           />
         ))}
-        {terms.length > 0 && shown.length === 0 ? (
+        {unreadLoading && shown.length === 0 ? (
+          <SkeletonRows colors={colors} />
+        ) : unreadOnly && shown.length === 0 ? (
+          <EmptyState
+            colors={colors}
+            title={tr("No unread chats")}
+            description={tr("Turn off the unread filter to see all chats.")}
+            action={{
+              icon: "X",
+              label: tr("Show all chats"),
+              onPress: () => setUnreadOnly(false),
+            }}
+          />
+        ) : terms.length > 0 && shown.length === 0 ? (
           <EmptyState
             colors={colors}
             title={tr("No matching bots")}
@@ -324,10 +356,14 @@ export function BotSidebar(props: BotSidebarProps) {
 function SectionHeader({
   colors,
   count,
+  unreadOnly,
+  onToggleUnread,
   onNewBot,
   onDisplayMenu,
 }: {
   count: number;
+  unreadOnly: boolean;
+  onToggleUnread(): void;
   onNewBot(): void;
   colors: Colors;
   onDisplayMenu(anchor: LayoutRectangle): void;
@@ -335,8 +371,23 @@ function SectionHeader({
   const tr = useT();
   const ref = useRef<View>(null);
   const palette = navigationPalette(colors.surface0);
+  const unreadLabel = unreadOnly ? tr("Show all chats") : tr("Only show unread chats");
   return (
     <SidebarHeader colors={colors} title={tr("Bots")} count={count}>
+      <NavButton
+        palette={palette}
+        accessibilityRole="button"
+        accessibilityLabel={unreadLabel}
+        accessibilityState={{ selected: unreadOnly }}
+        {...tooltip(unreadLabel, "bottom")}
+        onPress={onToggleUnread}
+        style={{
+          ...headerButtonStyle(colors),
+          backgroundColor: unreadOnly ? palette.selected : colors.surface1,
+        }}
+      >
+        <Icon name="Mail" size={16} color={unreadOnly ? palette.blue : colors.foregroundMuted} />
+      </NavButton>
       <NavButton
         palette={palette}
         accessibilityRole="button"

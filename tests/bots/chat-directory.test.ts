@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { listAllBotChats, listBotChats, unarchiveBotChat } from "../../client/bots/chat-directory";
+import {
+  listAllBotChats,
+  listBotChats,
+  mergeStoredChats,
+  unarchiveBotChat,
+} from "../../client/bots/chat-directory";
+import type { StoredBotChatMeta } from "../../shared/bots/chat-records";
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
 
 const agent = (id: string, updatedAt: string, archivedAt: string | null = null) => ({
@@ -108,5 +114,86 @@ describe("bot chat directory", () => {
     const list = vi.fn().mockResolvedValue({ entries: [], pageInfo: { hasMore: false } });
     await listBotChats({ agents: { list } } as never, "bot-x");
     expect(list.mock.calls[0]?.[0].filter).not.toHaveProperty("includeArchived");
+  });
+});
+
+describe("saved chat ledger in the directory", () => {
+  const meta = (id: string, patch: Partial<StoredBotChatMeta> = {}): StoredBotChatMeta => ({
+    id,
+    botId: "bot-x",
+    title: `存档 ${id}`,
+    createdAt: "2026-12-20T00:00:00.000Z",
+    updatedAt: "2026-12-21T00:00:00.000Z",
+    archivedAt: null,
+    provider: "dsh-pi",
+    presence: "detached",
+    lastSeenAt: null,
+    lastProbedAt: null,
+    probeStreak: 0,
+    messageCount: 0,
+    transcript: { state: "none", capturedAt: null, activityAt: null, truncated: false },
+    ...patch,
+  });
+
+  it("左侧机器人会话目录只显示 Paseo 当前列出的会话", async () => {
+    const list = vi.fn().mockResolvedValue({
+      entries: [
+        {
+          agent: {
+            id: "live",
+            updatedAt: "2026-12-22T00:00:00.000Z",
+            createdAt: "2026-12-20T00:00:00.000Z",
+            archivedAt: null,
+          },
+        },
+      ],
+      pageInfo: { hasMore: false },
+    });
+    const result = await listBotChats({ agents: { list } } as never, "bot-x", undefined, "local");
+    expect(result.map((chat) => chat.id)).toEqual(["live"]);
+  });
+
+  it("会话列表补入账本里已脱离或仅本地保存的会话，同 id 以 Paseo 为准，并一并排序", async () => {
+    const list = vi.fn().mockResolvedValue({
+      entries: [
+        {
+          agent: {
+            id: "live",
+            title: "Paseo 最新标题",
+            updatedAt: "2026-12-22T00:00:00.000Z",
+            createdAt: "2026-12-22T00:00:00.000Z",
+            lastUserMessageAt: "2026-12-22T00:00:00.000Z",
+            archivedAt: null,
+          },
+        },
+      ],
+      pageInfo: { hasMore: false },
+    });
+    const result = await listAllBotChats({ agents: { list } } as never, "bot-x", undefined, [
+      meta("live", { title: "旧的账本标题", presence: "listed" }),
+      meta("detached-old", {
+        archivedAt: "2026-12-21T00:00:00.000Z",
+        lastUserMessageAt: "2026-12-19T00:00:00.000Z",
+      }),
+      meta("gone-newer", {
+        presence: "gone",
+        archivedAt: "2026-12-22T00:00:00.000Z",
+        lastUserMessageAt: "2026-12-21T00:00:00.000Z",
+      }),
+    ]);
+    expect(result.map((chat) => chat.id)).toEqual(["live", "gone-newer", "detached-old"]);
+    expect(result[0]?.title).toBe("Paseo 最新标题");
+    expect(result[0]?.archivePresence).toBeUndefined();
+    expect(result[1]?.archivePresence).toBe("gone");
+    expect(result[2]).toMatchObject({
+      archivePresence: "detached",
+      archivedAt: "2026-12-21T00:00:00.000Z",
+      labels: { "paseo-bots.bot": "bot-x" },
+    });
+  });
+
+  it("账本仍标为 listed 但 Paseo 本次没返回的会话按已脱离展示", () => {
+    const merged = mergeStoredChats([], [meta("stale", { presence: "listed" })], "bot-x");
+    expect(merged[0]?.archivePresence).toBe("detached");
   });
 });

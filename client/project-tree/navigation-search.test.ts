@@ -89,6 +89,42 @@ describe("navigation local search", () => {
     const offline = searchNavigation(input, { ...clearFilters(), connection: "offline" });
     expect([...offline.matchedProjectIds]).toEqual([JSON.stringify(["e", "cold"])]);
   });
+
+  it("仅未读筛选只保留未读会话，并与其他筛选条件取交集", () => {
+    const input = buildSearchInput();
+    const agents = new Map(input.agents);
+    const target = [...agents.entries()].find(
+      ([, agent]) => agent.hostId === "a" && agent.id === "2",
+    )!;
+    agents.set(target[0], { ...target[1], state: "finished" });
+    const unreadInput = { ...input, agents };
+
+    const unread = searchNavigation(unreadInput, { ...clearFilters(), unreadOnly: true });
+    expect(unread.hits).toEqual([
+      { kind: "agent", hostId: "a", id: "2", projectKey: JSON.stringify(["a", "p"]) },
+    ]);
+    expect([...unread.workspacesByProject.keys()]).toEqual([JSON.stringify(["a", "p"])]);
+    expect(searchNavigation(unreadInput, clearFilters()).hits.length).toBeGreaterThan(
+      unread.hits.length,
+    );
+    expect(
+      searchNavigation(unreadInput, {
+        ...clearFilters(),
+        unreadOnly: true,
+        states: ["running"],
+      }).hits,
+    ).toEqual([]);
+    expect(
+      searchNavigation(unreadInput, {
+        ...clearFilters(),
+        unreadOnly: true,
+        states: ["none"],
+      }).hits,
+    ).toEqual([]);
+    expect(
+      searchNavigation(unreadInput, { ...clearFilters(), unreadOnly: true, text: "不存在" }).hits,
+    ).toEqual([]);
+  });
 });
 
 it("excludes stale agent counts until the host directory is ready", () => {

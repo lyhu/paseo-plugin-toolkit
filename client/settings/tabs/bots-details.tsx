@@ -9,6 +9,7 @@ import {
 import { I18nProvider } from "../../bots/i18n";
 import { NewBotDefaults } from "../../bots/NewBotDefaults";
 import { InlineError, SettingsAnchor } from "../components";
+import { ChatArchiveSettings } from "./bots-chat-archive";
 import { ScopeBadge } from "../scope-badge";
 import { useSettingsDoc } from "../use-settings-doc";
 import type { BotStats } from "./bots-tab";
@@ -71,6 +72,13 @@ export function BotsDetails({
           }}
         />
       </I18nProvider>
+      <ChatArchiveSettings
+        enabled={values.chatArchive?.transcripts !== false}
+        disabled={doc.saving}
+        onToggle={(transcripts) => {
+          void doc.update(() => ({ chatArchive: { transcripts } }));
+        }}
+      />
       <InlineError
         theme={theme}
         message={doc.error}

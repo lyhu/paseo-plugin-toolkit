@@ -58,6 +58,8 @@ export interface SessionRowContext {
   rpc?: boolean;
   /** 重新命名、删除或生成标题完成后刷新列表数据。 */
   onChanged(): void;
+  /** 替换「进行中 / 已归档」的状态文字（例如机器人会话账本里的只读会话）。 */
+  statusLabel?: string;
 }
 /**
  * 「会话列表」中的一行：序号、标题、时间 · 轮次 · 状态，悬停显示置顶 / 打开 / 更多，
@@ -260,12 +262,16 @@ export function SessionRow({
             {time} · {tr("{0} 轮", { "0": turns.data?.count ?? "—" })} ·{" "}
             {/* 进行中的会话用强调色（蓝色）加粗标出，已归档保持弱化文字。 */}
             <Text
-              testID={agent.archivedAt ? undefined : "toolkit-session-row-active"}
+              testID={
+                context.statusLabel || agent.archivedAt ? undefined : "toolkit-session-row-active"
+              }
               style={
-                agent.archivedAt ? undefined : { color: colors.accent, fontWeight: "600" as const }
+                context.statusLabel || agent.archivedAt
+                  ? undefined
+                  : { color: colors.accent, fontWeight: "600" as const }
               }
             >
-              {tr(agent.archivedAt ? "已归档" : "进行中")}
+              {context.statusLabel ?? tr(agent.archivedAt ? "已归档" : "进行中")}
             </Text>
           </Text>
           {busy ? (

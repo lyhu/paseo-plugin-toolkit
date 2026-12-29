@@ -3,11 +3,12 @@
 import { act } from "react";
 // @ts-expect-error @types/react-dom is not installed in this repo
 import { createRoot } from "react-dom/client";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as sorting from "./navigation-sort";
 import { NavigationView } from "./navigation-view";
 import { navigationFixture } from "./navigation-fixture";
 import { clearNavigationMemoryContext } from "./navigation-device";
+import { dismissSessionArchiveUndo, readSessionArchiveUndo } from "../session-title/archive-undo";
 
 const localAgentRef = { hostId: "a", id: "2", title: "接口文档" };
 const miniAgentRef = { hostId: "b", id: "1", title: "验证发布包" };
@@ -25,6 +26,10 @@ const mocks = vi.hoisted(() => ({
   toast: { show: vi.fn(), error: vi.fn() },
   createTerminal: vi.fn(async () => ({ id: "t-1" })),
   workspaceRef: vi.fn(),
+  openPanel: vi.fn(),
+  removeProject: vi.fn(async (_host: string, _projectId: string, _options?: unknown) => ({
+    removedWorkspaceIds: [],
+  })),
   writeDevicePreference: vi.fn(),
   actionHandlers: new Map<string, () => void>(),
   terminalGroups: [] as Array<{ key: string; items: any[] }>,
@@ -123,7 +128,7 @@ vi.mock("react-native", async () => {
 });
 
 vi.mock("@getpaseo/plugin/client", () => ({
-  useProjects: () => [bEmptyProjectRef],
+  useProjects: () => [{ hostId: "a", id: "t" }, bEmptyProjectRef],
   useWorkspaces: () => [aWsRef, bWsRef],
   useAgents: () => [localAgentRef, miniAgentRef],
   useTerminals: (query?: { groupBy?: unknown }) => (query?.groupBy ? mocks.terminalGroups : []),
@@ -135,6 +140,10 @@ vi.mock("@getpaseo/plugin/client", () => ({
     mocks.actionHandlers.set(action, handler);
   },
   getPaseoClient: (hostId: string) => ({
+    projects: {
+      remove: (projectId: string, options?: unknown) =>
+        mocks.removeProject(hostId, projectId, options),
+    },
     workspaces: {
       ref: (id: string) => {
         mocks.workspaceRef(hostId, id);
@@ -190,6 +199,10 @@ const theme = {
 } as any;
 
 describe("NavigationView", () => {
+  afterEach(() => {
+    dismissSessionArchiveUndo();
+  });
+
   async function renderView(
     pinnedWorkspaces: string[] = [],
     extraPrefs: object = {},
@@ -206,6 +219,9 @@ describe("NavigationView", () => {
     const client = {
       openScreen: vi.fn(),
       rpc: vi.fn(async () => ({ renamed: true, archived: true, deleted: true })),
+      workspaceLayout: (workspaceId: string) => ({
+        open: (...args: unknown[]) => mocks.openPanel(workspaceId, ...args),
+      }),
     } as any;
     const model = {
       hosts: snapshot.hosts.map((h) => ({ id: h.serverId, name: h.label, status: h.status })),
@@ -1049,28 +1065,35 @@ describe("NavigationView", () => {
     await dispose();
   });
 
-  it("点击会话归档图标先进入确认，不会打开会话或直接归档", async () => {
-    const { button, container, hover, clickButton, client, navigation, dispose } =
+  it("点击会话归档图标直接归档会话，不确认也不打开会话，并展示撤销提示", async () => {
+    mocks.openPanel.mockClear();
+    const { container, button, model, hover, clickButton, client, navigation, dispose } =
       await renderView();
     await hover("接口文档 · 空闲");
     await clickButton("归档会话：接口文档");
-    expect(container.textContent).toContain("归档会话？");
-    expect(container.textContent).toContain("可在归档会话列表中恢复");
-    expect(button("重命名会话")).toBeNull();
-    expect(button("归档会话")?.disabled).toBe(false);
-    expect(client.rpc).not.toHaveBeenCalled();
-    expect(navigation.openAgent).not.toHaveBeenCalled();
-    await clickButton("取消");
-    expect(client.rpc).not.toHaveBeenCalled();
-
-    await clickButton("归档会话：接口文档");
-    expect(button("归档会话")?.disabled).toBe(false);
-    await clickButton("归档会话");
+    expect(container.textContent).not.toContain("归档会话？");
+    expect(container.textContent).not.toContain("可在归档会话列表中恢复");
     expect(client.rpc).toHaveBeenCalledWith(
       expect.objectContaining({ name: "session-title.archive" }),
       { agentId: "2" },
     );
+    expect(client.rpc).toHaveBeenCalledTimes(1);
     expect(navigation.openAgent).not.toHaveBeenCalled();
+    expect(model.refresh).toHaveBeenCalledTimes(1);
+    expect(button("归档会话")).toBeNull();
+    expect(readSessionArchiveUndo().undo).toMatchObject({
+      hostId: "a",
+      workspaceId: "w1",
+      agentId: "2",
+      title: "接口文档",
+      pending: false,
+      error: null,
+    });
+    expect(mocks.openPanel).toHaveBeenCalledWith(
+      "w1",
+      { panelId: "session-title" },
+      { placement: { type: "explorer" }, intent: "reveal" },
+    );
     await dispose();
   });
 
@@ -1170,6 +1193,23 @@ describe("NavigationView", () => {
     await hover("blank");
     await clickButton("新建工作区：blank");
     expect(navigation.openProject).toHaveBeenCalledWith(bEmptyProjectRef);
+    await dispose();
+  });
+
+  it("Host 视图项目行悬停时在置顶按钮旁显示「+」，并打开新建工作区入口", async () => {
+    const { button, clickButton, hover, selectMode, navigation, dispose } = await renderView();
+    await selectMode("Host");
+    expect(button("新建工作区：toolkit")).toBeNull();
+    await hover("toolkit");
+    const pin = button("置顶项目");
+    const plus = button("新建工作区：toolkit");
+    expect(pin).not.toBeNull();
+    expect(plus).not.toBeNull();
+    expect(pin?.nextElementSibling).toBe(plus);
+    await clickButton("新建工作区：toolkit");
+    expect(navigation.openProject).toHaveBeenCalledWith({ hostId: "a", id: "t" });
+    await hover("toolkit", false);
+    expect(button("新建工作区：toolkit")).toBeNull();
     await dispose();
   });
 
@@ -1376,6 +1416,7 @@ describe("NavigationView", () => {
 
   it("空项目可以从占位行移除", async () => {
     const { button, clickButton, hover, selectMode, model, dispose } = await renderView();
+    mocks.removeProject.mockClear();
     const emptyLabel = "blank · mini · 暂无工作区";
     await hover(emptyLabel);
     await clickButton("更多操作：blank · mini");
@@ -1385,13 +1426,16 @@ describe("NavigationView", () => {
     await clickButton("移除项目");
     expect(model.savePreferences).not.toHaveBeenCalled();
     await clickButton("移除项目");
-    expect(model.savePreferences).toHaveBeenCalledWith({ hiddenProjects: ['["b","empty"]'] });
+    expect(mocks.removeProject).toHaveBeenCalledWith("b", "empty", undefined);
+    expect(model.savePreferences).not.toHaveBeenCalled();
+    expect(model.refresh).toHaveBeenCalled();
     await selectMode("Host");
     expect(button(emptyLabel)).not.toBeNull();
     await dispose();
   });
   it("从项目标题移除跨 Host 项目及其工作区", async () => {
     const { container, clickButton, hover, model, dispose } = await renderView();
+    mocks.removeProject.mockClear();
     const branch = byTestId(container, "nav-branch-" + projectKey)!;
     await hover("tom-product");
     const more = branch.querySelector<HTMLButtonElement>(
@@ -1400,9 +1444,9 @@ describe("NavigationView", () => {
     await act(async () => more.click());
     await clickButton("移除项目");
     await clickButton("移除项目");
-    expect(model.savePreferences).toHaveBeenCalledWith({
-      hiddenProjects: ['["a","p"]', '["b","p"]'],
-    });
+    expect(mocks.removeProject).toHaveBeenCalledWith("a", "p", undefined);
+    expect(mocks.removeProject).toHaveBeenCalledWith("b", "p", undefined);
+    expect(model.savePreferences).not.toHaveBeenCalled();
     await dispose();
   });
 
@@ -1494,6 +1538,48 @@ describe("NavigationView", () => {
       JSON.stringify(["a", "sidebar-v2", "options"]),
       expect.stringContaining('"workspaceSort":"name-asc"'),
     );
+    await dispose();
+  });
+
+  it("未读筛选只显示未读会话，关闭后恢复全部会话", async () => {
+    const { container, clickButton, dispose } = await renderView();
+    const session = (title: string) =>
+      container.querySelector(`button[aria-label^="${title} ·"]`) as HTMLButtonElement | null;
+    await act(async () => {
+      mocks.observers.get("a")?.update({
+        type: "agent_update",
+        payload: {
+          kind: "upsert",
+          agent: {
+            hostId: "a",
+            workspaceId: "w1",
+            id: "2",
+            title: "接口文档",
+            status: "idle",
+            requiresAttention: true,
+            attentionReason: "finished",
+          },
+        },
+      });
+    });
+    expect(session("接口文档")?.getAttribute("aria-label")).toBe("接口文档 · 已完成");
+    expect(session("申请迁移")).not.toBeNull();
+    expect(session("构建前端")).not.toBeNull();
+
+    await clickButton("仅显示未读会话");
+    expect(session("接口文档")?.getAttribute("aria-label")).toBe("接口文档 · 已完成");
+    expect(session("申请迁移")).toBeNull();
+    expect(session("构建前端")).toBeNull();
+    expect(session("侧栏回归")).toBeNull();
+    expect(session("更新说明")).toBeNull();
+    expect(container.textContent).toContain("仅未读");
+
+    await clickButton("显示全部会话");
+    expect(session("接口文档")).not.toBeNull();
+    expect(session("申请迁移")).not.toBeNull();
+    expect(session("构建前端")).not.toBeNull();
+    expect(session("侧栏回归")).not.toBeNull();
+    expect(session("更新说明")).not.toBeNull();
     await dispose();
   });
 

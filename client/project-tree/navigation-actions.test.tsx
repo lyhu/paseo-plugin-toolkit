@@ -10,6 +10,11 @@ import {
   renameValidationMessage,
 } from "./navigation-action-runner";
 import { NavigationActionMenu, type NavigationMenuTarget } from "./navigation-actions";
+import {
+  dismissSessionArchiveUndo,
+  readSessionArchiveUndo,
+  runSessionArchiveUndo,
+} from "../session-title/archive-undo";
 
 const api = vi.hoisted(() => ({
   getPaseoClient: vi.fn(),
@@ -92,6 +97,7 @@ const theme = {
 afterEach(() => {
   document.body.innerHTML = "";
   api.getPaseoClient.mockReset();
+  dismissSessionArchiveUndo();
 });
 
 function renderMenu(
@@ -100,6 +106,7 @@ function renderMenu(
   pinned = false,
   pinnedWorkspaces?: string[],
   configurationHost?: string,
+  openSessionList?: (workspaceId: string) => void,
 ) {
   const preferences = {
     pinnedWorkspaces: pinnedWorkspaces ?? (pinned ? [JSON.stringify(["host-a", "ws-1"])] : []),
@@ -137,6 +144,7 @@ function renderMenu(
         model={model}
         client={client}
         configurationHost={configurationHost}
+        openSessionList={openSessionList}
         onClose={onClose}
         setPinned={setPinned}
         onGroupDeleted={onGroupDeleted}
@@ -403,32 +411,43 @@ describe("NavigationActionMenu", () => {
     expect(view.onClose).not.toHaveBeenCalled();
   });
 
-  it("archives a session through the title service", async () => {
+  it("archives a session directly without confirmation and offers undo", async () => {
     const view = renderMenu(sessionTarget);
     await view.click("归档会话");
-    await view.click("归档会话");
     expect(view.client.rpc.mock.calls[0]![0]).toMatchObject({ name: "session-title.archive" });
     expect(view.client.rpc.mock.calls[0]![1]).toEqual({ agentId: "agent-1" });
+    expect(view.container.textContent).not.toContain("归档会话？");
+    expect(view.onClose).toHaveBeenCalledTimes(1);
+    expect(view.model.refresh).toHaveBeenCalledTimes(1);
+    expect(readSessionArchiveUndo().undo).toMatchObject({
+      hostId: "host-a",
+      workspaceId: "ws-1",
+      agentId: "agent-1",
+      title: "旧标题",
+    });
   });
 
-  it("从行内归档图标直接进入会话归档确认", async () => {
-    const view = renderMenu({ ...sessionTarget, confirmArchive: true });
-    expect(view.button("重命名会话")).toBeNull();
-    expect(view.container.textContent).toContain("归档会话？");
-    expect(view.container.textContent).toContain("可在归档会话列表中恢复");
+  it("归档会话后展示会话列表并可通过撤销恢复", async () => {
+    const unarchive = vi.fn(async () => undefined);
+    const refresh = vi.fn(async () => ({ agent: { archivedAt: null } }));
+    api.getPaseoClient.mockReturnValue({ agents: { ref: () => ({ unarchive, refresh }) } });
+    const openSessionList = vi.fn();
+    const view = renderMenu(sessionTarget, true, false, undefined, undefined, openSessionList);
     await view.click("归档会话");
-    expect(view.client.rpc.mock.calls[0]![0]).toMatchObject({ name: "session-title.archive" });
-    expect(view.client.rpc.mock.calls[0]![1]).toEqual({ agentId: "agent-1" });
+    expect(openSessionList).toHaveBeenCalledWith("ws-1");
+    await expect(runSessionArchiveUndo((error) => String(error))).resolves.toBe(true);
+    expect(unarchive).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(view.model.refresh).toHaveBeenCalledTimes(2);
+    expect(readSessionArchiveUndo().undo).toBeNull();
   });
 
-  it("行内归档确认仍遵守执行中与离线限制", () => {
-    const busy = renderMenu({ ...sessionTarget, confirmArchive: true, busy: true });
+  it("归档会话操作仍遵守执行中与离线限制", () => {
+    const busy = renderMenu({ ...sessionTarget, busy: true });
     expect(busy.button("归档会话")?.disabled).toBe(true);
-    expect(busy.container.textContent).toContain("请等待会话执行完成后再操作");
 
-    const offline = renderMenu({ ...sessionTarget, confirmArchive: true, enabled: false });
+    const offline = renderMenu({ ...sessionTarget, enabled: false });
     expect(offline.button("归档会话")?.disabled).toBe(true);
-    expect(offline.container.textContent).toContain("当前 Host 离线，暂不可操作");
   });
 
   it("confirms and permanently deletes a session through the title service", async () => {
@@ -576,22 +595,29 @@ describe("NavigationActionMenu", () => {
     const archive = vi.fn(async () => ({ archivedAt: "2026-12-22T00:00:00Z" }));
     const ref = vi.fn(() => ({ archive }));
     api.getPaseoClient.mockReturnValue({ agents: { ref } });
+    const openSessionList = vi.fn();
     const view = renderMenu(
       { ...sessionTarget, hostId: "remote-b", agentId: "remote-agent" },
       true,
       false,
       [],
       "config-a",
+      openSessionList,
     );
     expect(view.button("重命名会话")?.disabled).toBe(true);
     expect(view.button("生成标题")?.disabled).toBe(true);
     expect(view.button("删除会话")?.disabled).toBe(true);
     await view.click("归档会话");
-    await view.click("归档会话");
     expect(api.getPaseoClient).toHaveBeenCalledWith("remote-b");
     expect(ref).toHaveBeenCalledWith("remote-agent");
     expect(archive).toHaveBeenCalledOnce();
     expect(view.client.rpc).not.toHaveBeenCalled();
+    expect(readSessionArchiveUndo().undo).toMatchObject({
+      hostId: "remote-b",
+      workspaceId: "ws-1",
+      agentId: "remote-agent",
+    });
+    expect(openSessionList).not.toHaveBeenCalled();
   });
 
   it("rejects empty group names when creating a group from a project menu", async () => {
@@ -623,9 +649,11 @@ describe("NavigationActionMenu", () => {
     expect(view.onClose).not.toHaveBeenCalled();
   });
 
-  it("unpins workspaces belonging to a project when removing it (ADR-0001)", async () => {
+  it("真正从 Paseo 移除项目，并在成功后取消其工作区置顶", async () => {
     const wsKey = JSON.stringify(["a", "w1"]);
     const otherKey = JSON.stringify(["b", "w2"]);
+    const removeProject = vi.fn(async () => ({ status: "removed", removedWorkspaceIds: ["w1"] }));
+    api.getPaseoClient.mockReturnValue({ projects: { remove: removeProject } });
     const view = renderMenu(
       {
         kind: "project",
@@ -645,10 +673,128 @@ describe("NavigationActionMenu", () => {
     );
     await view.click("移除项目");
     await view.click("移除项目");
+    expect(api.getPaseoClient).toHaveBeenCalledWith("a");
+    expect(removeProject).toHaveBeenCalledWith("p", undefined);
     expect(view.model.savePreferences).toHaveBeenCalledWith({
-      hiddenProjects: ['["a","p"]'],
       pinnedWorkspaces: [otherKey],
     });
+    expect(view.model.savePreferences).not.toHaveBeenCalledWith(
+      expect.objectContaining({ hiddenProjects: expect.anything() }),
+    );
+  });
+
+  it("原生移除被工作区警告阻塞时，需二次确认强制移除", async () => {
+    const removeProject = vi
+      .fn()
+      .mockResolvedValueOnce({
+        status: "blocked",
+        blocked: [{ warnings: [{ message: "工作区有未提交更改" }] }],
+      })
+      .mockResolvedValueOnce({ status: "removed", removedWorkspaceIds: ["w1"] });
+    api.getPaseoClient.mockReturnValue({ projects: { remove: removeProject } });
+    const view = renderMenu(
+      {
+        kind: "project",
+        coordinate: "[host:Host A].[project:tom-product]",
+        pinKey: '["project","single","[\\"a\\",\\"p\\"]"]',
+        name: "tom-product",
+        projectIds: ['["a","p"]'],
+        enabled: true,
+        anchor: { x: 20, y: 20 },
+      },
+      true,
+      false,
+      [],
+      "a",
+    );
+    await view.click("移除项目");
+    await view.click("移除项目");
+    expect(removeProject).toHaveBeenCalledTimes(1);
+    expect(removeProject).toHaveBeenCalledWith("p", undefined);
+    expect(view.container.textContent).toContain("工作区有未提交更改");
+    expect(view.button("强制移除")).not.toBeNull();
+    await view.click("强制移除");
+    expect(removeProject).toHaveBeenLastCalledWith("p", { force: true });
+    expect(view.onClose).toHaveBeenCalled();
+  });
+
+  it("多 Host 部分移除后，强制移除只针对未完成的 Host，全部完成后才取消置顶", async () => {
+    const wsKey = JSON.stringify(["a", "w1"]);
+    const removeA = vi.fn(async () => ({ status: "removed", removedWorkspaceIds: ["w1"] }));
+    const removeB = vi
+      .fn()
+      .mockResolvedValueOnce({
+        status: "blocked",
+        blocked: [{ warnings: [{ message: "工作区有未提交更改" }] }],
+      })
+      .mockResolvedValueOnce({ status: "removed", removedWorkspaceIds: ["w2"] });
+    api.getPaseoClient.mockImplementation((id: string) => ({
+      projects: { remove: id === "a" ? removeA : removeB },
+    }));
+    const view = renderMenu(
+      {
+        kind: "project",
+        coordinate: "[host:Host A].[project:tom-product]",
+        pinKey: '["project","single","[\\"a\\",\\"p\\"]"]',
+        workspaceKeys: [wsKey],
+        name: "tom-product",
+        projectIds: ['["a","p"]', '["b","q"]'],
+        enabled: true,
+        anchor: { x: 20, y: 20 },
+      },
+      true,
+      false,
+      [wsKey],
+      "a",
+    );
+    await view.click("移除项目");
+    await view.click("移除项目");
+    expect(removeA).toHaveBeenCalledTimes(1);
+    expect(removeB).toHaveBeenCalledWith("q", undefined);
+    expect(view.container.textContent).toContain("已从 1 台 Host 移除");
+    expect(view.container.textContent).toContain("工作区有未提交更改");
+    // 部分完成时项目仍在 Host B 上，暂不取消置顶。
+    expect(view.model.savePreferences).not.toHaveBeenCalled();
+    await view.click("强制移除");
+    expect(removeA).toHaveBeenCalledTimes(1);
+    expect(removeB).toHaveBeenLastCalledWith("q", { force: true });
+    expect(view.model.savePreferences).toHaveBeenCalledWith({ pinnedWorkspaces: [] });
+    expect(view.onClose).toHaveBeenCalled();
+  });
+
+  it("多 Host 移除中一台出错时，重试只针对出错的 Host", async () => {
+    const removeA = vi.fn(async () => ({ status: "removed", removedWorkspaceIds: [] }));
+    const removeB = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("连接已断开"))
+      .mockResolvedValueOnce({ status: "removed", removedWorkspaceIds: [] });
+    api.getPaseoClient.mockImplementation((id: string) => ({
+      projects: { remove: id === "a" ? removeA : removeB },
+    }));
+    const view = renderMenu(
+      {
+        kind: "project",
+        coordinate: "[host:Host A].[project:tom-product]",
+        pinKey: '["project","single","[\\"a\\",\\"p\\"]"]',
+        name: "tom-product",
+        projectIds: ['["a","p"]', '["b","q"]'],
+        enabled: true,
+        anchor: { x: 20, y: 20 },
+      },
+      true,
+      false,
+      [],
+      "a",
+    );
+    await view.click("移除项目");
+    await view.click("移除项目");
+    expect(view.container.textContent).toContain("连接已断开");
+    expect(view.button("强制移除")).toBeNull();
+    await view.click("移除项目");
+    expect(removeA).toHaveBeenCalledTimes(1);
+    expect(removeB).toHaveBeenCalledTimes(2);
+    expect(removeB).toHaveBeenLastCalledWith("q", undefined);
+    expect(view.onClose).toHaveBeenCalled();
   });
 });
 

@@ -41,13 +41,18 @@ describe("domain registration", () => {
       scheduler: {} as never,
       library: async () => EMPTY_LIBRARY,
       attach,
+      chatArchive: {} as never,
     });
 
     expect(new Set(names).size).toBe(names.length);
-    expect(names).toHaveLength(54);
+    expect(names).toHaveLength(58);
     expect(names).toEqual(
       expect.arrayContaining([
         "bots.hello",
+        "bots.chats.records",
+        "bots.chats.record",
+        "bots.chats.archive-stats",
+        "bots.chats.purge-transcripts",
         "bots.memory.list",
         "bots.library.import-skills",
         "bots.library.test-mcp",

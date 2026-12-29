@@ -3,10 +3,47 @@
 import { lazy, Suspense, useEffect, type ComponentProps } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { expect, it, vi } from "vitest";
+import { BOT_LABEL } from "../../shared/bots/bot";
+import type { Listener } from "../agent-directory";
 import { registerActivityTab } from "../activity-tabs/sdk";
 import { ActivityRail } from "./activity-rail";
 import { ActivitySidebar, type ActivityContribution } from "./activity-sidebar";
-const state = vi.hoisted(() => ({ enabled: true, saved: "", layout: "" }));
+const state = vi.hoisted(() => ({
+  enabled: true,
+  saved: "",
+  layout: "",
+  bots: [{ id: "bot", archived: false }],
+  workspaces: [
+    {
+      hostId: "local",
+      id: "workspace",
+      projectId: "project",
+      background: false,
+      archivingAt: null,
+    },
+    {
+      hostId: "local",
+      id: "background-workspace",
+      projectId: "project",
+      background: true,
+      archivingAt: null,
+    },
+  ] as Array<{
+    hostId: string;
+    id: string;
+    projectId: string | null;
+    background: boolean;
+    archivingAt: string | null;
+  }>,
+}));
+const localApi = {};
+let directory: Listener;
+vi.mock("../agent-directory", () => ({
+  observeAgents: (_api: unknown, listener: Listener) => {
+    directory = listener;
+    return () => {};
+  },
+}));
 vi.mock("react-native", () => ({
   View: "View",
   Text: "Text",
@@ -15,7 +52,14 @@ vi.mock("react-native", () => ({
   Platform: { OS: "web" },
 }));
 vi.mock("@getpaseo/plugin/client", () => ({
-  useSettings: () => ({ status: "ready", values: { botsEnabled: state.enabled } }),
+  useHosts: () => [],
+  usePaseo: () => localApi,
+  useWorkspaces: (query?: { where?: (workspace: (typeof state.workspaces)[number]) => boolean }) =>
+    state.workspaces.filter(query?.where ?? (() => true)),
+  useSettings: () => ({
+    status: "ready",
+    values: { botsEnabled: state.enabled, bots: state.bots },
+  }),
 }));
 vi.mock("@getpaseo/plugin/client/ui", () => ({ Icon: "Icon" }));
 vi.mock("../bots/BotsSurface", () => ({ BotsSurface: () => "Bots 列表" }));
@@ -56,6 +100,45 @@ it("活动栏切换保留两侧视图，恢复上次选择，禁用后回到项�
       tab("projects"),
     ]);
     expect(collect).not.toHaveBeenCalled();
+    const badge = (id: string) =>
+      tree.root.findByType(ActivityRail).props.items.find((item: { id: string }) => item.id === id)
+        .badge;
+    expect(badge("bots")).toBeUndefined();
+    const chat = {
+      id: "chat",
+      workspaceId: "workspace",
+      labels: { [BOT_LABEL]: "bot" },
+      status: "idle",
+      requiresAttention: true,
+      attentionReason: "finished",
+    };
+    await act(async () => {
+      directory.upsert({ ...chat, id: "project", labels: {} } as never);
+      directory.upsert({ ...chat, id: "hidden", labels: {}, background: true } as never);
+      directory.upsert({
+        ...chat,
+        id: "background",
+        labels: {},
+        workspaceId: "background-workspace",
+      } as never);
+      directory.upsert(chat as never);
+      directory.upsert(chat as never);
+      directory.upsert({ ...chat, id: "second" } as never);
+      directory.upsert({
+        ...chat,
+        id: "orphan",
+        labels: { [BOT_LABEL]: "removed-bot" },
+      } as never);
+    });
+    expect(badge("projects")).toEqual({ count: 1 });
+    expect(badge("bots")).toEqual({ count: 2 });
+    await act(async () => directory.remove("second"));
+    expect(badge("bots")).toEqual({ count: 1 });
+    await act(async () => directory.upsert({ ...chat, requiresAttention: false } as never));
+    expect(badge("bots")).toBeUndefined();
+    expect(badge("projects")).toEqual({ count: 1 });
+    await act(async () => directory.remove("project"));
+    expect(badge("projects")).toBeUndefined();
     expect(selected("projects")).toBe(true);
     await act(async () => tab("bots").props.onPress());
     expect(selected("bots")).toBe(true);

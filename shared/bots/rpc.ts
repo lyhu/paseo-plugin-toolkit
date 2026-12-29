@@ -10,3 +10,4 @@ export * from "./rpc/pending";
 export * from "./rpc/commands";
 export * from "./rpc/fleet";
 export * from "./rpc/projects";
+export * from "./rpc/chat-records";

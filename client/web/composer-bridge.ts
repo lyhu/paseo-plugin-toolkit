@@ -2,6 +2,19 @@ import { Platform } from "react-native";
 import type { Element, Window, WindowConstructors } from "../chat-view/dom";
 import { tr } from "../i18n";
 import { visibleNode, type WebDocument } from "./dom-types";
+import {
+  COMPOSER_INPUT_SELECTOR,
+  editableComposerInput as editable,
+  readComposerText,
+  writeComposerText as writeComposerValue,
+} from "./composer-input";
+
+export {
+  COMPOSER_INPUT_SELECTOR,
+  isRichComposerInput,
+  readComposerText,
+  writeComposerText,
+} from "./composer-input";
 
 declare const document: WebDocument;
 declare const window: WindowConstructors & Pick<Window, "getComputedStyle">;
@@ -16,10 +29,10 @@ declare const MouseEvent: new (
   },
 ) => unknown;
 
-const COMPOSER_INPUT_SELECTOR = "textarea[data-composer-input]";
 /**
  * Paseo 会随 Agent 状态改变发送按钮文案：空闲时发送，运行中时引导/中断/排队。
  * 当 `agent.status` 仍显示 idle 但存在后台任务时，若只匹配空闲文案会导致「归档新建」失败。
+ * 中文「中断」文案在新版本中为「中断智能体」，旧版本为「中断 Agent」，两者都保留。
  */
 const SEND_BUTTON_LABELS = [
   "发送消息",
@@ -27,6 +40,7 @@ const SEND_BUTTON_LABELS = [
   "发送并中断",
   "消息排队",
   "中断 Agent",
+  "中断智能体",
   "Send message",
   "Send and steer",
   "Send and interrupt",
@@ -39,8 +53,11 @@ const SEND_BUTTON_SELECTOR = SEND_BUTTON_LABELS.map(
 const TITLE_MARKER_SELECTOR = '[data-testid^="session-title-composer-"]';
 /** 标题标记与输入框之间最多向上查找的层级上限，避免异常 DOM 结构下无限攀升。 */
 const PANE_SEARCH_DEPTH = 64;
-/** 输入框到其卡片容器（承载附件托盘与发送按钮）的最大向上查找层级。 */
-const CARD_SEARCH_DEPTH = 8;
+/**
+ * 输入框到其卡片容器（承载附件托盘与发送按钮）的最大向上查找层级。
+ * 富文本编辑器比 textarea 多一层 `EditorContent` 包裹，这里留出余量；越界由「出现其他输入框即停止」兜底。
+ */
+const CARD_SEARCH_DEPTH = 12;
 /**
  * 写入 `/clear` 后等待宿主渲染出可用发送按钮的最长时间与轮询间隔。
  * 输入框为空时宿主显示语音按钮而非发送按钮，需等 React 提交 hasText 状态后发送按钮才会出现。
@@ -79,31 +96,11 @@ export function pickComposerInput<T extends ComposerCandidate>(
   return match;
 }
 
-function editable(input: Element) {
-  return !input.closest(
-    '[disabled], [readonly], [aria-disabled="true"], [aria-readonly="true"], [inert]',
-  );
-}
-
-function writeComposerValue(input: Element, text: string): boolean {
-  if (!editable(input)) return false;
-  const descriptor =
-    window.HTMLTextAreaElement &&
-    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value");
-  // React 内部追踪节点上次的值，必须通过原生 setter 赋值并派发 input 事件才能触发状态更新。
-  if (!descriptor?.set || !window.Event) return false;
-  (descriptor.set as (value: string) => void).call(input, text);
-  input.dispatchEvent(new window.Event("input", { bubbles: true }));
-  input.focus();
-  input.setSelectionRange(text.length, text.length);
-  return true;
-}
-
 /** 封装调用方已定位到的输入框节点。 */
 export function createComposerAccess(input: Element | undefined): ComposerAccess | undefined {
   if (!input) return undefined;
   return {
-    read: () => input.value ?? "",
+    read: () => readComposerText(input),
     write: (text: string) => writeComposerValue(input, text),
   };
 }

@@ -153,6 +153,35 @@ describe("NavigationControls", () => {
     await dispose();
   });
 
+  it("顶部栏在现有图标旁提供可切换的未读筛选，并反映开启状态", async () => {
+    const { container, props, render, button, click, dispose } = await renderControls();
+    const unread = button("仅显示未读会话");
+    expect(unread).not.toBeNull();
+    expect(button("显示实时状态")?.previousElementSibling).toBe(unread);
+    expect(button("管理分组")?.previousElementSibling).toBe(button("显示实时状态"));
+    expect(button("定位当前")?.previousElementSibling).toBe(button("管理分组"));
+
+    await click("仅显示未读会话");
+    expect(props.onChangeFilters).toHaveBeenLastCalledWith(
+      expect.objectContaining({ unreadOnly: true }),
+    );
+
+    await render({ filters: { ...clearFilters(), unreadOnly: true } });
+    expect(button("显示全部会话")?.getAttribute("aria-selected")).toBe("true");
+    expect(container.textContent).toContain("仅未读");
+    await click("显示全部会话");
+    expect(props.onChangeFilters).toHaveBeenLastCalledWith(
+      expect.objectContaining({ unreadOnly: false }),
+    );
+
+    await click("筛选");
+    await click("清除筛选");
+    expect(props.onChangeFilters).toHaveBeenLastCalledWith(
+      expect.objectContaining({ unreadOnly: false }),
+    );
+    await dispose();
+  });
+
   it("筛选菜单按状态、Provider、Host、分组、在线多选，并可清除筛选", async () => {
     const { container, props, render, button, click, dispose } = await renderControls();
     await click("筛选");

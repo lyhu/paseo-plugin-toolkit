@@ -6,24 +6,31 @@ import { createComposerPredictionController } from "./controller";
 
 const OVERLAY = '[data-testid="toolkit-composer-prediction"]';
 
+const TEXTAREA_MARKUP = "<textarea data-composer-input></textarea>";
+/** Paseo 0.23 起 Web / 桌面端的富文本输入框：空内容时宿主加上 `data-empty`。 */
+const RICH_EDITOR_MARKUP =
+  '<div class="paseo-prompt-editor" contenteditable="true" data-prompt-editor="" data-empty="" aria-placeholder="输入消息"><p><br></p></div>';
+
 function setup(
   prediction: {
     text: string;
     sourceTurnId: string;
     generatedAt: string;
   } | null,
+  markup = TEXTAREA_MARKUP,
 ) {
-  const dom = new JSDOM(
-    '<body><div data-testid="message-input-root"><textarea data-composer-input></textarea></div></body>',
-    { pretendToBeVisual: true },
-  );
+  const dom = new JSDOM(`<body><div data-testid="message-input-root">${markup}</div></body>`, {
+    pretendToBeVisual: true,
+  });
   const win = dom.window;
   (globalThis as { document?: unknown }).document = win.document;
   (globalThis as { window?: unknown }).window = win;
   const root = win.document.querySelector(
     '[data-testid="message-input-root"]',
   ) as unknown as PluginElement;
-  const input = win.document.querySelector("textarea") as unknown as HTMLTextAreaElement;
+  const input = win.document.querySelector(
+    "textarea, [data-prompt-editor]",
+  ) as unknown as HTMLTextAreaElement;
   input.getBoundingClientRect = () =>
     ({
       top: 10,
@@ -448,5 +455,66 @@ describe("composer prediction controller", () => {
     const second = setup(null);
     second.controller.dispose();
     expect(second.unwatch).toHaveBeenCalledTimes(1);
+  });
+
+  describe("rich text composer (Paseo 0.23+)", () => {
+    const prediction = { text: "下一步跑测试", sourceTurnId: "t1", generatedAt: "now" };
+
+    it("shows the prediction in an empty editor and hides the host placeholder", async () => {
+      const { dom, input, controller } = setup(prediction, RICH_EDITOR_MARKUP);
+      const layer = await overlay(dom);
+      expect(layer!.textContent).toContain("下一步跑测试");
+      expect(input.getAttribute("data-toolkit-prediction-placeholder")).toBe("true");
+      const css = dom.window.document.querySelector("style")!.textContent ?? "";
+      expect(css).toContain(
+        '[data-prompt-editor][data-toolkit-prediction-placeholder="true"]::before',
+      );
+      controller.dispose();
+      expect(input.hasAttribute("data-toolkit-prediction-placeholder")).toBe(false);
+    });
+
+    it("does not show while the editor has a draft", async () => {
+      const { dom, controller } = setup(
+        prediction,
+        '<div contenteditable="true" data-prompt-editor=""><p>已有草稿</p></div>',
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(dom.window.document.querySelector(OVERLAY)).toBeNull();
+      controller.dispose();
+    });
+
+    it("accepts with Tab through the host API", async () => {
+      const { dom, win, input, controller, writeDraft, dismissPrediction } = setup(
+        prediction,
+        RICH_EDITOR_MARKUP,
+      );
+      await overlay(dom);
+      const event = new win.KeyboardEvent("keydown", {
+        key: "Tab",
+        bubbles: true,
+        cancelable: true,
+      });
+      input.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+      expect(writeDraft.mock.calls[0]?.[1]).toBe("下一步跑测试");
+      expect(writeDraft.mock.calls[0]?.[2]).toBe(input);
+      expect(dismissPrediction).toHaveBeenCalledWith("agent-1", "t1", "accepted");
+      expect(dom.window.document.querySelector(OVERLAY)).toBeNull();
+      controller.dispose();
+    });
+
+    it("hides and dismisses once the user types, even before the empty mark updates", async () => {
+      const { dom, win, input, controller, dismissPrediction } = setup(
+        prediction,
+        RICH_EDITOR_MARKUP,
+      );
+      await overlay(dom);
+      // 浏览器先改 DOM 并派发 input，编辑器稍后才移除 data-empty。
+      (input as unknown as HTMLElement).innerHTML = "<p>新</p>";
+      input.dispatchEvent(new win.Event("input", { bubbles: true }));
+      expect(dom.window.document.querySelector(OVERLAY)).toBeNull();
+      expect(dismissPrediction).toHaveBeenCalledWith("agent-1", "t1", "typed");
+      controller.dispose();
+    });
   });
 });

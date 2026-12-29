@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { SettingsAction, SettingsCard, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import { botDiagnosticsRpc } from "../../../shared/bots/rpc/pending";
+import { botChatArchiveStatsRpc } from "../../../shared/bots/rpc/chat-records";
 import { useHosts, useRpc, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { tr } from "../../i18n";
 import { InlineError, NoteRow, Section } from "../components";
@@ -118,8 +119,14 @@ function BotDiagnostics({ hostId, onOpenPending }: Pick<BotsTabProps, "hostId" |
 
 function ConnectedDiagnostics({ onOpenPending }: Pick<BotsTabProps, "onOpenPending">) {
   const read = useRpc(botDiagnosticsRpc);
+  const readArchive = useRpc(botChatArchiveStatsRpc);
   const [result, setResult] = useState<
-    Awaited<ReturnType<typeof read>> | "failed" | "checking" | null
+    | (Awaited<ReturnType<typeof read>> & {
+        archive: Awaited<ReturnType<typeof readArchive>> | null;
+      })
+    | "failed"
+    | "checking"
+    | null
   >(null);
   const [recovered, setRecovered] = useState(false);
   const data = typeof result === "object" ? result : null;
@@ -129,14 +136,22 @@ function ConnectedDiagnostics({ onOpenPending }: Pick<BotsTabProps, "onOpenPendi
     if (data.migration) hints.push(tr("有未迁移的旧目录或文件，请核对 Host 日志"));
     if (data.approvals === null) hints.push(tr("审批状态未知"));
     else if (data.approvals) hints.push(tr("本机有 {0} 项待审批", { "0": data.approvals }));
+    if (data.archive?.corrupt)
+      hints.push(tr("有 {0} 个会话存档文件损坏，已改名保留", { "0": data.archive.corrupt }));
+    if (data.archive?.lastError) hints.push(tr("会话存档同步出错，请核对 Host 日志"));
   }
   const check = async () => {
     if (result === "checking") return;
     setResult("checking");
     try {
-      const next = await read({});
+      // 存档统计是附加信息：旧版 Host 不支持或读取失败时不影响诊断结果。
+      const archiveStats = Promise.resolve()
+        .then(() => readArchive({}))
+        .then((stats) => stats ?? null)
+        .catch(() => null);
+      const [next, archive] = await Promise.all([read({}), archiveStats]);
       setRecovered(result === "failed" || hints.length > 0);
-      setResult(next);
+      setResult({ ...next, archive });
     } catch {
       setResult("failed");
     }

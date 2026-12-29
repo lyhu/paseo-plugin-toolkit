@@ -12,9 +12,10 @@ import { canHover, formatSessionTime, sessionTime } from "../../session-title/se
 import { sortPinnedFirst, useSessionPins } from "../../session-title/pins";
 import { SessionRow, type NamingStatus, type SessionRowContext } from "../../session-title/row";
 import { startVisibleInterval } from "../../web/visibility";
-import { botSessionListQuery, type BotHost } from "../data";
+import { botSessionListQuery, useStoredChatLister, type BotHost } from "../data";
 import { errorText } from "../native";
 import type { PaseoAgent } from "../paseo";
+import type { SessionChat } from "../chat-directory";
 import { useT } from "../i18n";
 import { ResizeHandle } from "../ui/Columns";
 import { dismissArchiveUndo, runArchiveUndo, useSessionList } from "./session-list-store";
@@ -53,7 +54,8 @@ export function SessionList({
   const locale = useLocale();
   const { colors } = theme;
   const cache = useQueryClient();
-  const query = useQuery(botSessionListQuery(host, botId));
+  const readStored = useStoredChatLister();
+  const query = useQuery(botSessionListQuery(host, botId, readStored));
   const chats = query.data ?? [];
   const [now, setNow] = useState(Date.now);
   useEffect(() => startVisibleInterval(() => setNow(Date.now()), 30000), []);
@@ -103,7 +105,9 @@ export function SessionList({
   const sessions = sortPinnedFirst(
     chats.filter(
       (chat) =>
-        (filter === "all" || Boolean(chat.archivedAt) === (filter === "archived")) &&
+        (filter === "all" ||
+          (Boolean(chat.archivedAt) || Boolean((chat as SessionChat).archivePresence)) ===
+            (filter === "archived")) &&
         `${chat.title ?? ""} ${chat.id}`.toLocaleLowerCase().includes(needle),
     ),
     pins.pins,
@@ -262,13 +266,18 @@ export function SessionList({
         }
         renderItem={({ item, index }) => {
           const workspaceId = item.workspaceId ?? null;
+          // 账本里、Paseo 列表已不再返回的会话只读：只保留置顶、打开与复制标题。
+          const presence = (item as SessionChat).archivePresence;
           const context: SessionRowContext = {
             theme,
             hostId: host.key,
             workspaceId,
             canOpen: true,
-            rpc,
+            rpc: rpc && !presence,
             onChanged: changed,
+            ...(presence
+              ? { statusLabel: presence === "gone" ? tr("Local copy") : tr("Detached") }
+              : {}),
           };
           return (
             <SessionRow

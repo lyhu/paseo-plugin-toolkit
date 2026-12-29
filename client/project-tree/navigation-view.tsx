@@ -76,6 +76,8 @@ import {
   type NavigationMenuAnchor,
   type NavigationMenuTarget,
 } from "./navigation-actions";
+import { archiveSession, formatActionError, unavailableReason } from "./navigation-action-runner";
+import { openSessionListPanel } from "../session-title/open-panel";
 import { SessionStatusDot, topLiveState, type StatusColors } from "./tree-status";
 import { sortSessions, sortWorkspaces, type NavigationOptions } from "./navigation-sort";
 import { LiveStrip, liveStripAgents } from "./live-strip";
@@ -380,6 +382,7 @@ function SessionLine({
   label,
   active,
   enabled,
+  archiveBusy,
   palette,
   muted,
   lastActiveAt,
@@ -395,6 +398,8 @@ function SessionLine({
   label: string;
   active: boolean;
   enabled: boolean;
+  /** 行内归档请求进行中：暂时禁用归档按钮，避免重复提交。 */
+  archiveBusy?: boolean;
   palette: Palette;
   muted: string;
   lastActiveAt?: string;
@@ -458,8 +463,13 @@ function SessionLine({
           palette={palette}
           accessibilityRole="button"
           accessibilityLabel={tr("归档会话：{0}", { "0": label })}
+          disabled={archiveBusy}
           onPress={(event) => onArchive(eventMenuAnchor(event))}
-          style={{ ...rowActionStyle, height: navMetrics.height.session - 4 }}
+          style={{
+            ...rowActionStyle,
+            height: navMetrics.height.session - 4,
+            opacity: archiveBusy ? 0.45 : 1,
+          }}
         >
           <Icon name="Archive" size={15} color={muted} />
         </NavButton>
@@ -1552,6 +1562,7 @@ export function NavigationView({
     };
     const row = JSON.stringify(["project", scope, project.id]);
     const { collapsed, workspaceCount, onToggle } = options;
+    const newWorkspace = newWorkspaceTarget([project.id]);
     return (
       <ProjectLine
         palette={palette}
@@ -1577,6 +1588,18 @@ export function NavigationView({
               <Pill colors={colors} label={hostPillLabel([project.id])} maxWidth="100%" />
             </View>
             {projectPinButton(branch, rowActive)}
+            {rowActive || !HOVER_ONLY_ACTIONS ? (
+              <NavButton
+                palette={palette}
+                accessibilityRole="button"
+                accessibilityLabel={tr("新建工作区：{0}", { "0": project.name })}
+                disabled={!newWorkspace}
+                onPress={() => newWorkspace && navigation.openProject(newWorkspace)}
+                style={{ ...rowActionStyle, opacity: newWorkspace ? 1 : 0.4 }}
+              >
+                <Icon name="Plus" size={15} color={colors.foregroundMuted} />
+              </NavButton>
+            ) : null}
             {rowActive || !HOVER_ONLY_ACTIONS ? (
               <NavButton
                 palette={palette}
@@ -1786,6 +1809,48 @@ export function NavigationView({
           ]
         : [{ label: "打开工作区", icon: "FolderOpen", run: () => navigation.openWorkspace(ref) }];
 
+  const openSessionList = (workspaceId: string) => openSessionListPanel(client, workspaceId);
+  const refreshCatalog = () => {
+    try {
+      void Promise.resolve(model.refresh()).catch(() => undefined);
+    } catch {
+      /* 目录会在下一次同步时刷新。 */
+    }
+  };
+  const archivingRef = useRef(new Set<string>());
+  const [archivingSessions, setArchivingSessions] = useState<Set<string>>(() => new Set());
+  /** 会话归档不弹确认：直接执行，由右侧「会话列表」顶部的 8 秒撤销条兜底。 */
+  const archiveSessionFromRow = async (target: NavigationMenuTarget) => {
+    if (target.kind !== "session") return;
+    const reason = unavailableReason(target);
+    if (reason) {
+      toast.show(reason);
+      return;
+    }
+    const key = JSON.stringify([target.hostId, target.agentId]);
+    if (archivingRef.current.has(key)) return;
+    archivingRef.current.add(key);
+    setArchivingSessions(new Set(archivingRef.current));
+    try {
+      await archiveSession(target, {
+        model,
+        client,
+        configurationHost,
+        setPinned,
+        onGroupDeleted: (groupId) => {
+          if (filters.groupId === groupId) setFilters({ ...filters, groupId: null });
+        },
+        refreshCatalog,
+        openSessionList,
+      });
+    } catch (cause) {
+      toast.error(formatActionError(cause));
+    } finally {
+      archivingRef.current.delete(key);
+      setArchivingSessions(new Set(archivingRef.current));
+    }
+  };
+
   const renderSession = (
     agent: LiveAgent,
     ws: CatalogWorkspace,
@@ -1841,7 +1906,8 @@ export function NavigationView({
         state={agent.state}
         statusColors={statusColors}
         menuOpen={menuRow === row}
-        onArchive={(anchor) => openMenu({ ...sessionTarget, confirmArchive: true, anchor }, row)}
+        archiveBusy={archivingSessions.has(JSON.stringify([agent.hostId, agent.id]))}
+        onArchive={() => void archiveSessionFromRow(sessionTarget)}
         onOpenMenu={(anchor) => openMenu({ ...sessionTarget, anchor }, row)}
         onHoverIn={(anchor) => {
           if (menuRow === null) card.enter(row, anchor);
@@ -2760,6 +2826,7 @@ export function NavigationView({
           />
         )}
         {sortTarget === null &&
+        !filters.unreadOnly &&
         (!filtering || (navOptions.includeArchived && filters.text.trim())) ? (
           <ArchivedSection
             theme={theme}
@@ -2925,6 +2992,7 @@ export function NavigationView({
         model={model}
         client={client}
         configurationHost={configurationHost}
+        openSessionList={openSessionList}
         onClose={() => {
           setActionMenu(null);
           setMenuRow(null);

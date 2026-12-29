@@ -6,6 +6,32 @@ import { navMetrics } from "../../client/project-tree/navigation-controls";
 import { SessionStatusDot } from "../../client/project-tree/tree-status";
 import { BotSchema, DEFAULT_BOT_LIST_UI } from "../../shared/bots/bot";
 
+const chatMocks = vi.hoisted(() => {
+  const now = Date.now();
+  const regular = {
+    id: "regular",
+    title: "普通会话",
+    provider: "claude",
+    status: "idle",
+    createdAt: new Date(now - 3 * 24 * 3_600_000).toISOString(),
+    activityAt: new Date(now - 2 * 3_600_000).toISOString(),
+  };
+  const pinned = { id: "pinned", title: "置顶会话", provider: "opencode", status: "error" };
+  const unread = {
+    id: "unread",
+    title: "未读会话",
+    provider: "codex",
+    status: "idle",
+    requiresAttention: true,
+    attentionReason: "finished",
+  };
+  return {
+    chatsByBot: new Map<string, Array<Record<string, unknown>>>([
+      ["bot-1", [regular, pinned, unread]],
+    ]),
+  };
+});
+
 vi.mock("react-native", () => ({
   Animated: {
     Value: class {
@@ -36,23 +62,23 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
   ScrollView: "ScrollView",
   TextInput: "TextInput",
 }));
-vi.mock("@tanstack/react-query", () => ({ useQueries: () => [] }));
+vi.mock("@tanstack/react-query", () => ({
+  useQueries: ({ queries }: { queries: Array<{ queryKey: unknown[] }> }) =>
+    queries.map((query) => ({
+      data: chatMocks.chatsByBot.get(String(query.queryKey[3])),
+      isLoading: false,
+    })),
+}));
 vi.mock("../../client/bots/data", () => ({
+  botChatQuery: (_host: unknown, botId: string) => ({
+    queryKey: ["paseo-bots", "chats", "remote", botId],
+  }),
   useBotHost: () => ({ online: true, key: "remote" }),
-  useBotChats: () => ({
-    data: [
-      {
-        id: "regular",
-        title: "普通会话",
-        provider: "claude",
-        status: "idle",
-        createdAt: new Date(Date.now() - 3 * 24 * 3_600_000).toISOString(),
-        activityAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
-      },
-      { id: "pinned", title: "置顶会话", provider: "opencode", status: "error" },
-    ],
+  useBotChats: (_host: unknown, botId: string) => ({
+    data: chatMocks.chatsByBot.get(botId) ?? [],
   }),
   useHostResolver: () => vi.fn(),
+  useStoredChatLister: () => async () => [],
 }));
 vi.mock("../../client/bots/i18n", () => ({
   useT: () => (key: string) => key,
@@ -219,6 +245,72 @@ it("普通会话在机器人名下缩进，置顶会话独立显示，图标与�
       }
     }
   } finally {
+    act(() => tree.unmount());
+  }
+});
+
+it("未读筛选只显示未读会话和包含它们的机器人，关闭后恢复全部会话", () => {
+  const props = sidebarProps();
+  const bot2 = BotSchema.parse({
+    ...props.bots[0],
+    id: "bot-2",
+    name: "Nova",
+    avatar: { seed: "nova", emoji: "🛰️" },
+  });
+  props.bots = [...props.bots, bot2];
+  props.ui = { ...props.ui, pinnedChats: [{ botId: "bot-1", chatId: "pinned" }] };
+  chatMocks.chatsByBot.set("bot-2", [
+    {
+      id: "read-only",
+      title: "只有已读会话",
+      provider: "claude",
+      status: "idle",
+    },
+  ]);
+  let tree!: ReactTestRenderer;
+  act(() => {
+    tree = create(<BotSidebar {...props} />);
+  });
+  try {
+    const headerButton = (label: string) =>
+      tree.root.findAll(
+        (node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === label,
+      );
+    const headerOrder = () =>
+      tree.root
+        .findAll(
+          (node) =>
+            (node.type as unknown) === "Pressable" &&
+            ["Only show unread chats", "Show all chats", "New bot", "Bot list options"].includes(
+              node.props.accessibilityLabel,
+            ),
+        )
+        .map((node) => node.props.accessibilityLabel);
+    expect(headerOrder()).toEqual(["Only show unread chats", "New bot", "Bot list options"]);
+    expect(tree.root.findAllByProps({ testID: "bot-chat-unread" })).toHaveLength(1);
+    expect(tree.root.findAllByProps({ testID: "bot-chat-regular" })).toHaveLength(1);
+    expect(tree.root.findAllByProps({ testID: "bot-chat-pinned" })).toHaveLength(1);
+    expect(tree.root.findAllByProps({ testID: "bot-chat-read-only" })).toHaveLength(1);
+
+    act(() => headerButton("Only show unread chats")[0]!.props.onPress());
+    expect(headerOrder()).toEqual(["Show all chats", "New bot", "Bot list options"]);
+    expect(headerButton("Show all chats")[0]!.props.accessibilityState).toEqual({ selected: true });
+    expect(tree.root.findAllByProps({ testID: "bot-chat-unread" })).toHaveLength(1);
+    expect(tree.root.findAllByProps({ testID: "bot-chat-regular" })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: "bot-chat-pinned" })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: "bot-chat-read-only" })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: "bot-row-bot-1" })).toHaveLength(1);
+    expect(tree.root.findAllByProps({ testID: "bot-row-bot-2" })).toHaveLength(0);
+
+    act(() => headerButton("Show all chats")[0]!.props.onPress());
+    expect(headerOrder()).toEqual(["Only show unread chats", "New bot", "Bot list options"]);
+    expect(tree.root.findAllByProps({ testID: "bot-chat-unread" })).toHaveLength(1);
+    expect(tree.root.findAllByProps({ testID: "bot-chat-regular" })).toHaveLength(1);
+    expect(tree.root.findAllByProps({ testID: "bot-chat-pinned" })).toHaveLength(1);
+    expect(tree.root.findAllByProps({ testID: "bot-chat-read-only" })).toHaveLength(1);
+    expect(tree.root.findAllByProps({ testID: "bot-row-bot-2" })).toHaveLength(1);
+  } finally {
+    chatMocks.chatsByBot.delete("bot-2");
     act(() => tree.unmount());
   }
 });

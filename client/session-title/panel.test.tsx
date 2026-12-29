@@ -170,11 +170,17 @@ vi.mock("../i18n", () => ({
     text.replace(/\{(\d+)\}/g, (_, key) => String(values?.[key] ?? "")),
 }));
 import { SessionTitlePanel } from "./panel";
+import {
+  dismissSessionArchiveUndo,
+  readSessionArchiveUndo,
+  showSessionArchiveUndo,
+} from "./archive-undo";
 let root: ReturnType<typeof createRoot> | undefined;
 let cache: QueryClient;
 afterEach(async () => {
   if (root) await act(async () => root!.unmount());
   root = undefined;
+  dismissSessionArchiveUndo();
   cache?.clear();
   document.body.innerHTML = "";
   vi.clearAllMocks();
@@ -772,4 +778,138 @@ it("不可悬停的设备常驻显示行内操作，避免无法打开会话", a
     node.querySelector<HTMLButtonElement>('button[aria-label="打开会话：订单退款"]')!.click(),
   );
   expect(openAgent).toHaveBeenCalledExactlyOnceWith({ agentId: "new", serverId: "host" });
+});
+it("归档后显示撤销条，点击撤销恢复会话并刷新列表与命名状态", async () => {
+  const { node } = await mount();
+  const beforeList = api.list.mock.calls.length;
+  const statusCalls = () =>
+    api.call.mock.calls.filter(([name]) => name === "session-title.list").length;
+  const beforeStatus = statusCalls();
+  const undo = vi.fn(async () => undefined);
+  await act(async () => {
+    showSessionArchiveUndo({
+      hostId: "host",
+      workspaceId: "w",
+      agentId: "new",
+      title: "订单退款",
+      undo,
+    });
+  });
+  expect(node.querySelector('[data-testid="toolkit-session-archive-undo"]')?.textContent).toContain(
+    "已归档「订单退款」",
+  );
+  await act(async () => {
+    node.querySelector<HTMLButtonElement>('button[aria-label="撤销归档"]')!.click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(undo).toHaveBeenCalledTimes(1);
+  expect(readSessionArchiveUndo().undo).toBeNull();
+  expect(node.querySelector('[data-testid="toolkit-session-archive-undo"]')).toBeNull();
+  expect(api.list.mock.calls.length).toBeGreaterThan(beforeList);
+  expect(statusCalls()).toBeGreaterThan(beforeStatus);
+});
+it("撤销进行中显示进度并禁用按钮，完成后移除提示", async () => {
+  const { node } = await mount();
+  let finish!: () => void;
+  const undo = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  await act(async () => {
+    showSessionArchiveUndo({
+      hostId: "host",
+      workspaceId: "w",
+      agentId: "new",
+      title: "订单退款",
+      undo,
+    });
+  });
+  await act(async () => {
+    node.querySelector<HTMLButtonElement>('button[aria-label="撤销归档"]')!.click();
+    await Promise.resolve();
+  });
+  const bar = node.querySelector('[data-testid="toolkit-session-archive-undo"]');
+  expect(bar?.textContent).toContain("正在撤销归档…");
+  expect(bar?.querySelector('[role="progressbar"]')).not.toBeNull();
+  expect(node.querySelector<HTMLButtonElement>('button[aria-label="撤销归档"]')?.disabled).toBe(
+    true,
+  );
+  await act(async () => {
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(node.querySelector('[data-testid="toolkit-session-archive-undo"]')).toBeNull();
+});
+it("撤销归档失败时保留提示并显示原因，可重试或手动关闭", async () => {
+  const { node } = await mount();
+  const beforeList = api.list.mock.calls.length;
+  const undo = vi.fn(async () => {
+    throw new Error("Request failed: offline");
+  });
+  await act(async () => {
+    showSessionArchiveUndo({
+      hostId: "host",
+      workspaceId: "w",
+      agentId: "new",
+      title: "订单退款",
+      undo,
+    });
+  });
+  await act(async () => {
+    node.querySelector<HTMLButtonElement>('button[aria-label="撤销归档"]')!.click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(undo).toHaveBeenCalledTimes(1);
+  const bar = node.querySelector('[data-testid="toolkit-session-archive-undo"]');
+  expect(bar?.textContent).toContain("已归档「订单退款」");
+  expect(bar?.textContent).toContain("撤销归档失败：offline");
+  expect(node.querySelector<HTMLButtonElement>('button[aria-label="撤销归档"]')?.disabled).toBe(
+    false,
+  );
+  expect(api.list.mock.calls.length).toBe(beforeList);
+  await act(async () => {
+    node.querySelector<HTMLButtonElement>('button[aria-label="关闭"]')!.click();
+  });
+  expect(node.querySelector('[data-testid="toolkit-session-archive-undo"]')).toBeNull();
+  expect(readSessionArchiveUndo().undo).toBeNull();
+});
+it("只在归档会话所属 Host 与工作区的会话列表中显示撤销条", async () => {
+  const { node } = await mount();
+  const undo = vi.fn(async () => undefined);
+  await act(async () => {
+    showSessionArchiveUndo({
+      hostId: "host",
+      workspaceId: "other",
+      agentId: "new",
+      title: "订单退款",
+      undo,
+    });
+  });
+  expect(node.querySelector('[data-testid="toolkit-session-archive-undo"]')).toBeNull();
+  await act(async () => {
+    dismissSessionArchiveUndo();
+    showSessionArchiveUndo({
+      hostId: "other-host",
+      workspaceId: "w",
+      agentId: "new",
+      title: null,
+      undo,
+    });
+  });
+  expect(node.querySelector('[data-testid="toolkit-session-archive-undo"]')).toBeNull();
+  await act(async () => {
+    dismissSessionArchiveUndo();
+    showSessionArchiveUndo({
+      hostId: "host",
+      workspaceId: "w",
+      agentId: "new",
+      title: null,
+      undo,
+    });
+  });
+  expect(node.querySelector('[data-testid="toolkit-session-archive-undo"]')?.textContent).toContain(
+    "已归档「未命名会话」",
+  );
 });

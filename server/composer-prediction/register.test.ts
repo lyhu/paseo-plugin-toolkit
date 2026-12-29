@@ -32,11 +32,12 @@ const page = {
   ],
 };
 
-function setup() {
+function setup(options: { serverPaseo?: unknown } = {}) {
   const handlers = new Map<string, (...args: never[]) => unknown>();
   const hooks = new Map<string, (...args: never[]) => unknown>();
   const removed: string[] = [];
   const server = {
+    ...(options.serverPaseo ? { paseo: options.serverPaseo } : {}),
     handle: (contract: { name: string }, handler: (...args: never[]) => unknown) => {
       handlers.set(contract.name, handler);
       return () => {};
@@ -298,6 +299,28 @@ describe("register composer prediction", () => {
     await vi.waitFor(() => expect(late.latest()).toMatchObject({ sourceTurnId: "t1" }));
     expect(completeJson).toHaveBeenCalledTimes(1);
     expect(refetch).toHaveBeenCalled();
+    await cleanup();
+  });
+
+  it("prefers the plugin's long-lived server.paseo over the subscription scope (Paseo 0.23+)", async () => {
+    // 0.23 起订阅上下文的 paseo 在订阅释放后失效，生成不应依赖它。
+    const serverRefetch = vi.fn().mockResolvedValue(page);
+    const { handlers, hooks, completeJson, paseo, watcher, cleanup } = setup({
+      serverPaseo: { agents: { ref: () => ({ timeline: { refetch: serverRefetch } }) } },
+    });
+    watcher.stop();
+    await hooks.get("agent.turn.after")!(
+      { agent, turnId: "t1", outcome: { kind: "completed" } } as never,
+      { paseo } as never,
+    );
+    const scopedRefetch = vi.fn().mockResolvedValue(page);
+    const late = watch(handlers, {
+      agents: { ref: () => ({ timeline: { refetch: scopedRefetch } }) },
+    });
+    await vi.waitFor(() => expect(late.latest()).toMatchObject({ sourceTurnId: "t1" }));
+    expect(completeJson).toHaveBeenCalledTimes(1);
+    expect(serverRefetch).toHaveBeenCalled();
+    expect(scopedRefetch).not.toHaveBeenCalled();
     await cleanup();
   });
 

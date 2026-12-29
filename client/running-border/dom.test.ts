@@ -9,7 +9,7 @@ import {
 } from "./dom";
 
 // 按宿主 Agent 面板的结构搭建：药丸行与输入框根节点是兄弟，卡片（inputWrapper）带边框。
-const pane = (agent: string, options: { fullscreen?: boolean } = {}) => `
+const pane = (agent: string, options: { fullscreen?: boolean; richText?: boolean } = {}) => `
   <div data-pane="${agent}">
     <div data-track>
       <span data-anchor="${agent}"></span>
@@ -17,7 +17,11 @@ const pane = (agent: string, options: { fullscreen?: boolean } = {}) => `
     <div data-testid="message-input-root">
       <div ${options.fullscreen ? 'data-testid="composer-fullscreen"' : ""}>
         <div data-card="${agent}" style="border: 1px solid #333; border-radius: 16px">
-          <div><textarea></textarea></div>
+          <div>${
+            options.richText
+              ? '<div class="ProseMirror" contenteditable="true"></div>'
+              : "<textarea></textarea>"
+          }</div>
           <div data-toolbar></div>
         </div>
       </div>
@@ -49,6 +53,11 @@ describe("running border dom lookup", () => {
     expect(root && findComposerCard(root, probe)).toBe(q('[data-card="a"]'));
     expect(findComposerRootWithin(q("[data-two]"))).toBeNull();
     expect(findComposerRootWithin(null)).toBeNull();
+  });
+
+  it("finds the bordered composer card around a rich-text editor", () => {
+    const { probe, q } = setup(`<div>${pane("a", { richText: true })}</div>`);
+    expect(findRunningBorderCard(q('[data-anchor="a"]'), probe)).toBe(q('[data-card="a"]'));
   });
 
   it("refuses ambiguous scopes with more than one composer", () => {

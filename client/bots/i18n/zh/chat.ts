@@ -383,4 +383,15 @@ export const chat: Record<string, string> = {
 
   // 图片处理
   "That picture couldn't be read.": "这张图片无法读取。",
+
+  // 会话存档（只读会话）
+  "Detached from Paseo's lists": "已脱离 Paseo 列表",
+  "This chat's project or workspace was removed in Paseo. Its full history still comes from Paseo, read-only.":
+    "此会话所在的项目或工作区已在 Paseo 中移除。完整历史仍从 Paseo 读取，此处只读展示。",
+  "Saved locally by Toolkit": "来自 Toolkit 本地存档",
+  "Paseo can no longer provide this chat. This read-only transcript is Toolkit's local copy of the messages.":
+    "Paseo 已无法提供此会话。以下只读记录来自 Toolkit 保存的本地消息副本。",
+  "Only part of this chat was saved.": "此会话只保存了部分消息。",
+  Detached: "已脱离",
+  "Local copy": "本地副本",
 };

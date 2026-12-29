@@ -15,11 +15,14 @@ import { sidebarMenuIconSize, sidebarMenuStyles } from "../ui/sidebar-menu";
 import { groupLabel, manualGroupsOf, updateGroupMembershipTabs } from "../workbench/groups";
 import type { WorkbenchModel } from "../workbench/types";
 import {
+  archiveSession,
   executeConfirmation,
   executeGenerateTitle,
   executeRenameOrNewGroup,
   formatActionError,
+  isProjectRemoveBlocked,
   isRenameDraftValid,
+  projectRemoveRemaining,
   renameValidationMessage,
   sessionUsesPluginRpcReason,
   targetLabel,
@@ -43,6 +46,8 @@ export interface NavigationActionMenuProps {
   client: Pick<PluginClientContext, "rpc">;
   /** 插件配置 Host ID；传入后，仅配置 Host 支持会话重命名、生成标题与永久删除。 */
   configurationHost?: string;
+  /** 归档会话后展示右侧「会话列表」，让列表顶部的撤销提示可见。 */
+  openSessionList?(workspaceId: string): void;
   setPinned(key: string, pinned: boolean, aliases?: readonly string[]): void;
   onClose(): void;
   onGroupDeleted(groupId: string): void;
@@ -62,6 +67,7 @@ export function NavigationActionMenu({
   model,
   client,
   configurationHost,
+  openSessionList,
   setPinned,
   onClose,
   onGroupDeleted,
@@ -72,15 +78,13 @@ export function NavigationActionMenu({
   const toast = useToast();
   const [menuStep, setStep] = useState<MenuStep>("menu");
   const step: MenuStep =
-    target?.kind === "workspace" && target.confirmArchive
-      ? "archive-workspace"
-      : target?.kind === "session" && target.confirmArchive
-        ? "archive-session"
-        : menuStep;
+    target?.kind === "workspace" && target.confirmArchive ? "archive-workspace" : menuStep;
   const [membership, setMembership] = useState<Record<string, boolean>>({});
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  /** 多 Host 移除部分完成后尚未移除的项目实例；重试或强制移除只针对它们。 */
+  const [removeRemaining, setRemoveRemaining] = useState<string[] | null>(null);
   // 弹窗实际高度在首次布局后测量，用于在靠近屏幕底部时向上避让；测量前使用估算值。
   const [measured, setMeasured] = useState<{ step: MenuStep; height: number } | null>(null);
   const pendingRef = useRef(false);
@@ -100,6 +104,7 @@ export function NavigationActionMenu({
     setPending(false);
     pendingRef.current = false;
     setError("");
+    setRemoveRemaining(null);
     setMeasured(null);
   }, [target]);
 
@@ -162,6 +167,7 @@ export function NavigationActionMenu({
     setPinned,
     onGroupDeleted,
     refreshCatalog,
+    openSessionList,
   };
 
   const runGuarded = async (
@@ -211,6 +217,11 @@ export function NavigationActionMenu({
     if (blocked || pluginSessionReason || target.kind !== "session") return;
     await runGuarded(() => executeGenerateTitle(target, runnerContext));
   };
+  /** 会话归档不再弹确认：直接归档，由右侧会话列表顶部的约 8 秒「撤销归档」兜底。 */
+  const submitArchiveSession = async () => {
+    if (blocked || target.kind !== "session") return;
+    await runGuarded(() => archiveSession(target, runnerContext));
+  };
   const copyMenuText = (text: string) =>
     runGuarded(() => copyText(text), { onError: () => tr("复制失败") });
   /** 复制 agentId 不改变会话状态，执行中的会话也可复制。 */
@@ -233,19 +244,38 @@ export function NavigationActionMenu({
   };
   const submitConfirmed = async () => {
     if (blocked) return;
-    await runGuarded(() => executeConfirmation(target, step, pinned, runnerContext));
+    await runGuarded(async () => {
+      const effective =
+        removeRemaining && target.kind === "project"
+          ? { ...target, projectIds: removeRemaining }
+          : target;
+      try {
+        await executeConfirmation(effective, step, pinned, runnerContext);
+      } catch (cause) {
+        const remaining = projectRemoveRemaining(cause);
+        if (remaining) setRemoveRemaining(remaining);
+        if (step === "remove-project" && isProjectRemoveBlocked(cause)) {
+          setStep("force-remove-project");
+        }
+        throw cause;
+      }
+    });
   };
 
   const confirmation = (() => {
-    if (step === "remove-project")
+    if (step === "remove-project" || step === "force-remove-project") {
+      const forced = step === "force-remove-project";
       return {
-        title: tr("移除项目？"),
+        title: tr(forced ? "强制移除项目？" : "移除项目？"),
         message: tr(
-          "仅从当前插件视图隐藏，不会删除 Paseo 原生项目或磁盘文件；可在侧栏底部「已隐藏的项目」中恢复。",
+          forced
+            ? "仍有工作区带警告。继续将跳过归档检查并移除项目及归档其全部工作区（不会删除磁盘文件），运行中的会话会被停止，且无法在插件内恢复。"
+            : "将从 Paseo 真正移除该项目并归档其全部工作区，不会删除磁盘文件；之后需在 Paseo 重新添加项目。",
         ),
-        confirm: tr("移除项目"),
-        danger: false,
+        confirm: tr(forced ? "强制移除" : "移除项目"),
+        danger: true,
       };
+    }
     if (step === "delete-group")
       return {
         title: tr("删除分组？"),
@@ -258,13 +288,6 @@ export function NavigationActionMenu({
         title: tr("归档 workspace？"),
         message: tr("归档后会从导航中移除，可在归档列表中恢复；不会删除磁盘文件。"),
         confirm: tr("归档 workspace"),
-        danger: false,
-      };
-    if (step === "archive-session")
-      return {
-        title: tr("归档会话？"),
-        message: tr("归档后会从导航中移除，可在归档会话列表中恢复。"),
-        confirm: tr("归档会话"),
         danger: false,
       };
     if (step === "delete-session")
@@ -525,7 +548,9 @@ export function NavigationActionMenu({
           {confirmation.title}
         </Text>
         <Text numberOfLines={2} style={{ color: colors.foreground, fontSize: 12 }}>
-          {step === "remove-project" && target.kind === "project" && target.removalScope
+          {(step === "remove-project" || step === "force-remove-project") &&
+          target.kind === "project" &&
+          target.removalScope
             ? `${label} · ${target.removalScope}`
             : label}
         </Text>
@@ -575,12 +600,12 @@ export function NavigationActionMenu({
             {projectIds.length > 0 &&
               menuItem(
                 "移除项目",
-                "EyeOff",
+                "Trash2",
                 () => {
                   setError("");
                   setStep("remove-project");
                 },
-                { separatorBefore: true },
+                { separatorBefore: true, danger: true },
               )}
           </>
         ) : target.kind === "group-tools" ? (
@@ -648,15 +673,9 @@ export function NavigationActionMenu({
               disabled: pending,
             })}
             {copyCoordinateItem}
-            {menuItem(
-              "归档会话",
-              "Archive",
-              () => {
-                setError("");
-                setStep("archive-session");
-              },
-              { separatorBefore: true },
-            )}
+            {menuItem("归档会话", "Archive", () => void submitArchiveSession(), {
+              separatorBefore: true,
+            })}
             {menuItem(
               "删除会话",
               "Trash2",

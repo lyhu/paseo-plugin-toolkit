@@ -1,7 +1,7 @@
 import { lstatSync, mkdirSync, realpathSync, renameSync, rmdirSync, symlinkSync } from "node:fs";
 import { lstat, mkdir, readdir, rename, rmdir, link, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { missingFile } from "./files";
 
 // The plugin SDK has no data-directory API; other plugins use
@@ -77,6 +77,28 @@ export function botsHomePaths(): string[] {
     botsHomePath(),
     ...LEGACY_DATA_FOLDERS.map((name) => join(pluginDataRoot(), name, "shared", "Bots")),
   ];
+}
+
+/**
+ * 目录是否为 Bots 工作区（当前或历史路径，包括经由迁移链接指向的同一实体）。
+ * 用于归档预警：移除该项目会让全部机器人会话脱离 Paseo 列表。
+ */
+export function isBotsHomePath(path: string): boolean {
+  if (!path) return false;
+  const real = (value: string) => {
+    try {
+      return realpathSync(value);
+    } catch {
+      return null;
+    }
+  };
+  const target = resolve(path);
+  const targetReal = real(target);
+  return botsHomePaths().some((home) => {
+    if (resolve(home) === target) return true;
+    const homeReal = real(home);
+    return homeReal !== null && homeReal === targetReal;
+  });
 }
 
 /** 仅用户在设置中主动检查时读取，不把路径和文件名传给客户端。 */

@@ -1,0 +1,14 @@
+{
+  "资源配额": {
+    "description": "申请或查询计算、存储等资源额度",
+    "target": "quota-agent",
+    "endpointEnv": "QUOTA_AGENT_URL",
+    "tokenEnv": "QUOTA_AGENT_TOKEN"
+  },
+  "使用咨询": {
+    "description": "询问产品功能的使用方法",
+    "target": "help-toolkit-bot",
+    "endpointEnv": "HELP_BOT_URL",
+    "tokenEnv": "HELP_BOT_TOKEN"
+  }
+}

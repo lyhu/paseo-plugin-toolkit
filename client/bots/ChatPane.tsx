@@ -1,17 +1,21 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useSettings } from "@getpaseo/plugin/client";
-import { AgentChat, Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
-import { useEffect, useRef, useState } from "react";
+import { AgentChat, Icon, ScrollView, copyText, useToast } from "@getpaseo/plugin/client/ui";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View, type LayoutRectangle } from "react-native";
 import type { toWire } from "../../shared/bots/attachments";
 import type { Bot } from "../../shared/bots/bot";
+import type { StoredBotChatMeta, StoredChatMessage } from "../../shared/bots/chat-records";
 import { toolkitSettings } from "../../shared/settings/plugin";
 import { displayTitle } from "../../shared/bots/chat";
 import { quoteMessage, type MessageBookmark } from "../../shared/bots/bookmarks";
+import { chatTranscript } from "../../shared/bots/transcript";
 import { Avatar } from "./Avatar";
 import { Composer } from "./chat/Composer";
 import { NativeChat } from "./chat/NativeChat";
 import { ChatStream } from "./chat/Stream";
+import { ArchivedChatBanner } from "./chat/ArchivedChatBanner";
+import { storedChatState } from "./chat/stored-chat";
 import { BookmarksSheet, useMessageBookmarks } from "./chat/Bookmarks";
 import { SessionList, SessionListColumn } from "./chat/SessionList";
 import { setSessionListOpen, setSessionListWidth, useSessionList } from "./chat/session-list-store";
@@ -40,6 +44,8 @@ export interface ChatPaneProps {
   host: BotHost;
   chat: ChatState;
   chatId: string | null;
+  /** 只读会话（Paseo 列表已不再返回）：`detached` 读 Paseo 时间线，`gone` 读本地正文副本。 */
+  archive?: ArchivedChatView | null;
   panelOpen: boolean;
   hostHeader?: boolean;
   layout: { compact: boolean; platform: "ios" | "android" | "web" };
@@ -59,6 +65,13 @@ export interface ChatPaneProps {
   onOpenModelSettings?(): void;
 }
 
+export interface ArchivedChatView {
+  mode: "detached" | "gone";
+  chat: StoredBotChatMeta;
+  /** `gone` 时的本地正文；读取中为 null。 */
+  messages: StoredChatMessage[] | null;
+}
+
 export interface OutgoingMessage {
   text: string;
   messageId: string;
@@ -72,6 +85,7 @@ export function ChatPane({
   host,
   chat,
   chatId,
+  archive = null,
   panelOpen,
   layout,
   keyboardOpen,
@@ -92,13 +106,23 @@ export function ChatPane({
     display.status === "ready" &&
     display.values.compactEnabled &&
     display.values.compactDisplayMode === "folded";
-  const running = chat.agent?.status === "running" || chat.agent?.status === "initializing";
+  // 只读会话：已脱离 Paseo 列表时仍读 Paseo 时间线；Paseo 也读不到时改用本地正文副本。
+  const readOnly = chatId !== null && archive !== null;
+  const goneMessages = archive?.mode === "gone" ? archive.messages : null;
+  const storedState = useMemo(
+    () => (archive?.mode === "gone" ? storedChatState(goneMessages ?? [], archive.chat) : null),
+    [archive?.mode, archive?.chat.id, goneMessages],
+  );
+  const view = storedState ?? chat;
+  const running =
+    !readOnly && (chat.agent?.status === "running" || chat.agent?.status === "initializing");
   const empty =
-    chat.entries.length === 0 &&
-    !chat.loading &&
-    !chat.error &&
-    (chat.agent?.pendingPermissions.length ?? 0) === 0;
-  const title = chatId ? displayTitle(chat.agent?.title) : tr("New chat");
+    view.entries.length === 0 &&
+    !view.loading &&
+    !view.error &&
+    (view.agent?.pendingPermissions.length ?? 0) === 0 &&
+    !(archive?.mode === "gone" && goneMessages === null);
+  const title = chatId ? displayTitle(chat.agent?.title ?? archive?.chat.title) : tr("New chat");
   const canFind = chatId !== null && !empty;
   const toast = useToast();
   const saved = useMessageBookmarks(bot.id, host.key, chatId);
@@ -130,7 +154,7 @@ export function ChatPane({
     />
   ) : null;
   const draftStore = useDraftStore();
-  const nativeAvailable = chatId !== null && typeof AgentChat === "function";
+  const nativeAvailable = chatId !== null && typeof AgentChat === "function" && !readOnly;
   const useNativeChat = nativeAvailable && !findOpen && !historyOpen && !revealBookmark;
   const openFind = () => setFindOpen(true);
   useEffect(() => setFindOpen(false), [chatId]);
@@ -141,6 +165,21 @@ export function ChatPane({
       await insertDraftText(draftStore, composerDraftKey(host.key, bot.id, chatId), text);
     } catch (error) {
       toast.error(errorText(error));
+    }
+  };
+  const copyStoredTranscript = async () => {
+    try {
+      await copyText(
+        chatTranscript({
+          title,
+          botName: bot.name,
+          entries: view.entries,
+          exportedAt: new Date(),
+        }),
+      );
+      toast.show(tr("Transcript copied"), { variant: "success" });
+    } catch (error) {
+      toast.error(tr("Couldn't copy the transcript: {{error}}", { error: errorText(error) }));
     }
   };
   const openBookmark = (bookmark: MessageBookmark) => {
@@ -184,6 +223,18 @@ export function ChatPane({
       />
       <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
         <View style={{ flex: 1, minWidth: 0 }}>
+          {readOnly && archive ? (
+            <ArchivedChatBanner
+              theme={theme}
+              mode={archive.mode}
+              chat={archive.chat}
+              onCopyTranscript={
+                archive.mode === "gone" && view.entries.length > 0
+                  ? () => void copyStoredTranscript()
+                  : undefined
+              }
+            />
+          ) : null}
           {useNativeChat ? (
             <NativeChat
               key={chatId}
@@ -240,8 +291,8 @@ export function ChatPane({
             <ChatStream
               key={chatId}
               colors={colors}
-              chat={chat}
-              api={host.api}
+              chat={view}
+              api={archive?.mode === "gone" ? null : host.api}
               agentId={chatId}
               sessionKey={composerDraftKey(host.key, bot.id, chatId)}
               compact={layout.compact}
@@ -288,7 +339,7 @@ export function ChatPane({
               {...(host.isLocal ? { botId: bot.id } : {})}
             />
           )}
-          {!useNativeChat && (
+          {!useNativeChat && !readOnly && (
             <Composer
               colors={colors}
               bot={bot}

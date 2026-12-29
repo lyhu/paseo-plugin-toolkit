@@ -198,6 +198,7 @@ export function StateMark({
 export function hasActiveFilters(filters: Filters): boolean {
   return Boolean(
     filters.text.trim() ||
+    filters.unreadOnly ||
     filters.hosts.length > 0 ||
     filters.groupId !== null ||
     filters.connection !== "all" ||
@@ -374,6 +375,7 @@ export function NavigationControls({
   const filtered = hasActiveFilters(filters);
   const structural = hasActiveFilters({ ...filters, text: "" });
   const conditions = [
+    filters.unreadOnly && tr("仅未读"),
     ...filters.states.map((state) => (state === "none" ? tr("无 Agent") : tr(stateLabels[state]))),
     ...filters.providers.map(providerLabel),
     ...hosts.filter((h) => filters.hosts.includes(h.id)).map((h) => h.label),
@@ -559,7 +561,7 @@ export function NavigationControls({
 
   return (
     <View style={{ gap: navMetrics.space.sm }}>
-      {/* 顶部栏：全部项目 N + 实时状态开关 + 管理分组 + 定位当前 */}
+      {/* 顶部栏：全部项目 N + 未读筛选 + 实时状态开关 + 管理分组 + 定位当前 */}
       <SidebarHeader
         colors={colors}
         title={syncing ? allLabel : tr("全部项目")}
@@ -567,6 +569,23 @@ export function NavigationControls({
         label={allLabel}
         onPress={onResetAll}
       >
+        <NavButton
+          palette={palette}
+          accessibilityRole="button"
+          accessibilityLabel={tr(filters.unreadOnly ? "显示全部会话" : "仅显示未读会话")}
+          accessibilityState={{ selected: filters.unreadOnly }}
+          onPress={() => onChangeFilters({ ...filters, unreadOnly: !filters.unreadOnly })}
+          style={{
+            ...headerButtonStyle(colors),
+            backgroundColor: filters.unreadOnly ? palette.selected : colors.surface1,
+          }}
+        >
+          <Icon
+            name="Mail"
+            size={16}
+            color={filters.unreadOnly ? palette.blue : colors.foregroundMuted}
+          />
+        </NavButton>
         <NavButton
           palette={palette}
           accessibilityRole="button"
@@ -819,6 +838,7 @@ export function NavigationControls({
 function clearStructural(filters: Filters): Filters {
   return {
     ...filters,
+    unreadOnly: false,
     hosts: [],
     groupId: null,
     connection: "all",

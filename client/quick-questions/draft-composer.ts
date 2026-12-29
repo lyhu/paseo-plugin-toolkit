@@ -1,12 +1,14 @@
 import { Platform } from "react-native";
 import type { Document, Element, Window, WindowConstructors } from "../chat-view/dom";
 import { createComposerAccess, type ComposerAccess } from "../web/composer-bridge";
+import { COMPOSER_INPUT_SELECTOR } from "../web/composer-input";
 
 declare const document: Document;
 declare const window: Window;
 
 const DRAFT_PILL = '[data-testid="composer-import-agent-pill"]';
-const COMPOSER_INPUT = "textarea[data-composer-input]";
+/** textarea（旧版本）与富文本编辑器（Paseo 0.23+）。 */
+const COMPOSER_INPUT = COMPOSER_INPUT_SELECTOR;
 const DECK_ENTRY_PREFIX = "workspace-deck-entry-";
 const DECK_ENTRY_SELECTOR = `[data-testid^="${DECK_ENTRY_PREFIX}"]`;
 const MAX_ANCESTOR_DEPTH = 8;
@@ -46,7 +48,7 @@ export function resolveEditTarget(input: {
 /**
  * Sends a question through the draft composer. The host exposes no draft submit API, so the
  * composer receives the same Enter key event a user would produce; the host reads the live
- * textarea value when it submits.
+ * draft (textarea value, or the rich text editor's state on Paseo 0.23+) when it submits.
  */
 export function sendDraftComposer(workspaceId: string, text: string): boolean {
   const input = findDraftComposerInput(workspaceId);

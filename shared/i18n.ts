@@ -94,6 +94,12 @@ const english: Record<string, string> = {
   "会话操作：{0}": "Session actions: {0}",
   "更多：{0}": "More: {0}",
   "归档会话：{0}": "Archive session: {0}",
+  "已归档「{0}」": "Archived “{0}”",
+  撤销归档: "Undo archive",
+  "正在撤销归档…": "Unarchiving…",
+  "撤销归档失败：{0}": "Couldn't unarchive: {0}",
+  关闭: "Close",
+  "无法取消归档，请稍后重试。": "Could not unarchive this session. Try again.",
   关闭更多菜单: "Close session menu",
   生成标题: "Generate title",
   "正在生成标题...": "Generating title...",
@@ -108,7 +114,6 @@ const english: Record<string, string> = {
   重命名会话: "Rename session",
   归档会话: "Archive session",
   删除会话: "Delete session",
-  "归档会话？": "Archive session?",
   重命名分组: "Rename group",
   删除分组: "Delete group",
   "删除分组？": "Delete group?",
@@ -116,8 +121,6 @@ const english: Record<string, string> = {
     "Only this group is deleted. Projects, workspaces, and sessions are kept.",
   "归档后会从导航中移除，可在归档列表中恢复；不会删除磁盘文件。":
     "It will be removed from navigation and can be restored from the archive. Files on disk are kept.",
-  "归档后会从导航中移除，可在归档会话列表中恢复。":
-    "It will be removed from navigation and can be restored from archived sessions.",
   请等待会话执行完成后再操作: "Wait for the session to finish before changing it",
   "当前 Host 离线，暂不可操作": "This Host is offline. Try again when it reconnects.",
   关闭导航操作菜单: "Close navigation actions menu",
@@ -343,6 +346,9 @@ const english: Record<string, string> = {
   实时状态: "Live status",
   显示实时状态: "Show live status",
   隐藏实时状态: "Hide live status",
+  仅未读: "Unread only",
+  仅显示未读会话: "Only show unread sessions",
+  显示全部会话: "Show all sessions",
   "显示全部（{0}）": "Show all ({0})",
   没有匹配的结果: "No matching results",
   当前位置被筛选隐藏: "Current location is hidden by filters",
@@ -440,8 +446,20 @@ const english: Record<string, string> = {
   "移除项目？": "Remove project?",
   "仅影响当前插件视图，不影响 Paseo 原生项目。留空可恢复原名。":
     "Applies only in this plugin view and does not change the native Paseo project. Leave empty to restore the original name.",
-  "仅从当前插件视图隐藏，不会删除 Paseo 原生项目或磁盘文件；可在侧栏底部「已隐藏的项目」中恢复。":
-    "Hides this project only in this plugin view without deleting the native Paseo project or files. Restore it from Hidden projects at the bottom of the sidebar.",
+  "将从 Paseo 真正移除该项目并归档其全部工作区，不会删除磁盘文件；之后需在 Paseo 重新添加项目。":
+    "Removes this project from Paseo and archives all of its workspaces. Files on disk are kept; add the project in Paseo again to bring it back.",
+  "强制移除项目？": "Force remove project?",
+  强制移除: "Force remove",
+  "仍有工作区带警告。继续将跳过归档检查并移除项目及归档其全部工作区（不会删除磁盘文件），运行中的会话会被停止，且无法在插件内恢复。":
+    "Some workspaces still have warnings. Continuing skips the archive checks, removes the project and archives all of its workspaces (files on disk are kept). Running sessions will stop, and this can't be undone in the plugin.",
+  "仍有工作区未通过移除检查：{0}": "Some workspaces didn't pass the removal checks: {0}",
+  "仍有工作区未通过移除检查，项目未被移除。":
+    "Some workspaces didn't pass the removal checks. The project was not removed.",
+  "已从 {0} 台 Host 移除，其余 Host 未完成：{1}":
+    "Removed from {0} host(s); the remaining hosts didn't finish: {1}",
+  "找不到可移除的项目实例。": "No project instances to remove were found.",
+  "当前 Paseo 版本不支持移除项目，请升级到 0.23.0 或更高版本。":
+    "This Paseo version can't remove projects. Upgrade to 0.23.0 or later.",
   "点按、右键或长按打开操作菜单": "Tap, right-click, or long-press for actions",
   "已隐藏的项目（{0}）": "Hidden projects ({0})",
   暂不可用的项目: "Unavailable project",
@@ -1011,6 +1029,17 @@ const english: Record<string, string> = {
   "本机有 {0} 项待审批": "{0} approvals pending on this host",
   已恢复: "Recovered",
   未发现待处理问题: "No issues found",
+  保存会话正文副本: "Save chat transcripts",
+  "在 Host 本地保存机器人会话的用户与助手消息；项目被移除且 Paseo 也无法提供时可只读查看。会话归属账本始终保存。":
+    "Keeps the user and bot messages of bot chats on the host, so they stay readable when their project is removed and Paseo can no longer provide them. The list of which chats belong to which bot is always kept.",
+  会话存档: "Chat archive",
+  "{0} 个会话 · 已脱离 {1} · 仅本地 {2} · {3}": "{0} chats · {1} detached · {2} local only · {3}",
+  "已清除 {0} 份正文副本": "Cleared {0} transcripts",
+  清除失败: "Couldn't clear",
+  清除正文副本: "Clear transcripts",
+  "有 {0} 个会话存档文件损坏，已改名保留":
+    "{0} chat archive files were unreadable and were set aside",
+  "会话存档同步出错，请核对 Host 日志": "Chat archive sync failed. Check the host logs.",
   待审批: "Pending approvals",
   打开待办: "Open inbox",
   回到原聊天核对并处理审批: "Review and respond in the original chat",

@@ -13,6 +13,8 @@ export interface Filters {
   states: Array<LiveState | "none">;
   /** Provider 多选，按会话的 Provider 过滤。为空时不过滤。 */
   providers: string[];
+  /** 仅显示未读（已完成且等待查看）的会话。 */
+  unreadOnly: boolean;
 }
 
 export interface SearchInput {
@@ -48,6 +50,7 @@ export const clearFilters = (): Filters => ({
   connection: "all",
   states: [],
   providers: [],
+  unreadOnly: false,
 });
 
 /** 兼容旧版内存上下文中的单选 state 字段。 */
@@ -58,6 +61,7 @@ export function normalizeFilters(value: Partial<Filters> & { state?: LiveState |
     ...value,
     states: value.states ?? (value.state ? [value.state] : []),
     providers: value.providers ?? [],
+    unreadOnly: value.unreadOnly ?? false,
   } satisfies Filters as Filters;
 }
 
@@ -132,11 +136,16 @@ export function searchNavigation(input: SearchInput, filters: Filters): SearchOu
   const liveStates = new Set(
     filters.states.filter((state): state is LiveState => state !== "none"),
   );
-  const wantNone = filters.states.includes("none");
+  // 未读筛选与「无 Agent」互斥：此时不应展示没有会话的工作区。
+  const wantNone = filters.states.includes("none") && !filters.unreadOnly;
+  const unreadConflictsWithNone =
+    filters.unreadOnly && filters.states.includes("none") && liveStates.size === 0;
   const providerSet = filters.providers.length > 0 ? new Set(filters.providers) : null;
-  // 状态（不含「无 Agent」）或 Provider 条件会直接作用到会话上。
-  const agentFilter = liveStates.size > 0 || providerSet !== null;
+  // 状态（不含「无 Agent」）、Provider 或未读条件会直接作用到会话上。
+  const agentFilter = liveStates.size > 0 || providerSet !== null || filters.unreadOnly;
   const agentPasses = (agent: LiveAgent) =>
+    !unreadConflictsWithNone &&
+    (!filters.unreadOnly || agent.state === "finished") &&
     (liveStates.size === 0 || liveStates.has(agent.state)) &&
     (!providerSet || providerSet.has(agent.provider ?? ""));
 
@@ -189,7 +198,7 @@ export function searchNavigation(input: SearchInput, filters: Filters): SearchOu
     if (workspaces.length === 0) {
       const missing = terms.filter((t) => !baseFields.some((f) => f.includes(t)));
       if (missing.length > 0) continue;
-      if (filters.states.length > 0 || providerSet) continue;
+      if (filters.states.length > 0 || providerSet || filters.unreadOnly) continue;
       matchedProjectIds.add(project.id);
       hits.push({ kind: "project", hostId, id: instance.projectId, projectKey: project.id });
       continue;

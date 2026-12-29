@@ -1,17 +1,23 @@
 import type { ComposerPrediction } from "../../shared/composer-prediction/contracts";
 import type { Document, Element, ResizeObserverApi, Window } from "../chat-view/dom";
+import { COMPOSER_INPUT_SELECTOR } from "../web/composer-input";
 import { isPageHidden, scheduleVisiblePoll } from "../web/visibility";
 
 declare const document: Document;
 declare const window: Window;
 
-/** 宿主输入框文本域。 */
-const INPUT_SELECTOR = "textarea[data-composer-input]";
+/** 宿主输入框：textarea（旧版本）或富文本编辑器（Paseo 0.23+）。 */
+const INPUT_SELECTOR = COMPOSER_INPUT_SELECTOR;
+/** 富文本编辑器内容为空时宿主加在编辑器上的标记（同时用它的 `::before` 画 placeholder）。 */
+const EDITOR_EMPTY_ATTR = "data-empty";
 /** 覆盖层挂到 body 上，避免被输入卡片的 `overflow: hidden` 裁剪。 */
 const OVERLAY_TEST_ID = "toolkit-composer-prediction";
 /** 显示覆盖层时暂时隐藏 placeholder，避免与预测文本重叠。 */
 const PLACEHOLDER_ATTR = "data-toolkit-prediction-placeholder";
-const PLACEHOLDER_STYLE = `textarea[${PLACEHOLDER_ATTR}="true"]::placeholder { color: transparent !important; }`;
+const PLACEHOLDER_STYLE = [
+  `textarea[${PLACEHOLDER_ATTR}="true"]::placeholder { color: transparent !important; }`,
+  `[data-prompt-editor][${PLACEHOLDER_ATTR}="true"]::before { color: transparent !important; }`,
+].join("\n");
 const OVERLAY_Z_INDEX = "900";
 /** 预测显示中时刷新覆盖层位置与可显示条件的间隔（纯 DOM 检查，不访问服务端）。 */
 const SHOWN_POLL_MS = 500;
@@ -46,6 +52,15 @@ interface PredictionElement extends Element {
     width: number;
     height: number;
   };
+}
+
+/**
+ * 输入框是否为空：textarea 看 `value`；富文本编辑器没有 `value`，要求文本为空且宿主已标记为空
+ * （只看文本会把只含空行的多段落草稿当成空，只看标记会在输入首字的瞬间读到旧状态）。
+ */
+function isEmptyInput(input: PredictionElement): boolean {
+  if (typeof input.value === "string") return input.value === "";
+  return (input.textContent ?? "") === "" && input.getAttribute(EDITOR_EMPTY_ATTR) !== null;
 }
 
 type ComputedStyle = Record<string, string> & {
@@ -326,7 +341,7 @@ export function createComposerPredictionController(
       !prediction ||
       attachment.composing ||
       prediction.sourceTurnId === suppressedTurn ||
-      (input.value ?? "") !== "" ||
+      !isEmptyInput(input) ||
       isPageHidden() ||
       !isVisible(input)
     ) {
@@ -381,7 +396,7 @@ export function createComposerPredictionController(
     const prediction = attachment.prediction;
     if (!prediction || suppressed.get(attachment.agentId) === prediction.sourceTurnId) return;
     const input = attachment.input;
-    if ((input.value ?? "") !== "") return;
+    if (!isEmptyInput(input)) return;
     if (e.key === "Escape") {
       consume(e);
       suppressCurrent(attachment, "dismissed");
@@ -402,7 +417,7 @@ export function createComposerPredictionController(
     sync(attachment);
     const input = attachment.input;
     if (!input) return;
-    if ((input.value ?? "") !== "") suppressCurrent(attachment, "typed");
+    if (!isEmptyInput(input)) suppressCurrent(attachment, "typed");
     sync(attachment);
   };
 

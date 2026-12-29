@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { claimWorkspace, readWorkspace } from "../../shared/quick-questions/contracts";
+import { COMPOSER_INPUT_SELECTOR } from "../web/composer-input";
 import { createDraftPill, type DraftPillController } from "./draft-pill";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
@@ -156,7 +157,7 @@ function setup(hosts: Array<{ owns: boolean }>) {
   row.appendChild(composer);
   deck.appendChild(row);
   deck.selectorResults.set(PILL_SELECTOR, [pill]);
-  row.selectorResults.set("textarea[data-composer-input]", [composer]);
+  row.selectorResults.set(COMPOSER_INPUT_SELECTOR, [composer]);
 
   const body = new FakeNode();
   body.selectorResults.set(PILL_SELECTOR, [pill]);

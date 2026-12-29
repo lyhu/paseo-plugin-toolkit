@@ -4,6 +4,6 @@
   "description": "Workspace tools for Paseo",
   "media": ["assets/screenshot-settings-en.png", "assets/screenshot-en.png"],
   "requirements": {
-    "paseo": ">=0.22.1"
+    "paseo": ">=0.23.0"
   }
 }

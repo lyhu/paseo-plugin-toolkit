@@ -7,7 +7,8 @@ import {
   type PluginWorkspacePanelProps,
 } from "@getpaseo/plugin/client";
 import type { PaseoAgent } from "../paseo-types";
-import { FlatList, Pressable, Text, View, type ViewToken } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, Text, View, type ViewToken } from "react-native";
+import { Icon } from "@getpaseo/plugin/client/react-native";
 import { isWorkingPhase as busyPhase, listTitles } from "../../shared/session-title/contracts";
 import { tr, useLocale } from "../i18n";
 import { Field, Label, Surface } from "../ui/primitives";
@@ -16,12 +17,18 @@ import {
   focusedAgentId,
   formatSessionTime,
   readWorkspaceSessions,
+  sessionActionError,
   sessionTime,
 } from "./sessions";
 import { startVisibleInterval } from "../web/visibility";
 import { useSessionUndoDock } from "./undo-dock";
 import { sortPinnedFirst, useSessionPins } from "./pins";
 import { SessionRow, type NamingStatus, type SessionRowContext } from "./row";
+import {
+  dismissSessionArchiveUndo,
+  runSessionArchiveUndo,
+  useSessionArchiveUndo,
+} from "./archive-undo";
 
 type Filter = "all" | "active" | "archived";
 export function SessionTitlePanel(props: PluginWorkspacePanelProps) {
@@ -39,6 +46,20 @@ export function SessionTitlePanel(props: PluginWorkspacePanelProps) {
   });
   const [now, setNow] = useState(Date.now);
   useEffect(() => startVisibleInterval(() => setNow(Date.now()), 30000), []);
+  const archiveUndo = useSessionArchiveUndo();
+  const undo =
+    archiveUndo.undo &&
+    archiveUndo.undo.hostId === props.host.id &&
+    archiveUndo.undo.workspaceId === props.workspaceId
+      ? archiveUndo.undo
+      : null;
+  const refreshAfterUndo = () => {
+    void query.refetch();
+    void status.refetch();
+    void cache.invalidateQueries({
+      queryKey: ["toolkit", "session-turns", props.host.id, props.workspaceId],
+    });
+  };
   const query = useQuery({
     queryKey: ["toolkit", "workspace-sessions", props.host.id, props.workspaceId],
     queryFn: ({ signal }) => readWorkspaceSessions(paseo, props.workspaceId, signal),
@@ -161,6 +182,86 @@ export function SessionTitlePanel(props: PluginWorkspacePanelProps) {
             ))}
           </View>
         </View>
+        {undo ? (
+          <View
+            testID="toolkit-session-archive-undo"
+            accessibilityLiveRegion="polite"
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              paddingLeft: 12,
+              paddingRight: 6,
+              paddingVertical: 6,
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: props.theme.colors.accent,
+              backgroundColor: props.theme.colors.surface2,
+            }}
+          >
+            <Icon name="Archive" size={14} color={props.theme.colors.foregroundMuted} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text
+                numberOfLines={1}
+                style={{ color: props.theme.colors.foreground, fontSize: 13 }}
+              >
+                {tr("已归档「{0}」", { "0": undo.title?.trim() || tr("未命名会话") })}
+              </Text>
+              {undo.error ? (
+                <Text
+                  numberOfLines={2}
+                  style={{ color: props.theme.colors.statusDanger, fontSize: 12 }}
+                >
+                  {tr("撤销归档失败：{0}", { "0": undo.error })}
+                </Text>
+              ) : null}
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={tr("撤销归档")}
+              disabled={undo.pending}
+              onPress={() => {
+                void runSessionArchiveUndo((error) =>
+                  sessionActionError(error instanceof Error ? error.message : String(error)),
+                ).then((restored) => {
+                  if (restored) refreshAfterUndo();
+                });
+              }}
+              style={({ pressed }) => ({
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                borderRadius: 6,
+                backgroundColor: pressed ? props.theme.colors.surface1 : "transparent",
+                opacity: undo.pending ? 0.6 : 1,
+              })}
+            >
+              {undo.pending ? (
+                <ActivityIndicator size="small" color={props.theme.colors.accent} />
+              ) : null}
+              <Text
+                style={{
+                  color: props.theme.colors.accent,
+                  fontSize: 13,
+                  fontWeight: "600",
+                }}
+              >
+                {tr(undo.pending ? "正在撤销归档…" : "撤销归档")}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={tr("关闭")}
+              disabled={undo.pending}
+              onPress={dismissSessionArchiveUndo}
+              style={{ width: 24, height: 24, alignItems: "center", justifyContent: "center" }}
+            >
+              <Icon name="X" size={13} color={props.theme.colors.foregroundMuted} />
+            </Pressable>
+          </View>
+        ) : null}
         <Field value={search} onChangeText={setSearch} placeholder={tr("搜索会话")} />
         {query.isError ? <Label error>{tr("会话列表读取失败，请刷新重试。")}</Label> : null}
         {status.isError ? <Label error>{tr("命名状态读取失败，请刷新重试。")}</Label> : null}

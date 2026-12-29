@@ -1,11 +1,13 @@
-import { getPaseoClient, usePaseo, useHosts } from "@getpaseo/plugin/client";
-import type { PaseoAgent, PaseoApi } from "./paseo";
+import { getPaseoClient, usePaseo, useHosts, useRpc } from "@getpaseo/plugin/client";
+import type { PaseoApi } from "./paseo";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { BOT_LABEL } from "../../shared/bots/bot";
+import type { StoredBotChatMeta } from "../../shared/bots/chat-records";
 import { paseoToolsState, type PaseoToolsConfig } from "../../shared/bots/paseo-tools";
 import { providerEntries } from "../../shared/bots/providers";
-import { listAllBotChats, listBotChats, type BotChat } from "./chat-directory";
+import { botChatRecordsRpc } from "../../shared/bots/rpc";
+import { listAllBotChats, listBotChats, type BotChat, type SessionChat } from "./chat-directory";
 import { observeChatActivity } from "./chat-activity";
 import { botIdOfAgent, startChatSubscription } from "./chat-subscription";
 import { dropAgentTimelines } from "./chat/timeline-cache";
@@ -107,6 +109,43 @@ export function useHostWorkspaces(host: BotHost) {
   });
 }
 
+const reconcileRefresh = new Map<string, ReturnType<typeof setTimeout>>();
+
+/**
+ * 读取本机会话账本（仅本机 Host 可用；失败时降级为空，不影响 Paseo 列表）。
+ * 服务端对账尚未完成时，稍后再刷新一次会话目录以显示补齐结果。
+ */
+export function useStoredChatLister(): (botId: string) => Promise<StoredBotChatMeta[]> {
+  const list = useRpc(botChatRecordsRpc);
+  const queryClient = useQueryClient();
+  return useCallback(
+    async (botId: string) => {
+      try {
+        const result = await list({ botId });
+        if (result.reconciling && !reconcileRefresh.has(botId)) {
+          reconcileRefresh.set(
+            botId,
+            setTimeout(() => {
+              reconcileRefresh.delete(botId);
+              void queryClient.invalidateQueries({
+                predicate: (query) =>
+                  query.queryKey[0] === "paseo-bots" &&
+                  query.queryKey[1] === "chats" &&
+                  query.queryKey[3] === botId &&
+                  query.queryKey[4] === "all",
+              });
+            }, 4_000),
+          );
+        }
+        return result.chats;
+      } catch {
+        return [];
+      }
+    },
+    [list, queryClient],
+  );
+}
+
 export function botChatQuery(host: BotHost, botId: string) {
   return queryOptions({
     queryKey: ["paseo-bots", "chats", host.key, botId],
@@ -114,21 +153,30 @@ export function botChatQuery(host: BotHost, botId: string) {
     // The local host pushes agent updates (useChatInvalidation); other hosts are polled.
     refetchInterval: host.isLocal ? false : 15_000,
     refetchIntervalInBackground: false,
-    queryFn: ({ signal }): Promise<BotChat[]> => listBotChats(host.api!, botId, signal, host.key),
+    queryFn: async ({ signal }): Promise<BotChat[]> =>
+      listBotChats(host.api!, botId, signal, host.key),
   });
 }
 
 /**
  * 机器人的全部会话（含已归档），供对话页右侧「会话列表」使用。
  * 键挂在 `chats` 之下，归档、新建与 Agent 推送刷新机器人会话目录时一并刷新。
+ * 本机 Host 还会补入会话账本里、Paseo 列表已不再返回的会话。
  */
-export function botSessionListQuery(host: BotHost, botId: string) {
+export function botSessionListQuery(
+  host: BotHost,
+  botId: string,
+  readStored?: (botId: string) => Promise<StoredBotChatMeta[]>,
+) {
   return queryOptions({
     queryKey: ["paseo-bots", "chats", host.key, botId, "all"],
     enabled: !!host.api,
     refetchInterval: host.isLocal ? false : 15_000,
     refetchIntervalInBackground: false,
-    queryFn: ({ signal }): Promise<PaseoAgent[]> => listAllBotChats(host.api!, botId, signal),
+    queryFn: async ({ signal }): Promise<SessionChat[]> => {
+      const stored = host.isLocal && readStored ? await readStored(botId) : [];
+      return listAllBotChats(host.api!, botId, signal, stored);
+    },
   });
 }
 

@@ -2,6 +2,7 @@
 import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Element as PluginElement } from "../chat-view/dom";
+import { installRichEditor } from "../../tests/support/rich-editor";
 import { writePredictionDraft } from "./draft";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
@@ -67,5 +68,22 @@ describe("writePredictionDraft", () => {
     input.setAttribute("readonly", "");
     expect(writePredictionDraft({ composers: () => [] } as never, "a", "下一步", node)).toBe(false);
     expect(input.value).toBe("");
+  });
+
+  it("falls back to an editor transaction for the rich text editor (Paseo 0.23+)", () => {
+    const dom = new JSDOM(
+      '<body><div contenteditable="true" data-prompt-editor="" data-empty=""><p><br></p></div></body>',
+    );
+    (globalThis as { document?: unknown }).document = dom.window.document;
+    (globalThis as { window?: unknown }).window = dom.window;
+    const element = dom.window.document.querySelector("[data-prompt-editor]")!;
+    const node = element as unknown as PluginElement;
+    // 没有编辑器实例时不改写 DOM，返回 false 让 Tab 交给宿主。
+    expect(writePredictionDraft({ composers: () => [] } as never, "a", "下一步", node)).toBe(false);
+    expect(element.textContent).toBe("");
+    const editor = installRichEditor(element);
+    expect(writePredictionDraft({ composers: () => [] } as never, "a", "下一步", node)).toBe(true);
+    expect(editor.text()).toBe("下一步");
+    expect(editor.focusedAtEnd).toBe(true);
   });
 });

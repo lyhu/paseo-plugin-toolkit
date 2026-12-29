@@ -2,7 +2,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
 import { copyText, SettingsAction, SettingsCard, useToast } from "@getpaseo/plugin/client/ui";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useReducer, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -26,7 +26,13 @@ import {
 import { saveTeam, tabOf, teamTabs } from "../../shared/bots/groups";
 import { addImportedBots } from "../../shared/bots/library";
 import { syncBotWorkspaceTitle } from "../../shared/bots/chat";
-import { ensureBotHomeRpc, exportBotRpc, importBotRpc, importTeamRpc } from "../../shared/bots/rpc";
+import {
+  botChatRecordRpc,
+  ensureBotHomeRpc,
+  exportBotRpc,
+  importBotRpc,
+  importTeamRpc,
+} from "../../shared/bots/rpc";
 import { renameTitle, startTitle, readTitle, working } from "../../shared/session-title/contracts";
 import { validManualTitle } from "../../shared/session-title/title";
 import type { PaseoAgent } from "./paseo";
@@ -35,7 +41,7 @@ import { AvatarTheme } from "./Avatar";
 import { ExportDialog, NewBotDialog, RenameDialog } from "./BotDialogs";
 import { selectSidebarChat, useBotSidebar } from "./sidebar-state";
 import { BotSidebar, type Selection } from "./BotSidebar";
-import { ChatPane, type OutgoingMessage } from "./ChatPane";
+import { ChatPane, type ArchivedChatView, type OutgoingMessage } from "./ChatPane";
 import {
   useBotHost,
   useChatInvalidation,
@@ -1031,12 +1037,49 @@ function SelectedChat({
   const tr = useT();
   const host = useBotHost(bot.hostId, localHost);
   const chat = useChat(host.api, selection.chatId, host.isLocal, host.key);
+  const loadRecord = useRpc(botChatRecordRpc);
+  const chatId = selection.chatId;
+  // 会话账本条目：判断该会话是否已脱离 Paseo 列表（项目被移除等），只读展示。
+  const recordQuery = useQuery({
+    queryKey: ["paseo-bots", "chat-record", host.key, bot.id, chatId],
+    enabled: host.isLocal && !!chatId,
+    staleTime: 5_000,
+    queryFn: async () => (chatId ? (await loadRecord({ botId: bot.id, chatId })).chat : null),
+  });
+  const record = recordQuery.data ?? null;
+  const unavailable =
+    !chat.loading && chat.entries.length === 0 && (chat.agent === null || chat.error !== null);
+  const archiveMode: ArchivedChatView["mode"] | null = !record
+    ? null
+    : record.presence === "gone" || unavailable
+      ? "gone"
+      : record.presence === "detached"
+        ? "detached"
+        : null;
+  // Paseo 也读不到时才读取本地正文副本。
+  const transcriptQuery = useQuery({
+    queryKey: ["paseo-bots", "chat-record", host.key, bot.id, chatId, "messages"],
+    enabled: host.isLocal && !!chatId && archiveMode === "gone",
+    staleTime: 5_000,
+    queryFn: async () =>
+      chatId ? ((await loadRecord({ botId: bot.id, chatId, messages: true })).messages ?? []) : [],
+  });
+  const archive: ArchivedChatView | null =
+    record && archiveMode
+      ? {
+          mode: archiveMode,
+          chat: record,
+          messages: archiveMode === "gone" ? (transcriptQuery.data ?? null) : null,
+        }
+      : null;
   const updateTitle = useRef(onChatTitle);
   updateTitle.current = onChatTitle;
   const agent = chat.agent;
+  const titleAgent =
+    agent ?? (record ? ({ id: record.id, title: record.title } as PaseoAgent) : null);
   useEffect(() => {
-    if (titleVisible && agent) updateTitle.current(agent);
-  }, [titleVisible, agent?.id, agent?.title, bot.name]);
+    if (titleVisible && titleAgent) updateTitle.current(titleAgent);
+  }, [titleVisible, titleAgent?.id, titleAgent?.title, bot.name]);
   const ensureHome = useRpc(ensureBotHomeRpc);
   const chatStarter = useChatStarter();
   const queryClient = useQueryClient();
@@ -1111,13 +1154,15 @@ function SelectedChat({
       host={host}
       chat={chat}
       chatId={selection.chatId}
+      archive={archive}
       panelOpen={panelOpen}
       hostHeader={hostHeader}
       layout={layout}
       keyboardOpen={keyboardOpen}
       typeVersion={typeVersion}
       onBack={onBack}
-      onBotMenu={(anchor) => onBotMenu(anchor, agent ?? undefined)}
+      // 只读会话没有可用的会话操作（重命名、归档等），只打开机器人菜单。
+      onBotMenu={(anchor) => onBotMenu(anchor, archive ? undefined : (agent ?? undefined))}
       onTogglePanel={onTogglePanel}
       onStart={start}
       onOpenChat={onOpenChat}

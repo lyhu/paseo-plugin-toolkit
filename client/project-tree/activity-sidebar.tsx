@@ -1,5 +1,9 @@
 import {
+  getPaseoClient,
+  useHosts,
+  usePaseo,
   useSettings,
+  useWorkspaces,
   type PluginClientContext,
   type PluginScreenProps,
 } from "@getpaseo/plugin/client";
@@ -13,6 +17,9 @@ import {
   type ReactNode,
 } from "react";
 import { Pressable, Text, View } from "react-native";
+import { BOT_LABEL, botSettings } from "../../shared/bots/bot";
+import { observeAgents } from "../agent-directory";
+import { bucket, isVisibleSidebarAgent, workspaceKey } from "./agent-state";
 import { toolkitSettings } from "../../shared/settings/plugin";
 import { subscribeActivityTabs } from "../activity-tabs/registry";
 import type { ActivityContribution, ActivityViewProps } from "../activity-tabs/sdk";
@@ -85,6 +92,87 @@ export function ActivitySidebar(props: Props) {
   );
 }
 
+function useUnreadCounts(localId: string) {
+  const local = usePaseo();
+  const hosts = useHosts();
+  const botConfig = useSettings(botSettings);
+  const activeBots = JSON.stringify(
+    botConfig.status === "ready"
+      ? (botConfig.values.bots ?? [])
+          .filter((bot) => !bot.archived)
+          .map((bot) => bot.id)
+          .sort()
+      : [],
+  );
+  // 项目树目录不展示后台、正在归档和未归属项目的工作区，项目角标也不应计入其中的会话。
+  const workspaces = useWorkspaces({
+    where: (workspace) =>
+      !workspace.background && !workspace.archivingAt && workspace.projectId !== null,
+  });
+  const visibleWorkspaces = JSON.stringify(
+    workspaces.map((workspace) => workspaceKey(workspace.hostId, workspace.id)).sort(),
+  );
+  const remoteIds = JSON.stringify(
+    hosts
+      .filter((host) => host.status === "online" && host.serverId !== localId)
+      .map((host) => host.serverId)
+      .sort(),
+  );
+  const [counts, setCounts] = useState({ bots: 0, projects: 0 });
+  useEffect(() => {
+    const totals = { bots: 0, projects: 0 };
+    setCounts({ ...totals });
+    const visible = new Set(JSON.parse(visibleWorkspaces) as string[]);
+    const activeBotIds = new Set(JSON.parse(activeBots) as string[]);
+    function watch(api: ReturnType<typeof getPaseoClient>, hostId: string) {
+      const unread = new Map<string, keyof typeof totals>();
+      function update(id: string, next?: keyof typeof totals) {
+        const previous = unread.get(id);
+        if (previous === next) return;
+        if (previous) totals[previous]--;
+        if (next) {
+          unread.set(id, next);
+          totals[next]++;
+        } else unread.delete(id);
+        setCounts({ ...totals });
+      }
+      return observeAgents(api, {
+        upsert(agent) {
+          if (agent.archivedAt || bucket(agent) !== "finished") return update(agent.id);
+          const botId = agent.labels?.[BOT_LABEL];
+          if (botId) return update(agent.id, activeBotIds.has(botId) ? "bots" : undefined);
+          update(
+            agent.id,
+            isVisibleSidebarAgent(agent) &&
+              !!agent.workspaceId &&
+              visible.has(workspaceKey(hostId, agent.workspaceId))
+              ? "projects"
+              : undefined,
+          );
+        },
+        remove: (id) => update(id),
+        reset() {
+          for (const category of unread.values()) totals[category]--;
+          unread.clear();
+          setCounts({ ...totals });
+        },
+      });
+    }
+    const stops = [watch(local, localId)];
+    for (const id of JSON.parse(remoteIds) as string[]) {
+      let api;
+      try {
+        api = getPaseoClient(id);
+      } catch {
+        continue;
+      }
+      stops.push(watch(api, id));
+    }
+    return () => stops.forEach((stop) => stop());
+  }, [activeBots, local, localId, remoteIds, visibleWorkspaces]);
+  return counts;
+}
+
 function Sidebar(props: Props & { editable: boolean }) {
   const { dismiss, local, layout, theme, editable, client } = props;
   const canBind =
@@ -115,8 +203,20 @@ function Sidebar(props: Props & { editable: boolean }) {
   }
 
   const items = new Map<string, ActivityRailItem>(tabs.map((tab) => [tab.id, tab]));
-  if (enabled) items.set("bots", { id: "bots", label: tr("机器人"), icon: "Bot" });
-  items.set("projects", { id: "projects", label: tr("项目"), icon: "FolderTree" });
+  const unread = useUnreadCounts(local.id);
+  if (enabled)
+    items.set("bots", {
+      id: "bots",
+      label: tr("机器人"),
+      icon: "Bot",
+      badge: unread.bots ? { count: unread.bots } : undefined,
+    });
+  items.set("projects", {
+    id: "projects",
+    label: tr("项目"),
+    icon: "FolderTree",
+    badge: unread.projects ? { count: unread.projects } : undefined,
+  });
   const available = [...items.keys()];
   const { ordered, visible, selected } = activityLayout(
     available,

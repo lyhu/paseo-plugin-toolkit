@@ -33,12 +33,17 @@ export function findComposerRootWithin(container: Element | null): Element | nul
 }
 
 /**
- * 输入卡片 = 文本域之上第一个画了边框的祖先（宿主 `inputWrapper`）。
+ * 输入卡片 = 编辑器之上第一个画了边框的祖先（宿主 `inputWrapper`）。
  * 按样式而非文案或内部 testID 判定，不随语言和按钮状态变化。
+ * Paseo 0.23 起 Web / 桌面端输入框改用 Tiptap 富文本编辑器（contenteditable），
+ * 旧版本及原生端仍可能是 textarea，因此两者都要支持。
  */
 export function findComposerCard(root: Element, hasBorder: BorderProbe): Element | null {
   if (root.querySelector(FULLSCREEN_SELECTOR)) return null;
-  const input = root.querySelector("textarea");
+  const input =
+    root.querySelector("textarea") ??
+    root.querySelector('[contenteditable="true"]') ??
+    root.querySelector('[contenteditable=""]');
   let node = input?.parentElement ?? null;
   for (let depth = 0; node && depth < CARD_SEARCH_DEPTH; depth += 1) {
     if (hasBorder(node)) return node;

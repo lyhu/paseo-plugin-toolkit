@@ -10,6 +10,7 @@ import {
   type ComposerPrediction,
 } from "../../shared/composer-prediction/contracts";
 import type { ModelStore } from "../models/storage";
+import type { PaseoApi } from "../paseo-types";
 import { createComposerPredictionService, type PredictionClient } from "./service";
 import { createPredictionStats, type PredictionStatsStore } from "./stats";
 
@@ -52,7 +53,11 @@ export function registerComposerPrediction(
         // 订阅已结束时推送会被丢弃，无需处理。
       });
     };
-    const unsubscribe = service.subscribe(agentId, send, paseo);
+    // Paseo 0.23 起订阅上下文的 `paseo` 在订阅释放后立即失效，而按需生成可能比订阅活得久
+    // （用户切走会话时仍在读时间线）；有插件自身的长期客户端（`server.paseo`，0.23+）时优先使用，
+    // 与钩子上下文一致，旧版本没有时回退到订阅上下文。
+    const background = (server as { paseo?: PaseoApi }).paseo;
+    const unsubscribe = service.subscribe(agentId, send, background ?? paseo);
     send(service.read(agentId));
     return unsubscribe;
   });

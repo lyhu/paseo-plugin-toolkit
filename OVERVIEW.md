@@ -18,7 +18,7 @@ Toolkit’s Sessions feature is enabled by default and includes automatic titles
 
 Sessions supports renaming, copying titles, and permanent deletion after confirmation. Permanent deletion cleans up the Paseo session, Toolkit summary and search index, and matching Codex/Claude/Grok local provider history while preserving project files. Running sessions, shared provider histories, or unverifiable ownership are refused; Codex requires CLI `thread/delete` support, and Grok uses local ACP and full-text index cleanup. Other custom launch commands and providers are not yet supported. External exports and backups are outside deletion scope.
 
-Requires Paseo 0.22.1 or later on client and daemon, built and tested with 0.22.1. The interface supports Chinese and English. Browser behavior and React Native components are tested; simulator and physical-device acceptance remains pending. Sticky questions and sent-message protection require web or desktop. Prompt enhancement uses a composer action and the `/enhance` command, without clipboard fallback. Disable overlapping timeline tools in other plugins to avoid duplicate rendering.
+Requires Paseo 0.23.0 or later on client and daemon, built with SDK 0.22.1; Remove project and the rich-text composer support rely on Paseo 0.23. The interface supports Chinese and English. Browser behavior and React Native components are tested; simulator and physical-device acceptance remains pending. Sticky questions and sent-message protection require web or desktop. Prompt enhancement uses a composer action and the `/enhance` command, without clipboard fallback. Disable overlapping timeline tools in other plugins to avoid duplicate rendering.
 
 ## 简体中文
 
@@ -38,4 +38,4 @@ Toolkit 为 Paseo 提供跨 Host 侧栏导航、个人 AI 会话、工作区快�
 
 会话列表支持标题重新命名、复制及确认后永久删除。永久删除同时清理 Paseo 会话、Toolkit 摘要和搜索索引、对应 Codex／Claude／Grok 本机原始会话历史，保留项目文件。运行中、共享原始历史或无法核实归属的会话禁止删除；Codex 需要 CLI 支持 `thread/delete`，支持 Grok 本机 ACP 接入并清理其全文索引；其他自定义启动命令和其他 Provider 暂不支持。外部导出与备份不在删除范围。
 
-客户端和守护进程需要 Paseo 0.22.1 及以上（基于 0.22.1 构建并验证），界面支持中英文。已进行浏览器验证与 React Native 组件测试，尚待模拟器和真机验收。吸顶与已发送消息保护限网页或桌面；提示词增强使用输入框操作与 `/enhance` 斜杠命令，不使用剪贴板降级。请关闭其他插件中的重叠时间线工具，避免重复渲染。
+客户端和守护进程需要 Paseo 0.23.0 及以上（基于 SDK 0.22.1 构建，「移除项目」与富文本输入框兼容依赖 Paseo 0.23），界面支持中英文。已进行浏览器验证与 React Native 组件测试，尚待模拟器和真机验收。吸顶与已发送消息保护限网页或桌面；提示词增强使用输入框操作与 `/enhance` 斜杠命令，不使用剪贴板降级。请关闭其他插件中的重叠时间线工具，避免重复渲染。
