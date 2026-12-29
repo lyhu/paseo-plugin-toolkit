@@ -89,6 +89,11 @@ export class BotsHost {
     this.connection.attach(paseo, fallback);
   }
 
+  /** 固定使用插件长期客户端，忽略之后处理函数传入的调用方作用域客户端。 */
+  pin(paseo: PaseoApi): void {
+    this.connection.pin(paseo);
+  }
+
   onAttach(listener: PaseoListener): () => void {
     return this.connection.onAttach(listener);
   }

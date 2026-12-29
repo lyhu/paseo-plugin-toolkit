@@ -11,6 +11,8 @@ export function createPersonalAI(
   home: string,
   tools: ReturnType<typeof createWorkbenchTools>,
   readContext?: (scope?: string) => Promise<unknown>,
+  /** 插件长期客户端（Paseo 0.23+）。工具凭证的 read_context 在会话内按需调用，比创建它的处理函数活得久。 */
+  longLivedPaseo: () => PaseoApi | null = () => null,
 ) {
   const root = join(home, "workbench");
   const filename = join(home, "toolkit", "workbench", "personal-ai.json");
@@ -66,7 +68,7 @@ export function createPersonalAI(
         return [{ slug: skill.slug, name: skill.name, content }];
       });
     const memory = readContext ? await readContext(current.referenceProject?.id) : undefined;
-    const capability = await tools.issue(agentId, () => context(paseo));
+    const capability = await tools.issue(agentId, () => context(longLivedPaseo() ?? paseo));
     return {
       capability,
       config: {

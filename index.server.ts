@@ -17,6 +17,7 @@ import { registerBranchChat } from "./server/branch-chat/register";
 import { registerDshPlanModeMetadataCleanup } from "./server/dsh-plan-mode/cleanup";
 import { registerComposerPrediction } from "./server/composer-prediction/register";
 import type { PaseoApi } from "./server/paseo-types";
+import { hostPaseo } from "./server/paseo/host-client";
 
 export default function contribute(server: PluginServerContext) {
   let latestPaseo: PaseoApi | null = null;
@@ -33,6 +34,10 @@ export default function contribute(server: PluginServerContext) {
       hostApiListeners.delete(listener);
     };
   };
+  // Paseo 0.23+ 直接提供插件自身的长期客户端；处理函数上下文里的 `paseo` 只在本次调用内有效，
+  // 绝不能共享给 Bots 的后台任务。旧宿主没有长期客户端时，才退回共享处理函数收到的 API。
+  const longLived = hostPaseo(server);
+  if (longLived) shareHostApi(longLived);
   // 共享任意 RPC / 生命周期钩子收到的宿主 Paseo API，避免 Bots 独立建立冗余连接。
   const sharedServer: PluginServerContext = {
     ...server,
@@ -40,7 +45,7 @@ export default function contribute(server: PluginServerContext) {
       server.handle(
         contract as never,
         ((input: unknown, context: { paseo?: PaseoApi }) => {
-          if (context?.paseo) shareHostApi(context.paseo);
+          if (!longLived && context?.paseo) shareHostApi(context.paseo);
           return handler(input, context);
         }) as never,
       )) as PluginServerContext["handle"],
@@ -48,7 +53,7 @@ export default function contribute(server: PluginServerContext) {
       server.addHook(
         name as never,
         ((event: unknown, context: { paseo?: PaseoApi }) => {
-          if (context?.paseo) shareHostApi(context.paseo);
+          if (!longLived && context?.paseo) shareHostApi(context.paseo);
           return handler(event, context);
         }) as never,
       )) as PluginServerContext["addHook"],

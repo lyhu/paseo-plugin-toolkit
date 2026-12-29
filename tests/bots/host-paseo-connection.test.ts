@@ -55,6 +55,24 @@ describe("host Paseo connection", () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps a pinned long-lived client when handlers attach caller-scoped clients", () => {
+    const host = makeHost();
+    const longLived = api("server");
+    const listener = vi.fn();
+    host.onAttach(listener);
+    host.pin(longLived);
+
+    expect(host.paseo).toBe(longLived);
+    expect(host.hasPluginApi).toBe(true);
+    expect(listener).toHaveBeenCalledWith(longLived);
+
+    // Paseo 0.23 的 context.paseo 在处理函数返回后失效，不能顶掉长期客户端。
+    host.attach(api("scoped"));
+    host.attach(api("fallback"), true);
+    expect(host.paseo).toBe(longLived);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps the bootstrap error text until a connection succeeds", () => {
     const host = makeHost();
     expect(() => host.requirePaseo()).toThrow("Paseo is still connecting. Try again shortly.");

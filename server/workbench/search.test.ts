@@ -8,7 +8,11 @@ import {
   createHistoryIndex,
   createIndexJobs,
 } from "./search";
-import type { SearchHit, SearchSession } from "../../shared/workbench/search";
+import {
+  indexWorkbenchSession,
+  type SearchHit,
+  type SearchSession,
+} from "../../shared/workbench/search";
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -287,6 +291,37 @@ it("永久删除只清除当前主机和工作区匹配的会话分片", () => {
     expect(remaining).toHaveLength(2);
     expect(remaining.every((x) => x.serverId === "h2")).toBe(true);
   } finally {
+    vi.unstubAllEnvs();
+  }
+});
+it("索引任务使用插件长期客户端，不捕获首个调用方的作用域客户端", async () => {
+  const root = home();
+  vi.stubEnv("PASEO_HOME", root);
+  const handlers = new Map<unknown, (input: any, context: any) => any>();
+  const remote = {
+    agents: {
+      ref: () => ({
+        refresh: async () => ({ agent: { id: session.agentId, workspaceId: session.workspaceId } }),
+        timeline: { refetch: async () => page([entry(1, "正文")]) },
+      }),
+    },
+    dispose: async () => {},
+  };
+  const client = vi.fn(async () => remote);
+  const scopedClient = vi.fn(async () => {
+    throw new Error("Caller-scoped context.paseo cannot be used after its handler returned");
+  });
+  const registration = registerWorkbenchSearch({
+    paseo: { hosts: { client } },
+    handle: (contract: unknown, handler: any) => handlers.set(contract, handler),
+  } as never);
+  try {
+    handlers.get(indexWorkbenchSession)!(session, { paseo: { hosts: { client: scopedClient } } });
+    await flush();
+    expect(scopedClient).not.toHaveBeenCalled();
+    expect(client).toHaveBeenCalledWith(session.serverId);
+  } finally {
+    registration();
     vi.unstubAllEnvs();
   }
 });

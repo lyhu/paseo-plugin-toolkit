@@ -6,6 +6,7 @@ import { paseoHome } from "../models/storage";
 import { createPersonalAI } from "./personal-ai";
 import { createOperationStore } from "./operations";
 import { createWorkbenchTools } from "./tools";
+import { hostPaseo } from "../paseo/host-client";
 
 export function registerWorkbenchAI(
   server: PluginServerContext,
@@ -14,7 +15,7 @@ export function registerWorkbenchAI(
   const home = options.home ?? paseoHome();
   const operations = createOperationStore(join(home, "toolkit", "workbench", "operations.json"));
   const tools = createWorkbenchTools(operations);
-  const ai = createPersonalAI(home, tools, options.readContext);
+  const ai = createPersonalAI(home, tools, options.readContext, () => hostPaseo(server));
   server.handle(aiRpc.readPersonalAI, () => ai.read());
   server.handle(aiRpc.initializePersonalAI, (_, { paseo }) => ai.initialize(paseo));
   server.handle(aiRpc.setPersonalAIReference, ({ project }) => ai.setReference(project));

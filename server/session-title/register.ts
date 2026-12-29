@@ -21,6 +21,7 @@ import { createTitleService } from "./service";
 import { createSessionTurnCounter } from "./turns";
 import { createSessionDeletion, type DeletedSession } from "../session-delete/delete";
 import { TITLE_MESSAGES, TitleFailureError } from "./errors";
+import { backgroundPaseo } from "../paseo/host-client";
 
 export function registerSessionTitle(
   server: PluginServerContext,
@@ -72,11 +73,21 @@ export function registerSessionTitle(
     },
   );
   server.handle(listTitles, ({ workspaceId }) => service.list(workspaceId));
-  server.handle(archiveTitle, ({ agentId }, { paseo }) => service.archive(paseo, agentId));
-  server.handle(queueClearTitle, ({ agentId }, { paseo }) => service.queueClear(paseo, agentId));
-  server.handle(resumeTitles, (_input, { paseo }) => service.recover(paseo));
+  // 归档、/clear 前核实、恢复与手动生成都会在后台继续生成标题（`void runTitle`），
+  // 必须使用长期客户端；调用方作用域的 context.paseo 在处理函数返回后即失效。
+  server.handle(archiveTitle, ({ agentId }, { paseo }) =>
+    service.archive(backgroundPaseo(server, paseo), agentId),
+  );
+  server.handle(queueClearTitle, ({ agentId }, { paseo }) =>
+    service.queueClear(backgroundPaseo(server, paseo), agentId),
+  );
+  server.handle(resumeTitles, (_input, { paseo }) =>
+    service.recover(backgroundPaseo(server, paseo)),
+  );
   server.handle(readTitle, ({ agentId }) => service.read(agentId));
-  server.handle(startTitle, (input, { paseo }) => service.start(paseo, input.agentId, input));
+  server.handle(startTitle, (input, { paseo }) =>
+    service.start(backgroundPaseo(server, paseo), input.agentId, input),
+  );
   server.handle(cancelTitle, ({ agentId, jobId }) => ({
     canceled: service.cancel(agentId, jobId),
   }));

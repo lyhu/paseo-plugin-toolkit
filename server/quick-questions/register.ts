@@ -18,6 +18,7 @@ import { createStorage, publicWorkspace } from "./storage";
 import { createJobs } from "./jobs";
 import type { ModelStore } from "../models/storage";
 import { LocalizedError } from "../../shared/chat-view/i18n";
+import { backgroundPaseo } from "../paseo/host-client";
 
 export function registerQuickQuestions(
   server: PluginServerContext,
@@ -74,8 +75,9 @@ export function registerQuickQuestions(
     const workspace = await paseo.workspaces.ref(workspaceId).refresh();
     if (!workspace) throw new LocalizedError("quickQuestions.error.workspaceUnavailable");
     const settings = storage.read(workspaceId);
+    // 总结在后台读取时间线，会比处理函数活得久，不能使用调用方作用域的 context.paseo。
     return jobs.start(
-      paseo,
+      backgroundPaseo(server, paseo),
       workspaceId,
       models.resolve(workspaceId),
       settings.historyLimit,

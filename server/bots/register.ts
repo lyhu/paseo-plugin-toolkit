@@ -38,6 +38,7 @@ import { registerMemory } from "./registration/memory";
 import { registerProjects } from "./registration/projects";
 import { registerSimpleRoutes } from "./registration/routes";
 import type { PaseoApi } from "./paseo";
+import { hostPaseo } from "../paseo/host-client";
 
 type RpcHandler = (input: unknown, context: PluginHandlerContext) => unknown;
 
@@ -158,6 +159,10 @@ function startBots(
       console.error("toolkit-bots: couldn't prepare the Bots folder", error),
     );
   const host = new BotsHost(settings);
+  // 活动扫描、会话索引、交接通知、例程调度等都会长期持有 host 的连接；Paseo 0.23+ 下固定用
+  // 插件长期客户端，否则处理函数的调用方作用域客户端会在返回后失效、后台任务全部报错。
+  const longLived = hostPaseo(server);
+  if (longLived) host.pin(longLived);
   const unsubscribeHostApi = subscribeHostApi?.((paseo) => host.attach(paseo));
   const library = () => host.library();
   const interactionsHandle = registerInteractions(server, host);

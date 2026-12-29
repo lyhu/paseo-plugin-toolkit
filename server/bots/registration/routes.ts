@@ -57,7 +57,8 @@ export function registerSimpleRoutes(
   // 会话存档：先与 Paseo 对账（最多等待片刻，未完成则在后台继续），再返回账本。
   server.handle(botChatRecordsRpc, ({ botId }, context) => {
     attach(context);
-    return chatArchive.records(context.paseo, botId);
+    // 对账可能在处理函数返回后继续跑，必须用 host 的长期连接而不是调用方作用域的 context.paseo。
+    return chatArchive.records(host.paseo ?? context.paseo, botId);
   });
   server.handle(botChatRecordRpc, ({ botId, chatId, messages }) =>
     chatArchive.get(botId, chatId, messages === true),

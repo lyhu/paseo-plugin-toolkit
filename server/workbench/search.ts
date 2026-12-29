@@ -5,6 +5,7 @@ import type { PaseoApi, PaseoAgentTimelineHandle } from "../paseo-types";
 import { TimelineWalkError, walkTimelineBackwards } from "../paseo/timeline";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { z } from "zod";
+import { backgroundPaseo } from "../paseo/host-client";
 import { paseoHome } from "../models/storage";
 import { fileStatStamp, writePrivateJsonFile } from "../storage/revisioned-json";
 import {
@@ -424,8 +425,12 @@ export function createIndexJobs(
 export function registerWorkbenchSearch(server: PluginServerContext) {
   const index = createHistoryIndex();
   let jobs: ReturnType<typeof createIndexJobs> | undefined;
-  const getJobs = (paseo: PaseoApi) =>
-    jobs ?? (jobs = createIndexJobs(index, (id) => paseo.hosts.client(id)));
+  // 索引任务队列只创建一次并在后台运行，必须捕获长期客户端而非首个调用方的 context.paseo。
+  const getJobs = (scoped: PaseoApi) => {
+    if (jobs) return jobs;
+    const paseo = backgroundPaseo(server, scoped);
+    return (jobs = createIndexJobs(index, (id) => paseo.hosts.client(id)));
+  };
   server.handle(readSearchStatus, (_, { paseo }) => getJobs(paseo).statuses());
   server.handle(indexWorkbenchSession, (input, { paseo }) => getJobs(paseo).start(input));
   server.handle(cancelWorkbenchIndex, (input, { paseo }) => {
