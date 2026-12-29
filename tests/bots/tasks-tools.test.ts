@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -89,13 +89,18 @@ function fakePaseo(chats: Record<string, FakeChat>, reachable = true) {
 
 describe("task orchestration tools", () => {
   let home: string;
+  let previousHome: string | undefined;
+  let previousTasks: string | undefined;
   let tools: typeof import("../../server/bots/tools/tasks");
   let botTools: typeof import("../../server/bots/tools/bots");
   let storeMod: typeof import("../../server/bots/tasks");
   let runtimeMod: typeof import("../../server/bots/task-runtime");
 
   beforeAll(async () => {
+    previousHome = process.env.PASEO_HOME;
+    previousTasks = process.env.PASEO_BOTS_TASKS;
     const temporary = process.env.HS_TEMP || join(homedir(), "Temp");
+    await mkdir(temporary, { recursive: true });
     home = await mkdtemp(join(temporary, "paseo-bots-task-tools-"));
     process.env.PASEO_HOME = home;
     process.env.PASEO_BOTS_TASKS = "1";
@@ -106,8 +111,10 @@ describe("task orchestration tools", () => {
   });
 
   afterAll(async () => {
-    delete process.env.PASEO_HOME;
-    delete process.env.PASEO_BOTS_TASKS;
+    if (previousHome === undefined) delete process.env.PASEO_HOME;
+    else process.env.PASEO_HOME = previousHome;
+    if (previousTasks === undefined) delete process.env.PASEO_BOTS_TASKS;
+    else process.env.PASEO_BOTS_TASKS = previousTasks;
     await rm(home, { recursive: true, force: true });
   });
 

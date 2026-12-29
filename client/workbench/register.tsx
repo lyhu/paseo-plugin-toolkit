@@ -1,10 +1,8 @@
 import type { PluginClientContext, PluginScreenProps } from "@getpaseo/plugin/client";
 import { useEffect } from "react";
 import { workbenchThemes } from "./themes";
-import type { WorkbenchModelHook } from "./types";
-import { tr } from "../i18n";
-import { KnowledgeSpaceEntry, KnowledgeContextPanel } from "./knowledge-space";
-export function registerWorkbench(client: PluginClientContext, useModel: WorkbenchModelHook) {
+import { KnowledgeSpaceEntry } from "./knowledge-space";
+export function registerWorkbench(client: PluginClientContext) {
   function Screen(props: PluginScreenProps) {
     const openNavigation = props.params.page !== "ai";
     useEffect(() => {
@@ -15,15 +13,6 @@ export function registerWorkbench(client: PluginClientContext, useModel: Workben
     );
   }
   const cleanups = [
-    client.addWorkspacePanel({
-      id: "knowledge-context",
-      title: tr("知行上下文"),
-      icon: "Brain",
-      locations: ["explorer"],
-      Component: (props) => (
-        <KnowledgeContextPanel {...props} model={useModel({ ...props, params: {} })} />
-      ),
-    }),
     client.addScreen({ id: "workbench", title: "Workbench", Component: Screen }),
     ...workbenchThemes.map((theme) => client.addTheme(theme)),
   ];

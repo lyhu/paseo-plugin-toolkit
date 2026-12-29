@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -56,16 +56,19 @@ function fakePaseo(options: FakePaseoOptions = {}) {
 }
 
 const bot = { kind: "bot" as const, botId: "scout", agentId: "requester-1" };
-const previousHome = process.env.PASEO_HOME;
-const previousTasks = process.env.PASEO_BOTS_TASKS;
 
 describe("task dispatch orchestration", () => {
   let home: string;
+  let previousHome: string | undefined;
+  let previousTasks: string | undefined;
   let dispatchMod: typeof import("../../server/bots/task-dispatch");
   let storeMod: typeof import("../../server/bots/tasks");
 
   beforeAll(async () => {
+    previousHome = process.env.PASEO_HOME;
+    previousTasks = process.env.PASEO_BOTS_TASKS;
     const temporary = process.env.HS_TEMP || join(homedir(), "Temp");
+    await mkdir(temporary, { recursive: true });
     home = await mkdtemp(join(temporary, "paseo-bots-task-dispatch-"));
     process.env.PASEO_HOME = home;
     process.env.PASEO_BOTS_TASKS = "1";

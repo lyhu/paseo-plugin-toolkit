@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdtempSync,
@@ -335,4 +336,48 @@ it("rejects unexpected triggers on Grok session_docs before enabling trusted_sch
     { grok: { env: { GROK_HOME: home } } },
   );
   await expect(plan.remove()).rejects.toThrow("未预期的触发器");
+});
+
+it("rethrows non-missing Codex thread/read errors even when allowMissing is true", async () => {
+  const home = mkdtempSync(join(tmpdir(), "toolkit-codex-error-"));
+  const bin = mkdtempSync(join(tmpdir(), "toolkit-codex-bin-"));
+  dirs.push(home, bin);
+  const fakeCodex = join(bin, "codex");
+  writeFileSync(
+    fakeCodex,
+    `#!${process.execPath}
+const readline = require("node:readline");
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === "initialize") {
+    process.stdout.write(JSON.stringify({ id: msg.id, result: {} }) + "\\n");
+  } else if (msg.method === "thread/read") {
+    process.stdout.write(
+      JSON.stringify({ id: msg.id, error: { code: -32000, message: "permission denied" } }) + "\\n",
+    );
+  }
+});
+`,
+  );
+  chmodSync(fakeCodex, 0o755);
+  await expect(
+    prepareProviderHistory(
+      {
+        provider: "codex",
+        cwd: "/project",
+        lastUserMessageAt: null,
+        persistence: { provider: "codex", sessionId: id, nativeHandle: id },
+      } as PaseoAgent,
+      {
+        codex: {
+          env: {
+            CODEX_HOME: home,
+            PATH: `${bin}:${process.env.PATH ?? ""}`,
+          },
+        },
+      },
+      { allowMissing: true },
+    ),
+  ).rejects.toThrow("thread/read 操作失败（-32000）");
 });

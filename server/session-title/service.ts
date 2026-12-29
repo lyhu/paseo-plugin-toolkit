@@ -5,7 +5,13 @@ import type { TitleJob, TitleResult, TitleSettings } from "../../shared/session-
 import { validTitle, working } from "../../shared/session-title/contracts";
 import { createChatClient, type ChatClient } from "../models/chat-client";
 import type { ModelStore } from "../models/storage";
-import { endpointLabel, type TitleFailureEvent, type TitleTrace } from "./failure-log";
+import {
+  endpointLabel,
+  failureCauses,
+  titleFailureReason,
+  type TitleFailureEvent,
+  type TitleTrace,
+} from "./failure-log";
 import { analyzeConversation } from "./model";
 import {
   checkCanceled,
@@ -16,6 +22,7 @@ import {
   type TitleFailureStage,
 } from "./errors";
 import { isSameTitle, validManualTitle } from "../../shared/session-title/title";
+import { raceAbort } from "../paseo/timeline";
 import { historyFingerprint, readConversation, unchangedSince, type History } from "./history";
 import { renameSession } from "./rename";
 import type { TitleState, TitleStore } from "./storage";
@@ -139,7 +146,6 @@ export function createTitleService(options: {
         if (working(job) && state.archiveRequest?.jobId !== job.id) {
           job.phase = "error";
           job.error = TITLE_MESSAGES.interrupted;
-          saveJob(id, job);
           report(
             failure({
               id,
@@ -150,6 +156,7 @@ export function createTitleService(options: {
               reason: "job.interrupted",
             }),
           );
+          saveJob(id, job);
         }
     }
   }
@@ -180,7 +187,18 @@ export function createTitleService(options: {
     } catch {
       // 即使会话文档读不到，也保留这次失败。
     }
+    // 用户可见的任务失败记下日志 ID 与精简根因，供会话列表「查看原因」使用。
+    const failureId = randomUUID();
+    if (input.job && !input.secondary) {
+      input.job.failure = {
+        id: failureId,
+        reason: input.reason ?? titleFailureReason(input.error),
+        stage: input.stage,
+        causes: failureCauses(input.error),
+      };
+    }
     return {
+      failureId,
       agentId: input.id,
       workspaceId: state?.workspaceId ?? state?.result?.workspaceId ?? null,
       job: input.job ?? null,
@@ -256,16 +274,22 @@ export function createTitleService(options: {
       error: state.error,
     };
   };
-  const ensureIdle = async (paseo: PaseoApi, id: string, allowArchived = false) => {
+  const abortable = <T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> =>
+    raceAbort(promise, signal, () => new TitleFailureError("canceled", TITLE_MESSAGES.canceled));
+  const ensureIdle = async (
+    paseo: PaseoApi,
+    id: string,
+    allowArchived = false,
+    signal?: AbortSignal,
+  ) => {
     if (isBlocked(id)) throw new TitleFailureError("session.deleting", TITLE_MESSAGES.deleting);
-    const snapshot = await paseo.agents
-      .ref(id)
-      .refresh()
-      .catch((error) => {
-        throw new TitleFailureError("session.unavailable", TITLE_MESSAGES.unavailable, {
-          cause: error,
-        });
+    const snapshot = await abortable(paseo.agents.ref(id).refresh(), signal).catch((error) => {
+      if (error instanceof TitleFailureError) throw error;
+      throw new TitleFailureError("session.unavailable", TITLE_MESSAGES.unavailable, {
+        cause: error,
       });
+    });
+    if (signal) checkCanceled(signal);
     if (snapshot?.agent.id !== id)
       throw new TitleFailureError("session.unavailable", TITLE_MESSAGES.unavailable);
     if (isAgentBusy(snapshot.agent) || (!allowArchived && snapshot.agent.archivedAt))
@@ -329,7 +353,7 @@ export function createTitleService(options: {
     signal: AbortSignal,
     allowArchived: boolean,
   ) {
-    const agent = await ensureIdle(paseo, id, allowArchived);
+    const agent = await ensureIdle(paseo, id, allowArchived, signal);
     checkCanceled(signal);
     if (
       (expected.workspaceId !== undefined &&
@@ -408,9 +432,9 @@ export function createTitleService(options: {
       analysis,
     } satisfies TitleResult;
   }
-  async function checkArchive(paseo: PaseoApi, id: string) {
+  async function checkArchive(paseo: PaseoApi, id: string, signal?: AbortSignal) {
     const { archiveRequest: request, workspaceId } = options.store.read(id);
-    const agent = await ensureIdle(paseo, id, true);
+    const agent = await ensureIdle(paseo, id, true, signal);
     if (
       !request ||
       workspaceId !== (agent.workspaceId ?? null) ||
@@ -436,7 +460,7 @@ export function createTitleService(options: {
       if (history.fingerprint !== result.fingerprint)
         throw new TitleFailureError("session.contentChanged", TITLE_MESSAGES.contentChanged);
     }
-    if (job.source === "archive" && !retry) await checkArchive(paseo, id);
+    if (job.source === "archive" && !retry) await checkArchive(paseo, id, signal);
     const settings = await options.settings();
     await verify(
       paseo,
@@ -514,6 +538,7 @@ export function createTitleService(options: {
     }));
     job.phase = "done";
     job.error = null;
+    delete job.failure;
     return applied;
   }
   function runTitle(paseo: PaseoApi, id: string, job: TitleJob, expected: Expected = {}) {
@@ -522,7 +547,7 @@ export function createTitleService(options: {
       const trace: TitleTrace = {};
       let currentSettings: TitleSettings | undefined;
       try {
-        if (job.source === "archive") await checkArchive(paseo, id);
+        if (job.source === "archive") await checkArchive(paseo, id, signal);
         job.phase = "reading";
         currentSettings = await options.settings();
         const state = options.store.read(id);
@@ -667,6 +692,7 @@ export function createTitleService(options: {
         }));
         job.phase = "queued";
         job.error = null;
+        delete job.failure;
         setTrackedJob(id, job);
         saveJob(id, job);
         void runTitle(paseo, id, job);
@@ -714,7 +740,7 @@ export function createTitleService(options: {
       await enqueue(
         id,
         async (signal) => {
-          const current = await ensureIdle(paseo, id, true);
+          const current = await ensureIdle(paseo, id, true, signal);
           if (current.workspaceId !== workspaceId || current.title !== previousTitle)
             throw new TitleFailureError(
               "session.titleChanged",
@@ -795,6 +821,12 @@ export function createTitleService(options: {
       // Keep the process-local fence against late lifecycle events after deletion.
     },
     read,
+    /** 按任务 ID 查找命名任务（内存中的当前任务优先，其次持久化历史）。 */
+    job(id: string, jobId: string): TitleJob | null {
+      const tracked = jobs.get(id);
+      if (tracked?.id === jobId) return tracked;
+      return options.store.read(id).jobs.find((entry) => entry.id === jobId) ?? null;
+    },
     list(workspaceId: string) {
       const result = [];
       for (const state of options.store.summaries()) {
@@ -804,7 +836,8 @@ export function createTitleService(options: {
       return result
         .map((state) => {
           const agentId = state.agentId!;
-          const job = jobs.get(agentId) ?? state.lastJob;
+          const tracked = jobs.get(agentId);
+          const job = tracked ?? state.lastJob;
           return {
             agentId,
             title: state.title,
@@ -815,6 +848,13 @@ export function createTitleService(options: {
             jobId: job?.id,
             feedback: job?.feedback,
             source: job?.source,
+            error: job?.phase === "error" ? (job.error ?? null) : null,
+            failureId:
+              job?.phase === "error"
+                ? tracked
+                  ? tracked.failure?.id
+                  : state.lastJob?.failureId
+                : undefined,
           };
         })
         .sort(
@@ -844,10 +884,18 @@ export function createTitleService(options: {
       if (!state.archiveRequest) return invalidate(id);
       if (!paseo || disposed || recovering.has(id)) return;
       const tracked = jobs.get(id);
-      if (tracked && tracked.id === state.archiveRequest.jobId && tracked.phase !== "queued")
+      if (
+        tracked &&
+        tracked.id === state.archiveRequest.jobId &&
+        tracked.phase !== "queued" &&
+        tracked.phase !== "error"
+      )
         return;
       const job = state.jobs.find((entry) => entry.id === state.archiveRequest!.jobId);
-      if (job?.phase === "queued") {
+      if (job?.phase === "queued" || job?.phase === "error") {
+        job.phase = "queued";
+        job.error = null;
+        delete job.failure;
         launchArchiveTitle(paseo, id, job);
       }
     },
@@ -857,7 +905,22 @@ export function createTitleService(options: {
         if (isBlocked(id)) return;
         const settings = await options.settings();
         const initial = options.store.read(id);
-        if (initial.archiveRequest) return;
+        let staleArchiveJobId: string | null = null;
+        if (initial.archiveRequest) {
+          const tracked = jobs.get(id);
+          const archiveJob =
+            tracked?.id === initial.archiveRequest.jobId
+              ? tracked
+              : initial.jobs.find((entry) => entry.id === initial.archiveRequest!.jobId);
+          // 归档失败且状态核对异常时会保留未确认意图；核实会话确实未归档后允许继续自动命名。
+          if (
+            !recovering.has(id) &&
+            initial.archiveRequest.archivedAt === null &&
+            archiveJob?.phase === "error"
+          )
+            staleArchiveJobId = initial.archiveRequest.jobId;
+          else return;
+        }
         if (!settings.enabled || initial.protected || initial.rounds >= settings.rounds || disposed)
           return;
         if (working(jobs.get(id)) && jobs.get(id)?.source === "command") return;
@@ -869,8 +932,18 @@ export function createTitleService(options: {
           try {
             const state = options.store.read(id);
             if (state.rounds >= settings.rounds || state.protected) return;
-            const agent = await ensureIdle(paseo, id);
+            const agent = await ensureIdle(paseo, id, staleArchiveJobId !== null, signal);
             if (agent.archivedAt || agent.status !== "idle") return;
+            if (staleArchiveJobId !== null) {
+              options.store.update(id, (value) => ({
+                ...value,
+                archiveRequest:
+                  value.archiveRequest?.jobId === staleArchiveJobId &&
+                  value.archiveRequest.archivedAt === null
+                    ? null
+                    : value.archiveRequest,
+              }));
+            }
             const pending = state.pendingManual;
             if (pending) {
               const changed =
@@ -1148,7 +1221,6 @@ export function createTitleService(options: {
             job.phase = aborted ? "canceled" : "error";
             job.error = aborted ? null : safeError(error);
             setTrackedJob(id, job);
-            saveJob(id, job);
             if (!aborted) {
               report(
                 failure({
@@ -1161,6 +1233,7 @@ export function createTitleService(options: {
               );
               options.store.update(id, (state) => ({ ...state, error: job.error }));
             }
+            saveJob(id, job);
             throw error;
           }
         },

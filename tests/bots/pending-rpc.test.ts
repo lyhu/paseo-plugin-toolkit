@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOT_LABEL } from "../../shared/bots/bot";
 import {
   ASKED_BY_LABEL,
@@ -18,7 +18,20 @@ import { resetTaskStore } from "../../server/bots/tasks";
 import { fakeHost, makeBot } from "./helpers";
 
 let home: string;
-const previousHome = process.env.PASEO_HOME;
+let previousHome: string | undefined;
+let previousTasks: string | undefined;
+
+beforeAll(() => {
+  previousHome = process.env.PASEO_HOME;
+  previousTasks = process.env.PASEO_BOTS_TASKS;
+});
+
+afterAll(() => {
+  if (previousTasks === undefined) delete process.env.PASEO_BOTS_TASKS;
+  else process.env.PASEO_BOTS_TASKS = previousTasks;
+  if (previousHome === undefined) delete process.env.PASEO_HOME;
+  else process.env.PASEO_HOME = previousHome;
+});
 
 beforeEach(async () => {
   const temporary = process.env.HS_TEMP || join(homedir(), "Temp");
@@ -30,7 +43,8 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.restoreAllMocks();
   resetTaskStore();
-  delete process.env.PASEO_BOTS_TASKS;
+  if (previousTasks === undefined) delete process.env.PASEO_BOTS_TASKS;
+  else process.env.PASEO_BOTS_TASKS = previousTasks;
   if (previousHome === undefined) delete process.env.PASEO_HOME;
   else process.env.PASEO_HOME = previousHome;
   await rm(home, { recursive: true, force: true });

@@ -596,6 +596,19 @@ export class RoutineScheduler {
     let launch = false;
     let reserved: string | null = null;
     let replayed = false;
+    // Network checks happen before the write transaction: a slow host must not block
+    // routines.json writes, and a new entry missing from the snapshot is treated busy.
+    const snapshot = await this.recordStore.read().catch(() => null);
+    const busyAgents = new Map<string, boolean>();
+    const running = (snapshot?.[routine.id]?.runs ?? []).filter(
+      (entry) =>
+        entry.status === "running" && entry.agentId !== null && !this.launching.has(entry.id),
+    );
+    await Promise.all(
+      running.map(async (entry) => {
+        busyAgents.set(entry.agentId!, await this.working(entry.agentId));
+      }),
+    );
     const run = await this.update(async (records) => {
       if (this.stopped) throw new Error("The routine scheduler has stopped.");
       const record = records[routine.id] ?? { ...EMPTY_RECORD, runs: [] };
@@ -676,7 +689,10 @@ export class RoutineScheduler {
         let busy = 0;
         for (const entry of record.runs) {
           if (entry.status !== "running") continue;
-          if (this.launching.has(entry.id) || (await this.working(entry.agentId))) busy++;
+          const working =
+            this.launching.has(entry.id) ||
+            (entry.agentId !== null && (busyAgents.get(entry.agentId) ?? true));
+          if (working) busy++;
           else if (Date.now() - Date.parse(entry.startedAt) > STALE_RUN_MS) {
             Object.assign(entry, {
               status: "failed",

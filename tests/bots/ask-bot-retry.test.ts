@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -64,13 +64,17 @@ function fakePaseo(chats: Record<string, FakeChat>, reachable = true) {
 
 describe("ask_bot retryable identity", () => {
   let home: string;
+  let previousHome: string | undefined;
   beforeAll(async () => {
+    previousHome = process.env.PASEO_HOME;
     const temporary = process.env.HS_TEMP || join(homedir(), "Temp");
+    await mkdir(temporary, { recursive: true });
     home = await mkdtemp(join(temporary, "paseo-bots-delegation-"));
     process.env.PASEO_HOME = home;
   });
   afterAll(async () => {
-    delete process.env.PASEO_HOME;
+    if (previousHome === undefined) delete process.env.PASEO_HOME;
+    else process.env.PASEO_HOME = previousHome;
     await rm(home, { recursive: true, force: true });
   });
 

@@ -36,7 +36,6 @@ vi.mock("@getpaseo/plugin/client", () => ({ useHosts: () => state.hosts }));
 vi.mock("@getpaseo/plugin/client/ui", () => ({ SidebarRow: () => null }));
 vi.mock("@getpaseo/plugin/client/react-native", () => ({ Icon: () => null }));
 vi.mock("../workbench/register", () => ({ registerWorkbench: () => () => {} }));
-vi.mock("../workbench/knowledge-space", () => ({ useKnowledgeSpaceHeader: () => {} }));
 vi.mock("./view-switcher", () => ({
   mountSidebarViewSwitcher: () => ({ update() {}, dispose() {} }),
 }));

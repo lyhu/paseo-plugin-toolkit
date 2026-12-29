@@ -121,6 +121,7 @@ export const library: Record<string, string> = {
   "Connected with a saved project key": "使用保存的项目密钥连接",
   "Sign out": "退出登录",
   "Sign out of Composio?": "退出 Composio？",
+  "Couldn't sign out": "无法退出登录",
   "Bots lose access to connected apps on this host until you sign in again. Your app connections stay in Composio.":
     "在你重新登录之前，Bot 将无法访问此主机上的已连接应用。你的应用连接仍保留在 Composio 中。",
 

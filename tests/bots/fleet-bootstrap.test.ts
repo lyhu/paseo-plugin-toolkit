@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -190,9 +190,9 @@ let root: string;
 
 describe("fleet bootstrap", () => {
   beforeEach(async () => {
-    root = await mkdtemp(
-      join(process.env.HS_TEMP || join(homedir(), "Temp"), "paseo-bots-bootstrap-"),
-    );
+    const temporary = process.env.HS_TEMP || join(homedir(), "Temp");
+    await mkdir(temporary, { recursive: true });
+    root = await mkdtemp(join(temporary, "paseo-bots-bootstrap-"));
   });
   afterEach(async () => {
     await rm(root, { recursive: true, force: true });

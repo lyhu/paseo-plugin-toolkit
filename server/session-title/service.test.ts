@@ -211,6 +211,37 @@ it("records a rejected generated title with its length and limit", async () => {
   expect(f.failures[0]!.error).toBeInstanceOf(InvalidTitleError);
   expect(f.failures[0]!.error).toMatchObject({ title, limit: 30 });
 });
+it("links a failed job to its failure log record and exposes it in the session list", async () => {
+  const f = fixture();
+  f.round();
+  f.refetch.mockRejectedValueOnce(new Error("timeline unavailable"));
+  await f.service.start(f.paseo, "a");
+  await f.service.settled("a");
+  const job = f.service.read("a").job!;
+  expect(job.failure).toMatchObject({
+    id: f.failures[0]!.failureId,
+    reason: "history.read",
+    stage: "reading",
+    causes: [
+      { name: "TitleFailureError", message: "会话历史读取失败，请在智能命名中重试。" },
+      { name: "Error", message: "timeline unavailable" },
+    ],
+  });
+  expect(f.service.job("a", job.id)).toMatchObject({ id: job.id, failure: job.failure });
+  expect(f.service.job("a", "missing")).toBeNull();
+  await f.reopen();
+  expect(f.service.list("w")[0]).toMatchObject({
+    agentId: "a",
+    phase: "error",
+    error: "会话历史读取失败，请在智能命名中重试。",
+    failureId: job.failure!.id,
+  });
+  f.round("继续修复会员权益同步");
+  await f.service.start(f.paseo, "a");
+  await f.service.settled("a");
+  expect(f.service.list("w")[0]).toMatchObject({ phase: "done", error: null });
+  expect(f.service.list("w")[0]!.failureId).toBeUndefined();
+});
 it("records the underlying history read error behind the friendly message", async () => {
   const f = fixture();
   f.round();
@@ -1195,4 +1226,68 @@ it("标题分片两种更新方式均保留修订检查和摘要失效，删除�
   expect(saved.revision).toBe(1);
   expect(summaries()[0]?.title).toBe("新建");
   expect(createTitleStore(f.home).read("a")).toEqual(saved);
+});
+
+it("归档任务失败后收到 archived 事件重试时会清除旧的 job.failure", async () => {
+  const f = fixture();
+  f.round();
+  f.archive.mockImplementationOnce(async () => {
+    f.refresh.mockRejectedValueOnce(new Error("offline"));
+    throw new Error("ack lost");
+  });
+  await expect(f.service.archive(f.paseo, "a")).rejects.toThrow("归档未完成");
+  expect(f.service.read("a").job?.failure).toBeDefined();
+  f.agent.archivedAt = "2026-10-26T10:00:00Z";
+  f.agent.status = "closed";
+  let capturedFailure: unknown = "unset";
+  f.complete.mockImplementationOnce(async () => {
+    capturedFailure = f.service.read("a").job?.failure;
+    return {
+      content: JSON.stringify({
+        summary: "摘要",
+        title: "重试后标题",
+        changed: true,
+        reason: "重试",
+      }),
+    };
+  });
+  f.service.archived("a", f.agent.archivedAt, f.paseo);
+  await f.service.settled("a");
+  expect(capturedFailure).toBeUndefined();
+  expect(f.service.read("a").job?.phase).toBe("done");
+  expect(f.service.read("a").job?.failure).toBeUndefined();
+});
+
+it("archive 失败且 refresh 异常留下 archiveRequest 后，未归档会话的 automatic 不会永久阻塞", async () => {
+  const f = fixture();
+  f.service.created("a", null, "w");
+  f.round();
+  f.archive.mockImplementationOnce(async () => {
+    f.refresh.mockRejectedValueOnce(new Error("offline"));
+    throw new Error("ack lost");
+  });
+  await expect(f.service.archive(f.paseo, "a")).rejects.toThrow("归档未完成");
+  expect(f.store.read("a").archiveRequest).not.toBeNull();
+  // 会话实际并未归档，完成新轮次触发 automatic 时应释放陈旧意图并继续命名。
+  await f.service.automatic(f.paseo, "a");
+  expect(f.store.read("a").archiveRequest).toBeNull();
+  expect(f.rename).toHaveBeenCalledOnce();
+});
+
+it("archive 失败且 refresh 异常后若会话实际已归档，automatic 保留 archiveRequest 且不报错", async () => {
+  const f = fixture();
+  f.service.created("a", null, "w");
+  f.round();
+  f.archive.mockImplementationOnce(async () => {
+    f.refresh.mockRejectedValueOnce(new Error("offline"));
+    throw new Error("ack lost");
+  });
+  await expect(f.service.archive(f.paseo, "a")).rejects.toThrow("归档未完成");
+  f.agent.archivedAt = "2026-10-26T10:00:00Z";
+  f.agent.status = "closed";
+  const beforeFailures = f.failures.length;
+  await f.service.automatic(f.paseo, "a");
+  expect(f.store.read("a").archiveRequest).not.toBeNull();
+  expect(f.failures.length).toBe(beforeFailures);
+  expect(f.rename).not.toHaveBeenCalled();
 });

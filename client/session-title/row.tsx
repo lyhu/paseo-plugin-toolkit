@@ -25,6 +25,7 @@ import { tr } from "../i18n";
 import { Button, Field, Label, Surface } from "../ui/primitives";
 import { sessionActionError } from "./sessions";
 import { useRowActivity } from "../project-tree/row-activity";
+import { FailureDialog } from "./failure-dialog";
 
 export type NamingStatus = {
   agentId: string;
@@ -33,6 +34,10 @@ export type NamingStatus = {
   feedback?: TitleJob["feedback"];
   source?: TitleJob["source"];
   jobId?: string;
+  /** 失败任务的脱敏文案。 */
+  error?: string | null;
+  /** 失败日志记录 ID。 */
+  failureId?: string;
 };
 const messages = {
   changed: "会话已变化，已停止改名。",
@@ -106,6 +111,7 @@ export function SessionRow({
   const window = useWindowDimensions();
   const [anchor, setAnchor] = useState({ x: 0, y: 0, width: 0, height: 0 });
   const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
+  const [reasonOpen, setReasonOpen] = useState(false);
   // 菜单或对话框打开时保持高亮与行内操作，明确操作作用于哪一行。
   const row = useRowActivity(menu || dialog !== null);
   const hovered = row.hovered;
@@ -173,6 +179,17 @@ export function SessionRow({
   }, [phase]);
   const busy = naming.isPending || busyPhase(phase);
   const unavailable = isAgentBusy(agent);
+  const failed = !busy && (naming.isError || phase === "error");
+  // 命名请求本身失败时只有本地错误；后台任务失败时按 jobId 向服务端读取详情。
+  const localFailure = naming.isError ? sessionActionError(naming.error.message) : null;
+  const failureJobId = !naming.isError && phase === "error" ? (status?.jobId ?? null) : null;
+  const failureText = (() => {
+    if (localFailure) return tr("命名失败：{0}", { "0": tr(localFailure) });
+    if (status?.feedback) return tr(messages[status.feedback]);
+    if (status?.error) return tr("命名失败：{0}", { "0": tr(status.error) });
+    return tr("命名失败，请重试。");
+  })();
+  const canExplain = rpc && (Boolean(localFailure) || Boolean(failureJobId));
   const stage = phase === "summarizing" || phase === "applying" ? "生成标题" : "总结对话";
   const title = agent.title?.trim() || tr("未命名会话");
   const press = () => {
@@ -526,22 +543,54 @@ export function SessionRow({
       {action.isError && !dialog ? (
         <Text style={{ color: colors.statusDanger, padding: 8 }}>{tr("操作失败，请重试。")}</Text>
       ) : null}
-      {!busy &&
-      !naming.isError &&
-      phase === "done" &&
-      status?.source === "command" &&
-      status.feedback === "unchanged" &&
-      naming.data?.id === status.jobId ? (
-        <Text style={{ color: colors.foregroundMuted, paddingHorizontal: 12, paddingBottom: 8 }}>
-          {tr(messages.unchanged)}
-        </Text>
+      {failed ? (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 4,
+            paddingHorizontal: 12,
+            paddingBottom: 8,
+          }}
+        >
+          <Text
+            testID="toolkit-session-title-failure"
+            style={{ flexShrink: 1, color: colors.statusDanger }}
+          >
+            {failureText}
+          </Text>
+          {canExplain ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={tr("查看命名失败原因：{0}", { "0": title })}
+              onPress={() => setReasonOpen(true)}
+              hitSlop={6}
+              style={(state) => ({
+                padding: 2,
+                borderRadius: 4,
+                opacity: state.pressed ? 0.6 : 1,
+              })}
+            >
+              <Icon name="CircleAlert" size={14} color={colors.statusDanger} />
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
-      {!busy && (naming.isError || phase === "error") ? (
-        <Text style={{ color: colors.statusDanger, paddingHorizontal: 12, paddingBottom: 8 }}>
-          {tr(
-            !naming.isError && status?.feedback ? messages[status.feedback] : "命名失败，请重试。",
-          )}
-        </Text>
+      {reasonOpen && failed && canExplain ? (
+        <FailureDialog
+          theme={context.theme}
+          hostId={context.hostId}
+          agentId={agent.id}
+          jobId={failureJobId}
+          localMessage={localFailure}
+          title={title}
+          canRetry={rpc && !busy && !unavailable}
+          onRetry={() => {
+            setReasonOpen(false);
+            naming.mutate();
+          }}
+          onClose={() => setReasonOpen(false)}
+        />
       ) : null}
     </View>
   );

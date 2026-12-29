@@ -73,6 +73,7 @@ export const TITLE_MESSAGES = {
   canceled: "已取消会话总结。",
   titleOrWorkspaceChanged: "会话标题或工作区已变化，请刷新后重试。",
   modelFailed: "模型请求失败，请检查 Toolkit 模型配置后重试。",
+  failureMissing: "找不到这次命名记录，请刷新后重试。",
 } as const;
 
 /** 已知原因的命名错误；日志分类直接读取 reason，不再依赖中文文案匹配。 */
@@ -97,6 +98,82 @@ export class InvalidTitleError extends TitleFailureError {
     this.title = title;
     this.limit = limit;
   }
+}
+
+/** 失败详情弹窗里的「建议」文案；按根因关键字优先、再按 reason 归类。 */
+export const TITLE_ADVICE = {
+  scopedClient:
+    "插件后台连接已失效，通常是 Toolkit 插件代码更新后尚未重载。请重载 Toolkit 插件或重启 Paseo 后重试。",
+  daemonClosed:
+    "与 Paseo daemon 的连接已断开（可能是插件重载或 daemon 重启），请稍后重试；持续出现时请重启 Paseo。",
+  timeout: "模型请求超时。请检查网络与模型服务状态，或在 Toolkit 设置中换用响应更快的模型后重试。",
+  truncated: "模型输出被 token 上限截断，重试通常即可；频繁出现时请换用输出上限更高的模型。",
+  provider: "模型请求失败，请在 Toolkit 设置中检查共用 AI 模型的地址、密钥与模型名后重试。",
+  config: "尚未配置 Toolkit 共用 AI 模型，请先在 Toolkit 设置中配置。",
+  busy: "会话正在执行，请等当前回合结束后再生成标题。",
+  changed: "生成期间会话发生了变化，重新生成即可。",
+  unavailable: "会话暂不可用，请刷新会话列表后重试。",
+  history: "读取会话历史失败，请刷新会话列表后重试。",
+  empty: "会话还没有可总结的文本，多聊几轮后再生成。",
+  invalidJson: "模型没有按要求返回 JSON，重试通常即可；频繁出现时请换用指令遵循更好的模型。",
+  invalidTitle: "模型生成的标题超长或格式无效，可在设置中调大标题最多字符数，或直接重试。",
+  write: "写回标题时 Paseo CLI 或 daemon 调用失败，请确认 daemon 正常运行后重试。",
+  storage: "插件本地状态写入失败，请检查 ~/.paseo/toolkit 目录的磁盘空间与权限。",
+  interrupted: "插件重载打断了这次任务，重新生成即可。",
+  archive: "归档流程中的命名未完成，请确认会话归档状态后重试。",
+  unknown: "未识别的错误，请复制诊断信息反馈。",
+} as const;
+
+/** 根据原因代码与根因链给出处理建议。 */
+export function titleFailureAdvice(
+  reason: string | null | undefined,
+  causes: readonly { name: string; message: string }[] = [],
+): string {
+  const text = causes.map((cause) => `${cause.name}: ${cause.message}`).join("\n");
+  if (text.includes("Caller-scoped context.paseo")) return TITLE_ADVICE.scopedClient;
+  if (/Daemon client closed|DaemonConnectionError/.test(text)) return TITLE_ADVICE.daemonClosed;
+  switch (reason) {
+    case "provider.timeout":
+      return TITLE_ADVICE.timeout;
+    case "provider.truncatedOutput":
+      return TITLE_ADVICE.truncated;
+    case "config.model":
+      return TITLE_ADVICE.config;
+    case "session.busy":
+      return TITLE_ADVICE.busy;
+    case "session.titleChanged":
+    case "session.contentChanged":
+    case "session.changed":
+    case "archive.changed":
+      return TITLE_ADVICE.changed;
+    case "session.unavailable":
+    case "session.deleting":
+    case "session.stopped":
+    case "session.processing":
+    case "config.settings":
+      return TITLE_ADVICE.unavailable;
+    case "history.read":
+    case "history.incomplete":
+      return TITLE_ADVICE.history;
+    case "history.empty":
+      return TITLE_ADVICE.empty;
+    case "model.invalidJson":
+      return TITLE_ADVICE.invalidJson;
+    case "model.invalidTitle":
+      return TITLE_ADVICE.invalidTitle;
+    case "paseo.writeFailed":
+    case "paseo.commandFailed":
+      return TITLE_ADVICE.write;
+    case "storage.write":
+      return TITLE_ADVICE.storage;
+    case "job.interrupted":
+      return TITLE_ADVICE.interrupted;
+    case "archive.unverified":
+    case "archive.failed":
+      return TITLE_ADVICE.archive;
+  }
+  if (reason?.startsWith("provider.")) return TITLE_ADVICE.provider;
+  return TITLE_ADVICE.unknown;
 }
 
 export function checkCanceled(signal: AbortSignal) {

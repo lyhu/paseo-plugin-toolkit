@@ -20,7 +20,6 @@ import {
 import type { WorkbenchProject } from "../workbench/types";
 import { allSidebarSnapshot, groupSidebarSnapshot } from "./group-projection";
 import { mountSidebarViewSwitcher } from "./view-switcher";
-import { useKnowledgeSpaceHeader } from "../workbench/knowledge-space";
 import { ActivitySidebar } from "./activity-sidebar";
 
 export interface LegacySidebarProps {
@@ -50,13 +49,13 @@ export function LegacySidebar({
 }: LegacySidebarProps) {
   useLocale();
   const model = useWorkbenchModel(client, props, snapshot, refreshCatalog, "sidebar");
-  useKnowledgeSpaceHeader(client, model.ai);
   const latestModel = useRef(model);
   latestModel.current = model;
   const displayBusy = useRef(false);
   const [displayPending, setDisplayPending] = useState(false);
   const [displayError, setDisplayError] = useState("");
   const [sidebarScope, setSidebarScope] = useState<"all" | "groups">("all");
+  const [, setCollapseVersion] = useState(0);
   const allExpanded = useRef(new Set<string>());
   const allManuallyCollapsed = useRef(new Set<string>());
   const shell = useRef<View>(null);
@@ -151,7 +150,7 @@ export function LegacySidebar({
             allExpanded.current.delete(id);
             if (id === activeAllProjectNodeId) allManuallyCollapsed.current.add(id);
           }
-          mounted.current?.update(render);
+          setCollapseVersion((version) => version + 1);
           return;
         }
         if (collapsed.has(id)) collapsed.delete(id);

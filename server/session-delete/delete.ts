@@ -77,9 +77,13 @@ export function createSessionDeletion(options: {
         if (next && next === cursor) throw new Error("会话目录分页异常，尚未删除会话。");
         cursor = next;
       } while (cursor);
-      const receipt = options.store.read(id).deletedProvider;
-      if (receipt && (receipt.provider !== agent.provider || receipt.id !== nativeId))
-        throw new Error("原始会话标识已变化，已停止删除。");
+      const stored = options.store.read(id);
+      const receipt = stored.deletedProvider;
+      const pending = stored.deletedProviderPending;
+      for (const marker of [receipt, pending]) {
+        if (marker && (marker.provider !== agent.provider || marker.id !== nativeId))
+          throw new Error("原始会话标识已变化，已停止删除。");
+      }
       if (!receipt) {
         if (!agent.persistence) {
           const page = await ref.timeline.refetch({ direction: "tail", limit: 100 });
@@ -95,7 +99,11 @@ export function createSessionDeletion(options: {
             throw new Error("缺少 Provider 原始会话标识，尚未删除会话。");
         } else {
           const { config } = await paseo.config.get();
-          history = await (options.prepare ?? prepareProviderHistory)(agent, config.providers);
+          history = await (options.prepare ?? prepareProviderHistory)(
+            agent,
+            config.providers,
+            pending ? { allowMissing: true } : {},
+          );
         }
       }
       await options.titles.block(id);
@@ -104,10 +112,16 @@ export function createSessionDeletion(options: {
       if (!current.archivedAt) await ref.archive();
       if (!(await recheck()).archivedAt) throw new Error("会话归档未完成，尚未删除会话。");
       if (history) {
+        const removed = { id: history.id, provider: agent.provider };
+        options.store.update(id, (state) => ({
+          ...state,
+          deletedProviderPending: removed,
+        }));
         await history.remove();
         options.store.update(id, (state) => ({
           ...state,
-          deletedProvider: { id: history!.id, provider: agent.provider },
+          deletedProvider: removed,
+          deletedProviderPending: null,
         }));
       }
       options.clearSearch({ serverId, workspaceId: input.workspaceId, agentId: id });

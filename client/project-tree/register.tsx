@@ -21,7 +21,6 @@ import {
 import { createWorkbenchSync } from "./sync";
 import { registerWorkbench } from "../workbench/register";
 import { useWorkbenchModel } from "../workbench/data";
-import { useKnowledgeSpaceHeader } from "../workbench/knowledge-space";
 import { ActivitySidebar } from "./activity-sidebar";
 import { NavigationView } from "./navigation-view";
 import { FOCUS_SEARCH_ACTION } from "./navigation-controls";
@@ -251,7 +250,6 @@ export function registerProjectTree(client: PluginClientContext) {
       refreshCatalog,
       "sidebar",
     );
-    useKnowledgeSpaceHeader(client, model.ai);
     if (!hostId) return null;
     return (
       <ActivitySidebar
@@ -277,9 +275,7 @@ export function registerProjectTree(client: PluginClientContext) {
   }
 
   const registerCommon = () => [
-    registerWorkbench(client, (props) =>
-      useWorkbenchModel(client, props, useCatalog(props.host.id, "all"), refreshCatalog),
-    ),
+    registerWorkbench(client),
     client.addScreen({ id: "project-tree", title: viewName, Component: Screen }),
   ];
 

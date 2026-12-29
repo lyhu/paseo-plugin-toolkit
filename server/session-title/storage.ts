@@ -36,6 +36,10 @@ const stateSchema = z.object({
   error: z.string().nullable(),
   deleting: z.boolean().default(false),
   deletedProvider: z.object({ id: z.string(), provider: z.string() }).nullable().default(null),
+  deletedProviderPending: z
+    .object({ id: z.string(), provider: z.string() })
+    .nullable()
+    .default(null),
 });
 export type TitleState = z.infer<typeof stateSchema>;
 
@@ -52,7 +56,11 @@ export interface TitleSummary {
   archived: boolean;
   runs: number;
   resultAt: string | null;
-  lastJob: Pick<TitleState["jobs"][number], "id" | "phase" | "at" | "feedback" | "source"> | null;
+  lastJob:
+    | (Pick<TitleState["jobs"][number], "id" | "phase" | "at" | "feedback" | "source" | "error"> & {
+        failureId?: string;
+      })
+    | null;
 }
 
 function summarize(state: TitleState): TitleSummary {
@@ -65,7 +73,15 @@ function summarize(state: TitleState): TitleSummary {
     runs: state.jobs.length,
     resultAt: state.result?.at ?? null,
     lastJob: job
-      ? { id: job.id, phase: job.phase, at: job.at, feedback: job.feedback, source: job.source }
+      ? {
+          id: job.id,
+          phase: job.phase,
+          at: job.at,
+          feedback: job.feedback,
+          source: job.source,
+          error: job.error,
+          failureId: job.failure?.id,
+        }
       : null,
   };
 }
@@ -96,6 +112,7 @@ export function createTitleStore(home = paseoHome()): TitleStore {
       error: null,
       deleting: false,
       deletedProvider: null,
+      deletedProviderPending: null,
     }),
     normalize: compatible,
     concurrencyError: "会话总结已变化，请刷新后重试。",

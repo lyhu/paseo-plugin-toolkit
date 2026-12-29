@@ -18,6 +18,7 @@ import {
   TITLE_FAILURE_MAX_RECORD_BYTES,
   createTitleFailureLog,
   endpointLabel,
+  failureCauses,
   redactSecrets,
   titleFailureReason,
   titleFailureReasons,
@@ -52,6 +53,47 @@ function job(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+it("reads a failure record back by id across the rotated backup", () => {
+  const directory = home();
+  const log = createTitleFailureLog(directory, { maxBytes: 1 });
+  const event = {
+    agentId: "agent-a",
+    job: job() as never,
+    stage: "reading" as const,
+    error: new TitleFailureError("session.unavailable", TITLE_MESSAGES.unavailable, {
+      cause: new Error("Caller-scoped context.paseo cannot be used after its handler returned"),
+    }),
+    message: TITLE_MESSAGES.unavailable,
+  };
+  log.record({ ...event, failureId: "failure-old" });
+  log.record({ ...event, failureId: "failure-new" });
+  expect(existsSync(`${log.file}.1`)).toBe(true);
+  expect(log.read("failure-old")).toMatchObject({
+    id: "failure-old",
+    reason: "session.unavailable",
+    error: { cause: { message: expect.stringContaining("Caller-scoped") } },
+  });
+  expect(log.read("failure-new")).toMatchObject({ id: "failure-new" });
+  expect(log.read("missing")).toBeNull();
+  expect(log.readByJob("job-a")).toMatchObject({ id: "failure-new", job: { id: "job-a" } });
+  log.record({ ...event, failureId: "failure-secondary", secondary: true });
+  expect(log.readByJob("job-a")).toMatchObject({ id: "failure-new" });
+  expect(log.readByJob("missing")).toBeNull();
+});
+
+it("collects redacted cause chains for the session list", () => {
+  const causes = failureCauses(
+    new TitleFailureError("history.read", TITLE_MESSAGES.historyRead, {
+      cause: new Error("upstream said Bearer abcdefghijklmnop"),
+    }),
+  );
+  expect(causes).toEqual([
+    { name: "TitleFailureError", message: TITLE_MESSAGES.historyRead },
+    { name: "Error", message: "upstream said Bearer [redacted]" },
+  ]);
+  expect(failureCauses(null)).toEqual([]);
+});
 
 it("writes structured owner-only failure records with cause reasons", () => {
   const directory = home();
@@ -315,4 +357,22 @@ it("redacts JSON credentials, ignores invalid job.at, and refuses symlink log ta
   });
   expect(readFileSync(target, "utf8")).toBe("original\n");
   expect(error).toHaveBeenCalled();
+});
+
+it("keeps reading valid log files when another matching entry is a broken symlink or non-file", () => {
+  const directory = home();
+  const log = createTitleFailureLog(directory);
+  log.record({
+    failureId: "failure-ok",
+    agentId: "agent-a",
+    stage: "reading",
+    error: new Error("boom"),
+    message: "boom",
+  });
+  const logDir = join(directory, "toolkit", "session-title");
+  // 断链符号链接在 lstatSync 成功但 isFile() 为 false，模拟目录项异常或轮转残留。
+  symlinkSync(join(directory, "missing-target.jsonl"), join(logDir, "failures-stale.jsonl"));
+  // 目录名匹配正则但不是普通文件。
+  mkdirSync(join(logDir, "failures-dir.jsonl"), { recursive: true });
+  expect(log.read("failure-ok")).toMatchObject({ id: "failure-ok" });
 });

@@ -582,8 +582,13 @@ export function useWorkbenchModel(
     async editPlan(plan, update) {
       const previous = plans.find((p) => p.id === plan.id);
       if (!previous || previous.revision !== plan.revision) throw new Error("计划已变化，请刷新。");
+      const hostChanged = previous.payload.serverId !== update.serverId;
       const nextWorkspaceId =
-        "workspaceId" in update ? update.workspaceId : previous.payload.workspaceId;
+        "workspaceId" in update
+          ? update.workspaceId
+          : hostChanged
+            ? undefined
+            : previous.payload.workspaceId;
       await client.rpc(editCreationPlan, {
         id: plan.id,
         revision: plan.revision,

@@ -1,6 +1,6 @@
 import { useSummary, summaryKey } from "./queries";
 import { tr } from "../i18n";
-import { useReducer, useState, type ReactNode } from "react";
+import { useEffect, useReducer, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -45,6 +45,9 @@ export function Summary({
     (_previous: string, value: string) => value,
     String(settings.historyLimit),
   );
+  useEffect(() => {
+    setLimitText(String(settings.historyLimit));
+  }, [settings.historyLimit]);
   const limit = Number(limitText);
   const validLimit = historyLimitSchema.safeParse(limit).success;
   const settingsChanged = limit !== settings.historyLimit;

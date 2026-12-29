@@ -57,8 +57,8 @@ export function rememberTimeline<E, C extends TimelineCursor>(
   snapshot: Omit<CachedTimeline<E, C>, "savedAt">,
 ): void {
   const key = keyOf(hostKey, agentId);
-  const entries =
-    snapshot.entries.length > MAX_ENTRIES ? snapshot.entries.slice(-MAX_ENTRIES) : snapshot.entries;
+  const trimmed = snapshot.entries.length > MAX_ENTRIES;
+  const entries = trimmed ? snapshot.entries.slice(-MAX_ENTRIES) : snapshot.entries;
   const first = entries[0] as (E & { seqStart?: number }) | undefined;
   const startCursor =
     entries.length === snapshot.entries.length ||
@@ -70,7 +70,7 @@ export function rememberTimeline<E, C extends TimelineCursor>(
   chats.set(key, {
     entries: [...entries],
     agent: snapshot.agent,
-    hasOlder: snapshot.hasOlder,
+    hasOlder: snapshot.hasOlder || trimmed,
     epoch: snapshot.epoch,
     startCursor,
     endCursor: snapshot.endCursor,

@@ -454,6 +454,12 @@ function wordDiff(
 ): { oldSegments: DiffSegment[]; newSegments: DiffSegment[] } {
   const a = splitWords(oldLine);
   const b = splitWords(newLine);
+  if (a.length * b.length > 250_000) {
+    return {
+      oldSegments: [{ text: oldLine, changed: true }],
+      newSegments: [{ text: newLine, changed: true }],
+    };
+  }
   const table = lcsTable(a, b);
   const inA = new Set<number>();
   const inB = new Set<number>();

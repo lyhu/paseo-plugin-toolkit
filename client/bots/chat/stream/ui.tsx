@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { copyText, Icon } from "@getpaseo/plugin/client/ui";
+import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
@@ -138,6 +138,7 @@ export const CopyButton = memo(function CopyButton({
   style?: object;
 }) {
   const tr = useT();
+  const toast = useToast();
   const resolvedLabel = label ?? tr("Copy turn");
   const [copied, setCopied] = useState(false);
   const { hovered, hoverProps } = useHover();
@@ -146,11 +147,13 @@ export const CopyButton = memo(function CopyButton({
   const copy = () => {
     const text = getContent();
     if (!text) return;
-    void copyText(text).then(() => {
-      setCopied(true);
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => setCopied(false), 1500);
-    });
+    void copyText(text)
+      .then(() => {
+        setCopied(true);
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = setTimeout(() => setCopied(false), 1500);
+      })
+      .catch(() => toast.error(tr("Unable to copy")));
   };
   return (
     <Pressable

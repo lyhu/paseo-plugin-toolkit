@@ -166,10 +166,11 @@ export class Relay {
         if (port !== state.port) await writeState({ port });
         return port;
       })();
-      this.listening = attempt.catch((error: unknown) => {
-        if (this.listening === attempt) this.listening = null;
+      const caught = attempt.catch((error: unknown) => {
+        if (this.listening === caught) this.listening = null;
         throw error;
       });
+      this.listening = caught;
     }
     return this.listening;
   }

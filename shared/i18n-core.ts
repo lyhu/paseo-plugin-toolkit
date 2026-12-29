@@ -127,6 +127,7 @@ export const messages = {
     "quickQuestions.error.canceled": "已取消总结",
     "quickQuestions.error.summaryFailed": "总结失败：{detail}",
     "quickQuestions.error.historyReadFailed": "读取历史失败：{detail}",
+    "quickQuestions.error.historyRead": "读取历史失败，请重试。",
     "quickQuestions.error.historyIncomplete": "历史读取不完整，请重试。",
     "quickQuestions.error.historyNoProgress": "历史分页没有前进，请重试。",
     "quickQuestions.error.formatMissingFields":
@@ -307,6 +308,7 @@ export const messages = {
     "quickQuestions.error.canceled": "Summary canceled",
     "quickQuestions.error.summaryFailed": "Summary failed: {detail}",
     "quickQuestions.error.historyReadFailed": "Could not read history: {detail}",
+    "quickQuestions.error.historyRead": "Could not read history. Try again.",
     "quickQuestions.error.historyIncomplete": "History read was incomplete. Retry.",
     "quickQuestions.error.historyNoProgress": "History pagination did not advance. Retry.",
     "quickQuestions.error.formatMissingFields":

@@ -5,12 +5,18 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
+  readFileSync,
   renameSync,
   rmSync,
   statSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import type { TitleJob, TitleSettings } from "../../shared/session-title/contracts";
+import type {
+  TitleFailureCause,
+  TitleJob,
+  TitleSettings,
+} from "../../shared/session-title/contracts";
 import { titleLength } from "../../shared/session-title/contracts";
 import { ProviderFailure } from "../../shared/models/failure";
 import { TOOLKIT_VERSION } from "../../shared/version";
@@ -36,6 +42,8 @@ export interface TitleTrace {
 
 /** 后续分析一条命名失败所需的全部信息，不再重读会话。 */
 export interface TitleFailureEvent {
+  /** 日志记录 ID；与任务里的 failure.id 对应，未提供时自动生成。 */
+  failureId?: string;
   agentId: string;
   workspaceId?: string | null;
   job?: TitleJob | null;
@@ -60,6 +68,53 @@ export interface TitleFailureEvent {
 export interface TitleFailureLog {
   readonly file: string;
   record(event: TitleFailureEvent): void;
+  /** 按记录 ID 查找失败日志（含轮转与兜底文件）；找不到返回 null。 */
+  read(id: string): Record<string, unknown> | null;
+  /** 按命名任务 ID 查找最近一条非后续失败记录，兼容没有记录 ID 的旧任务。 */
+  readByJob(jobId: string): Record<string, unknown> | null;
+}
+
+const MAX_CAUSES = 5;
+const MAX_CAUSE_MESSAGE = 500;
+
+/** 沿 cause 链收集脱敏后的错误名与消息，供界面展示根因。 */
+export function failureCauses(error: unknown): TitleFailureCause[] {
+  const causes: TitleFailureCause[] = [];
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (
+    current !== null &&
+    current !== undefined &&
+    !seen.has(current) &&
+    causes.length < MAX_CAUSES
+  ) {
+    seen.add(current);
+    if (current instanceof Error) {
+      causes.push({
+        name: current.name || "Error",
+        message: privateText(current.message, MAX_CAUSE_MESSAGE),
+      });
+      current = current.cause;
+    } else {
+      causes.push({
+        name: typeof current,
+        message: privateText(
+          typeof current === "string" ? current : safeStringify(current),
+          MAX_CAUSE_MESSAGE,
+        ),
+      });
+      break;
+    }
+  }
+  return causes;
+}
+
+function safeStringify(value: unknown) {
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return String(value);
+  }
 }
 
 /** 兜底识别未包装的第三方错误；已知路径均已使用 TitleFailureError。 */
@@ -174,6 +229,7 @@ function fitRecord(record: Record<string, unknown>): string {
   line = JSON.stringify(trimmed);
   if (Buffer.byteLength(line, "utf8") <= TITLE_FAILURE_MAX_RECORD_BYTES) return line;
   return JSON.stringify({
+    id: record.id,
     version: record.version,
     kind: record.kind,
     at: record.at,
@@ -241,14 +297,75 @@ export function createTitleFailureLog(
     return Math.max(0, Date.now() - parsed);
   }
 
+  /** 当前日志、轮转备份与时间戳兜底文件，按修改时间从新到旧。 */
+  function logFiles() {
+    const directory = dirname(filename);
+    let names: string[];
+    try {
+      names = readdirSync(directory);
+    } catch {
+      return [];
+    }
+    const entries: { file: string; mtime: number }[] = [];
+    for (const name of names) {
+      if (!/^failures(?:-[\w-]+)?\.jsonl(?:\.1)?$/.test(name)) continue;
+      const file = join(directory, name);
+      try {
+        const stat = lstatSync(file);
+        if (!stat.isFile()) continue;
+        entries.push({ file, mtime: stat.mtimeMs });
+      } catch {
+        // 轮转过程中单文件可能已消失，跳过即可。
+      }
+    }
+    return entries.sort((a, b) => b.mtime - a.mtime).map((entry) => entry.file);
+  }
+
+  /** 从新到旧扫描日志行，返回第一条包含 needle 且满足 match 的记录。 */
+  function find(needle: string, match: (record: Record<string, unknown>) => boolean) {
+    for (const file of logFiles()) {
+      let lines: string[];
+      try {
+        lines = readFileSync(file, "utf8").split("\n");
+      } catch {
+        continue;
+      }
+      for (let index = lines.length - 1; index >= 0; index--) {
+        const line = lines[index]!;
+        if (!line.includes(needle)) continue;
+        try {
+          const record = JSON.parse(line) as Record<string, unknown>;
+          if (record && match(record)) return record;
+        } catch {
+          // 损坏的行跳过即可。
+        }
+      }
+    }
+    return null;
+  }
+
   return {
     file: filename,
+    read(id) {
+      if (!id) return null;
+      return find(JSON.stringify(id), (record) => record.id === id);
+    },
+    readByJob(jobId) {
+      if (!jobId) return null;
+      return find(
+        JSON.stringify(jobId),
+        (record) =>
+          record.secondary !== true &&
+          (record.job as { id?: unknown } | null | undefined)?.id === jobId,
+      );
+    },
     record(event) {
       try {
         const reason = event.reason ?? titleFailureReason(event.error);
         const causeReasons = titleFailureReasons(event.error).filter((entry) => entry !== reason);
         const durationMs = safeDurationMs(event.durationMs, event.job?.at);
         const record = {
+          id: event.failureId ?? randomUUID(),
           version: 2,
           kind: "session-title.failure",
           at: new Date().toISOString(),

@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { Icon, Modal } from "@getpaseo/plugin/client/ui";
+import { Icon, Modal, useToast } from "@getpaseo/plugin/client/ui";
 import {
   createContext,
   useCallback,
@@ -310,18 +310,32 @@ function MenuRow({
   sidebar: boolean;
   onClose(): void;
 }) {
+  const tr = useT();
+  const toast = useToast();
   const { hovered, hoverProps } = useHover();
   const [pending, setPending] = useState(false);
   const tint = entry.destructive ? colors.statusDanger : colors.foreground;
   const select = () => {
-    const result = entry.onSelect();
-    if (entry.pendingLabel && result && typeof (result as Promise<void>).then === "function") {
-      setPending(true);
-      void (result as Promise<void>).finally(() => {
-        setPending(false);
-        onClose();
-      });
-    } else onClose();
+    try {
+      const result = entry.onSelect();
+      if (result && typeof (result as Promise<void>).then === "function") {
+        const promise = result as Promise<void>;
+        if (entry.pendingLabel) {
+          setPending(true);
+          void promise
+            .catch(() => toast.error(tr("Something went wrong")))
+            .finally(() => {
+              setPending(false);
+              onClose();
+            });
+          return;
+        }
+        void promise.catch(() => toast.error(tr("Something went wrong")));
+      }
+    } catch {
+      toast.error(tr("Something went wrong"));
+    }
+    onClose();
   };
   return (
     <Pressable

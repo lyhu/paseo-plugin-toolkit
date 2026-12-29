@@ -13,7 +13,7 @@ export const questionSchema = z.object({
 });
 export type Question = z.infer<typeof questionSchema>;
 export const DEFAULT_HISTORY_LIMIT = 50;
-export const historyLimitSchema = z.number().int().positive();
+export const historyLimitSchema = z.number().int().positive().max(1000);
 export const summaryPromptSchema = z.string().trim().min(1).max(8000);
 export const workspaceSchema = z.object({
   syncToken: z.string().optional(),

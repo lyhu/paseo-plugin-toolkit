@@ -115,12 +115,13 @@ export class McpOAuth {
       : StoreSchema.parse(JSON.parse(text));
   }
 
-  private change<T>(fn: (store: Store) => T): Promise<T> {
+  private change<T>(fn: (store: Store) => T, unchanged?: (result: T) => boolean): Promise<T> {
     const next = this.storeQueue
       .catch(() => {})
       .then(async () => {
         const store = await this.read();
         const result = fn(store);
+        if (unchanged?.(result)) return result;
         const text = JSON.stringify(store);
         if (Buffer.byteLength(text) > MAX_STORE_BYTES || Object.keys(store.entries).length > 200)
           throw new OAuthNotice(
@@ -178,27 +179,32 @@ export class McpOAuth {
         .filter((server) => server.config.type !== "stdio" && server.config.oauth)
         .map((server) => server.id),
     );
-    return this.change((store) => {
-      for (const savedId of Object.keys(store.entries))
-        if (!retained.has(savedId)) {
-          delete store.entries[savedId];
-          this.logins.delete(savedId);
-          this.invalidate(savedId);
-        }
-      const current = store.entries[id];
-      if (current?.fingerprint === hash) return current;
-      if (current) this.invalidate(id);
-      const next: Entry = {
-        fingerprint: hash,
-        generation: randomBytes(32).toString("hex"),
-        manual: false,
-        expiresAt: null,
-        error: null,
-      };
-      store.entries[id] = next;
-      this.logins.delete(id);
-      return next;
-    });
+    return this.change(
+      (store) => {
+        let changed = false;
+        for (const savedId of Object.keys(store.entries))
+          if (!retained.has(savedId)) {
+            delete store.entries[savedId];
+            this.logins.delete(savedId);
+            this.invalidate(savedId);
+            changed = true;
+          }
+        const current = store.entries[id];
+        if (current?.fingerprint === hash) return { entry: current, changed };
+        if (current) this.invalidate(id);
+        const next: Entry = {
+          fingerprint: hash,
+          generation: randomBytes(32).toString("hex"),
+          manual: false,
+          expiresAt: null,
+          error: null,
+        };
+        store.entries[id] = next;
+        this.logins.delete(id);
+        return { entry: next, changed: true };
+      },
+      (result) => !result.changed,
+    ).then((result) => result.entry);
   }
 
   private save(id: string, entry: Entry, live?: () => boolean): Promise<void> {

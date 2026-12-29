@@ -16,6 +16,7 @@ import {
   rng,
   shiftHue,
   toRuns,
+  wrapIndex,
   type Palette,
   type PixelRun,
 } from "./pixel";
@@ -593,7 +594,7 @@ export function pixelAvatar(
   const next = rng(seed);
   const sprite = pick(next, SPRITE_NAMES);
   const seeded = pick(next, PALETTES);
-  const colors = palette === null ? seeded : PALETTES[palette % PALETTES.length]!;
+  const colors = palette === null ? seeded : PALETTES[wrapIndex(palette, PALETTES.length)]!;
   const accentHue = pick(next, ACCENT_HUES);
   return withTheme(draw(traitsFor(sprite, colors, accentHue, next)), colors, options);
 }
@@ -605,10 +606,10 @@ export function spriteAvatar(
   accent: number = 0,
   options: AvatarOptions = {},
 ): PixelAvatar {
-  const colors = PALETTES[palette % PALETTES.length]!;
+  const colors = PALETTES[wrapIndex(palette, PALETTES.length)]!;
   const next = rng(`${sprite}:${palette}:${accent}`);
   return withTheme(
-    draw(traitsFor(sprite, colors, ACCENT_HUES[accent % ACCENT_HUES.length]!, next)),
+    draw(traitsFor(sprite, colors, ACCENT_HUES[wrapIndex(accent, ACCENT_HUES.length)]!, next)),
     colors,
     options,
   );

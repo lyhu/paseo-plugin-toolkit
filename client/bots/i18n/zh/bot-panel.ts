@@ -320,6 +320,7 @@ export const botPanel: Record<string, string> = {
 
   // MemoryActivity
   "Couldn't undo: {{error}}": "无法撤销：{{error}}",
+  "Couldn't read the log: {{error}}": "无法读取日志：{{error}}",
   "The file was deleted.": "文件已被删除。",
   "Too large to show.": "太大，无法显示。",
   "The earlier version was too large to keep, so this can't be undone.":

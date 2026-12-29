@@ -182,6 +182,7 @@ function Catalog({
   const accounts = useAppsAccounts(true, pending !== null);
   const removeKey = useRpc(appsRemoveKeyRpc);
   const invalidate = useAppsInvalidate();
+  const [removeError, setRemoveError] = useState("");
   const [query, setQuery] = useState("");
   const apps = catalog.data?.apps ?? [];
   const connected = new Set(
@@ -286,8 +287,14 @@ function Catalog({
         confirmMessage={tr(
           "Bots lose access to connected apps on this host until you sign in again. Your app connections stay in Composio.",
         )}
-        onConfirm={() => void removeKey({}).then(invalidate)}
+        onConfirm={() => {
+          setRemoveError("");
+          void removeKey({})
+            .then(invalidate)
+            .catch((caught: unknown) => setRemoveError(errorText(caught)));
+        }}
       />
+      {removeError ? <SettingsRow label={tr("Couldn't sign out")} error={removeError} /> : null}
     </>
   );
 }

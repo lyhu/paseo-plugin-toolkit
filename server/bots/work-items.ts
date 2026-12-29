@@ -55,9 +55,11 @@ export class WorkIndex {
     const items: WorkItem[] = [];
     for (const item of this.handoffs.values()) {
       const origin = item.origin;
-      if (origin) item.origin = this.chat(origin.botId, origin.agentId);
-      if (waiting.has(item.id)) item.state = "needs_input";
-      items.push(item);
+      items.push({
+        ...item,
+        origin: origin ? this.chat(origin.botId, origin.agentId) : null,
+        state: waiting.has(item.id) ? "needs_input" : item.state,
+      });
     }
     const known = new Set(local.map((bot) => bot.id));
     for (const task of tasks) {

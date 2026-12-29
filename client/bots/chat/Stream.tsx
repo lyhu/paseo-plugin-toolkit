@@ -374,8 +374,7 @@ export function ChatStream({
     bookmarkPage.current = null;
   }, [revealBookmark]);
   useEffect(() => {
-    if (!revealBookmark || chat.loading || chat.loadingOlder || (!chat.agent && !chat.error))
-      return;
+    if (!revealBookmark || chat.loading || chat.loadingOlder) return;
     const index = layout.items.findIndex((item) => item.row.key === revealBookmark.rowKey);
     if (index >= 0) {
       if (bookmarkMatchesRow(revealBookmark, layout.items[index]!.row)) {

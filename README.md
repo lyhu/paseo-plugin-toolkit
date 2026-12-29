@@ -8,7 +8,7 @@
 
 | Module                   | What it does                                                                                                                                                         | Default                | Where to find it                                    |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | --------------------------------------------------- |
-| Workbench                | Cross-host sidebar navigation, project groups, Knowledge & Action (personal AI, memory, skills), confirmed creation                                                  | Off                    | Sidebar / Toolkit Settings → Workbench              |
+| Workbench                | Cross-host sidebar navigation, project groups, Knowledge & Action entry                                                                                              | Off                    | Sidebar / Toolkit Settings → Workbench              |
 | Project-first navigation | New sidebar: Project / Host / Name / Groups browse modes, pins, context menus, live agent state                                                                      | Off (per device)       | Toolkit Settings → Workbench → new sidebar switch   |
 | Sessions                 | Automatic titles, right-side session list, `/session-title`, Archive & new, permanent delete                                                                         | On                     | Right Explorer "Sessions" panel, composer           |
 | Quick questions          | Workspace question library, composer popover, manual editing, AI suggestions from history                                                                            | On                     | "Quick questions" above the composer                |
@@ -157,9 +157,9 @@ Use **Manage groups** in the new sidebar header to create or reorder groups. Ope
 
 Drag the handles on desktop or web, or use the up and down arrows. Select **Done** to save or **Cancel** to discard the draft. Deleting a group clears its membership and keeps its projects, workspaces, and sessions.
 
-### Knowledge & Action, memory, and skills
+### Knowledge & Action
 
-The classic sidebar offers a **Knowledge & Action** entry. Opening it creates or reuses the native workspace under `$PASEO_HOME/workbench`, preserving existing conversations. Native conversations keep Paseo’s model selection, composer, tool calls and permissions. The native header’s Skills and memory button opens the Knowledge context panel in the right Explorer, with skills, memory, reference-project selection and creation plans. Compact clients can access it through the native side panel. On desktop/web, View content opens the real SKILL.md in a native Markdown tab in the main pane while retaining the context panel; repeated opens reuse the native file tab.
+The classic sidebar offers a **Knowledge & Action** entry. Opening it creates or reuses the native workspace under `$PASEO_HOME/workbench`, preserving existing conversations. Native conversations keep Paseo’s model selection, composer, tool calls and permissions. The right Explorer **Knowledge context** panel and the **Skills and memory** header button (along with their skills, memory, reference-project, and creation-plan management UI) have been removed.
 
 The entry cannot be reordered or removed in Workbench, and the system project is omitted from custom group navigation. Plugins cannot veto removal from other native surfaces; a missing workspace keeps its saved identity and reports a recovery error rather than silently creating a replacement.
 

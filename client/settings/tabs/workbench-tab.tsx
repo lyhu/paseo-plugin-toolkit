@@ -112,7 +112,7 @@ export function WorkbenchTab({
           <SettingsSwitch
             testID="switch-workbench"
             label={tr("启用工作台")}
-            hint={tr("提供跨 Host 侧栏导航、项目分组以及知行空间的技能与记忆。")}
+            hint={tr("提供跨 Host 侧栏导航与项目分组。")}
             {...workbench}
           />
           <SettingsRow

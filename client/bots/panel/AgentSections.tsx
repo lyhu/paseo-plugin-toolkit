@@ -218,6 +218,7 @@ function PaseoToolsSection({
   localHost,
 }: Pick<PanelProps, "colors" | "bot" | "localHost">) {
   const tr = useT();
+  const toast = useToast();
   const { locale } = useI18n();
   const host = useBotHost(bot.hostId, localHost);
   const tools = usePaseoTools(host, bot.provider);
@@ -258,7 +259,10 @@ function PaseoToolsSection({
             disabled={busy}
             onPress={() => {
               setBusy(true);
-              void tools.turnOn().finally(() => setBusy(false));
+              void tools
+                .turnOn()
+                .catch(() => toast.error(tr("Something went wrong")))
+                .finally(() => setBusy(false));
             }}
           />
         ) : (

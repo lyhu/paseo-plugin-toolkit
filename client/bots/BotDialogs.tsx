@@ -618,9 +618,9 @@ export function ExportDialog({
             actionLabel={tr("Copy")}
             disabled={!json}
             onPress={() =>
-              void copyText(json!).then(() =>
-                toast.show(tr("Bot file copied"), { variant: "success" }),
-              )
+              void copyText(json!)
+                .then(() => toast.show(tr("Bot file copied"), { variant: "success" }))
+                .catch(() => toast.error(tr("Unable to copy")))
             }
           />
         </SettingsCard>

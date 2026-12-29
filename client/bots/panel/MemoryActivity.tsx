@@ -270,7 +270,21 @@ function LogDay({
             minHeight: 120,
           }}
         >
-          {text.data ? (
+          {text.isError ? (
+            <Text
+              selectable
+              style={{
+                fontFamily: MONO_FONT,
+                fontSize: code(),
+                lineHeight: codeLine(),
+                color: colors.statusDanger,
+              }}
+            >
+              {translate(locale, "Couldn't read the log: {{error}}", {
+                error: errorText(text.error),
+              })}
+            </Text>
+          ) : text.data ? (
             <Text
               selectable
               {...MONO_PROPS}

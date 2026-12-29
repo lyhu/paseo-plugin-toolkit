@@ -14,8 +14,11 @@ const QUOTE_PAIRS: ReadonlyArray<readonly [string, string]> = [
 
 function trimOuterQuotes(text: string): string {
   for (const [open, close] of QUOTE_PAIRS) {
-    if (text.length >= 2 && text.startsWith(open) && text.endsWith(close))
-      return text.slice(open.length, text.length - close.length).trim();
+    if (text.length >= 2 && text.startsWith(open) && text.endsWith(close)) {
+      const inner = text.slice(open.length, text.length - close.length);
+      if (inner.includes(open) || inner.includes(close)) return text;
+      return inner.trim();
+    }
   }
   return text;
 }

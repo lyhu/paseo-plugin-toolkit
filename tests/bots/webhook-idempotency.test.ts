@@ -1,7 +1,7 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Routine } from "../../shared/bots/bot";
 import { fakeHost, makeBot } from "./helpers";
 
@@ -20,13 +20,21 @@ function routine(patch: Partial<Routine> = {}): Routine {
 
 describe("webhook idempotency", () => {
   let home: string;
+  let previousHome: string | undefined;
+  const cleanups: Array<() => Promise<void> | void> = [];
   beforeAll(async () => {
+    previousHome = process.env.PASEO_HOME;
     const temporary = process.env.HS_TEMP || join(homedir(), "Temp");
+    await mkdir(temporary, { recursive: true });
     home = await mkdtemp(join(temporary, "paseo-bots-idem-"));
     process.env.PASEO_HOME = home;
   });
+  afterEach(async () => {
+    for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  });
   afterAll(async () => {
-    delete process.env.PASEO_HOME;
+    if (previousHome === undefined) delete process.env.PASEO_HOME;
+    else process.env.PASEO_HOME = previousHome;
     await rm(home, { recursive: true, force: true });
   });
 
@@ -42,7 +50,12 @@ describe("webhook idempotency", () => {
         }),
       },
     } as never);
-    const scheduler = new RoutineScheduler(host, new Relay(host, []), { autoStart: false });
+    const relay = new Relay(host, []);
+    const scheduler = new RoutineScheduler(host, relay, { autoStart: false });
+    cleanups.push(async () => {
+      await scheduler.stop();
+      await relay.stop();
+    });
     let started = 0;
     (scheduler as unknown as { newChat: (...args: unknown[]) => Promise<string> }).newChat =
       async () => `chat-${++started}`;

@@ -124,8 +124,13 @@ export function pick<T>(next: () => number, items: readonly T[]): T {
 /** Number of colour palettes a bot or team can pin its picture to. */
 export const PALETTE_COUNT = PALETTES.length;
 
+/** 将任意整数下标安全环绕到 `[0, length)` 区间，避免负数取模越界。 */
+export function wrapIndex(index: number, length: number): number {
+  return ((index % length) + length) % length;
+}
+
 export function paletteSwatch(index: number): string {
-  return PALETTES[index % PALETTES.length]!.body;
+  return PALETTES[wrapIndex(index, PALETTES.length)]!.body;
 }
 
 // ------------------------------------------------------------------ themes

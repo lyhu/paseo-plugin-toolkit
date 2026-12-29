@@ -1,4 +1,3 @@
-import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import type { NativeProjectGroup } from "../project-tree/native-groups";
 import type { IndexStatus } from "../../shared/workbench/search";
 import type { PersonalAIState } from "../../shared/workbench/ai";
@@ -180,4 +179,3 @@ export interface WorkbenchModel {
     },
   ): Promise<void>;
 }
-export type WorkbenchModelHook = (props: PluginScreenProps) => WorkbenchModel;

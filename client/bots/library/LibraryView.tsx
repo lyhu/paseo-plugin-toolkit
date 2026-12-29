@@ -106,6 +106,19 @@ export function LibraryView({
   // Finish a pending sign-in when Composio reports the account, or give up after five minutes.
   useEffect(() => {
     if (!pending) return;
+    const remaining = pending.since + 5 * 60_000 - Date.now();
+    if (remaining <= 0) {
+      setPending(null);
+      return;
+    }
+    const timer = setTimeout(
+      () => setPending((current) => (current === pending ? null : current)),
+      remaining,
+    );
+    return () => clearTimeout(timer);
+  }, [pending]);
+  useEffect(() => {
+    if (!pending) return;
     // A new account: signing in to another account of a connected app mustn't finish at once.
     const account = appAccounts.data?.accounts.find(
       (entry) =>

@@ -8,7 +8,7 @@ Bots are off by default. Once enabled, track delegations, project dispatches, an
 
 On desktop and web, the new sidebar supports independent activity tabs through Toolkit Tab API v1. Drag to reorder tabs, right-click to manage visibility, or switch from the Command Center.
 
-Workbench is off by default. Enable it on one stable configuration Host for shared organization; one switch controls the screen, sidebar tree, and themes. Knowledge & Action is available from the classic sidebar and reuses a native workspace and its conversations. The native header opens a right-side panel for skills, memory and reference projects. Workbench omits remove/delete actions for this entry; other native deletion surfaces are outside plugin control. Only confirmed, enabled memory in the matching scope enters context. Skills are real files; disable removes them from discovery and future context. Existing sessions may retain loaded content, so start a new session after skill changes. Reloading the plugin also requires a new personal AI session to reconnect its tools. Provider permissions still apply.
+Workbench is off by default. Enable it on one stable configuration Host for shared organization; one switch controls the screen, sidebar tree, and themes. Knowledge & Action is available from the classic sidebar and reuses a native workspace and its conversations. Workbench omits remove/delete actions for this entry; other native deletion surfaces are outside plugin control. Only confirmed, enabled memory in the matching scope enters context. Skills are real files; disable removes them from discovery and future context. Existing sessions may retain loaded content, so start a new session after skill changes. Reloading the plugin also requires a new personal AI session to reconnect its tools. Provider permissions still apply.
 
 Creation requests become editable plans before the user confirms execution. Remote operations target the selected Host and require an existing directory there. Partial and unknown outcomes are shown without automatically repeating creation. History search covers explicitly indexed sessions, shows coverage, and reads user and assistant text rather than tool output. The configuration Host stores memory and indexed text; personal AI sends selected context to the chosen Provider. Four Workbench palettes are available through Paseo’s Settings → Appearance.
 
@@ -28,7 +28,7 @@ Toolkit 为 Paseo 提供跨 Host 侧栏导航、个人 AI 会话、工作区快�
 
 桌面端和网页端的新版侧栏通过 Toolkit Tab API v1 接受独立插件提供的活动页签，支持拖动排序、右键管理显隐和命令中心切换。
 
-工作台默认关闭，在一台稳定的配置 Host 启用并保存共享组织；同一开关控制页面、侧栏树和主题贡献。经典侧栏的「知行空间」入口位于分组上方，复用原生工作区和历史对话；原生标题栏入口在右侧面板管理技能、记忆和参考项目。工作台不提供该入口的删除/移除操作；插件无法拦截其他原生入口的删除。只有已确认、已启用且作用域匹配的记忆进入上下文。技能保存为真实文件，禁用后移出发现目录和后续上下文；已有会话可能保留已加载内容，修改技能后需新建会话。插件重载后也需新建个人 AI 会话重新连接工具。Provider 权限确认仍然生效。
+工作台默认关闭，在一台稳定的配置 Host 启用并保存共享组织；同一开关控制页面、侧栏树和主题贡献。经典侧栏的「知行空间」入口位于分组上方，复用原生工作区和历史对话。工作台不提供该入口的删除/移除操作；插件无法拦截其他原生入口的删除。只有已确认、已启用且作用域匹配的记忆进入上下文。技能保存为真实文件，禁用后移出发现目录和后续上下文；已有会话可能保留已加载内容，修改技能后需新建会话。插件重载后也需新建个人 AI 会话重新连接工具。Provider 权限确认仍然生效。
 
 创建请求先形成可编辑计划，由用户确认执行。远端操作发往所选 Host，目标目录须预先存在。部分完成和未知结果单独显示，不自动重复创建。历史搜索只覆盖显式索引的会话并显示覆盖范围，读取用户和助手文本，不包含工具输出。配置 Host 保存记忆与索引文本，个人 AI 将选定上下文发送给所选 Provider。四套工作台配色通过 Paseo 的“设置 → 外观”选择。
 

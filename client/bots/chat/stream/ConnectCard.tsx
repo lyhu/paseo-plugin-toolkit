@@ -44,6 +44,7 @@ export function ConnectCard({
   const toast = useToast();
   const { settings, commit } = useBotSettings();
   const [phase, setPhase] = useState<"idle" | "waiting" | "connected" | "continued">("idle");
+  const [, setExpiryTick] = useState(0);
   const accounts = useAppsAccounts(true, phase === "waiting");
   const catalog = useAppsCatalog(true);
   const app = catalog.data?.apps.find((entry) => entry.slug === signIn.slug) ?? {
@@ -68,6 +69,14 @@ export function ConnectCard({
   useEffect(() => {
     if (phase === "waiting" && connected) setPhase("connected");
   }, [phase, connected]);
+
+  useEffect(() => {
+    if (phase !== "idle" || connected) return;
+    const remaining = since + LINK_TTL_MS - Date.now();
+    if (remaining <= 0) return;
+    const timer = setTimeout(() => setExpiryTick((tick) => tick + 1), remaining);
+    return () => clearTimeout(timer);
+  }, [phase, connected, since]);
 
   const open = async () => {
     try {

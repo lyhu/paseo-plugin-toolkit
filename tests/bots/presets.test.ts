@@ -83,12 +83,15 @@ describe("defaults and presets", () => {
 
 describe("team files", () => {
   let home: string;
+  let previousHome: string | undefined;
   beforeAll(async () => {
+    previousHome = process.env.PASEO_HOME;
     home = await mkdtemp(join(tmpdir(), "paseo-bots-team-"));
     process.env.PASEO_HOME = home;
   });
   afterAll(async () => {
-    delete process.env.PASEO_HOME;
+    if (previousHome === undefined) delete process.env.PASEO_HOME;
+    else process.env.PASEO_HOME = previousHome;
     await rm(home, { recursive: true, force: true });
   });
 

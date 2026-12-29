@@ -13,10 +13,12 @@ import {
   countSessionTurns,
   renameTitle,
   deleteSession,
+  readTitleFailure,
 } from "../../shared/session-title/contracts";
 import type { ModelStore } from "../models/storage";
 import { createTitleStore } from "./storage";
 import { createTitleFailureLog } from "./failure-log";
+import { buildFailureDetail } from "./failure-detail";
 import { createTitleService } from "./service";
 import { createSessionTurnCounter } from "./turns";
 import { createSessionDeletion, type DeletedSession } from "../session-delete/delete";
@@ -85,6 +87,17 @@ export function registerSessionTitle(
     service.recover(backgroundPaseo(server, paseo)),
   );
   server.handle(readTitle, ({ agentId }) => service.read(agentId));
+  server.handle(readTitleFailure, ({ agentId, jobId }) => {
+    const job = service.job(agentId, jobId);
+    if (!job || job.phase !== "error")
+      throw new TitleFailureError("session.unavailable", TITLE_MESSAGES.failureMissing);
+    return buildFailureDetail({
+      agentId,
+      job,
+      record: job.failure ? failures.read(job.failure.id) : failures.readByJob(job.id),
+      logFile: failures.file,
+    });
+  });
   server.handle(startTitle, (input, { paseo }) =>
     service.start(backgroundPaseo(server, paseo), input.agentId, input),
   );

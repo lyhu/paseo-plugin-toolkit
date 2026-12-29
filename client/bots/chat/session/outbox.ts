@@ -97,7 +97,7 @@ export function sentAttachments(
   return (
     (
       entries.find((entry) => ids.includes(entry.messageId)) ??
-      entries.find((entry) => entry.text === item.text.trim())
+      entries.findLast((entry) => entry.text === item.text.trim())
     )?.attachments ?? []
   );
 }

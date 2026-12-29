@@ -134,6 +134,67 @@ const english: Record<string, string> = {
   智能命名: "Smart titles",
   总结对话: "Summarizing",
   "命名失败，请重试。": "Naming failed. Retry.",
+  "命名失败：{0}": "Naming failed: {0}",
+  "查看命名失败原因：{0}": "View naming failure reason: {0}",
+  命名失败详情: "Naming failure details",
+  "命名失败详情：{0}": "Naming failure details: {0}",
+  关闭命名失败详情: "Close naming failure details",
+  "正在读取失败原因…": "Loading failure reason…",
+  时间: "Time",
+  来源: "Source",
+  "阶段：{0}": "Stage: {0}",
+  原因代码: "Reason code",
+  说明: "Message",
+  根因链: "Cause chain",
+  建议: "Suggestion",
+  插件版本: "Plugin version",
+  日志: "Log",
+  "{0}（耗时 {1}）": "{0} (took {1})",
+  "{0}（详细日志已轮转）": "{0} (detailed log rotated)",
+  启动任务: "Starting",
+  等待归档: "Waiting for archive",
+  读取会话历史: "Reading history",
+  模型总结: "Model summary",
+  保存状态: "Saving state",
+  插件启动: "Plugin startup",
+  恢复任务: "Recovering",
+  "找不到这次命名记录，请刷新后重试。": "This naming run was not found. Refresh and retry.",
+  "命名请求未能送达，请检查与此 Host 的连接后重试。":
+    "The naming request did not reach the Host. Check the connection and retry.",
+  "插件后台连接已失效，通常是 Toolkit 插件代码更新后尚未重载。请重载 Toolkit 插件或重启 Paseo 后重试。":
+    "The plugin's background connection is no longer valid, usually because updated Toolkit code has not been reloaded. Reload the Toolkit plugin or restart Paseo, then retry.",
+  "与 Paseo daemon 的连接已断开（可能是插件重载或 daemon 重启），请稍后重试；持续出现时请重启 Paseo。":
+    "The connection to the Paseo daemon closed (plugin reload or daemon restart). Retry shortly; restart Paseo if it persists.",
+  "模型请求超时。请检查网络与模型服务状态，或在 Toolkit 设置中换用响应更快的模型后重试。":
+    "The model request timed out. Check the network and model service, or switch to a faster model in Toolkit settings, then retry.",
+  "模型输出被 token 上限截断，重试通常即可；频繁出现时请换用输出上限更高的模型。":
+    "Model output was truncated at the token limit. Retrying usually works; switch to a model with a higher output limit if it recurs.",
+  "模型请求失败，请在 Toolkit 设置中检查共用 AI 模型的地址、密钥与模型名后重试。":
+    "The model request failed. Check the shared AI model's URL, key and model name in Toolkit settings, then retry.",
+  "尚未配置 Toolkit 共用 AI 模型，请先在 Toolkit 设置中配置。":
+    "No shared Toolkit AI model is configured. Configure one in Toolkit settings first.",
+  "会话正在执行，请等当前回合结束后再生成标题。":
+    "The session is running. Wait for the current turn to finish, then generate a title.",
+  "生成期间会话发生了变化，重新生成即可。":
+    "The session changed during generation. Generate again.",
+  "会话暂不可用，请刷新会话列表后重试。":
+    "The session is temporarily unavailable. Refresh the session list and retry.",
+  "读取会话历史失败，请刷新会话列表后重试。":
+    "Could not read session history. Refresh the session list and retry.",
+  "会话还没有可总结的文本，多聊几轮后再生成。":
+    "The session has no text to summarize yet. Chat a few more turns first.",
+  "模型没有按要求返回 JSON，重试通常即可；频繁出现时请换用指令遵循更好的模型。":
+    "The model did not return the required JSON. Retrying usually works; switch to a model that follows instructions better if it recurs.",
+  "模型生成的标题超长或格式无效，可在设置中调大标题最多字符数，或直接重试。":
+    "The generated title was too long or invalid. Increase the maximum title length in settings, or retry.",
+  "写回标题时 Paseo CLI 或 daemon 调用失败，请确认 daemon 正常运行后重试。":
+    "The Paseo CLI or daemon call failed while saving the title. Make sure the daemon is running, then retry.",
+  "插件本地状态写入失败，请检查 ~/.paseo/toolkit 目录的磁盘空间与权限。":
+    "Could not write plugin state. Check disk space and permissions for ~/.paseo/toolkit.",
+  "插件重载打断了这次任务，重新生成即可。": "A plugin reload interrupted this run. Generate again.",
+  "归档流程中的命名未完成，请确认会话归档状态后重试。":
+    "Naming during archive did not complete. Check the session's archive state, then retry.",
+  "未识别的错误，请复制诊断信息反馈。": "Unrecognized error. Copy the diagnostics and report it.",
   总结归档: "Summarize & archive",
   归档新建: "Archive & new",
   运行中边框: "Running border",
@@ -259,21 +320,12 @@ const english: Record<string, string> = {
   全域总览: "Global Overview",
   知行空间: "Knowledge & Action",
   打开知行空间: "Open Knowledge & Action",
-  知行上下文: "Knowledge context",
-  技能与记忆: "Skills and memory",
   固定: "Pinned",
-  "在原生对话中继续思考与行动；技能和记忆在右侧管理。":
-    "Continue in native conversations; manage skills and memory in the right panel.",
   "固定工作区，工作台内不提供删除或移除操作。":
     "Pinned workspace. Workbench does not offer delete or remove actions.",
-  "请在知行空间工作区中打开此面板。": "Open this panel in the Knowledge & Action workspace.",
-  "更新技能或记忆后，新建对话可完整应用最新上下文；已有对话可能保留先前内容。":
-    "Start a new conversation to apply the latest skills and memory. Existing conversations may retain earlier context.",
   "请更新 Paseo 后打开知行空间。": "Update Paseo to open Knowledge & Action.",
   "知行空间尚未准备好，请重试。": "Knowledge & Action is not ready. Try again.",
   "正在打开原生工作区…": "Opening native workspace…",
-  "原生文件打开暂不可用，请从文件树打开。":
-    "Native file opening is unavailable. Open it from the file tree.",
   未命名会话: "Untitled session",
   显示会话列表: "Show session list",
   隐藏会话列表: "Hide session list",
@@ -366,12 +418,8 @@ const english: Record<string, string> = {
   排序组内项目: "Reorder projects",
   完成: "Done",
   "已达到分组数量上限。": "The group limit has been reached.",
-  初始提示词: "Initial prompt",
   无: "None",
   模型: "Model",
-  "请核实目标资源，避免重复创建。": "Check the target resources before creating anything again.",
-  "计划已更新，请取消修改后重新审阅。":
-    "The plan has changed. Cancel your edits and review it again.",
   搜索历史正文: "Search message history",
   "仅检索已选择会话的历史快照，不含工具输出。新消息需重新索引。":
     "Search snapshots of selected sessions only. Tool output is excluded. Reindex to include new messages.",
@@ -846,8 +894,7 @@ const english: Record<string, string> = {
   柔和: "Soft",
   高对比度: "High contrast",
   只读消息保护: "Readonly Message Protection",
-  "提供跨 Host 侧栏导航、项目分组以及知行空间的技能与记忆。":
-    "Provides cross-host sidebar navigation, project groups, and Knowledge & Action for skills and memory.",
+  "提供跨 Host 侧栏导航与项目分组。": "Provides cross-host sidebar navigation and project groups.",
   使用说明: "Usage Notes",
   "AI 共享模型服务": "AI Shared Model Service",
   "Host 默认模型与工作区覆盖": "Host Default Model & Workspace Overrides",

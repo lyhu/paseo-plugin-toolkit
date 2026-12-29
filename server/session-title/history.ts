@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { PaseoAgentTimelineHandle } from "../paseo-types";
-import { TimelineWalkError, walkTimelineBackwards } from "../paseo/timeline";
+import { raceAbort, TimelineWalkError, walkTimelineBackwards } from "../paseo/timeline";
 import { TITLE_MESSAGES, TitleFailureError } from "./errors";
 
 export interface HistoryMessage {
@@ -84,7 +84,11 @@ export async function unchangedSince(
 ): Promise<boolean> {
   if (through < 0 || signal.aborted) return false;
   try {
-    const page = await timeline.refetch({ direction: "tail", limit: 1, projection: "canonical" });
+    const page = await raceAbort(
+      timeline.refetch({ direction: "tail", limit: 1, projection: "canonical" }),
+      signal,
+      () => new Error("aborted"),
+    );
     const reset = Boolean((page as { reset?: boolean }).reset);
     return (
       !page.error &&

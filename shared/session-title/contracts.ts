@@ -61,6 +61,16 @@ const feedbackSchema = z.enum([
   "write",
   "invalid",
 ]);
+/** 根因链中的一环（已脱敏、截断）。 */
+export const failureCauseSchema = z.object({ name: z.string(), message: z.string() });
+export type TitleFailureCause = z.infer<typeof failureCauseSchema>;
+/** 失败任务的精简诊断，随任务持久化；完整记录按 id 从失败日志读取。 */
+const jobFailureSchema = z.object({
+  id: z.string(),
+  reason: z.string(),
+  stage: z.string(),
+  causes: z.array(failureCauseSchema).max(5).default([]),
+});
 export const jobSchema = z.object({
   id: z.string(),
   source: z.enum(["automatic", "command", "archive"]).default("command"),
@@ -70,6 +80,7 @@ export const jobSchema = z.object({
   completed: z.number(),
   total: z.number(),
   error: z.string().nullable(),
+  failure: jobFailureSchema.optional(),
   result: resultSchema.nullable(),
 });
 export type TitleJob = z.infer<typeof jobSchema>;
@@ -166,6 +177,39 @@ export const listTitles = defineRpc({
       jobId: z.string().optional(),
       source: jobSchema.shape.source.optional(),
       feedback: feedbackSchema.optional(),
+      /** 失败任务的脱敏文案。 */
+      error: z.string().nullable().optional(),
+      /** 失败日志记录 ID，用于「查看原因」。 */
+      failureId: z.string().optional(),
     }),
   ),
+});
+export const titleFailureDetailSchema = z.object({
+  agentId: z.string(),
+  jobId: z.string(),
+  failureId: z.string().nullable(),
+  at: z.string().nullable(),
+  source: jobSchema.shape.source,
+  stage: z.string().nullable(),
+  reason: z.string().nullable(),
+  message: z.string().nullable(),
+  causes: z.array(failureCauseSchema),
+  advice: z.string(),
+  durationMs: z.number().nullable(),
+  model: z.string().nullable(),
+  endpoint: z.string().nullable(),
+  plugin: z.string().nullable(),
+  platform: z.string().nullable(),
+  logFile: z.string(),
+  /** 失败日志中是否找到对应完整记录（轮转后可能找不到）。 */
+  logged: z.boolean(),
+  /** 供「复制诊断信息」使用的脱敏 JSON。 */
+  diagnostic: z.string(),
+});
+export type TitleFailureDetail = z.infer<typeof titleFailureDetailSchema>;
+/** 读取一次命名失败的详细原因。 */
+export const readTitleFailure = defineRpc({
+  name: "session-title.failure",
+  input: scope.extend({ jobId: z.string().min(1) }),
+  output: titleFailureDetailSchema,
 });

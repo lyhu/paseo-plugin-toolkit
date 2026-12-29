@@ -94,7 +94,8 @@ export function githubOutputText(value: unknown): string | undefined {
   const record = asRecord(value);
   if (!record) return undefined;
   if (record.structuredContent !== undefined) {
-    return githubOutputText(record.structuredContent);
+    const nested = githubOutputText(record.structuredContent);
+    if (nested !== undefined) return nested;
   }
   if (typeof record.text === "string") return record.text.trim() || undefined;
   if (Array.isArray(record.content)) {
@@ -115,6 +116,7 @@ export function githubOutputValue(value: unknown): unknown {
     return value;
   }
   if (record.structuredContent !== undefined) return githubOutputValue(record.structuredContent);
+  if (typeof record.text === "string") return parseEmbeddedJson(record.text) ?? record.text;
   if (Array.isArray(record.content)) {
     const text = githubOutputText(record);
     if (text) return parseEmbeddedJson(text) ?? text;

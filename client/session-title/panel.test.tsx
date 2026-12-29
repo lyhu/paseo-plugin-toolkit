@@ -11,7 +11,14 @@ const { createRoot } = createRequire(import.meta.url)("react-dom/client") as {
 const api = vi.hoisted(() => ({
   call: vi.fn(),
   list: vi.fn(),
-  statuses: [] as Array<{ agentId: string; at: string; phase: string }>,
+  statuses: [] as Array<{
+    agentId: string;
+    at: string;
+    phase: string;
+    jobId?: string;
+    error?: string | null;
+    failureId?: string;
+  }>,
   copy: vi.fn(async (_text: string) => {}),
   layout: {
     state: { tabs: [], focusedTabId: null } as {
@@ -70,8 +77,24 @@ vi.mock("react-native", () => ({
       },
       children,
     ),
-  Text: ({ children, style }: { children: ReactNode; style?: object }) =>
-    createElement("span", { style }, children),
+  Text: ({
+    children,
+    style,
+    onPress,
+    accessibilityLabel,
+    testID,
+  }: {
+    children: ReactNode;
+    style?: object;
+    onPress?(): void;
+    accessibilityLabel?: string;
+    testID?: string;
+  }) =>
+    onPress
+      ? createElement("a", { style, onClick: onPress, "aria-label": accessibilityLabel }, children)
+      : createElement("span", { style, "data-testid": testID }, children),
+  Platform: { select: (options: { default?: unknown }) => options.default },
+  ScrollView: ({ children }: { children: ReactNode }) => createElement("div", null, children),
   Pressable: ({
     children,
     disabled,
@@ -456,6 +479,135 @@ it("shows background failures and permits retry", async () => {
   expect(button().disabled).toBe(false);
   await act(async () => button().click());
   expect(api.call.mock.calls.filter(([name]) => name === "session-title.start")).toHaveLength(2);
+});
+it("shows the failure message with an error icon that opens the failure details dialog", async () => {
+  api.statuses = [
+    {
+      agentId: "new",
+      at: new Date().toISOString(),
+      phase: "error",
+      jobId: "job-failed",
+      error: "会话不可用，请刷新后重试。",
+      failureId: "failure-a",
+    },
+  ];
+  const { node } = await mount();
+  const base = api.call.getMockImplementation()!;
+  api.call.mockImplementation(async (name: string, input: { agentId: string }) => {
+    if (name === "session-title.failure")
+      return {
+        agentId: "new",
+        jobId: "job-failed",
+        failureId: "failure-a",
+        at: "2026-12-29T10:14:21.621Z",
+        source: "command",
+        stage: "reading",
+        reason: "session.unavailable",
+        message: "会话不可用，请刷新后重试。",
+        causes: [
+          { name: "TitleFailureError", message: "会话不可用，请刷新后重试。" },
+          { name: "DaemonConnectionError", message: "Caller-scoped context.paseo closed" },
+        ],
+        advice: "请重载 Toolkit 插件或重启 Paseo 后重试。",
+        durationMs: 3,
+        model: "deepseek-chat",
+        endpoint: null,
+        plugin: "0.8.1",
+        platform: "darwin",
+        logFile: "/home/.paseo/toolkit/session-title/failures.jsonl",
+        logged: true,
+        diagnostic: '{"id":"failure-a"}',
+      };
+    return base(name, input);
+  });
+  const failure = node.querySelector('[data-testid="toolkit-session-title-failure"]')!;
+  expect(failure.textContent).toBe("命名失败：会话不可用，请刷新后重试。");
+  const link = node.querySelector<HTMLButtonElement>(
+    'button[aria-label="查看命名失败原因：订单退款"]',
+  )!;
+  expect(link.querySelector('[data-icon="CircleAlert"]')).not.toBeNull();
+  await act(async () => link.click());
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(api.call).toHaveBeenCalledWith("session-title.failure", {
+    agentId: "new",
+    jobId: "job-failed",
+  });
+  const dialog = node.querySelector('[data-testid="toolkit-session-title-failure-dialog"]')!;
+  expect(dialog.textContent).toContain("命名失败详情");
+  expect(dialog.textContent).toContain("session.unavailable");
+  expect(dialog.textContent).toContain(
+    "└ DaemonConnectionError: Caller-scoped context.paseo closed",
+  );
+  expect(dialog.textContent).toContain("请重载 Toolkit 插件或重启 Paseo 后重试。");
+  expect(dialog.textContent).toContain("手动命名 · 阶段：读取会话历史");
+  expect(dialog.textContent).toContain("（耗时 3ms）");
+  const button = (label: string) =>
+    [...dialog.querySelectorAll("button")].find((entry) => entry.textContent === label)!;
+  await act(async () => button("复制诊断信息").click());
+  expect(api.copy).toHaveBeenCalledWith('{"id":"failure-a"}');
+  await act(async () => button("重试").click());
+  expect(node.querySelector('[data-testid="toolkit-session-title-failure-dialog"]')).toBeNull();
+  expect(api.call.mock.calls.filter(([name]) => name === "session-title.start")).toHaveLength(1);
+});
+it("shows a copy error message when copying diagnostic info fails", async () => {
+  api.statuses = [
+    {
+      agentId: "new",
+      at: new Date().toISOString(),
+      phase: "error",
+      jobId: "job-failed",
+      error: "会话不可用，请刷新后重试。",
+      failureId: "failure-b",
+    },
+  ];
+  const { node } = await mount();
+  const base = api.call.getMockImplementation()!;
+  api.call.mockImplementation(async (name: string, input: { agentId: string }) => {
+    if (name === "session-title.failure")
+      return {
+        agentId: "new",
+        jobId: "job-failed",
+        failureId: "failure-b",
+        at: "2026-12-29T10:14:21.621Z",
+        source: "command",
+        stage: "reading",
+        reason: "session.unavailable",
+        message: "会话不可用，请刷新后重试。",
+        causes: [],
+        advice: "请重试。",
+        durationMs: 3,
+        model: null,
+        endpoint: null,
+        plugin: "0.8.1",
+        platform: "darwin",
+        logFile: null,
+        logged: false,
+        diagnostic: '{"id":"failure-b"}',
+      };
+    return base(name, input);
+  });
+  api.copy.mockRejectedValueOnce(new Error("clipboard denied"));
+  await act(async () =>
+    node
+      .querySelector<HTMLButtonElement>('button[aria-label="查看命名失败原因：订单退款"]')!
+      .click(),
+  );
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  const dialog = node.querySelector('[data-testid="toolkit-session-title-failure-dialog"]')!;
+  const copyButton = [...dialog.querySelectorAll("button")].find(
+    (entry) => entry.textContent === "复制诊断信息",
+  )!;
+  await act(async () => copyButton.click());
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(api.copy).toHaveBeenCalledWith('{"id":"failure-b"}');
+  expect(dialog.textContent).toContain("复制失败，请重试。");
+  expect(dialog.textContent).not.toContain("已复制");
 });
 it("restores an already running naming status when the session list is reopened", async () => {
   api.statuses = [{ agentId: "old", at: new Date().toISOString(), phase: "summarizing" }];

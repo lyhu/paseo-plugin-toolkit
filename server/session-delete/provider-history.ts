@@ -316,7 +316,11 @@ export function codexHistory(env: NodeJS.ProcessEnv) {
   };
 }
 
-export async function prepareProviderHistory(agent: PaseoAgent, providers: unknown) {
+export async function prepareProviderHistory(
+  agent: PaseoAgent,
+  providers: unknown,
+  options: { allowMissing?: boolean } = {},
+) {
   const location = providerLocation(agent.provider, providers);
   const persistence = agent.persistence;
   if (!persistence) throw new Error("缺少 Provider 原始会话标识，尚未删除会话。");
@@ -328,7 +332,8 @@ export async function prepareProviderHistory(agent: PaseoAgent, providers: unkno
     (persistence.nativeHandle && persistence.nativeHandle !== persistence.sessionId)
   )
     throw new Error("Provider 原始会话标识无效，尚未删除会话。");
-  if (location.base === "grok") return prepareGrokHistory(location.home, id, agent.cwd);
+  if (location.base === "grok")
+    return prepareGrokHistory(location.home, id, agent.cwd, options.allowMissing ?? false);
   if (location.base === "codex") {
     const api = codexHistory(location.env);
     try {
@@ -360,7 +365,7 @@ export async function prepareProviderHistory(agent: PaseoAgent, providers: unkno
         if (
           !matches.length &&
           error instanceof MissingCodexHistory &&
-          agent.lastUserMessageAt === null
+          (options.allowMissing || agent.lastUserMessageAt === null)
         ) {
           thread = { id, cwd: agent.cwd, path: null };
         } else {
@@ -442,7 +447,10 @@ export async function prepareProviderHistory(agent: PaseoAgent, providers: unkno
       targets.push(sidecar);
     }
   }
-  if (!targets.length) throw new Error("找不到 Claude 原始会话历史，尚未删除会话。");
+  if (!targets.length) {
+    if (options.allowMissing) return { id, close() {}, async remove() {} };
+    throw new Error("找不到 Claude 原始会话历史，尚未删除会话。");
+  }
   return {
     id,
     close() {},
@@ -459,7 +467,7 @@ export async function prepareProviderHistory(agent: PaseoAgent, providers: unkno
 
 const EXPECTED_GROK_TRIGGERS = new Set(["session_docs_ad", "session_docs_ai", "session_docs_au"]);
 
-async function prepareGrokHistory(home: string, id: string, cwd: string) {
+async function prepareGrokHistory(home: string, id: string, cwd: string, allowMissing = false) {
   const directory = join(home, "sessions");
   if (!existsSync(directory)) throw new Error("找不到 Grok 原始历史目录，尚未删除会话。");
   safePath(home, directory);
@@ -548,6 +556,7 @@ async function prepareGrokHistory(home: string, id: string, cwd: string) {
   };
   for (const file of indexes) checkIndex(file);
   if (!targets.length && !indexMatched) {
+    if (allowMissing) return { id, close() {}, async remove() {} };
     throw new Error("找不到 Grok 原始会话历史，尚未删除会话。");
   }
   return {

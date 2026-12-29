@@ -86,7 +86,9 @@ export function logLine(input: {
   failure?: string | null;
 }): string | null {
   const reply = foldText(redactSecrets(input.reply), REPLY_MAX);
-  const failure = input.failure ? `(turn failed: ${foldText(input.failure, 120)})` : "";
+  const failure = input.failure
+    ? `(turn failed: ${foldText(redactSecrets(input.failure), 120)})`
+    : "";
   if (!reply && !failure) return null;
   const tools = input.tools.length ? `[tools: ${input.tools.join(", ")}]` : "";
   const text = [reply, tools, failure].filter(Boolean).join(" ");

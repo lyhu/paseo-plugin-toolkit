@@ -4,8 +4,9 @@ import { z } from "zod";
 import { creationPayloadSchema } from "../../shared/workbench/operations";
 import type { OperationStore } from "./operations";
 
-/** 单个能力令牌最长保留时间（24 小时）与上限，避免长期运行后 sessions Map 无界增长。 */
+/** 单个能力令牌最长保留时间（24 小时）、未绑定创建的令牌过期时间与上限，避免长期运行后 sessions Map 无界增长。 */
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const UNBOUND_TTL_MS = 60 * 60 * 1000;
 const MAX_SESSIONS = 256;
 const MAX_BODY_BYTES = 128_000;
 const DEFAULT_PROTOCOL_VERSION = "2025-03-26";
@@ -36,6 +37,8 @@ interface ToolSession {
   agentId: string;
   readContext: () => Promise<unknown>;
   lastUsedAt: number;
+  /** 是否已有真实会话认领（agent.open.before 绑定）；创建失败而未绑定的令牌会提前过期。 */
+  bound: boolean;
 }
 
 interface JsonRpcRequest {
@@ -90,10 +93,21 @@ export function createWorkbenchTools(operations: OperationStore) {
 
   function pruneSessions(now = Date.now()) {
     for (const [token, session] of sessions) {
-      if (now - session.lastUsedAt > SESSION_TTL_MS) sessions.delete(token);
+      if (
+        now - session.lastUsedAt > SESSION_TTL_MS ||
+        (!session.bound && now - session.lastUsedAt > UNBOUND_TTL_MS)
+      )
+        sessions.delete(token);
     }
     while (sessions.size >= MAX_SESSIONS) {
-      const oldest = sessions.keys().next().value;
+      let oldest: string | undefined;
+      let oldestUsedAt = Infinity;
+      for (const [token, session] of sessions) {
+        if (session.lastUsedAt < oldestUsedAt) {
+          oldest = token;
+          oldestUsedAt = session.lastUsedAt;
+        }
+      }
       if (oldest === undefined) break;
       sessions.delete(oldest);
     }
@@ -168,6 +182,8 @@ export function createWorkbenchTools(operations: OperationStore) {
       return;
     }
     session.lastUsedAt = now;
+    sessions.delete(token);
+    sessions.set(token, session);
     if (request.method !== "POST") {
       response.writeHead(405).end();
       return;
@@ -240,14 +256,18 @@ export function createWorkbenchTools(operations: OperationStore) {
   return {
     bind(grantId: string, agentId: string) {
       for (const session of sessions.values())
-        if (session.agentId === grantId) session.agentId = agentId;
+        if (session.agentId === grantId) {
+          session.agentId = agentId;
+          session.bound = true;
+          session.lastUsedAt = Date.now();
+        }
     },
     async issue(agentId: string, readContext: () => Promise<unknown>) {
       const url = await listen();
       const now = Date.now();
       pruneSessions(now);
       const token = randomBytes(32).toString("hex");
-      sessions.set(token, { agentId, readContext, lastUsedAt: now });
+      sessions.set(token, { agentId, readContext, lastUsedAt: now, bound: false });
       return {
         config: { type: "http" as const, url, headers: { Authorization: `Bearer ${token}` } },
         revoke: () => sessions.delete(token),

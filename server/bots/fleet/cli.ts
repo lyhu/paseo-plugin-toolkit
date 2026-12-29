@@ -340,6 +340,7 @@ export class PaseoCli implements FleetTarget {
   async updateSchedule(endpoint: string, id: string, input: ScheduleInput): Promise<ScheduleInfo> {
     const args = ["schedule", "update", id, "--name", input.key, "--prompt", input.prompt];
     if (input.cron) args.push("--cron", input.cron);
+    if (input.every) args.push("--every", input.every);
     if (input.timezone) args.push("--timezone", input.timezone);
     if (input.provider) args.push("--provider", input.provider);
     if (input.cwd) args.push("--cwd", input.cwd);

@@ -33,6 +33,41 @@ export interface TimelineWalkPage {
 export interface TimelineWalkResult {
   epoch: string;
   through: number;
+  /** 停止遍历时时间线是否还有更旧页面。 */
+  hasOlder: boolean;
+}
+
+/**
+ * 将异步操作与 AbortSignal 竞态组合。
+ * 若信号已中止或在完成前触发中止，静默吞掉后台 promise 的拒绝以避免 UnhandledPromiseRejection。
+ */
+export function raceAbort<T>(
+  promise: Promise<T>,
+  signal: AbortSignal | undefined,
+  createAbortError: () => unknown,
+): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    promise.catch(() => {});
+    return Promise.reject(createAbortError());
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      promise.catch(() => {});
+      reject(createAbortError());
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
 }
 
 function checkCanceled(signal: AbortSignal) {
@@ -63,6 +98,7 @@ export async function walkTimelineBackwards(
   let through = -1;
   let olderThan = Infinity;
   let pages = 0;
+  let hasOlder = false;
 
   do {
     checkCanceled(signal);
@@ -72,7 +108,12 @@ export async function walkTimelineBackwards(
       limit,
       ...(projection ? { projection } : {}),
     };
-    const page = await timeline.refetch(request).catch((error) => {
+    const page = await raceAbort(
+      timeline.refetch(request),
+      signal,
+      () => new TimelineWalkError("canceled", "timeline canceled"),
+    ).catch((error) => {
+      if (error instanceof TimelineWalkError) throw error;
       checkCanceled(signal);
       throw new TimelineWalkError("readFailed", "timeline read failed", { cause: error });
     });
@@ -102,6 +143,7 @@ export async function walkTimelineBackwards(
         : page.entries.filter((entry) => entry.seqStart < olderThan);
 
     pages += 1;
+    hasOlder = Boolean(page.hasOlder);
     const shouldContinue = onPage({
       epoch,
       through,
@@ -128,5 +170,5 @@ export async function walkTimelineBackwards(
     cursor = next;
   } while (cursor);
 
-  return { epoch: epoch ?? "", through };
+  return { epoch: epoch ?? "", through, hasOlder };
 }

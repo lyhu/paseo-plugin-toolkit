@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { TimelineWalkError, walkTimelineBackwards } from "./timeline";
+import { raceAbort, TimelineWalkError, walkTimelineBackwards } from "./timeline";
 
 describe("walkTimelineBackwards", () => {
   it("freezes tail maxSeq and deduplicates overlapping entries across pages", async () => {
@@ -39,7 +39,7 @@ describe("walkTimelineBackwards", () => {
         for (const entry of page.entries) seen.push(entry.seqStart);
       },
     );
-    expect(result).toEqual({ epoch: "e1", through: 5 });
+    expect(result).toEqual({ epoch: "e1", through: 5, hasOlder: false });
     expect(seen).toEqual([5, 3, 1]);
   });
 
@@ -148,11 +148,40 @@ describe("walkTimelineBackwards", () => {
         startCursor: { seq: 1 },
         entries: [{ seqStart: 1 }],
       });
-    await walkTimelineBackwards(
+    const limited = await walkTimelineBackwards(
       { refetch } as never,
       { signal: new AbortController().signal, maxPages: 1 },
       () => {},
     );
     expect(refetch).toHaveBeenCalledTimes(1);
+    expect(limited.hasOlder).toBe(true);
+  });
+
+  it("raceAbort swallows late rejection when signal is already aborted or aborts mid-flight", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const aborted = new AbortController();
+      aborted.abort();
+      const alreadyRejected = Promise.reject(new Error("late failure 1"));
+      await expect(
+        raceAbort(alreadyRejected, aborted.signal, () => new Error("canceled")),
+      ).rejects.toThrow("canceled");
+
+      const mid = new AbortController();
+      let rejectPending!: (reason?: unknown) => void;
+      const pending = new Promise<string>((_resolve, reject) => {
+        rejectPending = reject;
+      });
+      const racing = raceAbort(pending, mid.signal, () => new Error("canceled mid"));
+      mid.abort();
+      rejectPending(new Error("late failure 2"));
+      await expect(racing).rejects.toThrow("canceled mid");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 });

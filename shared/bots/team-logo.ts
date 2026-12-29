@@ -13,6 +13,7 @@ import {
   pick,
   rng,
   toRuns,
+  wrapIndex,
   type Palette,
   type PaletteDef,
   type PixelRun,
@@ -338,5 +339,9 @@ export function teamLogo(
   const next = rng(`team:${seed}`);
   const motif = pick(next, MOTIF_NAMES);
   const seeded = pick(next, PALETTES);
-  return themed(motif, palette === null ? seeded : PALETTES[palette % PALETTES.length]!, options);
+  return themed(
+    motif,
+    palette === null ? seeded : PALETTES[wrapIndex(palette, PALETTES.length)]!,
+    options,
+  );
 }
