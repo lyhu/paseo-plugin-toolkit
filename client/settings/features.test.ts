@@ -18,7 +18,7 @@ function snapshot(overrides: Partial<FeatureSnapshot> = {}): FeatureSnapshot {
     toolkit: toolkitSettings.schema.parse({}),
     projectTree: { enabled: true },
     sessionTitle: { enabled: true },
-    device: { sidebar: true, hoverCard: true },
+    device: { sidebar: true, hoverCard: true, activitySync: true },
     modelConfigured: true,
     platform: "web",
     failed: { toolkit: false, projectTree: false, sessionTitle: false },
@@ -84,7 +84,10 @@ describe("features 注册表", () => {
     const hoverCard = featureMeta("hoverCard");
     expect(blockingFeature(hoverCard, snapshot())).toBeNull();
     expect(
-      blockingFeature(hoverCard, snapshot({ device: { sidebar: false, hoverCard: true } }))?.id,
+      blockingFeature(
+        hoverCard,
+        snapshot({ device: { sidebar: false, hoverCard: true, activitySync: true } }),
+      )?.id,
     ).toBe("sidebar");
     expect(blockingFeature(hoverCard, snapshot({ projectTree: { enabled: false } }))?.id).toBe(
       "workbench",

@@ -23,6 +23,7 @@ export type FeatureId =
   | "workbench"
   | "sidebar"
   | "hoverCard"
+  | "activitySync"
   | "bots";
 
 export type FeatureGroupId = "display" | "composer" | "files" | "sessions" | "workbench" | "bots";
@@ -32,7 +33,7 @@ export type FeatureSource =
   | { doc: "toolkit"; key: ToolkitSwitchKey }
   | { doc: "projectTree" }
   | { doc: "sessionTitle" }
-  | { doc: "device"; key: "sidebar" | "hoverCard" };
+  | { doc: "device"; key: "sidebar" | "hoverCard" | "activitySync" };
 
 export interface FeatureMeta {
   id: FeatureId;
@@ -227,6 +228,17 @@ export const FEATURES: readonly FeatureMeta[] = [
     webOnly: true,
   },
   {
+    id: "activitySync",
+    group: "workbench",
+    tab: "workbench",
+    title: "切换活动页签时同步右侧工作区",
+    description: "点击项目、机器人等活动页签时恢复它上次的右侧内容，右侧切换时左侧也跟随。",
+    scope: "device",
+    source: { doc: "device", key: "activitySync" },
+    requires: "sidebar",
+    webOnly: true,
+  },
+  {
     id: "bots",
     group: "bots",
     tab: "bots",
@@ -248,7 +260,7 @@ export interface FeatureSnapshot {
   toolkit: ToolkitSettings | null;
   projectTree: { enabled: boolean } | null;
   sessionTitle: { enabled: boolean } | null;
-  device: { sidebar: boolean; hoverCard: boolean };
+  device: { sidebar: boolean; hoverCard: boolean; activitySync: boolean };
   /** 共享模型 Host 默认值是否已配置；`null` 表示未知。 */
   modelConfigured: boolean | null | "error";
   platform: "ios" | "android" | "web";
@@ -394,6 +406,7 @@ export function featureSection(meta: FeatureMeta): string {
       return meta.id;
     case "sidebar":
     case "hoverCard":
+    case "activitySync":
       return "device-sidebar";
     default:
       return meta.group;

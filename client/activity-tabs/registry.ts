@@ -45,7 +45,8 @@ function parseActivity(input: unknown): ActivityContribution | undefined {
   if (version === undefined) return { id, label, icon, Component };
   if (version !== 1 || !namespacedId.test(id)) return;
 
-  const { tooltip, badge, menu, legacyId } = input as Partial<ActivityContribution>;
+  const { tooltip, badge, menu, legacyId, onSelect, claimed } =
+    input as Partial<ActivityContribution>;
   return {
     id,
     label,
@@ -59,6 +60,8 @@ function parseActivity(input: unknown): ActivityContribution | undefined {
       nonEmptyText(legacyId) && legacyId !== id && !reservedIds.has(legacyId)
         ? legacyId
         : undefined,
+    onSelect: typeof onSelect === "function" ? onSelect : undefined,
+    claimed: claimed === true ? true : undefined,
   };
 }
 

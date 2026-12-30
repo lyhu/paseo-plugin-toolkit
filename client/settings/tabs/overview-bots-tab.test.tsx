@@ -97,7 +97,7 @@ function snapshot(overrides: Partial<FeatureSnapshot> = {}): FeatureSnapshot {
     toolkit: toolkitSettings.schema.parse({}),
     projectTree: { enabled: true },
     sessionTitle: { enabled: true },
-    device: { sidebar: false, hoverCard: true },
+    device: { sidebar: false, hoverCard: true, activitySync: true },
     modelConfigured: true,
     platform: "web",
     failed: { toolkit: false, projectTree: false, sessionTitle: false },

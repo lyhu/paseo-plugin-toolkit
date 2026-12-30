@@ -25,7 +25,10 @@ type Props = {
   selectedId: string;
   theme: Theme;
   editable: boolean;
-  onSelect: (id: string) => void;
+  /** `navigate` 为 false 表示只切换左侧导航（按住 ⌥/Alt 点击）。 */
+  onSelect: (id: string, options?: { navigate: boolean }) => void;
+  /** 提供时在右键菜单中显示「仅切换导航」。 */
+  onSelectOnly?: (id: string) => void;
   onToggle: (id: string) => void;
   onMove: (id: string, targetId: string) => void;
   menuFooter?: (item: ActivityRailItem) => ReactNode;
@@ -93,6 +96,15 @@ function RailBadge({ badge, colors }: { badge: ActivityBadge; colors: Theme["col
   );
 }
 
+/**
+ * 按住 ⌥/Alt 点击时只切换导航。react-native-web 的 Pressable 在 altKey 为真时不触发 onPress，
+ * 且会覆盖调用方的 onClick，所以改在主键 mouseup 上识别。
+ */
+function altClick(event: unknown): boolean {
+  const mouse = event as { altKey?: boolean; button?: number; nativeEvent?: { altKey?: boolean } };
+  return (mouse.button ?? 0) === 0 && Boolean(mouse.altKey ?? mouse.nativeEvent?.altKey);
+}
+
 /** 新版侧栏的可编辑活动栏。显隐、排序和选择由调用方保存。 */
 export function ActivityRail({
   items,
@@ -101,6 +113,7 @@ export function ActivityRail({
   theme,
   editable,
   onSelect,
+  onSelectOnly,
   onToggle,
   onMove,
   onReset,
@@ -146,6 +159,22 @@ export function ActivityRail({
       },
     }));
     if (business?.length) sections.push({ key: "business", items: business });
+
+    if (onSelectOnly && menuItem.id !== selectedId && visible.has(menuItem.id)) {
+      sections.push({
+        key: "navigate",
+        items: [
+          {
+            key: "select-only",
+            label: tr("仅切换导航"),
+            onPress() {
+              closeMenu();
+              onSelectOnly(menuItem.id);
+            },
+          },
+        ],
+      });
+    }
 
     const index = visibleIds.indexOf(menuItem.id);
     const directions = [
@@ -236,6 +265,14 @@ export function ActivityRail({
                 },
               }
             : {};
+          // Web 专用事件不在 PressableProps 里，用展开对象传给 react-native-web。
+          const altProps = {
+            onMouseUp: (event: { preventDefault(): void }) => {
+              if (!altClick(event)) return;
+              event.preventDefault();
+              onSelect(id, { navigate: false });
+            },
+          };
           return (
             <Pressable
               key={id}
@@ -245,7 +282,8 @@ export function ActivityRail({
               accessibilityState={{ selected }}
               {...tooltip(item.tooltip ?? item.label, "bottom")}
               {...menuProps}
-              onPress={() => onSelect(id)}
+              {...altProps}
+              onPress={() => onSelect(id, { navigate: true })}
               style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
                 height: 48,
                 alignItems: "center",

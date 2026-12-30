@@ -61,7 +61,10 @@ vi.mock("@getpaseo/plugin/client", () => ({
     values: { botsEnabled: state.enabled, bots: state.bots },
   }),
 }));
-vi.mock("@getpaseo/plugin/client/ui", () => ({ Icon: "Icon" }));
+vi.mock("@getpaseo/plugin/client/ui", () => ({
+  Icon: "Icon",
+  useToast: () => ({ show: () => {} }),
+}));
 vi.mock("../bots/BotsSurface", () => ({ BotsSurface: () => "Bots 列表" }));
 vi.mock("../ui/tooltip", () => ({ tooltip: () => ({}) }));
 vi.mock("./device", () => ({

@@ -102,7 +102,7 @@ it("保留普通点击，按可见顺序渲染并更新扩展标题、提示及�
   expect(entry.textContent).toBe("99+");
   expect(getComputedStyle(entry.lastElementChild!).backgroundColor).toBe("rgb(255, 68, 68)");
   await click(entry);
-  expect(props.onSelect).toHaveBeenCalledWith("extension.board");
+  expect(props.onSelect).toHaveBeenCalledWith("extension.board", { navigate: true });
 
   await render({
     ...props,
@@ -133,7 +133,7 @@ it("图标渲染失败时保留页签，更换图标后恢复显示", async () =
   expect(caughtError).toHaveBeenCalledOnce();
   expect(entry.textContent).toBe("扩");
   await click(entry);
-  expect(props.onSelect).toHaveBeenCalledExactlyOnceWith("extension.board");
+  expect(props.onSelect).toHaveBeenCalledExactlyOnceWith("extension.board", { navigate: true });
 
   await render({ ...props, items });
   expect(tab("extension.board")).toBe(entry);
@@ -164,7 +164,7 @@ it("拖动只在可编辑的可见页签之间排序", async () => {
   await context("projects");
   expect(document.querySelector("[role=menu]")).toBeNull();
   await click(source);
-  expect(props.onSelect).toHaveBeenCalledExactlyOnceWith("projects");
+  expect(props.onSelect).toHaveBeenCalledExactlyOnceWith("projects", { navigate: true });
 });
 
 it("右键及键盘可通过菜单排序、切换显隐和重置", async () => {
@@ -224,6 +224,34 @@ it("扩展菜单操作排在公共操作前，抛出或拒绝时活动栏仍可�
   await click(menuItem("异步操作"));
   expect(rejects).toHaveBeenCalledTimes(1);
   await click(tab("projects"));
-  expect(props.onSelect).toHaveBeenCalledExactlyOnceWith("projects");
+  expect(props.onSelect).toHaveBeenCalledExactlyOnceWith("projects", { navigate: true });
   expect(props.onReset).not.toHaveBeenCalled();
+});
+
+it("按住 Alt 点击或在右键菜单选择「仅切换导航」时只切换左侧", async () => {
+  const onSelectOnly = vi.fn();
+  const props = await render({ onSelectOnly });
+  await act(async () => {
+    for (const type of ["mousedown", "mouseup", "click"]) {
+      tab("extension.board").dispatchEvent(
+        new MouseEvent(type, { bubbles: true, cancelable: true, altKey: true }),
+      );
+    }
+  });
+  expect(props.onSelect).toHaveBeenCalledExactlyOnceWith("extension.board", { navigate: false });
+
+  await context("extension.board");
+  await click(menuItem("仅切换导航"));
+  expect(onSelectOnly).toHaveBeenCalledExactlyOnceWith("extension.board");
+  expect(document.querySelector("[role=menu]")).toBeNull();
+
+  // 当前页签和未提供回调时不显示该菜单项。
+  await context("projects");
+  expect(menuItem("仅切换导航")).toBeUndefined();
+  await act(async () =>
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })),
+  );
+  await render({ ...props, onSelectOnly: undefined });
+  await context("extension.board");
+  expect(menuItem("仅切换导航")).toBeUndefined();
 });

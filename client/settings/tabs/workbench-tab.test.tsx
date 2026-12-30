@@ -113,7 +113,7 @@ function baseProps(enabled = true, platform: FeatureSnapshot["platform"] = "web"
         toolkit: null,
         sessionTitle: null,
         projectTree: { enabled },
-        device: { sidebar: device.trial, hoverCard: device.hoverCard },
+        device: { sidebar: device.trial, hoverCard: device.hoverCard, activitySync: true },
         platform,
         modelConfigured: null,
         failed: { toolkit: false, projectTree: false, sessionTitle: false },

@@ -19,9 +19,11 @@ import { currentLocale, tr, useLocale } from "../i18n";
 import {
   loadNavigationDevice,
   readHoverCardEnabled,
+  readActivitySyncEnabled,
   readSidebarTrial,
   subscribeNavigationDevice,
   subscribeSidebarTrial,
+  writeActivitySyncEnabled,
   writeHoverCardEnabled,
   writeSidebarTrial,
 } from "../project-tree/navigation-device";
@@ -135,7 +137,7 @@ function useModelConfigured(hostId: string): FeatureSnapshot["modelConfigured"] 
   return Boolean(model.baseUrl.trim() && model.model.trim());
 }
 
-/** 本设备侧栏偏好：新版侧栏与悬停摘要卡片。 */
+/** 本设备侧栏偏好：新版侧栏、悬停摘要卡片与活动页签联动。 */
 function useDevicePreferences(hostId: string): FeatureSnapshot["device"] {
   useEffect(() => {
     void loadNavigationDevice(hostId);
@@ -152,11 +154,17 @@ function useDevicePreferences(hostId: string): FeatureSnapshot["device"] {
     [hostId],
   );
   const read = useCallback(
-    () => `${readSidebarTrial(hostId) ? 1 : 0}${readHoverCardEnabled(hostId) ? 1 : 0}`,
+    () =>
+      `${readSidebarTrial(hostId) ? 1 : 0}${readHoverCardEnabled(hostId) ? 1 : 0}${
+        readActivitySyncEnabled(hostId) ? 1 : 0
+      }`,
     [hostId],
   );
   const key = useSyncExternalStore(subscribe, read, read);
-  return useMemo(() => ({ sidebar: key[0] === "1", hoverCard: key[1] === "1" }), [key]);
+  return useMemo(
+    () => ({ sidebar: key[0] === "1", hoverCard: key[1] === "1", activitySync: key[2] === "1" }),
+    [key],
+  );
 }
 
 function StatusBar({
@@ -365,6 +373,7 @@ export function ToolkitSettingsScreen(props: ToolkitSettingsScreenProps) {
         return;
       case "device":
         if (source.key === "sidebar") writeSidebarTrial(host.id, next);
+        else if (source.key === "activitySync") writeActivitySyncEnabled(host.id, next);
         else writeHoverCardEnabled(host.id, next);
     }
   };

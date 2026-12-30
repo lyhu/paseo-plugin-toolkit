@@ -155,7 +155,9 @@ export function clearNavigationMemoryContext(configurationHost?: string): void {
 
 // ---------------------------------------------------------------- 本设备侧栏偏好（设置页）
 
-type DeviceListener = (change: "options" | "hover" | "live-strip" | "reset" | "loaded") => void;
+type DeviceListener = (
+  change: "options" | "hover" | "live-strip" | "activity-sync" | "reset" | "loaded",
+) => void;
 const deviceListeners = new Map<string, Set<DeviceListener>>();
 
 function notifyDevice(configurationHost: string, change: Parameters<DeviceListener>[0]): void {
@@ -205,6 +207,43 @@ export function writeHoverCardEnabled(configurationHost: string, enabled: boolea
 
 export function liveStripKey(configurationHost: string): string {
   return JSON.stringify([configurationHost, "sidebar-v2", "live-strip"]);
+}
+
+export function activitySyncKey(configurationHost: string): string {
+  return JSON.stringify([configurationHost, "sidebar-v2", "activity-sync"]);
+}
+
+/** 切换活动页签时是否同步右侧工作区；默认开启，只有显式保存为关闭时才停用。 */
+export function readActivitySyncEnabled(configurationHost: string): boolean {
+  try {
+    return readDevicePreference(activitySyncKey(configurationHost)) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+export function writeActivitySyncEnabled(configurationHost: string, enabled: boolean): void {
+  try {
+    writeDevicePreference(activitySyncKey(configurationHost), enabled ? "true" : "false");
+  } catch {
+    /* 设备存储不可用时保持内存通知 */
+  }
+  notifyDevice(configurationHost, "activity-sync");
+}
+
+export function activitySyncHintKey(configurationHost: string): string {
+  return JSON.stringify([configurationHost, "sidebar-v2", "activity-sync-hint"]);
+}
+
+/** 首次联动提示只显示一次；返回本次是否应显示。 */
+export function takeActivitySyncHint(configurationHost: string): boolean {
+  try {
+    if (readDevicePreference(activitySyncHintKey(configurationHost)) === "shown") return false;
+    writeDevicePreference(activitySyncHintKey(configurationHost), "shown");
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** 实时状态条默认隐藏，只有显式开启时才显示，避免已读后树区域反复跳动。 */
@@ -258,6 +297,8 @@ export function loadNavigationDevice(host: string) {
     sidebarTrialKey(host),
     hoverCardKey(host),
     liveStripKey(host),
+    activitySyncKey(host),
+    activitySyncHintKey(host),
     navigationOptionsKey(host),
     ...COLLAPSED_SCOPES.map((scope) => navigationCollapsedKey(host, scope)),
   ])

@@ -105,9 +105,10 @@ export function registerQuickQuestions(client: PluginClientContext) {
         <Action title={title} icon="MessageSquareText" onPress={() => setOpen(true)} />
         {open && (
           <Modal title={title} open onOpenChange={setOpen}>
-            <Modal.Content>
+            <Modal.Content contentContainerStyle={{ paddingHorizontal: 20, paddingVertical: 16 }}>
               <QuickQuestionsPopover
                 {...props}
+                variant="modal"
                 context="agent"
                 agentId={agentId}
                 workspaceId={workspaceId}

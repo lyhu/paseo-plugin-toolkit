@@ -15,6 +15,9 @@ export type ActivityMenuItem = {
   run: () => void | Promise<void>;
 };
 
+/** 用户主动切换到页签的方式：点击活动栏，或命令中心与快捷键。 */
+export type ActivitySelectEvent = { reason: "click" | "command" };
+
 export type ActivityContribution = {
   id: string;
   label: string;
@@ -24,6 +27,10 @@ export type ActivityContribution = {
   badge?: ActivityBadge;
   menu?: readonly ActivityMenuItem[];
   legacyId?: string;
+  /** 用户主动切换到本页签且右侧不是本页签的内容时调用，由扩展恢复自己的右侧页面。 */
+  onSelect?: (event: ActivitySelectEvent) => void | Promise<void>;
+  /** 右侧当前是否显示本页签的内容。 */
+  claimed?: boolean;
   version?: 1;
 };
 
@@ -35,12 +42,14 @@ export type ActivityTabPresentation = Pick<
 };
 
 export type ActivityTabOptions = ActivityTabPresentation &
-  Pick<ActivityContribution, "id" | "Component" | "legacyId">;
+  Pick<ActivityContribution, "id" | "Component" | "legacyId" | "onSelect">;
 
 export type ActivityTabRegistration = {
   id: string;
   update: (patch: Partial<ActivityTabPresentation>) => void;
   activate: () => boolean;
+  /** 声明右侧当前显示本页签的内容，返回撤销函数。在页面可见时调用，不可见或卸载时撤销。 */
+  claim: () => () => void;
   dispose: () => void;
 };
 
@@ -59,7 +68,7 @@ function assertPresentation({ title, icon }: ActivityTabPresentation) {
 
 export function registerActivityTab(
   pluginId: string,
-  { id: tabId, Component, legacyId, ...presentation }: ActivityTabOptions,
+  { id: tabId, Component, legacyId, onSelect, ...presentation }: ActivityTabOptions,
 ): ActivityTabRegistration {
   if (
     typeof pluginId !== "string" ||
@@ -91,12 +100,13 @@ export function registerActivityTab(
       ? (globalThis as { window?: EventTarget & { CustomEvent: typeof CustomEvent } }).window
       : undefined;
   if (!target || typeof target.CustomEvent !== "function") {
-    return { id, update() {}, activate: () => false, dispose() {} };
+    return { id, update() {}, activate: () => false, claim: () => () => {}, dispose() {} };
   }
 
   // 每次注册有独立的组件身份，展示更新时保持不变，重载时释放旧面板。
   const ViewComponent = (props: ActivityViewProps) => <Component {...props} />;
   let disposed = false;
+  let claims = 0;
   const notify = () => target.dispatchEvent(new target.CustomEvent("paseo-activities:changed"));
   const collect = (event: Event) => {
     const detail = (event as CustomEvent<{ add?: (item: ActivityContribution) => void }>).detail;
@@ -111,6 +121,8 @@ export function registerActivityTab(
       menu,
       Component: ViewComponent,
       legacyId,
+      onSelect,
+      claimed: claims > 0 ? true : undefined,
       version: 1,
     });
   };
@@ -145,6 +157,17 @@ export function registerActivityTab(
           }),
         )
       );
+    },
+    claim() {
+      let released = false;
+      claims++;
+      if (claims === 1 && !disposed) notify();
+      return () => {
+        if (released) return;
+        released = true;
+        claims--;
+        if (claims === 0 && !disposed) notify();
+      };
     },
     dispose() {
       if (disposed) return;

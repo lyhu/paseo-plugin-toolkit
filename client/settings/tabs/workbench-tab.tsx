@@ -81,6 +81,7 @@ export function WorkbenchTab({
   const workbench = switchProps("workbench");
   const enabled = workbench.value;
   const hover = switchProps("hoverCard");
+  const sync = switchProps("activitySync");
   const subscribe = useCallback(
     (listener: () => void) => subscribeNavigationDevice(hostId, listener),
     [hostId],
@@ -89,6 +90,7 @@ export function WorkbenchTab({
   const summary = useSyncExternalStore(subscribe, read, read);
   const sidebar = featureMeta("sidebar");
   const hoverCard = featureMeta("hoverCard");
+  const activitySync = featureMeta("activitySync");
 
   const commit = () => {
     const next = projectTreeViewName(draft);
@@ -161,6 +163,14 @@ export function WorkbenchTab({
             {...switchProps("sidebar")}
           />
           <SettingsSwitch testID="switch-hoverCard" label={tr(hoverCard.title)} {...hover} />
+          <SettingsSwitch
+            testID="switch-activitySync"
+            label={tr(activitySync.title)}
+            hint={tr(
+              "点击活动页签时右侧恢复该页签上次的内容，右侧切换时左侧也跟随。按住 ⌥/Alt 点击页签可仅切换导航。",
+            )}
+            {...sync}
+          />
           <SettingsAction
             testID="reset-navigation"
             label={tr("当前导航偏好")}

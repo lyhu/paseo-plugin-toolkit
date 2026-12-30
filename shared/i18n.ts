@@ -358,6 +358,14 @@ const english: Record<string, string> = {
   "未能绑定快捷键：{0}": "Could not bind shortcut: {0}",
   显示的活动页签: "Visible activity tabs",
   重置活动栏布局: "Reset activity bar layout",
+  仅切换导航: "Switch navigation only",
+  切换活动页签时同步右侧工作区: "Sync the workspace when switching activity tabs",
+  "点击项目、机器人等活动页签时恢复它上次的右侧内容，右侧切换时左侧也跟随。":
+    "Clicking an activity tab such as Projects or Bots restores what it last showed on the right, and the sidebar follows when the right side changes.",
+  "点击活动页签时右侧恢复该页签上次的内容，右侧切换时左侧也跟随。按住 ⌥/Alt 点击页签可仅切换导航。":
+    "Clicking an activity tab restores what it last showed on the right, and the sidebar follows when the right side changes. Hold ⌥/Alt while clicking to switch only the navigation.",
+  "已切换到该页签上次的内容。按住 {0} 点击页签可仅切换导航，可在 Toolkit 设置中关闭。":
+    "Showing what this tab had open last time. Hold {0} while clicking a tab to switch only the navigation. You can turn this off in Toolkit settings.",
   "此活动页签加载失败。": "This activity tab could not be loaded.",
   "切换到页签：{0}": "Switch to tab: {0}",
   切换到上一个页签: "Switch to previous tab",
@@ -671,6 +679,10 @@ const english: Record<string, string> = {
   "{0} 秒后可确认删除": "Confirm deletion in {0}s",
   "已有草稿，再次点击同一操作将替换草稿。": "A draft exists. Repeat this action to replace it.",
   搜索问题: "Search questions",
+  清除搜索: "Clear search",
+  "共 {0} 条": "{0} questions",
+  "{0} / {1} 条": "{0} of {1}",
+  "点击发送 · 铅笔可先编辑": "Click to send · pencil to edit first",
   正在读取问题: "Loading questions",
   "正在读取快捷提问…": "Loading quick questions…",
   重试读取: "Retry loading",

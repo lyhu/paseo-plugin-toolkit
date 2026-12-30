@@ -40,6 +40,7 @@ import { botFromPreset, newBot } from "../../shared/bots/templates";
 import { AvatarTheme } from "./Avatar";
 import { ExportDialog, NewBotDialog, RenameDialog } from "./BotDialogs";
 import { selectSidebarChat, useBotSidebar } from "./sidebar-state";
+import { claimActivityRoute } from "../activity-tabs/routes";
 import { BotSidebar, type Selection } from "./BotSidebar";
 import { ChatPane, type ArchivedChatView, type OutgoingMessage } from "./ChatPane";
 import {
@@ -185,6 +186,14 @@ function BotsSurfaceContent({
     if (!sidebarOnly && selection && surfaceVisibility.visible)
       selectSidebarChat(host.id, selection);
   }, [host.id, sidebarOnly, selection, surfaceVisibility.visible]);
+  // 机器人页面在右侧可见时声明归属并记住当前页面，供活动栏联动右侧工作区。
+  const claimedRoute = JSON.stringify([screen, params]);
+  const routedScreen = !sidebarOnly && !!openScreen;
+  useEffect(() => {
+    if (!routedScreen || !surfaceVisibility.visible) return;
+    const [screenId, routeParams] = JSON.parse(claimedRoute) as [string, Record<string, string>];
+    return claimActivityRoute("bots", { screenId, params: routeParams });
+  }, [routedScreen, surfaceVisibility.visible, claimedRoute]);
   const selectionKey = chatSelectionKey(host.id, selection, params.draftId);
   const selectionRef = useRef(selectionKey);
   const titleNavigation = useRef<string>(null);

@@ -18,14 +18,23 @@ export function Surface({
   theme,
   children,
   compact = false,
+  bare = false,
 }: {
   theme: PluginHostProps["theme"];
   children: ReactNode;
   compact?: boolean;
+  /** 嵌入宿主弹窗等自带内边距与背景的容器时使用：去掉内边距与背景色。 */
+  bare?: boolean;
 }) {
   return (
     <ThemeProvider theme={theme}>
-      <View style={{ gap: 14, padding: compact ? 10 : 16, backgroundColor: theme.colors.surface0 }}>
+      <View
+        style={{
+          gap: 14,
+          padding: bare ? 0 : compact ? 10 : 16,
+          backgroundColor: bare ? "transparent" : theme.colors.surface0,
+        }}
+      >
         {children}
       </View>
     </ThemeProvider>

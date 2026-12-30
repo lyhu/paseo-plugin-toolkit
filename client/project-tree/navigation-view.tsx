@@ -94,6 +94,7 @@ import { latestTime } from "./relative-time";
 import { useRowActivity } from "./row-activity";
 import { RowAge } from "./row-age";
 import { createHoverCard, sessionContent, workspaceContent, type HoverCard } from "./hover-card";
+import { subscribeActivityLocate } from "../activity-tabs/routes";
 
 /**
  * 仅支持触摸的原生端没有悬停：项目行「+」与「…」在原生端保持常驻，
@@ -1718,7 +1719,11 @@ export function NavigationView({
     writeNavigationCollapsed(configurationHost, mode, next);
   };
 
-  const handleLocateActive = (clear = false) => {
+  const handleLocateActive = (clear = false, silent = false) => {
+    // 活动栏联动触发的自动定位不显示「未找到」「被筛选隐藏」提示。
+    const notice = (value: "filtered" | "missing") => {
+      if (!silent) setLocateNotice(value);
+    };
     const activeAgent = active.agent;
     const agent =
       activeAgent &&
@@ -1727,7 +1732,7 @@ export function NavigationView({
       active.workspace ?? (agent ? { hostId: agent.hostId, id: agent.workspaceId } : null);
     const wsKeyCandidate = target ? workspaceKey(target.hostId, target.id) : null;
     const ws = wsKeyCandidate ? workspaceLookup.get(wsKeyCandidate) : undefined;
-    if (!ws || !wsKeyCandidate) return setLocateNotice("missing");
+    if (!ws || !wsKeyCandidate) return notice("missing");
     const ownerKey = JSON.stringify([ws.serverId, ws.projectId]);
     setLocateNotice(null);
     const wsKey = wsKeyCandidate;
@@ -1740,7 +1745,7 @@ export function NavigationView({
           .get(wsKey)
           ?.some((a) => a.id === activeAgent.id && a.hostId === activeAgent.hostId),
       );
-      if (!wsMatched || agentHidden) return setLocateNotice("filtered");
+      if (!wsMatched || agentHidden) return notice("filtered");
     }
     if (clear) setFilters(clearFilters());
     if (inPinnedArea(ws) && projectLookup.has(ownerKey)) {
@@ -1760,7 +1765,7 @@ export function NavigationView({
     );
     const hidden = clear ? collapsed : folded;
     const branch = branches.find((b) => !hidden.has(b.key)) ?? branches[0];
-    if (!branch) return setLocateNotice("missing");
+    if (!branch) return notice("missing");
     if (hidden.has(branch.key)) toggleCollapsed(branch.key, filtering && !clear);
     // Host / 分组视图的项目行折叠时，先展开它所在的宿主 / 分组与项目行。
     if (mode !== "project" && mode !== "name" && !branch.workspacesOnly) {
@@ -1774,6 +1779,26 @@ export function NavigationView({
     }
     setLocateKey(JSON.stringify([branch.key, wsKey]));
   };
+
+  // 活动栏联动右侧后，等右侧工作区就绪再静默定位，超时则放弃。
+  const [pendingLocate, setPendingLocate] = useState(0);
+  useEffect(
+    () => subscribeActivityLocate(configurationHost, () => setPendingLocate(Date.now())),
+    [configurationHost],
+  );
+  const activeLocateKey = active.workspace
+    ? workspaceKey(active.workspace.hostId, active.workspace.id)
+    : null;
+  useEffect(() => {
+    if (!pendingLocate) return;
+    if (Date.now() - pendingLocate > 3000) {
+      setPendingLocate(0);
+      return;
+    }
+    if (!activeLocateKey || !workspaceLookup.has(activeLocateKey)) return;
+    setPendingLocate(0);
+    handleLocateActive(false, true);
+  }, [pendingLocate, activeLocateKey, workspaceLookup]);
 
   /** 实时状态条点按：在树中展开并滚动到该会话所在的工作区；被筛选隐藏时只打开不定位。 */
   const locateAgent = (agent: LiveAgent) => {

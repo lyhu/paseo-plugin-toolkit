@@ -258,6 +258,8 @@ export function registerProjectTree(client: PluginClientContext) {
         layout={props.layout}
         local={{ id: hostId, label: configurationLabel || hostId }}
         theme={props.theme}
+        active={props.active}
+        sidebarNavigation={props.navigation}
         open={(input) => {
           void client.openScreen(input);
           props.dismiss();

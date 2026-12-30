@@ -6,7 +6,9 @@ import {
   useWorkspaces,
   type PluginClientContext,
   type PluginScreenProps,
+  type PluginSidebarViewProps,
 } from "@getpaseo/plugin/client";
+import { useToast } from "@getpaseo/plugin/client/ui";
 import {
   Component,
   Suspense,
@@ -14,17 +16,36 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { Pressable, Text, View } from "react-native";
 import { BOT_LABEL, botSettings } from "../../shared/bots/bot";
+import { newUuid } from "../../shared/bots/uuid";
 import { observeAgents } from "../agent-directory";
 import { bucket, isVisibleSidebarAgent, workspaceKey } from "./agent-state";
 import { toolkitSettings } from "../../shared/settings/plugin";
 import { subscribeActivityTabs } from "../activity-tabs/registry";
-import type { ActivityContribution, ActivityViewProps } from "../activity-tabs/sdk";
+import {
+  hydrateActivityRoutes,
+  parseActivityRoutes,
+  planBotsRestore,
+  planProjectsRestore,
+  readActivityRouteState,
+  rememberActivityRoute,
+  requestActivityLocate,
+  resolveActivityOwner,
+  subscribeActivityRoutes,
+  useActivityRouteState,
+  workspaceRecency,
+} from "../activity-tabs/routes";
+import type {
+  ActivityContribution,
+  ActivitySelectEvent,
+  ActivityViewProps,
+} from "../activity-tabs/sdk";
 import { BotsSurface } from "../bots/BotsSurface";
-import { attachBotSidebar } from "../bots/sidebar-state";
+import { attachBotSidebar, useBotSidebar } from "../bots/sidebar-state";
 import { tr } from "../i18n";
 import { ShortcutEditor, useActivityShortcuts } from "./activity-shortcuts";
 import { ActivityCommands } from "./activity-commands";
@@ -38,6 +59,11 @@ import {
 } from "./activity-layout";
 import { ActivityRail, type ActivityRailItem } from "./activity-rail";
 import { loadDevicePreferences, readDevicePreference, writeDevicePreference } from "./device";
+import {
+  readActivitySyncEnabled,
+  subscribeNavigationDevice,
+  takeActivitySyncHint,
+} from "./navigation-device";
 
 export type { ActivityContribution } from "../activity-tabs/sdk";
 
@@ -46,8 +72,37 @@ type Props = Pick<PluginScreenProps, "theme" | "layout" | "navigation"> & {
   open: PluginScreenProps["openScreen"];
   dismiss?: ActivityViewProps["dismiss"];
   client?: PluginClientContext;
+  /** 新版侧栏视图提供的右侧当前工作区；缺少时不联动右侧。 */
+  active?: PluginSidebarViewProps["active"];
+  /** 新版侧栏视图提供的导航，用于恢复项目页签的工作区。 */
+  sidebarNavigation?: Pick<PluginSidebarViewProps["navigation"], "openWorkspace">;
   children: ReactNode;
 };
+
+/** 项目树目录不展示后台、正在归档和未归属项目的工作区。 */
+function listedWorkspace(workspace: {
+  background: boolean;
+  archivingAt: string | null;
+  projectId: string | null;
+}) {
+  return !workspace.background && !workspace.archivingAt && workspace.projectId !== null;
+}
+
+// 恢复发起后的一小段时间内，右侧可能短暂经过其他归属，不能触发反向联动。
+const RESTORE_SETTLE_MS = 2000;
+
+function typingIn(root: unknown): boolean {
+  const focused = (globalThis as { document?: { activeElement?: { tagName?: string } | null } })
+    .document?.activeElement;
+  if (!focused || !/^(INPUT|TEXTAREA)$/.test(focused.tagName ?? "")) return false;
+  const node = root as { contains?: (other: unknown) => boolean } | null;
+  return Boolean(node?.contains?.(focused));
+}
+
+function selectOnlyKey() {
+  const platform = (globalThis as { navigator?: { platform?: string } }).navigator?.platform ?? "";
+  return /mac/i.test(platform) ? "⌥" : "Alt";
+}
 
 class ExtensionPanel extends Component<
   ActivityViewProps & { component: ActivityContribution["Component"] },
@@ -105,10 +160,7 @@ function useUnreadCounts(localId: string) {
       : [],
   );
   // 项目树目录不展示后台、正在归档和未归属项目的工作区，项目角标也不应计入其中的会话。
-  const workspaces = useWorkspaces({
-    where: (workspace) =>
-      !workspace.background && !workspace.archivingAt && workspace.projectId !== null,
-  });
+  const workspaces = useWorkspaces({ where: listedWorkspace });
   const visibleWorkspaces = JSON.stringify(
     workspaces.map((workspace) => workspaceKey(workspace.hostId, workspace.id)).sort(),
   );
@@ -224,7 +276,85 @@ function Sidebar(props: Props & { editable: boolean }) {
     preferences.preferred,
   );
 
-  function select(id: string) {
+  // ------------------------------------------------------------ 联动右侧工作区
+  const { active, sidebarNavigation, open } = props;
+  const toast = useToast();
+  const root = useRef<View>(null);
+  const hosts = useHosts();
+  const workspaces = useWorkspaces({
+    where: listedWorkspace,
+    orderBy: (a, b) => workspaceRecency(b) - workspaceRecency(a),
+  });
+  const botConfig = useSettings(botSettings);
+  const botSidebar = useBotSidebar(local.id);
+  const routeState = useActivityRouteState();
+  const subscribeSync = (listener: () => void) => subscribeNavigationDevice(local.id, listener);
+  const syncSetting = useSyncExternalStore(
+    subscribeSync,
+    () => readActivitySyncEnabled(local.id),
+    () => readActivitySyncEnabled(local.id),
+  );
+  // 紧凑布局的侧栏是浮层，导航会关闭浮层；经典侧栏拿不到右侧当前位置。
+  const sync =
+    editable && !layout.compact && active !== undefined && !!sidebarNavigation && syncSetting;
+  const owner = resolveActivityOwner({
+    claimed: routeState.claimed,
+    extension: tabs.find((tab) => tab.claimed)?.id,
+    workspace: active?.workspace ?? null,
+    available,
+  });
+  const expected = useRef<{ id: string; until: number } | null>(null);
+
+  /** 恢复目标页签上次在右侧显示的内容；返回是否发起了导航。 */
+  function restore(id: string, reason: ActivitySelectEvent["reason"]): boolean {
+    const { routes } = readActivityRouteState();
+    if (id === "projects") {
+      const target = planProjectsRestore({
+        memory: routes.projects,
+        workspaces,
+        onlineHosts: new Set(
+          hosts.filter((host) => host.status === "online").map((host) => host.serverId),
+        ),
+        localHostId: local.id,
+      });
+      if (!target || !sidebarNavigation) return false;
+      sidebarNavigation.openWorkspace(target);
+      requestActivityLocate(local.id);
+      return true;
+    }
+    if (id === "bots") {
+      const bots = botConfig.status === "ready" ? (botConfig.values.bots ?? []) : [];
+      open(
+        planBotsRestore({
+          memory: routes.bots,
+          bots,
+          selection: botSidebar?.selection ?? null,
+          newDraftId: newUuid,
+        }),
+      );
+      return true;
+    }
+    const onSelect = tabs.find((tab) => tab.id === id)?.onSelect;
+    if (!onSelect) return false;
+    try {
+      void Promise.resolve(onSelect({ reason })).catch(() => {});
+    } catch {
+      // 扩展恢复失败时只保留左侧切换。
+    }
+    return true;
+  }
+
+  /**
+   * 用户主动切换页签。右侧不属于目标页签时恢复它上次的内容；`navigate: false` 只切换左侧。
+   * 启动、隐藏页签、扩展卸载等自动改选不经过这里，因此不会导航。
+   */
+  function select(
+    id: string,
+    {
+      navigate = true,
+      reason = "command",
+    }: { navigate?: boolean; reason?: ActivitySelectEvent["reason"] } = {},
+  ) {
     if (!visible.includes(id)) return;
     if (!editable && id === selected) return;
     save({
@@ -234,6 +364,17 @@ function Sidebar(props: Props & { editable: boolean }) {
         ? preferences.hidden.filter((hidden) => hidden !== id)
         : preferences.hidden,
     });
+    if (!sync || !navigate || owner === id) return;
+    if (!restore(id, reason)) return;
+    expected.current = { id, until: Date.now() + RESTORE_SETTLE_MS };
+    if (takeActivitySyncHint(local.id)) {
+      toast?.show?.(
+        tr("已切换到该页签上次的内容。按住 {0} 点击页签可仅切换导航，可在 Toolkit 设置中关闭。", {
+          "0": selectOnlyKey(),
+        }),
+        { durationMs: 6000 },
+      );
+    }
   }
 
   function toggle(id: string) {
@@ -262,6 +403,54 @@ function Sidebar(props: Props & { editable: boolean }) {
   useEffect(() => {
     if (enabled) return attachBotSidebar(local.id);
   }, [enabled, local.id]);
+
+  // 记忆按窗口保存在内存中，持久化仅用于冷启动。
+  const routesKey = JSON.stringify([local.id, "activity-routes.v1"]);
+  useEffect(() => {
+    if (!editable) return;
+    try {
+      hydrateActivityRoutes(parseActivityRoutes(readDevicePreference(routesKey)));
+    } catch {
+      /* 设备存储不可用时只使用内存记忆 */
+    }
+    let last = JSON.stringify(readActivityRouteState().routes);
+    return subscribeActivityRoutes(() => {
+      const next = JSON.stringify(readActivityRouteState().routes);
+      if (next === last) return;
+      last = next;
+      try {
+        writeDevicePreference(routesKey, next);
+      } catch {
+        /* 设备存储不可用时保留内存记忆 */
+      }
+    });
+  }, [editable, routesKey]);
+
+  // 项目只记到工作区一级，打开工作区时 Paseo 会恢复其中上次的页签。
+  const activeWorkspace = active?.workspace ?? null;
+  const activeWorkspaceKey = activeWorkspace
+    ? workspaceKey(activeWorkspace.hostId, activeWorkspace.id)
+    : null;
+  useEffect(() => {
+    if (activeWorkspace)
+      rememberActivityRoute("projects", { hostId: activeWorkspace.hostId, id: activeWorkspace.id });
+  }, [activeWorkspaceKey]);
+
+  // 反向联动：右侧归属变化的那一刻，左侧跟随到新的归属页签。持续状态和归属未知不触发。
+  const previousOwner = useRef(owner);
+  useEffect(() => {
+    const previous = previousOwner.current;
+    previousOwner.current = owner;
+    if (!owner || owner === previous) return;
+    const pending = expected.current;
+    if (pending) {
+      if (owner === pending.id || Date.now() > pending.until) expected.current = null;
+      else return;
+    }
+    if (!sync || owner === selected || !visible.includes(owner) || typingIn(root.current)) return;
+    save({ ...preferences, preferred: owner });
+    if (owner === "projects") requestActivityLocate(local.id);
+  }, [owner]);
 
   // 注册后可以在同一轮同步激活，不能等下一次 React 渲染才识别新标识。
   const activate = useRef<(id: string, current: ActivityContribution[]) => boolean>(() => false);
@@ -296,6 +485,7 @@ function Sidebar(props: Props & { editable: boolean }) {
 
   return (
     <View
+      ref={root}
       style={{
         flex: 1,
         minHeight: 0,
@@ -309,7 +499,8 @@ function Sidebar(props: Props & { editable: boolean }) {
         selectedId={selected}
         theme={theme}
         editable={editable}
-        onSelect={select}
+        onSelect={(id, options) => select(id, { navigate: options?.navigate, reason: "click" })}
+        onSelectOnly={sync ? (id) => select(id, { navigate: false }) : undefined}
         menuFooter={
           canBind
             ? (item) => (
@@ -330,7 +521,7 @@ function Sidebar(props: Props & { editable: boolean }) {
           onShortcutError={bindings.onShortcutError}
           items={visible.map((id) => items.get(id)!)}
           selectedId={selected}
-          onSelect={select}
+          onSelect={(id) => select(id, { reason: "command" })}
         />
       ) : null}
       {available.map((id) => {
