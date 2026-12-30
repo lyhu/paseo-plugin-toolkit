@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Platform, type TextStyle } from "react-native";
-import { createTextMeasurer, domNode, observeWidth, type TextMeasurer } from "../../web";
+import {
+  createTextMeasurer,
+  domNode,
+  observeWidth,
+  type TextMeasurer,
+} from "../../../platform/web";
 import { clampHeight } from "./logic";
 
 const web = Platform.OS === "web";

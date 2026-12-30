@@ -30,7 +30,7 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
 vi.mock("../../client/bots/chat/Composer", () => ({ Composer: "Composer" }));
 vi.mock("../../client/bots/chat/Stream", () => ({ ChatStream: "ChatStream" }));
 vi.mock("../../client/bots/chat/NativeChat", () => ({ NativeChat: "NativeChat" }));
-vi.mock("../../client/bots/web", () => ({
+vi.mock("../../client/platform/web", () => ({
   readWebStorage: () => null,
   listenForFind: () => () => {},
 }));

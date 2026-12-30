@@ -7,7 +7,7 @@ import {
   SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { tr } from "../../i18n";
+import { tr } from "../../platform/i18n";
 import {
   DEFAULT_PROJECT_TREE_VIEW_NAME,
   projectTreeViewName,

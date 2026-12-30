@@ -2,7 +2,7 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsCard, SettingsRow } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { interactionGetRpc } from "../../../../shared/bots/interaction";
-import { errorText } from "../../native";
+import { errorText } from "../../../ui/native";
 import { useT } from "../../i18n";
 
 /** A durable tool receipt repairs the native row after the provider rebuilds history. */

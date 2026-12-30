@@ -5,7 +5,7 @@ import {
   readComposerPredictionStats,
   resetComposerPredictionStats,
 } from "../../../shared/composer-prediction/contracts";
-import { tr } from "../../i18n";
+import { tr } from "../../platform/i18n";
 import { NoteRow } from "../components";
 
 const percent = (part: number, whole: number) =>

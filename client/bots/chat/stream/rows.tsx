@@ -30,12 +30,12 @@ import {
 } from "../../../../shared/bots/tools";
 import { AttachmentPill } from "../../AttachmentPill";
 import { Markdown } from "../../Markdown";
-import { CONTENT_MAX_WIDTH, nativeTokens } from "../../native";
+import { CONTENT_MAX_WIDTH, nativeTokens } from "../../../ui/native";
 import { translate, useI18n, useT } from "../../i18n";
 import { canSpeak } from "../../speech";
-import { scrollIntoView } from "../../web";
-import { startVisibleInterval } from "../../../web/visibility";
-import { content, contentLine, ui } from "../../typography";
+import { scrollIntoView } from "../../../platform/web";
+import { startVisibleInterval } from "../../../platform/web/visibility";
+import { content, contentLine, ui } from "../../../ui/typography";
 import { ToolCallDetailsContent } from "./details";
 import { useRevealedText } from "./reveal";
 import type { StreamRow, TurnFooterInfo } from "./model";

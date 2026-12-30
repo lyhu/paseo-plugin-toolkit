@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 import type { SettingsScope } from "./types";
 
 interface ScopeBadgeProps {

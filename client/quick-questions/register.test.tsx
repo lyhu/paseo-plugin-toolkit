@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { PaseoAgent } from "@getpaseo/client";
-import { setLocalePreference } from "../i18n";
+import { setLocalePreference } from "../platform/i18n";
 import { registerQuickQuestions } from "./register";
 
 const state = vi.hoisted(() => ({
@@ -8,7 +8,7 @@ const state = vi.hoisted(() => ({
   draft: { setEnabled: vi.fn(), dispose: vi.fn() },
 }));
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
-vi.mock("../agent-directory", () => ({ observeAgents: state.observe }));
+vi.mock("../platform/paseo/agent-directory", () => ({ observeAgents: state.observe }));
 vi.mock("./draft-pill", () => ({ createDraftPill: () => state.draft }));
 vi.mock("./panel", () => ({ QuickQuestionsPanel: () => null }));
 vi.mock("./popover", () => ({ QuickQuestionsPopover: () => null }));

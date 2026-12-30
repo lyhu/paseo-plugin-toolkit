@@ -32,7 +32,7 @@ vi.mock("./dom", () => ({
   updateReplyBranchOptions: (...args: unknown[]) => dom.update(...args),
   removeAllReplyBranchButtons: () => {},
 }));
-vi.mock("../../agent-directory", () => ({
+vi.mock("../../platform/paseo/agent-directory", () => ({
   observeAgents: (
     _paseo: unknown,
     handlers: { upsert: (agent: { id: string; status: string }) => void },
@@ -41,7 +41,7 @@ vi.mock("../../agent-directory", () => ({
     return () => {};
   },
 }));
-vi.mock("../../../shared/paseo-helpers", () => ({
+vi.mock("../../../shared/core/paseo-helpers", () => ({
   isAgentBusy: (agent: { status: string }) => agent.status === "running",
 }));
 

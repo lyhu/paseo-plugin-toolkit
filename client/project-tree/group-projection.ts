@@ -1,4 +1,4 @@
-import type { CatalogSnapshot } from "./catalog";
+import type { CatalogSnapshot } from "../workbench/catalog";
 import type { WorkbenchPreferences, WorkbenchProject } from "../workbench/types";
 import type { TreeNode } from "../../shared/project-tree/model";
 import { groupLabel, projectsInGroup } from "../workbench/groups";

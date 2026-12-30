@@ -22,7 +22,7 @@ const write = vi.fn(),
   reset = vi.fn(),
   error = vi.fn(),
   saved = vi.fn();
-vi.mock("../i18n", () => ({ tr: (s: string) => s }));
+vi.mock("../platform/i18n", () => ({ tr: (s: string) => s }));
 vi.mock("@getpaseo/plugin/client/ui", () => ({ useToast: () => ({ error }) }));
 vi.mock("@getpaseo/plugin/client", () => ({
   useSettings: () => ({

@@ -1,5 +1,5 @@
 import { LEGACY_FAVORITES_GROUP_NAME } from "../../shared/workbench/state";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 import type { WorkbenchPreferences, WorkbenchProject, WorkbenchTab } from "./types";
 
 /** 排除保留 ID "all" 的真实分组列表（历史数据中可能仍存在 "all" 占位项）。 */

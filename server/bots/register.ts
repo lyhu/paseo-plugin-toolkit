@@ -38,7 +38,7 @@ import { registerMemory } from "./registration/memory";
 import { registerProjects } from "./registration/projects";
 import { registerSimpleRoutes } from "./registration/routes";
 import type { PaseoApi } from "./paseo";
-import { hostPaseo } from "../paseo/host-client";
+import { hostPaseo } from "../platform/paseo/host-client";
 
 type RpcHandler = (input: unknown, context: PluginHandlerContext) => unknown;
 

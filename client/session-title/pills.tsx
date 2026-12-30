@@ -1,10 +1,10 @@
-import { isAgentBusy } from "../../shared/paseo-helpers";
+import { isAgentBusy } from "../../shared/core/paseo-helpers";
 import type { PluginButtonIconProps, PluginClientContext } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { View } from "react-native";
-import { observeAgents } from "../agent-directory";
-import { createAgentPills } from "../chat-view/agent-pills";
-import { tr } from "../i18n";
+import { observeAgents } from "../platform/paseo/agent-directory";
+import { createAgentPills } from "../platform/feature/agent-pills";
+import { tr } from "../platform/i18n";
 import { prepareClear } from "./prepare-clear";
 
 function ArchiveIcon(props: PluginButtonIconProps) {

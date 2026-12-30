@@ -11,7 +11,7 @@ import {
   type FeatureSnapshot,
 } from "./features";
 
-vi.mock("../i18n", () => ({ tr: (key: string) => key }));
+vi.mock("../platform/i18n", () => ({ tr: (key: string) => key }));
 
 function snapshot(overrides: Partial<FeatureSnapshot> = {}): FeatureSnapshot {
   return {

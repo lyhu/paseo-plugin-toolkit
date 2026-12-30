@@ -16,7 +16,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
   useHosts: () => [{ serverId: "h", status: "online" }],
   useRpc: () => diagnostics,
 }));
-vi.mock("../../i18n", () => ({
+vi.mock("../../platform/i18n", () => ({
   tr: (key: string, params?: Record<string, string | number>) =>
     params ? key.replace(/\{(\w+)\}/g, (_, name: string) => String(params[name] ?? "")) : key,
 }));

@@ -11,9 +11,9 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { getFileTypeLabel, type ComposerAttachment } from "../../shared/bots/attachments";
-import { MONO_FONT, MONO_PROPS, nativeTokens } from "./native";
+import { MONO_FONT, MONO_PROPS, nativeTokens } from "../ui/native";
 import { translate, useI18n, useT } from "./i18n";
-import { code, codeLine, ui } from "./typography";
+import { code, codeLine, ui } from "../ui/typography";
 import { tooltip } from "../ui/tooltip";
 
 type Colors = PluginTheme["colors"];

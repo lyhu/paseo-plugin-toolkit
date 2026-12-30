@@ -10,7 +10,7 @@ import {
 import { makeBot } from "./helpers";
 
 vi.mock("react-native", () => ({ Text: "Text", View: "View" }));
-vi.mock("../../client/bots/typography", () => ({ ui: (size: number) => size }));
+vi.mock("../../client/ui/typography", () => ({ ui: (size: number) => size }));
 vi.mock("../../client/bots/panel/controls", () => ({ Button: "Button" }));
 
 const { IdentityDraft, useIdentityDraft } = await import("../../client/bots/panel/IdentityDraft");

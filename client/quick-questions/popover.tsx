@@ -1,11 +1,15 @@
-import { tr, useLocale } from "../i18n";
+import { tr, useLocale } from "../platform/i18n";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useMutation } from "@tanstack/react-query";
 import { useAgent, useRpc, type PluginButtonContentProps } from "@getpaseo/plugin/client";
 import { copyText, Icon, useToast } from "@getpaseo/plugin/client/react-native";
 import { sendQuestion } from "../../shared/quick-questions/contracts";
-import { getDraftComposerAccess, resolveEditTarget, sendDraftComposer } from "./draft-composer";
+import {
+  getDraftComposerAccess,
+  resolveEditTarget,
+  sendDraftComposer,
+} from "../platform/host-page/draft-composer";
 import { useQuestions } from "./queries";
 import { Label, Surface, useColors } from "../ui/primitives";
 

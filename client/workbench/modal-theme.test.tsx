@@ -29,7 +29,7 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
     { Content: ({ children }: { children: ReactNode }) => createElement("div", null, children) },
   ),
 }));
-vi.mock("../i18n", () => ({ tr: (value: string) => value }));
+vi.mock("../platform/i18n", () => ({ tr: (value: string) => value }));
 import { WorkbenchTheme } from "./components";
 import { ProjectPickerDialog } from "./project-picker";
 it("preserves the theme when the host renders modal content in a detached sheet", () => {

@@ -7,8 +7,8 @@ import {
   fileStatStamp,
   writePrivateJsonFile,
   type RevisionedJsonStore,
-} from "../storage/revisioned-json";
-import { paseoHome } from "../models/storage";
+} from "../platform/storage/revisioned-json";
+import { paseoHome } from "../platform/storage/paths";
 import {
   applyTreeCommand,
   emptyTree,

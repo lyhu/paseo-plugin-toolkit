@@ -3,10 +3,10 @@ import {
   requestComposerPrediction,
   type PredictionRequestStatus,
 } from "../../shared/composer-prediction/contracts";
-import { isAgentBusy } from "../../shared/paseo-helpers";
-import { observeAgents } from "../agent-directory";
-import { createAgentPills } from "../chat-view/agent-pills";
-import { tr } from "../i18n";
+import { isAgentBusy } from "../../shared/core/paseo-helpers";
+import { observeAgents } from "../platform/paseo/agent-directory";
+import { createAgentPills } from "../platform/feature/agent-pills";
+import { tr } from "../platform/i18n";
 import { feedbackText, FEEDBACK_MS } from "./feedback";
 
 /** 按钮名称：与「快捷提问」「归档新建」同为四字短语。 */

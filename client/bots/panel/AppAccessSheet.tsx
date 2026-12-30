@@ -14,7 +14,7 @@ import { accountLabel, type AppAccount } from "../../../shared/bots/apps";
 import type { AppRule } from "../../../shared/bots/bot";
 import { appsToolsRpc } from "../../../shared/bots/rpc";
 import { APPS_KEY } from "../library/apps";
-import { errorText } from "../native";
+import { errorText } from "../../ui/native";
 import { translate, useI18n, useT } from "../i18n";
 import { Button, CardNote, SearchField, SectionMeta, SheetActions } from "./controls";
 

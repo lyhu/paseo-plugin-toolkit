@@ -30,8 +30,8 @@ import {
 import { useBotHost } from "../data";
 import { formatRelativeTime } from "../i18n/format";
 import { translate, useI18n, useT } from "../i18n";
-import { confirmDialog, errorText } from "../native";
-import { ui } from "../typography";
+import { confirmDialog, errorText } from "../../ui/native";
+import { ui } from "../../ui/typography";
 import type { PanelProps } from "./BotPanel";
 import {
   Alert,

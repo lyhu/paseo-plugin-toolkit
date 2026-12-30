@@ -1,11 +1,11 @@
-import { cleanupAll } from "./shared/cleanup";
+import { cleanupAll } from "./shared/core/cleanup";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { registerQuickQuestions } from "./server/quick-questions/register";
 import { registerModels } from "./server/models/register";
 import { createModelStore } from "./server/models/storage";
 import { toolkitSettings } from "./shared/settings/plugin";
-import { registerEnhance } from "./server/chat-view/enhance";
-import { LocalizedError } from "./shared/i18n-core";
+import { registerEnhance } from "./server/prompt-enhancement";
+import { LocalizedError } from "./shared/core/i18n-core";
 import { registerProjectTree } from "./server/project-tree/register";
 import { registerWorkbenchState } from "./server/workbench/state";
 import { registerWorkbenchSearch } from "./server/workbench/search";
@@ -14,8 +14,8 @@ import registerBots from "./server/bots/register";
 import { registerBranchChat } from "./server/branch-chat/register";
 import { registerDshPlanModeMetadataCleanup } from "./server/dsh-plan-mode/cleanup";
 import { registerComposerPrediction } from "./server/composer-prediction/register";
-import type { PaseoApi } from "./server/paseo-types";
-import { hostPaseo } from "./server/paseo/host-client";
+import type { PaseoApi } from "./server/platform/paseo/types";
+import { hostPaseo } from "./server/platform/paseo/host-client";
 
 export default function contribute(server: PluginServerContext) {
   let latestPaseo: PaseoApi | null = null;

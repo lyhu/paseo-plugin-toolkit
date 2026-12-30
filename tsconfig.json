@@ -15,17 +15,12 @@
   "include": [
     "index.client.tsx",
     "index.server.ts",
-    "tests/bots/**/*.ts",
-    "tests/bots/**/*.tsx",
+    "tests/**/*.ts",
+    "tests/**/*.tsx",
     "client/**/*.ts",
     "client/**/*.tsx",
     "server/**/*.ts",
     "shared/**/*.ts",
     "scripts/**/*.ts"
-  ],
-  "exclude": [
-    "client/chat-view/**/*.test.ts",
-    "server/chat-view/**/*.test.ts",
-    "shared/chat-view/**/*.test.ts"
   ]
 }

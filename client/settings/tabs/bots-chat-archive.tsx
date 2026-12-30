@@ -7,7 +7,7 @@ import {
   botChatTranscriptsPurgeRpc,
 } from "../../../shared/bots/rpc/chat-records";
 import type { ChatArchiveStats } from "../../../shared/bots/chat-records";
-import { tr } from "../../i18n";
+import { tr } from "../../platform/i18n";
 
 function size(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;

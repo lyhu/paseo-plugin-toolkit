@@ -1,16 +1,20 @@
 import { Platform } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
-import type { Element } from "../chat-view/dom";
-import type { CatalogSession, CatalogSnapshot, CatalogWorkspace } from "./catalog";
+import type { Element } from "../platform/web/dom-types";
+import type { CatalogSession, CatalogSnapshot, CatalogWorkspace } from "../workbench/catalog";
 import {
   projectAvailable,
   projectWorkspaces,
   workspaceSessions,
   workspaceSessionCount,
-} from "./catalog";
-import { nativeGroupsWithin, nativeProjectGroups, type NativeProjectGroup } from "./native-groups";
+} from "../workbench/catalog";
+import {
+  nativeGroupsWithin,
+  nativeProjectGroups,
+  type NativeProjectGroup,
+} from "../workbench/native-groups";
 import { createNodeSubmission } from "./submission";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 import { visibleTreeRows } from "../../shared/project-tree/projection";
 import { type TreeCommand, type TreeNode } from "../../shared/project-tree/model";
 import {
@@ -20,8 +24,11 @@ import {
   nodeActions,
   nodePath,
 } from "../../shared/project-tree/actions";
-import { activeWorkspaceFromLocation, watchWorkspaceRoute } from "../web/route-watch";
-import type { SidebarMutationObserver, WebDocument, WebWindow } from "../web/dom-types";
+import {
+  activeWorkspaceFromLocation,
+  watchWorkspaceRoute,
+} from "../platform/host-page/route-watch";
+import type { SidebarMutationObserver, WebDocument, WebWindow } from "../platform/web/dom-types";
 
 declare const document: WebDocument;
 declare const MutationObserver: SidebarMutationObserver;

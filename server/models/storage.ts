@@ -1,20 +1,20 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { createRevisionedJsonStore, writePrivateJsonFile } from "../storage/revisioned-json";
+import {
+  createRevisionedJsonStore,
+  writePrivateJsonFile,
+} from "../platform/storage/revisioned-json";
+import { paseoHome } from "../platform/storage/paths";
 import {
   connectionSchema,
   type ModelConnection,
   type ModelScope,
   type ModelState,
 } from "../../shared/models/contracts";
-import { LocalizedError } from "../../shared/chat-view/i18n";
+import { LocalizedError } from "../../shared/core/i18n-core";
 
-export function paseoHome() {
-  return process.env.PASEO_HOME || join(homedir(), ".paseo");
-}
 const emptyModel: ModelConnection = { baseUrl: "", model: "", apiKey: "" };
 const registrySchema = z.object({
   revision: z.number().int().nonnegative(),

@@ -3,8 +3,8 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { botSettings, McpServerConfigSchema, type McpServerConfig } from "../../shared/bots/bot";
 import { redactSecrets } from "../../shared/bots/activity";
-import { paseoHome } from "../models/storage";
-import { readFileNoFollow, writePrivateFile } from "../storage/revisioned-json";
+import { paseoHome } from "../platform/storage/paths";
+import { readFileNoFollow, writePrivateFile } from "../platform/storage/revisioned-json";
 
 class UnavailableKey extends Error {}
 

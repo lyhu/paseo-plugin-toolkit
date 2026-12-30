@@ -1,4 +1,4 @@
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useMutation } from "@tanstack/react-query";

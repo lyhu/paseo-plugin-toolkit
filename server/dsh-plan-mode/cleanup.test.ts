@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { DSH_PLAN_MODE_DEFAULT_APPLIED } from "../../shared/dsh-plan-mode";
+import { DSH_PLAN_MODE_DEFAULT_APPLIED } from "../../shared/dsh-plan-mode/constants";
 import { registerDshPlanModeMetadataCleanup, withoutDshPlanModeDefaultMarker } from "./cleanup";
 
 it("没有标记时原样放行，有标记时只删掉该键", () => {

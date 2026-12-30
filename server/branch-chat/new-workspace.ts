@@ -1,4 +1,4 @@
-import type { PaseoApi } from "../paseo-types";
+import type { PaseoApi } from "../platform/paseo/types";
 
 type WorkspaceCreateOptions = Parameters<PaseoApi["workspaces"]["create"]>[0];
 export type NewWorkspaceSource = WorkspaceCreateOptions["source"];

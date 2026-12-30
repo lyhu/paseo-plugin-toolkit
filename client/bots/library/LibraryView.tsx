@@ -27,7 +27,7 @@ import {
 import { appsConnectRpc, skillDeleteRpc } from "../../../shared/bots/rpc";
 import type { LibraryTarget } from "../navigation";
 import { translate, useI18n, useT } from "../i18n";
-import { errorText, nativeTokens } from "../native";
+import { errorText, nativeTokens } from "../../ui/native";
 import { SlideOver } from "../ui/Columns";
 import { useMenu } from "../ui/Menu";
 import { AppPage } from "./AppPage";

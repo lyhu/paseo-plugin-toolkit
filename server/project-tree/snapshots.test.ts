@@ -5,8 +5,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { createProjectTreeStore } from "./storage";
 import { createWorkbenchStateStore } from "../workbench/state";
 const failures = vi.hoisted(() => ({ treeWrite: false }));
-vi.mock("../storage/revisioned-json", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../storage/revisioned-json")>();
+vi.mock("../platform/storage/revisioned-json", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../platform/storage/revisioned-json")>();
   return {
     ...actual,
     createRevisionedJsonStore: (...args: Parameters<typeof actual.createRevisionedJsonStore>) => {

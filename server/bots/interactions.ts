@@ -29,7 +29,7 @@ import type { BotsHost } from "./host";
 import type { PaseoApi } from "./paseo";
 import { taskStore, tasksEnabled } from "./tasks";
 import { atomicWrite, ensureRealDirectory, readRegularText } from "./files";
-import { TimelineWalkError, walkTimelineBackwards } from "../paseo/timeline";
+import { TimelineWalkError, walkTimelineBackwards } from "../platform/paseo/timeline";
 
 /** Durable card state is separate from the timeline, which is a projection that can be republished. */
 export class InteractionStore {

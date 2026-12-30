@@ -1,4 +1,4 @@
-import { tr, useLocale } from "../i18n";
+import { tr, useLocale } from "../platform/i18n";
 import { useMemo, useReducer } from "react";
 import { ScrollView, View } from "react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";

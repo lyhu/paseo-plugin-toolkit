@@ -2,7 +2,7 @@ import { View } from "react-native";
 import { SettingsCard, SettingsRow, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import type { TitleSettings } from "../../../shared/session-title/contracts";
-import { tr } from "../../i18n";
+import { tr } from "../../platform/i18n";
 import { InlineError, ModelDependency, NumberField, Section } from "../components";
 import { featureMeta, type SwitchProps } from "../features";
 

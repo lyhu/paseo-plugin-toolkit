@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ModelConnection } from "../../shared/models/contracts";
 import { ProviderFailure } from "../../shared/models/failure";
-import { LocalizedError } from "../../shared/chat-view/i18n";
+import { LocalizedError } from "../../shared/core/i18n-core";
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";

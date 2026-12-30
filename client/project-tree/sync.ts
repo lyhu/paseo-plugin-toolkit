@@ -1,8 +1,8 @@
 import type { PluginHostSummary } from "@getpaseo/plugin/client";
 import { applyTreeCommand, type Tree, type TreeCommand } from "../../shared/project-tree/model";
-import type { createCatalog, HostCatalog } from "./catalog";
-import { scheduleVisiblePoll } from "../web/visibility";
-import { tr } from "../i18n";
+import type { createCatalog, HostCatalog } from "../workbench/catalog";
+import { scheduleVisiblePoll } from "../platform/web/visibility";
+import { tr } from "../platform/i18n";
 
 /** Owns demand, request validity and read/write coordination for one configuration Host. */
 export function createWorkbenchSync(

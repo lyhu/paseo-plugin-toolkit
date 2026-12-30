@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, type ReactNode } from "re
 import { Pressable, Text, TextInput, View, type TextInputProps } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, Modal } from "@getpaseo/plugin/client/ui";
-import { mountWideWorkbenchModal } from "../web";
+import { mountWideWorkbenchModal } from "./modal";
 
 export const WorkbenchTheme = createContext<PluginTheme | null>(null);
 export function useWorkbenchTheme() {

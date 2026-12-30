@@ -8,7 +8,7 @@ import {
   previewText,
   type ActivityPalette,
 } from "../../shared/compact/presentation";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 import { useHighlightTokens, type HighlightToken } from "./highlight";
 import type { ActivityStyles } from "./styles";
 

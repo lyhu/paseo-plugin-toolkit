@@ -3,9 +3,9 @@ import type { PaseoAgentPermissionResponse } from "../../paseo";
 import { Icon, TextInput } from "@getpaseo/plugin/client/ui";
 import { useMemo, useState } from "react";
 import { Pressable, Text, View, type TextStyle } from "react-native";
-import { nativeTokens } from "../../native";
+import { nativeTokens } from "../../../ui/native";
 import { translate, useI18n, useT } from "../../i18n";
-import { ui } from "../../typography";
+import { ui } from "../../../ui/typography";
 import {
   areQuestionsAnswered,
   buildQuestionFormAnswers,

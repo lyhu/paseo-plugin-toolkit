@@ -3,7 +3,7 @@ import { useRpc, useSettings } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { settingsRpc, type SettingsDefinition } from "@getpaseo/plugin";
 import { z, type ZodType } from "zod";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 
 /** Host 文档保留 SDK 订阅，写入通过公开 RPC 区分冲突和校验失败，并直接采用返回的版本。 */
 export function useSettingsDoc<Schema extends ZodType>(

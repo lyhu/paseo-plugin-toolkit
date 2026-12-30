@@ -7,7 +7,7 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
 import { PALETTE_COUNT } from "../../../shared/bots/pixel";
-import { pickFileHandles, squareImage } from "../web";
+import { pickFileHandles, squareImage } from "../files";
 import { translate, useT } from "../i18n";
 
 // The picture controls bot avatars and team logos share.

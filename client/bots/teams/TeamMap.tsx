@@ -8,9 +8,9 @@ import { aggregateBuckets, chatBucket } from "../../../shared/bots/sidebar";
 import { Avatar, TeamLogo } from "../Avatar";
 import { useBotChats, useBotHost, type LocalHost } from "../data";
 import { translate, useI18n, useT } from "../i18n";
-import { CONTENT_MAX_WIDTH, nativeTokens, useHover } from "../native";
+import { CONTENT_MAX_WIDTH, nativeTokens, useHover } from "../../ui/native";
 import { Button } from "../panel/controls";
-import { ui } from "../typography";
+import { ui } from "../../ui/typography";
 import { tooltip } from "../../ui/tooltip";
 
 type Colors = PluginTheme["colors"];

@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from "react-native";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { ModelConfiguration } from "../../models/settings";
-import { tr } from "../../i18n";
+import { tr } from "../../platform/i18n";
 import { ThemeProvider } from "../../ui/primitives";
 import { Section, StatusChip } from "../components";
 import { featureStatus, modelConsumers, type FeatureSnapshot } from "../features";

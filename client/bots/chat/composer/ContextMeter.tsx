@@ -1,7 +1,7 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRef } from "react";
 import { Pressable, View } from "react-native";
-import { nativeTokens } from "../../native";
+import { nativeTokens } from "../../../ui/native";
 import { translate, useI18n, useT } from "../../i18n";
 import { measureAnchor, useMenu } from "../../ui/Menu";
 import { tooltip, tooltipsShown } from "../../../ui/tooltip";

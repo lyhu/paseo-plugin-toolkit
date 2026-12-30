@@ -5,8 +5,11 @@ import {
   type PredictionStatKey,
   type PredictionStats,
 } from "../../shared/composer-prediction/contracts";
-import { paseoHome } from "../models/storage";
-import { createRevisionedJsonStore, writePrivateJsonFile } from "../storage/revisioned-json";
+import { paseoHome } from "../platform/storage/paths";
+import {
+  createRevisionedJsonStore,
+  writePrivateJsonFile,
+} from "../platform/storage/revisioned-json";
 
 const KEYS: PredictionStatKey[] = [
   "generated",

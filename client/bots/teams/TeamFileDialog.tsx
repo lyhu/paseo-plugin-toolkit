@@ -14,7 +14,7 @@ import type { Bot, BotGroup } from "../../../shared/bots/bot";
 import { addImportedBots } from "../../../shared/bots/library";
 import { exportTeamRpc, importTeamRpc } from "../../../shared/bots/rpc";
 import { translate, useI18n, useT } from "../i18n";
-import { errorText } from "../native";
+import { errorText } from "../../ui/native";
 import { Button, CardNote, FormTextArea, SheetActions } from "../panel/controls";
 import { useBotSettings } from "../useBotSettings";
 

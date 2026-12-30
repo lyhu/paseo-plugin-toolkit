@@ -21,7 +21,7 @@ import { HANDOFF_CARD, HandoffCardSchema } from "../../shared/bots/handoff";
 import { requestIntent } from "./intent";
 import { RoutinesScreen } from "./RoutinesScreen";
 import { BackBar } from "./library/parts";
-import { useTypeScale } from "./typography";
+import { useTypeScale } from "../ui/typography";
 import { I18nProvider, MESSAGES, useI18n, translate } from "./i18n";
 import { installTooltips } from "../ui/tooltip";
 import { appSignIns } from "../../shared/bots/apps";

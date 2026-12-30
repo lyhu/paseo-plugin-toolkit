@@ -1,1 +1,1 @@
-export type { PaseoApi } from "../paseo-types";
+export type { PaseoApi } from "../platform/paseo/types";

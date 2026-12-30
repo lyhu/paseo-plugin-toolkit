@@ -12,7 +12,7 @@ import {
   useWorkbenchTheme,
 } from "./components";
 import type { WorkbenchHost, WorkbenchProject } from "./types";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 
 type SelectionProps = {
   projects: WorkbenchProject[];

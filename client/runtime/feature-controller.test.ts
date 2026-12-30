@@ -21,7 +21,7 @@ vi.mock("../chat-view/sticky", () => ({
     dispose: stickyState.dispose,
   }),
 }));
-vi.mock("../chat-view/enhance", () => ({
+vi.mock("../prompt-enhancement", () => ({
   createEnhanceDomain: () => ({
     settingKey: "enhanceEnabled",
     setEnabled: vi.fn(),

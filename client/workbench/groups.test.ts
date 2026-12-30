@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { translate } from "../../shared/i18n";
+import { translate } from "../../shared/core/i18n";
 import { groupLabel, projectsInGroup, reorderIds } from "./groups";
 import type { WorkbenchProject } from "./types";
 const projects: WorkbenchProject[] = ["a", "b", "c"].map((id) => ({

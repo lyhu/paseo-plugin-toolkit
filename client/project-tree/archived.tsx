@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
-import type { PaseoAgent } from "../paseo-types";
+import type { PaseoAgent } from "../platform/paseo/types";
 import {
   getPaseoClient,
   type PluginClientContext,
@@ -8,10 +8,10 @@ import {
 } from "@getpaseo/plugin/client";
 import { copyText, Icon, ProviderIcon, useToast } from "@getpaseo/plugin/client/ui";
 import { deleteSession } from "../../shared/session-title/contracts";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 import { sessionActionError } from "../session-title/sessions";
-import type { CatalogWorkspace } from "./catalog";
-import { NavButton, navigationPalette, navMetrics } from "./navigation-controls";
+import type { CatalogWorkspace } from "../workbench/catalog";
+import { NavButton, navigationPalette, navMetrics } from "../ui/sidebar/style";
 import { NavigationDropdown, type DropdownAnchor } from "./navigation-dropdown";
 import { eventMenuAnchor } from "./menu-anchor";
 import { formatProjectCoordinate } from "./navigation";

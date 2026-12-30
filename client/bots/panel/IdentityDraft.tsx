@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { Text, View } from "react-native";
 import type { Bot } from "../../../shared/bots/bot";
 import { useT } from "../i18n";
-import { ui } from "../typography";
+import { ui } from "../../ui/typography";
 import type { PanelProps } from "./BotPanel";
 import { Button } from "./controls";
 import {

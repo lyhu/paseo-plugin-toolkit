@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { defineTranslations } from "@getpaseo/plugin/client";
-import { useLocale } from "../../i18n";
+import { useLocale } from "../../platform/i18n";
 import type { Translate, TranslateValues } from "../../../shared/bots/translate";
 import { common } from "./zh/common";
 import { shell } from "./zh/shell";

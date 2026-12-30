@@ -3,7 +3,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { type ReactNode, Component, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 import type { ActivityBadge, ActivityMenuItem } from "../activity-tabs/sdk";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 import { tooltip } from "../ui/tooltip";
 import { mountDragReorder } from "../workbench/reorder";
 import { eventMenuAnchor, type MenuAnchor } from "./menu-anchor";

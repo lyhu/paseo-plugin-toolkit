@@ -1,5 +1,5 @@
-import type { PaseoAgentTimelineHandle } from "../paseo-types";
-import { walkTimelineBackwards } from "../paseo/timeline";
+import type { PaseoAgentTimelineHandle } from "../platform/paseo/types";
+import { walkTimelineBackwards } from "../platform/paseo/timeline";
 import type { PredictionHistoryMessage } from "./model";
 
 const MAX_MESSAGES = 24;

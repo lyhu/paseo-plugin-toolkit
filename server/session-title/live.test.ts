@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { connectionSchema } from "../../shared/models/contracts";
 import { createChatClient } from "../models/chat-client";
-import { paseoHome } from "../models/storage";
+import { paseoHome } from "../platform/storage/paths";
 import type { HistoryMessage } from "./history";
 import { analyzeConversation } from "./model";
 import { validTitle } from "../../shared/session-title/contracts";

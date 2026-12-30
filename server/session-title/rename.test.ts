@@ -23,7 +23,7 @@ vi.mock("node:util", async (original) => ({
         fn(...args, (_error: unknown, stdout: string) => resolve({ stdout, stderr: "" })),
       ),
 }));
-vi.mock("../models/storage", () => ({ paseoHome: () => "/test-home" }));
+vi.mock("../platform/storage/paths", () => ({ paseoHome: () => "/test-home" }));
 import { clearListenCache, renameSession } from "./rename";
 beforeEach(() => {
   clearListenCache();

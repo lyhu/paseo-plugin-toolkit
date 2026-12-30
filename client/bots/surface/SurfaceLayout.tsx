@@ -5,9 +5,9 @@ import type { ReactNode, RefObject } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { BotScreen } from "../screen-navigation";
 import { parentScreen } from "../screen-navigation";
-import { nativeTokens } from "../native";
+import { nativeTokens } from "../../ui/native";
 import { ResizeHandle, SlideOver } from "../ui/Columns";
-import { ui } from "../typography";
+import { ui } from "../../ui/typography";
 import { translate, useI18n, useT } from "../i18n";
 
 type Colors = PluginTheme["colors"];

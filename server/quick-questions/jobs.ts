@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import type { PaseoApi } from "../paseo-types";
+import type { PaseoApi } from "../platform/paseo/types";
 import type { Job, Question } from "../../shared/quick-questions/contracts";
-import { LocalizedError, localized, type LocalizedMessage } from "../../shared/chat-view/i18n";
+import { LocalizedError, localized, type LocalizedMessage } from "../../shared/core/i18n-core";
 import type { ModelConnection } from "../../shared/models/contracts";
 import { DEFAULT_HISTORY_LIMIT, isWorking } from "../../shared/quick-questions/contracts";
 import { summarize, type Evidence } from "./model";

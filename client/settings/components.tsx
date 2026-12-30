@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { SettingsRow, SettingsSection } from "@getpaseo/plugin/client/ui";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 import type { FeatureMeta, FeatureStatus } from "./features";
 import { ScopeBadge } from "./scope-badge";
 import type { SettingsScope } from "./types";

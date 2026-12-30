@@ -7,10 +7,10 @@ import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import type { Bot } from "../../shared/bots/bot";
 import { PENDING_KINDS, type PendingItem, type PendingKind } from "../../shared/bots/pending";
 import { pendingListRpc } from "../../shared/bots/rpc";
-import { CONTENT_MAX_WIDTH, errorText, nativeTokens, useHover } from "./native";
+import { CONTENT_MAX_WIDTH, errorText, nativeTokens, useHover } from "../ui/native";
 import { translate, useI18n, useT } from "./i18n";
 import { formatRelativeTime } from "./i18n/format";
-import { ui } from "./typography";
+import { ui } from "../ui/typography";
 import { tooltip } from "../ui/tooltip";
 import { WorkItems, type WorkNavigation } from "./WorkItems";
 

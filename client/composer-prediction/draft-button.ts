@@ -5,9 +5,12 @@ import {
   requestDraftPrediction,
   type PredictionRequestStatus,
 } from "../../shared/composer-prediction/contracts";
-import type { Document, Element, MutationObserverApi, Window } from "../chat-view/dom";
-import { tr } from "../i18n";
-import { findDraftComposerInput, getDraftComposerAccess } from "../quick-questions/draft-composer";
+import type { Document, Element, MutationObserverApi, Window } from "../platform/web/dom-types";
+import { tr } from "../platform/i18n";
+import {
+  findDraftComposerInput,
+  getDraftComposerAccess,
+} from "../platform/host-page/draft-composer";
 import {
   createIcon,
   labelElement,
@@ -15,7 +18,7 @@ import {
   stopEvent,
   visibleImportPill,
   workspaceIdFor,
-} from "../quick-questions/draft-pill";
+} from "../platform/host-page/import-pill";
 import { feedbackText, FEEDBACK_MS } from "./feedback";
 
 declare const document: Document;

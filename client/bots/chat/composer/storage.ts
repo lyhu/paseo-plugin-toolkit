@@ -3,8 +3,8 @@ import { useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useState } from "react";
 import { deviceStorage } from "../../../../shared/bots/device-storage";
 import { DeviceStore } from "../../device-store";
-import { useHostSettingsRaw } from "../../host-prefs";
-import { readWebStorage } from "../../web";
+import { useHostSettingsRaw } from "../../../platform/paseo/host-prefs";
+import { readWebStorage } from "../../../platform/web";
 import { parseSendBehavior, type SendBehavior } from "./logic";
 
 // The public plugin API retains one Paseo object per installation across surfaces.

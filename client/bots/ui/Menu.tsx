@@ -20,10 +20,10 @@ import {
   View,
   type LayoutRectangle,
 } from "react-native";
-import { sidebarMenuIconSize, sidebarMenuStyles } from "../../ui/sidebar-menu";
-import { nativeTokens, useHover } from "../native";
+import { sidebarMenuIconSize, sidebarMenuStyles } from "../../ui/sidebar/menu";
+import { nativeTokens, useHover } from "../../ui/native";
 import { useT } from "../i18n";
-import { ui } from "../typography";
+import { ui } from "../../ui/typography";
 
 // Paseo's DropdownMenu (components/ui/menu): an anchored popover on desktop and a
 // bottom sheet on compact. Plugins get no menu component inside a surface, so this

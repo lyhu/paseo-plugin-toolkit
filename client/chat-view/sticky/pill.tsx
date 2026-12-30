@@ -1,6 +1,6 @@
 import { useContext, useRef, useSyncExternalStore } from "react";
 import { View } from "react-native";
-import type { PaseoAgent } from "../../paseo-types";
+import type { PaseoAgent } from "../../platform/paseo/types";
 import type {
   PluginButtonIconProps,
   PluginButtonRegistration,
@@ -9,8 +9,8 @@ import type {
 } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { Toggle } from "@getpaseo/plugin/client/ui";
-import { NativeBotChatScope } from "../../bots/chat/native-chat-context";
-import { tr, useLocale } from "../../i18n";
+import { NativeBotChatScope } from "../native-chat-context";
+import { tr, useLocale } from "../../platform/i18n";
 import { useStickyMessage } from "./StickyBar";
 
 const disabled = new Set<string>();

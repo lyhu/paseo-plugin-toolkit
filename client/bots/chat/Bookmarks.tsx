@@ -14,7 +14,7 @@ import {
   setMessageBookmark,
   type MessageBookmark,
 } from "../../../shared/bots/bookmarks";
-import { errorText } from "../native";
+import { errorText } from "../../ui/native";
 import { translate, useI18n, useT } from "../i18n";
 import { useBotSettings } from "../useBotSettings";
 

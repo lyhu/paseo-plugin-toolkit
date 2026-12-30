@@ -1,5 +1,5 @@
-import type { PaseoAgentTimelineHandle, PaseoApi } from "../paseo-types";
-import { walkTimelineBackwards } from "../paseo/timeline";
+import type { PaseoAgentTimelineHandle, PaseoApi } from "../platform/paseo/types";
+import { walkTimelineBackwards } from "../platform/paseo/timeline";
 
 /** 每个会话只缓存 3 个数字；上限防止长期运行时无界增长。 */
 const MAX_CACHED_COUNTS = 2000;

@@ -1,13 +1,13 @@
-import { cleanupAll } from "./shared/cleanup";
+import { cleanupAll } from "./shared/core/cleanup";
 import type { PluginClientContext, PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { observeAgents } from "./client/agent-directory";
+import { observeAgents } from "./client/platform/paseo/agent-directory";
 import registerBots from "./client/bots/register";
 import { registerBranchChat } from "./client/branch-chat/register";
 import { createReplyBranch } from "./client/branch-chat/reply-dom";
 import { registerComposerPrediction } from "./client/composer-prediction/register";
 import { registerDshPlanModeDefaultOff } from "./client/dsh-plan-mode";
-import { subscribeLocale, tr } from "./client/i18n";
-import { registerMarkdownFindPanel } from "./client/markdown/register";
+import { subscribeLocale, tr } from "./client/platform/i18n";
+import { registerMarkdownFindPanel } from "./client/markdown-find/register";
 import { registerProjectTree } from "./client/project-tree/register";
 import { registerQuickQuestions } from "./client/quick-questions/register";
 import { registerRunningBorder } from "./client/running-border/register";

@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { PaseoApi, PaseoAgentTimelineHandle } from "../paseo-types";
-import { TimelineWalkError, walkTimelineBackwards } from "../paseo/timeline";
+import type { PaseoApi, PaseoAgentTimelineHandle } from "../platform/paseo/types";
+import { TimelineWalkError, walkTimelineBackwards } from "../platform/paseo/timeline";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { z } from "zod";
-import { backgroundPaseo } from "../paseo/host-client";
-import { paseoHome } from "../models/storage";
-import { fileStatStamp, writePrivateJsonFile } from "../storage/revisioned-json";
+import { backgroundPaseo } from "../platform/paseo/host-client";
+import { paseoHome } from "../platform/storage/paths";
+import { fileStatStamp, writePrivateJsonFile } from "../platform/storage/revisioned-json";
 import {
   searchHitSchema,
   searchSessionSchema,

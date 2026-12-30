@@ -1,6 +1,6 @@
-import { isAgentBusy } from "../../shared/paseo-helpers";
+import { isAgentBusy } from "../../shared/core/paseo-helpers";
 import { randomUUID } from "node:crypto";
-import type { PaseoApi, PaseoAgent } from "../paseo-types";
+import type { PaseoApi, PaseoAgent } from "../platform/paseo/types";
 import type { TitleJob, TitleResult, TitleSettings } from "../../shared/session-title/contracts";
 import { validTitle, working } from "../../shared/session-title/contracts";
 import { createChatClient, type ChatClient } from "../models/chat-client";
@@ -22,7 +22,7 @@ import {
   type TitleFailureStage,
 } from "./errors";
 import { isSameTitle, validManualTitle } from "../../shared/session-title/title";
-import { raceAbort } from "../paseo/timeline";
+import { raceAbort } from "../platform/paseo/timeline";
 import { historyFingerprint, readConversation, unchangedSince, type History } from "./history";
 import { renameSession } from "./rename";
 import type { TitleState, TitleStore } from "./storage";

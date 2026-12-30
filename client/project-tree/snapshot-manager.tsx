@@ -10,7 +10,7 @@ import {
 } from "../../shared/project-tree/contracts";
 import { Action, Copy, Field, Row, WorkbenchModal } from "../workbench/components";
 import type { WorkbenchModel } from "../workbench/types";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 
 type History = z.infer<typeof readProjectTreeHistory.output>;
 type Display = NonNullable<History["comparison"]>["before"];

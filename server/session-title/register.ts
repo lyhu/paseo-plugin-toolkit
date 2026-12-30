@@ -21,9 +21,9 @@ import { createTitleFailureLog } from "./failure-log";
 import { buildFailureDetail } from "./failure-detail";
 import { createTitleService } from "./service";
 import { createSessionTurnCounter } from "./turns";
-import { createSessionDeletion, type DeletedSession } from "../session-delete/delete";
+import { createSessionDeletion, type DeletedSession } from "./deletion/delete";
 import { TITLE_MESSAGES, TitleFailureError } from "./errors";
-import { backgroundPaseo } from "../paseo/host-client";
+import { backgroundPaseo } from "../platform/paseo/host-client";
 
 export function registerSessionTitle(
   server: PluginServerContext,

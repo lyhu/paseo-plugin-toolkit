@@ -1,4 +1,4 @@
-import type { PaseoAgent, PaseoAgentHandle } from "../paseo-types";
+import type { PaseoAgent, PaseoAgentHandle } from "../platform/paseo/types";
 import { usePaseo } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import type { AgentTimelineItem } from "@getpaseo/protocol/agent-types";
@@ -15,7 +15,7 @@ import {
   resolveToolCallPresentation,
   type ActivityPalette,
 } from "../../shared/compact/presentation";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 
 const CHILD_TIMELINE_PAGE_SIZE = 100;
 const MAX_VISIBLE_CHILD_ACTIVITY_ENTRIES = 3;

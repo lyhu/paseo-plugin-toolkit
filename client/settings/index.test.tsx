@@ -21,7 +21,7 @@ const bots = {
   ...botSettings.schema.parse({}),
   defaults: { ...DEFAULT_BOT_DEFAULTS, provider: "private-provider" },
 };
-vi.mock("../bots/native", () => ({ confirmDialog: (input: unknown) => confirm(input) }));
+vi.mock("../ui/native", () => ({ confirmDialog: (input: unknown) => confirm(input) }));
 vi.mock("../bots/NewBotDefaults", () => ({
   NewBotDefaults: ({ onChange }: { onChange: (patch: object) => void }) => (
     <button data-testid="contact" onClick={() => onChange({ contactBots: "off" })} />
@@ -30,7 +30,7 @@ vi.mock("../bots/NewBotDefaults", () => ({
 vi.mock("../bots/i18n", () => ({
   I18nProvider: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("../i18n", () => ({
+vi.mock("../platform/i18n", () => ({
   useLocale: () => "zh-CN",
   currentLocale: () => "zh-CN",
   tr: (s: string) => s,

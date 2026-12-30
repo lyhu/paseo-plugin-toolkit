@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { createCatalog, type HostCatalog } from "./catalog";
+import { createCatalog, type HostCatalog } from "../workbench/catalog";
 import { createWorkbenchSync } from "./sync";
 import { applyTreeCommand, type Tree } from "../../shared/project-tree/model";
 

@@ -1,4 +1,4 @@
-import type { FeatureDomain } from "../feature";
+import type { FeatureDomain } from "../../platform/feature/domain";
 import { setupReadonlyStyles } from "./dom";
 
 /**

@@ -22,7 +22,7 @@ afterEach(() => {
 describe("retained screen visibility", () => {
   it("hides retained screens when an ancestor is hidden, without relying on viewport position", async () => {
     vi.stubGlobal("window", { getComputedStyle: (node: { style: unknown }) => node.style });
-    const { surfaceIsVisible } = await import("../../client/bots/web");
+    const { surfaceIsVisible } = await import("../../client/platform/web");
     const parent = element();
     const root = element({
       parentElement: parent,
@@ -41,7 +41,7 @@ describe("retained screen visibility", () => {
 
   it("requires a connected root with actual layout dimensions", async () => {
     vi.stubGlobal("window", { getComputedStyle: (node: { style: unknown }) => node.style });
-    const { surfaceIsVisible } = await import("../../client/bots/web");
+    const { surfaceIsVisible } = await import("../../client/platform/web");
     expect(surfaceIsVisible(null)).toBe(false);
     expect(surfaceIsVisible(element({ clientWidth: 0 }))).toBe(false);
     expect(surfaceIsVisible(element({ clientHeight: 0 }))).toBe(false);
@@ -79,7 +79,7 @@ describe("retained screen visibility", () => {
         disconnect = disconnectMutation;
       },
     );
-    const { observeSurfaceVisibility } = await import("../../client/bots/web");
+    const { observeSurfaceVisibility } = await import("../../client/platform/web");
     const parent = element(),
       root = element({ parentElement: parent }),
       changed = vi.fn();

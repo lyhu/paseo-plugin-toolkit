@@ -27,11 +27,11 @@ import {
 import { insertDraftText, useDraftCreationPending, useDraftStore } from "./chat/composer/drafts";
 import { composerDraftKey } from "./chat/composer/logic";
 import type { BotHost } from "./data";
-import { errorText, nativeTokens } from "./native";
-import { ui } from "./typography";
+import { errorText, nativeTokens } from "../ui/native";
+import { ui } from "../ui/typography";
 import { measureAnchor } from "./ui/Menu";
 import { useT } from "./i18n";
-import { listenForFind } from "./web";
+import { listenForFind } from "../platform/web";
 import type { ChatState } from "./useChat";
 import { HeaderButton } from "./ui/HeaderButton";
 import { tooltip } from "../ui/tooltip";

@@ -16,7 +16,7 @@ const device = vi.hoisted(() => ({
   resetNavigationDevicePreferences: vi.fn(),
 }));
 
-vi.mock("../../i18n", () => ({
+vi.mock("../../platform/i18n", () => ({
   tr: (key: string, params?: Record<string, string>) =>
     params ? key.replace(/\{(\w+)\}/g, (_, name: string) => params[name] ?? "") : key,
 }));

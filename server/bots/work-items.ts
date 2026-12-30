@@ -5,7 +5,7 @@ import type { PendingItem } from "../../shared/bots/pending";
 import { chatBucket } from "../../shared/bots/sidebar";
 import { TASK_WORKER_LABEL, type Task } from "../../shared/bots/tasks";
 import { workGroup, type WorkItem } from "../../shared/bots/work-items";
-import type { PaseoAgent } from "../paseo-types";
+import type { PaseoAgent } from "../platform/paseo/types";
 import type { BotsHost } from "./host";
 
 // 与权限扫描共享同一份最新快照，只留下聊天归属和委派摘要。

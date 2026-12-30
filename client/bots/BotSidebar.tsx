@@ -36,9 +36,9 @@ import { Avatar } from "./Avatar";
 import { useQueries } from "@tanstack/react-query";
 import { botChatQuery, useHostResolver, useBotChats, useBotHost, type LocalHost } from "./data";
 import { useOpenLibrary } from "./navigation";
-import { nativeTokens, useHover, type NativeTokens } from "./native";
+import { nativeTokens, useHover, type NativeTokens } from "../ui/native";
 import { Splash } from "./Splash";
-import { ui } from "./typography";
+import { ui } from "../ui/typography";
 import {
   SidebarHeader,
   NavButton,
@@ -46,17 +46,17 @@ import {
   navigationPalette,
   navMetrics,
   stateLabels,
-} from "../project-tree/navigation-controls";
-import { bucket as projectSessionState } from "../project-tree/agent-state";
-import { SessionStatusDot } from "../project-tree/tree-status";
-import { useRowActivity } from "../project-tree/row-activity";
-import { RowAge } from "../project-tree/row-age";
-import { tr as translateProject } from "../i18n";
+} from "../ui/sidebar/style";
+import { bucket as projectSessionState } from "../ui/sidebar/agent-state";
+import { SessionStatusDot } from "../ui/sidebar/tree-status";
+import { useRowActivity } from "../ui/sidebar/row-activity";
+import { RowAge } from "../ui/sidebar/row-age";
+import { tr as translateProject } from "../platform/i18n";
 import { SearchField } from "./panel/controls";
 import { contextMenuProps, measureAnchor } from "./ui/Menu";
 import { tooltip } from "../ui/tooltip";
 import { ensureAnimationVisibilitySync, PAGE_HIDDEN_ANIMATION_ATTR } from "../ui/running-border";
-import { ensureStyle, trackSidebarPosition } from "./web";
+import { ensureStyle, trackSidebarPosition } from "../platform/web";
 import { mountDragReorder } from "../workbench/reorder";
 import { useT, useI18n, translate } from "./i18n";
 

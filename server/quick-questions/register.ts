@@ -17,8 +17,8 @@ import {
 import { createStorage, publicWorkspace } from "./storage";
 import { createJobs } from "./jobs";
 import type { ModelStore } from "../models/storage";
-import { LocalizedError } from "../../shared/chat-view/i18n";
-import { backgroundPaseo } from "../paseo/host-client";
+import { LocalizedError } from "../../shared/core/i18n-core";
+import { backgroundPaseo } from "../platform/paseo/host-client";
 
 export function registerQuickQuestions(
   server: PluginServerContext,

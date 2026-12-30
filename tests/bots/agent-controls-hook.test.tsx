@@ -7,7 +7,7 @@ const mocked = vi.hoisted(() => ({
 }));
 
 vi.mock("@getpaseo/plugin/client/ui", () => ({ useToast: () => mocked.toast }));
-vi.mock("../../client/bots/native", () => ({
+vi.mock("../../client/ui/native", () => ({
   errorText: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
 

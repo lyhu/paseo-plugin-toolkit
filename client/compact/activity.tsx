@@ -31,7 +31,7 @@ import { GithubToolDetail } from "./github";
 import { PaseoToolDetail } from "./paseo";
 import { TokenizedLines } from "./primitives";
 import { useActivityStyles, type ActivityStyles } from "./styles";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 import {
   diffLinesForDetail,
   extractCodeInput,

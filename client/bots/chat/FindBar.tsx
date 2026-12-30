@@ -11,9 +11,9 @@ import {
   type NativeSyntheticEvent,
   type TextInputKeyPressEventData,
 } from "react-native";
-import { CONTENT_MAX_WIDTH, nativeTokens, useHover } from "../native";
+import { CONTENT_MAX_WIDTH, nativeTokens, useHover } from "../../ui/native";
 import { translate, useI18n, useT } from "../i18n";
-import { ui } from "../typography";
+import { ui } from "../../ui/typography";
 import { tooltip } from "../../ui/tooltip";
 
 type Colors = PluginTheme["colors"];

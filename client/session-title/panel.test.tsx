@@ -187,7 +187,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
       ),
     ),
 }));
-vi.mock("../i18n", () => ({
+vi.mock("../platform/i18n", () => ({
   useLocale: () => "zh-CN",
   tr: (text: string, values?: Record<string, string | number>) =>
     text.replace(/\{(\d+)\}/g, (_, key) => String(values?.[key] ?? "")),

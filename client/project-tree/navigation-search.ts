@@ -1,6 +1,11 @@
-import type { CatalogSnapshot, CatalogWorkspace } from "./catalog";
+import type { CatalogSnapshot, CatalogWorkspace } from "../workbench/catalog";
 import type { Directory } from "./navigation";
-import { countLiveStates, type LiveAgent, type LiveState, workspaceKey } from "./agent-state";
+import {
+  countLiveStates,
+  type LiveAgent,
+  type LiveState,
+  workspaceKey,
+} from "../ui/sidebar/agent-state";
 import { groupLabel, projectsInGroup } from "../workbench/groups";
 import type { WorkbenchPreferences, WorkbenchProject } from "../workbench/types";
 

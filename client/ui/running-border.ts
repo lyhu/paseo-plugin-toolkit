@@ -1,5 +1,5 @@
-import { ensureStyle } from "../bots/web/dom";
-import { isPageHidden } from "../web/visibility";
+import { ensureStyle } from "../platform/web/dom";
+import { isPageHidden } from "../platform/web/visibility";
 
 /**
  * 「运行中彩色流动边框」的共享视觉：机器人聊天输入框与宿主 Agent 输入框共用。

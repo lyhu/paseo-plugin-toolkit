@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useTerminals, type TerminalRef } from "@getpaseo/plugin/client";
 import type { PluginTerminalSnapshot } from "@getpaseo/plugin";
-import { workspaceKey } from "./agent-state";
+import { workspaceKey } from "../ui/sidebar/agent-state";
 
 /** 终端按创建时间升序排列，缺失时间的旧终端排在最后，同时间按 ID 稳定排序。 */
 export function compareTerminals(a: PluginTerminalSnapshot, b: PluginTerminalSnapshot): number {

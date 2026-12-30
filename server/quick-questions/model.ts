@@ -21,7 +21,7 @@ export { endpoint } from "../models/connection";
 import { createChatClient } from "../models/chat-client";
 import { redactSecrets } from "../models/redact";
 import { ProviderFailure } from "../../shared/models/failure";
-import { LocalizedError, localized, renderMessage } from "../../shared/chat-view/i18n";
+import { LocalizedError, localized, renderMessage } from "../../shared/core/i18n-core";
 
 class SummaryFormatError extends LocalizedError {}
 

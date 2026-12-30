@@ -1,4 +1,4 @@
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 import { useReducer } from "react";
 import { View } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";

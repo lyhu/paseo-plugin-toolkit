@@ -321,52 +321,64 @@ Paseo 0.18 already provides folded activity groups and Mermaid rendering nativel
 index.client.tsx       Client entry point and lifecycle registration
 index.server.ts        Server entry point and lifecycle registration
 client/
+  platform/            Platform layer, no feature imports (ADR-0004)
+    web/               Minimal DOM types, web DOM helpers, page visibility
+    host-page/         Paseo web page integration: composer bridge, draft composer & import pill, route observers
+    paseo/             Paseo client types, agent directory, host appearance preferences
+    feature/           FeatureDomain contract and per-agent composer pills
+    i18n.ts            Single client-side locale source
+  ui/                  Shared UI primitives: native tokens, typography, tooltips, running border
+    sidebar/           Shared sidebar primitives: metrics & palette, live agent state, status dots, row age
+  runtime/             Feature controller (composition root) and toggleable registration helpers
   activity-tabs/       Toolkit Tab v1 registry, SDK, and checklist example
   bots/                Bots surface, chat views, inbox/work items, routines, teams, and library
   branch-chat/         Fork-conversation entry and flat branched-session rendering
-  chat-view/           Sticky questions, read-only guard, prompt enhancement, settings fan-out
+  chat-view/           Sticky questions and read-only guard
   compact/             Compact activity timeline transforms and renderers (based on compact-agent-activity)
   composer-prediction/ Composer prediction overlay, keyboard handling, and subscription controller
   dsh-plan-mode/       Default-off DSH Plan mode handler for new drafts
-  markdown/            Markdown find preview panel
+  markdown-find/       Markdown find preview panel
   models/              Shared model configuration UI
   project-tree/        Workbench sidebar: classic group view, project-first navigation, activity rail, pins & menus
+  prompt-enhancement/  Prompt enhancement composer item, /enhance command, and session
   quick-questions/     Quick questions UI, candidate management, and progress views
   running-border/      Animated running border around active composers
-  runtime/             Feature controller and toggleable registration helpers
   session-title/       Sessions panel, /session-title, and Archive & new
   settings/            Unified Toolkit settings console and feature registry
-  ui/                  Shared UI primitives and global tooltips
-  web/                 Web DOM helpers, composer bridge, and route observers
-  workbench/           Project selection and themes
-  agent-directory.ts   Shared agent directory and session discovery
+  workbench/           Workbench data layer (catalog, groups, host order), project selection, and themes
 server/
+  platform/            Platform layer, no feature imports (ADR-0004)
+    paseo/             Host client, CLI, and timeline pagination helpers
+    storage/           Revisioned / keyed atomic JSON storage and the data root (paths.ts)
   bots/                Bot storage, scheduler, delegations, work items, tasks, fleet, and MCP OAuth
   branch-chat/         Branched-session creation and inherited-history service
-  chat-view/           Prompt enhancement service and context extractors
   composer-prediction/ On-demand prediction generation, history reading, and local stats
   dsh-plan-mode/       DSH Plan mode metadata cleanup
   models/              Model storage repository, secret redaction, and endpoint probes
-  paseo/               Shared host timeline pagination helpers
   project-tree/        Workbench RPC handlers and persistence services
+  prompt-enhancement/  Prompt enhancement service and context extractors
   quick-questions/     History readers, summary job orchestrators, persistence, and recovery script
-  session-delete/      Permanent deletion for Paseo and local Codex / Claude / Grok histories
-  session-title/       Session naming, history readers, and failure diagnostics log
-  storage/             Revisioned atomic JSON storage layer
+  session-title/       Session naming, history readers, failure diagnostics log
+    deletion/          Permanent deletion for Paseo and local Codex / Claude / Grok histories
   workbench/           Preference state and history search
 shared/
+  core/                Shared kernel: i18n dictionaries, cleanup, Paseo helpers, version
   bots/                Shared bot, work-item, routine, and task contracts
   branch-chat/         Branched-session contracts and constants
-  chat-view/           Display enhancement settings & prompt-enhancement contracts
+  chat-view/           Sticky question history helpers
   compact/             Compact activity presentation model, palettes, and tool parsers
   composer-prediction/ Composer prediction contracts and stats types
+  dsh-plan-mode/       DSH Plan mode draft metadata constants
   models/              Model definitions and contracts
   project-tree/        Workbench data model, pure action reducers & RPC contracts
+  prompt-enhancement/  Prompt enhancement contracts and run pipeline
   quick-questions/     Quick questions RPC contracts & summary prompt templates
   session-title/       Session title rules and contracts
   settings/            Global plugin settings schema and definitions
   workbench/           Workbench state, search, and AI contracts
-  i18n.ts              Internationalization dictionaries and formatters
+tests/
+  architecture/        Layering, cycle, and runtime-dependency guards
+  bots/                Bots tests (kept centralized)
 ```
 
 ### Verification and Testing

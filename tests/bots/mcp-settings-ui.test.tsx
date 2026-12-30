@@ -43,8 +43,8 @@ vi.mock("../../client/bots/panel/controls", () => ({
   SheetFooter: "SheetFooter",
   TextAreaField: "TextAreaField",
 }));
-vi.mock("../../client/bots/typography", () => ({ code: () => 13, ui: (size: number) => size }));
-vi.mock("../../client/bots/native", () => ({
+vi.mock("../../client/ui/typography", () => ({ code: () => 13, ui: (size: number) => size }));
+vi.mock("../../client/ui/native", () => ({
   errorText: (error: unknown) => (error instanceof Error ? error.message : String(error)),
   MONO_FONT: "mono",
   MONO_PROPS: {},

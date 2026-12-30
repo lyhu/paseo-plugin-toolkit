@@ -1,7 +1,13 @@
 import { Platform } from "react-native";
 import { copyText } from "@getpaseo/plugin/client/react-native";
-import { subscribeLocale, tr } from "../locale";
-import type { Document, Element, MutationObserverApi, ResizeObserverApi, Window } from "../dom";
+import { subscribeLocale, tr } from "../../platform/i18n";
+import type {
+  Document,
+  Element,
+  MutationObserverApi,
+  ResizeObserverApi,
+  Window,
+} from "../../platform/web/dom-types";
 
 // Sticky-question DOM access: host scroll-container discovery, the overlay bar and its 100ms
 // show confirmation live here. No other feature reaches into the conversation viewport.

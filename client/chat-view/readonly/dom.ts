@@ -1,5 +1,5 @@
 import { Platform } from "react-native";
-import type { Document } from "../dom";
+import type { Document } from "../../platform/web/dom-types";
 
 // Readonly-message DOM access: the stylesheet that drops the host's rewind control. This feature
 // owns the conversation's "already sent" affordances; no other domain reaches into the trailing

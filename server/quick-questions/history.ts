@@ -1,6 +1,6 @@
-import type { PaseoAgentTimelineHandle } from "../paseo-types";
-import { LocalizedError } from "../../shared/chat-view/i18n";
-import { TimelineWalkError, walkTimelineBackwards } from "../paseo/timeline";
+import type { PaseoAgentTimelineHandle } from "../platform/paseo/types";
+import { LocalizedError } from "../../shared/core/i18n-core";
+import { TimelineWalkError, walkTimelineBackwards } from "../platform/paseo/timeline";
 import type { Evidence } from "./model";
 
 export interface HistoryQuestion extends Evidence {

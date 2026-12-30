@@ -1,7 +1,10 @@
 import { useEffect, useRef } from "react";
 import type { PluginClientContext, PluginComposer } from "@getpaseo/plugin/client";
 import { useComposer } from "@getpaseo/plugin/client";
-import { DSH_PLAN_MODE_DEFAULT_APPLIED, DSH_PLAN_MODE_OPTION } from "../../shared/dsh-plan-mode";
+import {
+  DSH_PLAN_MODE_DEFAULT_APPLIED,
+  DSH_PLAN_MODE_OPTION,
+} from "../../shared/dsh-plan-mode/constants";
 
 type PlanModeDefaultInput = Pick<PluginComposer, "context" | "agent">;
 

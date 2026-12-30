@@ -12,10 +12,10 @@ import { useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import { skillNeedsReview, type Bot, type LibrarySkill } from "../../../shared/bots/bot";
 import { skillImportRpc, skillReadRpc } from "../../../shared/bots/rpc";
-import { errorText, MONO_FONT, MONO_PROPS } from "../native";
+import { errorText, MONO_FONT, MONO_PROPS } from "../../ui/native";
 import { translate, useI18n, useT } from "../i18n";
 import { Alert, Button, CardNote, SectionLink } from "../panel/controls";
-import { code, codeLine } from "../typography";
+import { code, codeLine } from "../../ui/typography";
 import { BotsCard, DangerZone, PageTitle } from "./parts";
 import { EditSkillSheet, ReviewSkillSheet, type SavedSkill } from "./SkillSheets";
 

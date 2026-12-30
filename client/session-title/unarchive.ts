@@ -1,6 +1,6 @@
 import { getPaseoClient } from "@getpaseo/plugin/client";
-import type { PaseoAgentHandle } from "../paseo-types";
-import { tr } from "../i18n";
+import type { PaseoAgentHandle } from "../platform/paseo/types";
+import { tr } from "../platform/i18n";
 
 type UnarchivableHandle = PaseoAgentHandle & {
   unarchive?: () => Promise<void>;

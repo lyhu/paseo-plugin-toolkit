@@ -26,7 +26,7 @@ npm run test -- run
 ```
 
 - 常用类型：`feat`（新功能）、`fix`（缺陷修复）、`perf`（性能优化）、`refactor`（重构）、`docs`（文档）、`test`（测试）、`build` / `ci` / `chore`（工程与依赖）、`revert`（回滚）。
-- `scope` 可省略；使用模块名或领域术语，例如 `session-title`、`chat-view`、`workbench`、`models`、`project-tree`、`quick-questions`、`settings`。
+- `scope` 可省略；使用模块名或领域术语，例如 `session-title`、`chat-view`、`prompt-enhancement`、`workbench`、`models`、`project-tree`、`quick-questions`、`settings`；目录分层约定见 [ADR-0004](docs/adr/0004-platform-core-layering.md)。
 - 破坏性变更在类型后加 `!`（如 `feat(workbench)!:`）或在页脚写 `BREAKING CHANGE: <升级要求>`。
 - 在正文或页脚引用相关 Issue / PR，例如 `Refs #123` 或 `Closes #123`。
 
@@ -36,7 +36,7 @@ npm run test -- run
 - 按 `新增`、`变更`、`修复`、`移除`、`安全` 分类记录，只保留有内容的分类；条目用简体中文从使用者视角描述行为变化，必要时在末尾加 `(#123)`。
 - 已有 `## [未发布]` 时把条目合并进同一小节；不存在时在顶部新建。连续多次未发布改动合并到同一小节，同一分类下新条目放在顶部（最新在前）。
 - 仅补充测试、纯内部重构、文档格式与 CI 调整通常无需记录。完整的记录范围与提交类型对应关系见 [docs/release.md](docs/release.md) 第 2、3 节。
-- **不要在日常提交中修改版本号**（`package.json`、`package-lock.json`、`shared/version.ts`）。版本号只在维护者的发布提交中按 [docs/release.md](docs/release.md) 更新。
+- **不要在日常提交中修改版本号**（`package.json`、`package-lock.json`、`shared/core/version.ts`）。版本号只在维护者的发布提交中按 [docs/release.md](docs/release.md) 更新。
 
 ## Issue 与 Pull Request
 

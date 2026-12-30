@@ -13,9 +13,9 @@ import {
   type TextInputProps,
   type ViewStyle,
 } from "react-native";
-import { MONO_FONT, MONO_PROPS, nativeTokens, useHover, withAlpha } from "../native";
+import { MONO_FONT, MONO_PROPS, nativeTokens, useHover, withAlpha } from "../../ui/native";
 import { fieldStateStyle, multilineStyle } from "../theme";
-import { code, ui } from "../typography";
+import { code, ui } from "../../ui/typography";
 import { useT } from "../i18n";
 import { measureAnchor } from "../ui/Menu";
 import { tooltip } from "../../ui/tooltip";

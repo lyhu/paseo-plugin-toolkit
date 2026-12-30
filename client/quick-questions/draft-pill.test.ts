@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { claimWorkspace, readWorkspace } from "../../shared/quick-questions/contracts";
-import { COMPOSER_INPUT_SELECTOR } from "../web/composer-input";
+import { COMPOSER_INPUT_SELECTOR } from "../platform/host-page/composer-input";
 import { createDraftPill, type DraftPillController } from "./draft-pill";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));

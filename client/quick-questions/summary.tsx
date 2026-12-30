@@ -1,5 +1,5 @@
 import { useSummary, summaryKey } from "./queries";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 import { useEffect, useReducer, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/react-native";

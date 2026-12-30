@@ -6,8 +6,8 @@ import type { BotGroup } from "../../../shared/bots/bot";
 import type { TeamTab } from "../../../shared/bots/groups";
 import { TeamLogo } from "../Avatar";
 import { translate, useI18n, useT } from "../i18n";
-import { nativeTokens, useHover } from "../native";
-import { ui } from "../typography";
+import { nativeTokens, useHover } from "../../ui/native";
+import { ui } from "../../ui/typography";
 import { contextMenuProps, measureAnchor, useMenu } from "../ui/Menu";
 import { tooltip } from "../../ui/tooltip";
 

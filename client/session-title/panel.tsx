@@ -6,11 +6,11 @@ import {
   useWorkspaceLayout,
   type PluginWorkspacePanelProps,
 } from "@getpaseo/plugin/client";
-import type { PaseoAgent } from "../paseo-types";
+import type { PaseoAgent } from "../platform/paseo/types";
 import { ActivityIndicator, FlatList, Pressable, Text, View, type ViewToken } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { isWorkingPhase as busyPhase, listTitles } from "../../shared/session-title/contracts";
-import { tr, useLocale } from "../i18n";
+import { tr, useLocale } from "../platform/i18n";
 import { Field, Label, Surface } from "../ui/primitives";
 import {
   canHover,
@@ -20,7 +20,7 @@ import {
   sessionActionError,
   sessionTime,
 } from "./sessions";
-import { startVisibleInterval } from "../web/visibility";
+import { startVisibleInterval } from "../platform/web/visibility";
 import { useSessionUndoDock } from "./undo-dock";
 import { sortPinnedFirst, useSessionPins } from "./pins";
 import { SessionRow, type NamingStatus, type SessionRowContext } from "./row";

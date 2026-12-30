@@ -16,10 +16,10 @@ import type { Bot, BotGroup, TeamLogo as Logo } from "../../../shared/bots/bot";
 import { teamLogoOf, teamOf, type TeamDraft } from "../../../shared/bots/groups";
 import { TeamLogo } from "../Avatar";
 import { useI18n, useT } from "../i18n";
-import { errorText, nativeTokens } from "../native";
+import { errorText, nativeTokens } from "../../ui/native";
 import { Button, InputField, SheetActions, TextAreaField } from "../panel/controls";
 import { ColourRow, pickPicture, PictureSource } from "../panel/picture";
-import { canPickFiles } from "../web";
+import { canPickFiles } from "../files";
 
 type Colors = PluginTheme["colors"];
 

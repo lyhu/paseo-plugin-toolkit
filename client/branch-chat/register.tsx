@@ -8,7 +8,7 @@ import {
   branchMessageDataSchema,
   type BranchMarkerData,
 } from "../../shared/branch-chat/timeline";
-import { cleanupAll } from "../../shared/cleanup";
+import { cleanupAll } from "../../shared/core/cleanup";
 import { BranchMarkerItem, BranchMessageItem } from "./items";
 
 const AGENT_PANEL_ID = "paseo/agent";

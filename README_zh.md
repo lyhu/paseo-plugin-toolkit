@@ -355,55 +355,67 @@ Paseo 0.18 已原生提供折叠活动分组与 Mermaid 渲染；Toolkit 的紧�
 ## 项目架构与开发
 
 ```text
-index.client.tsx       客户端入口与生命周期管理
-index.server.ts        服务端入口与生命周期管理
+index.client.tsx       客户端入口与生命周期注册
+index.server.ts        服务端入口与生命周期注册
 client/
-  activity-tabs/       Toolkit Tab v1 扩展注册表、SDK 与巡检清单示例
-  bots/                机器人工作台、对话视图、收件箱/工作项、例程、团队与技能工具
-  branch-chat/         Fork对话入口与分支会话平铺渲染
-  chat-view/           吸顶提问、只读保护、提示词增强与设置分发
-  compact/             紧凑活动时间线转换与渲染（引用自 compact-agent-activity）
-  composer-prediction/ 输入框预测覆盖层、键盘交互与订阅控制器
-  dsh-plan-mode/       DSH 草稿默认关闭 Plan mode 控制
-  markdown/            文件面板 Markdown 查找预览
-  models/              AI 模型管理界面
-  project-tree/        工作台侧栏：经典分组视图、项目优先导航、活动栏、置顶与快捷菜单
-  quick-questions/     快捷提问前端组件、候选管理与任务进度
-  running-border/      运行中彩色流动输入框边框
-  runtime/             功能启停控制器与可切换注册封装
+  platform/            平台层，不导入任何功能 module（ADR-0004）
+    web/               极简 DOM 类型、Web DOM 辅助与页面可见性
+    host-page/         Paseo 网页集成：输入框桥接、草稿输入框与导入 pill、路由监听
+    paseo/             Paseo 客户端类型、Agent 目录与宿主外观偏好
+    feature/           FeatureDomain 契约与按 Agent 注册的输入框 pill
+    i18n.ts            客户端唯一语言状态源
+  ui/                  共享 UI 原语：原生风格令牌、字号、Tooltip、运行中边框
+    sidebar/           共享侧栏原语：度量与配色、Agent 实时状态、状态点、行时间
+  runtime/             功能编排（组合根）与可开关注册辅助
+  activity-tabs/       Toolkit Tab v1 注册中心、SDK 与清单示例
+  bots/                机器人页面、对话、收件箱/工作项、例程、团队与资料库
+  branch-chat/         Fork 对话入口与分支会话平铺渲染
+  chat-view/           吸顶提问与只读消息保护
+  compact/             紧凑活动时间线转换与渲染（基于 compact-agent-activity）
+  composer-prediction/ 输入框预测浮层、键盘处理与订阅控制
+  dsh-plan-mode/       新草稿默认关闭 DSH 计划模式
+  markdown-find/       Markdown 查找预览面板
+  models/              共用模型配置 UI
+  project-tree/        工作台侧栏：经典分组视图、项目优先导航、活动栏、置顶与菜单
+  prompt-enhancement/  提示词增强输入框项、/enhance 命令与会话
+  quick-questions/     快捷提问 UI、候选管理与进度视图
+  running-border/      活跃输入框的运行中动画边框
   session-title/       会话列表面板、/session-title 与归档新建
   settings/            统一 Toolkit 设置控制台与功能注册表
-  ui/                  共享基础 UI 原语与全局 Tooltip
-  web/                 Web DOM 桥接、Composer 桥接与路由监听
-  workbench/           分组选取与主题
-  agent-directory.ts   共享 Agent 目录与会话探测
+  workbench/           工作台数据层（目录、分组、Host 排序）、分组选取与主题
 server/
+  platform/            平台层，不导入任何功能 module（ADR-0004）
+    paseo/             宿主客户端、CLI 与 Timeline 分页读取
+    storage/           修订版 / 键控原子 JSON 存储与数据根目录（paths.ts）
   bots/                机器人存储、调度、委派、工作项、任务编排、Fleet 与 MCP OAuth
   branch-chat/         分支会话创建与上下文继承服务
-  chat-view/           提示词增强服务与项目上下文提取
   composer-prediction/ 输入框预测按需生成、历史读取与本机效果统计
   dsh-plan-mode/       DSH 计划模式元数据清理
   models/              模型存储、代理请求、密钥隐藏与连通性探测
-  paseo/               宿主 Timeline 分页读取等共用适配
   project-tree/        工作台 RPC 处理与持久化服务
+  prompt-enhancement/  提示词增强服务与项目上下文提取
   quick-questions/     历史会话读取、总结任务调度、存储持久化与离线恢复脚本
-  session-delete/      会话及 Codex / Claude / Grok 本机原始历史永久删除
   session-title/       会话命名、历史读取与失败诊断日志
-  storage/             基于修订号 (Revision) 的原子 JSON 存储层
+    deletion/          会话及 Codex / Claude / Grok 本机原始历史永久删除
   workbench/           偏好状态与历史搜索
 shared/
+  core/                共享内核：多语言词典、清理编排、Paseo 纯函数与版本号
   bots/                机器人、工作项、例程与任务编排共享模型与契约
   branch-chat/         分支会话契约与常量
-  chat-view/           对话交互配置与提示词增强契约
+  chat-view/           吸顶提问历史辅助
   compact/             紧凑活动的展示模型、配色与工具解析
   composer-prediction/ 输入框预测契约与统计类型
+  dsh-plan-mode/       DSH 计划模式草稿标记常量
   models/              模型定义与契约
   project-tree/        工作台数据模型、节点操作纯函数与契约
+  prompt-enhancement/  提示词增强契约与执行流程
   quick-questions/     快捷提问契约与总结 Prompt 模板
   session-title/       会话标题规则与契约
   settings/            全局插件设置 schema 与定义
   workbench/           工作台状态与搜索契约
-  i18n.ts              多语言国际化词典与格式化
+tests/
+  architecture/        分层、依赖环与运行时依赖声明守护测试
+  bots/                机器人测试（保持集中存放）
 ```
 
 ### 验证与测试

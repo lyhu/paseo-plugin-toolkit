@@ -2,17 +2,17 @@ import { Platform } from "react-native";
 import { useContext, useState } from "react";
 import { useComposer } from "@getpaseo/plugin/client";
 import { Action, Modal } from "@getpaseo/plugin/client/ui";
-import { subscribeLocale, tr, useLocale } from "../i18n";
+import { subscribeLocale, tr, useLocale } from "../platform/i18n";
 import type {
   PluginButtonContentProps,
   PluginClientContext,
   PluginComposerItemProps,
 } from "@getpaseo/plugin/client";
 import { BOT_LABEL } from "../../shared/bots/bot";
-import { observeAgents } from "../agent-directory";
-import { NativeBotChatScope } from "../bots/chat/native-chat-context";
-import { createAgentPills } from "../chat-view/agent-pills";
-import { createComposerOwnerLookup, useComposerOwner } from "../chat-view/enhance/owner";
+import { observeAgents } from "../platform/paseo/agent-directory";
+import { NativeBotChatScope } from "../chat-view/native-chat-context";
+import { createAgentPills } from "../platform/feature/agent-pills";
+import { createComposerOwnerLookup, useComposerOwner } from "../prompt-enhancement/owner";
 import { createDraftPill } from "./draft-pill";
 import { QuickQuestionsPanel } from "./panel";
 import { QuickQuestionsPopover } from "./popover";

@@ -11,8 +11,8 @@ import {
 } from "../../../shared/bots/bot";
 import { SETTINGS_NAV_WIDTH } from "../../../shared/bots/layout";
 import { useBotHost, type LocalHost } from "../data";
-import { nativeTokens, useHover } from "../native";
-import { ui } from "../typography";
+import { nativeTokens, useHover } from "../../ui/native";
+import { ui } from "../../ui/typography";
 import { AccessSection, ModelSection, PermissionsSection } from "./AgentSections";
 import { IdentityDraft } from "./IdentityDraft";
 import { Alert, SearchField, useCompact } from "./controls";

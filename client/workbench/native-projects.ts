@@ -1,7 +1,7 @@
-import type { CatalogSnapshot, CatalogWorkspace } from "../project-tree/catalog";
+import type { CatalogSnapshot, CatalogWorkspace } from "./catalog";
 import type { WorkbenchProject } from "./types";
 import type { WorkbenchState } from "../../shared/workbench/state";
-import { nativeProjectGroups } from "../project-tree/native-groups";
+import { nativeProjectGroups } from "./native-groups";
 
 export function nativeWorkbenchProjects(
   catalog: CatalogSnapshot,

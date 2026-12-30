@@ -9,9 +9,9 @@ import {
   type DiffLine,
   type ToolCallDetail,
 } from "../../../../shared/bots/tools";
-import { MONO_FONT, MONO_PROPS, nativeTokens } from "../../native";
+import { MONO_FONT, MONO_PROPS, nativeTokens } from "../../../ui/native";
 import { useT, type Translate } from "../../i18n";
-import { code, ui } from "../../typography";
+import { code, ui } from "../../../ui/typography";
 import { isWeb } from "./ui";
 
 type Colors = PluginTheme["colors"];

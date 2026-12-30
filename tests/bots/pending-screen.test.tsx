@@ -36,8 +36,8 @@ vi.mock("react-native", () => ({
   Text: "Text",
   View: "View",
 }));
-vi.mock("../../client/bots/typography", () => ({ ui: (size: number) => size }));
-vi.mock("../../client/bots/native", () => ({
+vi.mock("../../client/ui/typography", () => ({ ui: (size: number) => size }));
+vi.mock("../../client/ui/native", () => ({
   CONTENT_MAX_WIDTH: 720,
   errorText: (error: unknown) => (error instanceof Error ? error.message : String(error)),
   nativeTokens: () => ({ interactionHighlight: "highlight" }),

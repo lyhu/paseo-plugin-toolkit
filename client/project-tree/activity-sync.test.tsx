@@ -36,7 +36,7 @@ const state = vi.hoisted(() => ({
   ],
 }));
 
-vi.mock("../agent-directory", () => ({ observeAgents: () => () => {} }));
+vi.mock("../platform/paseo/agent-directory", () => ({ observeAgents: () => () => {} }));
 vi.mock("react-native", () => ({
   View: "View",
   Text: "Text",

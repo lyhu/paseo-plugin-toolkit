@@ -3,8 +3,8 @@ import { ScrollView, View } from "react-native";
 import { Action, Copy, Field, Row, WorkbenchModal } from "../workbench/components";
 import type { WorkbenchModel, WorkbenchSearchResult } from "../workbench/types";
 import type { IndexStatus } from "../../shared/workbench/search";
-import type { LiveAgent } from "./agent-state";
-import { tr } from "../i18n";
+import type { LiveAgent } from "../ui/sidebar/agent-state";
+import { tr } from "../platform/i18n";
 
 const labels = {
   queued: "排队中",

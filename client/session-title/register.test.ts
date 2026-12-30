@@ -13,7 +13,7 @@ vi.mock("./pills", () => ({
     setEnabled: pillsState.setEnabled,
   }),
 }));
-vi.mock("../i18n", () => ({
+vi.mock("../platform/i18n", () => ({
   tr: (text: string) => text,
   subscribeLocale: (listener: () => void) => {
     localeState.listener = listener;

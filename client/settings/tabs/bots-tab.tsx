@@ -4,7 +4,7 @@ import { SettingsAction, SettingsCard, SettingsSwitch } from "@getpaseo/plugin/c
 import { botDiagnosticsRpc } from "../../../shared/bots/rpc/pending";
 import { botChatArchiveStatsRpc } from "../../../shared/bots/rpc/chat-records";
 import { useHosts, useRpc, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { tr } from "../../i18n";
+import { tr } from "../../platform/i18n";
 import { InlineError, NoteRow, Section } from "../components";
 import { featureMeta } from "../features";
 

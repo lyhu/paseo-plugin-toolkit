@@ -23,10 +23,10 @@ vi.mock("../../client/bots/ui/Menu", () => ({
 vi.mock("../../client/ui/tooltip", () => ({
   tooltip: (label: string) => ({ "data-tooltip": label }),
 }));
-vi.mock("../../client/bots/native", () => ({
+vi.mock("../../client/ui/native", () => ({
   useHover: () => ({ hovered: false, hoverProps: {} }),
 }));
-vi.mock("../../client/bots/typography", () => ({ ui: (size: number) => size }));
+vi.mock("../../client/ui/typography", () => ({ ui: (size: number) => size }));
 
 import {
   AgentControls,

@@ -1,6 +1,6 @@
 import { JSDOM } from "jsdom";
 import { afterEach, expect, it, vi } from "vitest";
-import { openWorkbenchFile } from "../web";
+import { openWorkbenchFile } from "../platform/host-page/route-watch";
 const platform = vi.hoisted(() => ({ OS: "web" }));
 vi.mock("react-native", () => ({ Platform: platform }));
 let dom: JSDOM;

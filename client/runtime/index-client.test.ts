@@ -90,7 +90,7 @@ vi.mock("../chat-view/sticky", () => ({
     dispose: vi.fn(),
   }),
 }));
-vi.mock("../chat-view/enhance", () => ({
+vi.mock("../prompt-enhancement", () => ({
   createEnhanceDomain: () => ({
     settingKey: "enhanceEnabled",
     setEnabled: vi.fn(),
@@ -105,7 +105,7 @@ vi.mock("../chat-view/readonly", () => ({
   }),
 }));
 vi.mock("../ui/tooltip", () => ({ installTooltips: mocks.installTooltips }));
-vi.mock("../agent-directory", () => ({
+vi.mock("../platform/paseo/agent-directory", () => ({
   observeAgents: vi.fn(() => mocks.unobserveAgents),
 }));
 vi.mock("../project-tree/register", () => ({
@@ -132,7 +132,7 @@ vi.mock("../session-title/register", () => ({
     },
   })),
 }));
-vi.mock("../markdown/register", () => ({
+vi.mock("../markdown-find/register", () => ({
   registerMarkdownFindPanel: vi.fn(() => vi.fn()),
 }));
 vi.mock("../branch-chat/reply-dom", () => ({
@@ -162,7 +162,7 @@ vi.mock("../bots/register", () => ({
 vi.mock("../settings", () => ({
   ToolkitSettingsScreen: () => null,
 }));
-vi.mock("../i18n", () => ({
+vi.mock("../platform/i18n", () => ({
   tr: (text: string) => text,
   subscribeLocale: vi.fn((cb: () => void) => {
     mocks.setLocaleCallback(cb);
@@ -295,7 +295,7 @@ it("串行化异步 botsEnabled 切换与语言变更重建设置页，并在 di
 });
 
 it("按 Toolkit 开关挂载 / 卸载 Markdown 查找预览、运行中边框与会话标题贡献点", async () => {
-  const { registerMarkdownFindPanel } = await import("../markdown/register");
+  const { registerMarkdownFindPanel } = await import("../markdown-find/register");
   const { registerRunningBorder } = await import("../running-border/register");
   const { registerSessionTitle } = await import("../session-title/register");
   const { registerBranchChat } = await import("../branch-chat/register");

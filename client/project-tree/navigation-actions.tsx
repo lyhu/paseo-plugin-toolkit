@@ -10,8 +10,8 @@ import {
 } from "react-native";
 import type { PluginClientContext, PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
-import { tr } from "../i18n";
-import { sidebarMenuIconSize, sidebarMenuStyles } from "../ui/sidebar-menu";
+import { tr } from "../platform/i18n";
+import { sidebarMenuIconSize, sidebarMenuStyles } from "../ui/sidebar/menu";
 import { groupLabel, manualGroupsOf, updateGroupMembershipTabs } from "../workbench/groups";
 import type { WorkbenchModel } from "../workbench/types";
 import {

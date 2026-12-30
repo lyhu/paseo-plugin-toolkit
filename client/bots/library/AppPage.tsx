@@ -13,7 +13,7 @@ import { accountLabel, type AppAccount, type AppCard } from "../../../shared/bot
 import type { Bot } from "../../../shared/bots/bot";
 import { appsDisconnectRpc, appsRenameRpc } from "../../../shared/bots/rpc";
 import { RenameDialog } from "../BotDialogs";
-import { confirmDialog, errorText } from "../native";
+import { confirmDialog, errorText } from "../../ui/native";
 import { translate, useI18n, useT } from "../i18n";
 import { Button } from "../panel/controls";
 import { useAppsInvalidate } from "./apps";

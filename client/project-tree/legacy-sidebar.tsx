@@ -7,9 +7,10 @@ import {
 import { Icon, SidebarRow } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import { readHostCatalog, type CatalogSnapshot, type createCatalog } from "./catalog";
-import { activeWorkspaceFromLocation, mountProjectSidebar, renderProjectSidebar } from "../web";
-import { tr, useLocale } from "../i18n";
+import { readHostCatalog, type CatalogSnapshot, type createCatalog } from "../workbench/catalog";
+import { activeWorkspaceFromLocation } from "../platform/host-page/route-watch";
+import { mountProjectSidebar, renderProjectSidebar } from "./web-sidebar";
+import { tr, useLocale } from "../platform/i18n";
 import { useWorkbenchModel } from "../workbench/data";
 import {
   groupLabel,

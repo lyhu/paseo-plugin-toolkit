@@ -10,7 +10,7 @@ afterEach(() => {
 
 describe("web chat list measurements", () => {
   it("uses the browser's measured end instead of React Native Web's scrollTo replacement", async () => {
-    const { scrollWebListToEnd } = await import("../../client/bots/web");
+    const { scrollWebListToEnd } = await import("../../client/platform/web");
     const node = { scrollHeight: 950, firstElementChild: {}, scroll: vi.fn(), scrollTo: vi.fn() };
     const list = { getScrollableNode: () => node };
     scrollWebListToEnd(list);
@@ -41,7 +41,7 @@ describe("web chat list measurements", () => {
         disconnect = disconnect;
       },
     );
-    const { watchWebListSize } = await import("../../client/bots/web");
+    const { watchWebListSize } = await import("../../client/platform/web");
     const content = {},
       node = { firstElementChild: content };
     const changed = vi.fn();
@@ -58,7 +58,7 @@ describe("web chat list measurements", () => {
 
   it("still aligns once when ResizeObserver is unavailable", async () => {
     vi.stubGlobal("ResizeObserver", undefined);
-    const { watchWebListSize } = await import("../../client/bots/web");
+    const { watchWebListSize } = await import("../../client/platform/web");
     const changed = vi.fn();
     const stop = watchWebListSize({ getScrollableNode: () => ({}) }, changed);
     expect(changed).toHaveBeenCalledOnce();
@@ -69,7 +69,7 @@ describe("web chat list measurements", () => {
     platform.OS = "ios";
     const observer = vi.fn();
     vi.stubGlobal("ResizeObserver", observer);
-    const { scrollWebListToEnd, watchWebListSize } = await import("../../client/bots/web");
+    const { scrollWebListToEnd, watchWebListSize } = await import("../../client/platform/web");
     const list = {
       getScrollableNode: vi.fn(() => {
         throw new Error("native ref has no DOM node");

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { browse } from "./navigation";
-import { createLiveAgentTracker, workspaceKey } from "./agent-state";
+import { createLiveAgentTracker, workspaceKey } from "../ui/sidebar/agent-state";
 import { clearFilters, searchNavigation, type SearchInput } from "./navigation-search";
 import { navigationFixture } from "./navigation-fixture";
 

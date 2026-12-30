@@ -1,6 +1,6 @@
 import { JSDOM } from "jsdom";
 import { afterEach, expect, it, vi } from "vitest";
-import { openWorkbenchProjectMenu, openWorkbenchWorkspaceMenu } from "../web";
+import { openWorkbenchProjectMenu, openWorkbenchWorkspaceMenu } from "../project-tree/web-sidebar";
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
 let dom: JSDOM;
 let dispose: (() => void) | undefined;

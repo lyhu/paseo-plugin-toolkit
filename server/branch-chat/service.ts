@@ -15,10 +15,10 @@ import {
   type BranchMessageData,
   type BranchMetadata,
 } from "../../shared/branch-chat/timeline";
-import { isAgentBusy } from "../../shared/paseo-helpers";
+import { isAgentBusy } from "../../shared/core/paseo-helpers";
 import type { BranchTarget, DomReplyAnchor } from "../../shared/branch-chat/contracts";
-import type { PaseoApi } from "../paseo-types";
-import { TimelineWalkError, walkTimelineBackwards } from "../paseo/timeline";
+import type { PaseoApi } from "../platform/paseo/types";
+import { TimelineWalkError, walkTimelineBackwards } from "../platform/paseo/timeline";
 import { REPLY_ANCHOR_ERRORS, resolveDomReplyAnchor, type ReplyAnchorEntry } from "./dom-anchor";
 import { newWorkspaceSource, type SourceWorkspaceDescriptor } from "./new-workspace";
 

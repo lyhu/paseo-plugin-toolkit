@@ -1,7 +1,7 @@
 import { constants } from "node:fs";
 import { lstat, mkdir, open } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
-import { writePrivateFile } from "../storage/revisioned-json";
+import { writePrivateFile } from "../platform/storage/revisioned-json";
 
 export function missingFile(error: unknown): boolean {
   return (error as NodeJS.ErrnoException | null)?.code === "ENOENT";

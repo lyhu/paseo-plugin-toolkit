@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createCatalog } from "../project-tree/catalog";
+import { createCatalog } from "./catalog";
 import { defaultWorkbenchState } from "../../shared/workbench/state";
 import { nativeProjectPreferences, nativeWorkbenchProjects } from "./native-projects";
 it("uses the latest native workspace activity for each Host-local project", () => {

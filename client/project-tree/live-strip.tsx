@@ -2,11 +2,11 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, ProviderIcon } from "@getpaseo/plugin/client/ui";
-import { tr } from "../i18n";
-import type { LiveAgent, LiveState } from "./agent-state";
-import { NavButton, navigationPalette, navMetrics, stateLabels } from "./navigation-controls";
+import { tr } from "../platform/i18n";
+import type { LiveAgent, LiveState } from "../ui/sidebar/agent-state";
+import { NavButton, navigationPalette, navMetrics, stateLabels } from "../ui/sidebar/style";
 import { sortSessions } from "./navigation-sort";
-import { SessionStatusDot, type StatusColors } from "./tree-status";
+import { SessionStatusDot, type StatusColors } from "../ui/sidebar/tree-status";
 
 /** 实时状态条展示的状态：需要关注或正在进行的会话；空闲会话不进入状态条。 */
 export const LIVE_STRIP_STATES: readonly LiveState[] = [

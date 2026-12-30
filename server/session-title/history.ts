@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import type { PaseoAgentTimelineHandle } from "../paseo-types";
-import { raceAbort, TimelineWalkError, walkTimelineBackwards } from "../paseo/timeline";
+import type { PaseoAgentTimelineHandle } from "../platform/paseo/types";
+import { raceAbort, TimelineWalkError, walkTimelineBackwards } from "../platform/paseo/timeline";
 import { TITLE_MESSAGES, TitleFailureError } from "./errors";
 
 export interface HistoryMessage {

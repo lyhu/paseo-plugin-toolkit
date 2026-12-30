@@ -58,8 +58,10 @@ vi.mock("./device", () => ({
   readDevicePreference: (key: string) => state.preferences.get(key) ?? null,
   writeDevicePreference: (key: string, value: string) => state.preferences.set(key, value),
 }));
-vi.mock("../web", () => ({
+vi.mock("../platform/host-page/route-watch", () => ({
   activeWorkspaceFromLocation: () => null,
+}));
+vi.mock("./web-sidebar", () => ({
   renderProjectSidebar: (_: unknown, options: unknown) => state.render(options),
   mountProjectSidebar: (render: (container: unknown) => void) => {
     render({});

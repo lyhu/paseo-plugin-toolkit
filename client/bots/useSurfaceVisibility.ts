@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, type View } from "react-native";
-import { observeSurfaceVisibility, surfaceIsVisible } from "./web";
+import { observeSurfaceVisibility, surfaceIsVisible } from "../platform/web";
 
 const appActive = () => AppState.currentState == null || AppState.currentState === "active";
 

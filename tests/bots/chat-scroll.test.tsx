@@ -48,11 +48,11 @@ vi.mock("../../client/bots/chat/stream/rows", async () => ({
   WorkingIndicator: "WorkingIndicator",
 }));
 vi.mock("../../client/bots/chat/stream/ui", () => ({ SecondaryButton: "SecondaryButton" }));
-vi.mock("../../client/bots/native", () => ({
+vi.mock("../../client/ui/native", () => ({
   CONTENT_MAX_WIDTH: 800,
   nativeTokens: () => ({ dark: true }),
 }));
-vi.mock("../../client/bots/typography", () => ({ ui: (size: number) => size }));
+vi.mock("../../client/ui/typography", () => ({ ui: (size: number) => size }));
 vi.mock("../../client/bots/speech", () => ({
   canSpeak: false,
   speak: vi.fn(),
@@ -60,7 +60,7 @@ vi.mock("../../client/bots/speech", () => ({
 }));
 vi.mock("../../client/bots/chat/session/outbox", () => ({ sentAttachments: () => [] }));
 vi.mock("../../client/ui/tooltip", () => ({ tooltip: () => ({}) }));
-vi.mock("../../client/bots/web", () => ({
+vi.mock("../../client/platform/web", () => ({
   readWebStorage: () => null,
   scrollWebListToEnd: mocked.measuredEnd,
   watchWebListSize: (_list: unknown, changed: () => void) => {

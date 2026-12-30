@@ -6,7 +6,7 @@
 import { useToast } from "@getpaseo/plugin/client/ui";
 import type { PluginComposer } from "@getpaseo/plugin/client";
 import { useRef, useState } from "react";
-import { errorText } from "../../native";
+import { errorText } from "../../../ui/native";
 import {
   buildAgentControls,
   canSwitchAgentControl,

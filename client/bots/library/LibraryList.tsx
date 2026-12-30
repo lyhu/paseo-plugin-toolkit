@@ -5,12 +5,12 @@ import { Pressable, Text, View, type LayoutRectangle } from "react-native";
 import type { Library } from "../../../shared/bots/bot";
 import { matchesQuery, mcpTarget } from "../../../shared/bots/library";
 import type { LibraryTarget } from "../navigation";
-import { nativeTokens, useHover } from "../native";
+import { nativeTokens, useHover } from "../../ui/native";
 import { useT } from "../i18n";
 import { SearchField } from "../panel/controls";
 import { connectedApps, useAppsAccounts, useAppsCatalog, useAppsStatus } from "./apps";
 import { AppLogo } from "./parts";
-import { ui } from "../typography";
+import { ui } from "../../ui/typography";
 import { measureAnchor } from "../ui/Menu";
 import { tooltip } from "../../ui/tooltip";
 

@@ -1,8 +1,8 @@
 import { JSDOM } from "jsdom";
 import { afterEach, expect, it, vi } from "vitest";
 import { mountSidebarViewSwitcher } from "./view-switcher";
-import { mountProjectSidebar, renderProjectSidebar } from "../web";
-import { createCatalog } from "./catalog";
+import { mountProjectSidebar, renderProjectSidebar } from "./web-sidebar";
+import { createCatalog } from "../workbench/catalog";
 import { groupSidebarSnapshot } from "./group-projection";
 import type { WorkbenchPreferences, WorkbenchProject } from "../workbench/types";
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { PaseoApi } from "../paseo-types";
+import type { PaseoApi } from "../platform/paseo/types";
 import { BRANCH_ERRORS, createBranchChat } from "./service";
 import { REPLY_ANCHOR_ERRORS } from "./dom-anchor";
 import { newWorkspaceSource } from "./new-workspace";

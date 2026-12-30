@@ -11,7 +11,7 @@
 
 ## 1. 版本号命名规则
 
-- 采用语义化版本（[SemVer 2.0.0](https://semver.org/lang/zh-CN/)）`MAJOR.MINOR.PATCH`：`package.json`、`shared/version.ts` 与界面展示使用不带前缀的数字，例如 `0.4.0`。
+- 采用语义化版本（[SemVer 2.0.0](https://semver.org/lang/zh-CN/)）`MAJOR.MINOR.PATCH`：`package.json`、`shared/core/version.ts` 与界面展示使用不带前缀的数字，例如 `0.4.0`。
 - Git 标签与 GitHub Release 标题使用 `v` 前缀，例如 `v0.4.0`。
 - 不使用日期前缀（如 `2026.11.28`）或自定义前缀；不跳号、不重编已发布版本。
 
@@ -41,10 +41,10 @@
 | ---------------------------------------------------------- | ---------------------------------------------------------------- |
 | `package.json` 的 `version`                                | 版本号真理源                                                     |
 | `package-lock.json` 根 `version` 与 `packages[""].version` | 使用 `npm version x.y.z --no-git-tag-version` 自动同步，不要手改 |
-| `shared/version.ts` 的 `TOOLKIT_VERSION`                   | 界面、日志与测试展示使用；发布时同步                             |
+| `shared/core/version.ts` 的 `TOOLKIT_VERSION`              | 界面、日志与测试展示使用；发布时同步                             |
 | `CHANGELOG.md`                                             | 必须包含当前版本的 `## [x.y.z]` 小节                             |
 
-- `shared/version.test.ts` 校验版本号格式、`TOOLKIT_VERSION`、lockfile 与 `CHANGELOG.md` 中当前版本小节的一致性；`client/chat-view/registration.test.ts` 通过 `TOOLKIT_VERSION` 断言设置页版本文案。
+- `shared/core/version.test.ts` 校验版本号格式、`TOOLKIT_VERSION`、lockfile 与 `CHANGELOG.md` 中当前版本小节的一致性；`client/chat-view/registration.test.ts` 通过 `TOOLKIT_VERSION` 断言设置页版本文案。
 - 新增显示或记录插件版本的位置时，必须引用 `TOOLKIT_VERSION`，不要复制字面量。
 - 不要向 `paseo-plugin.json` 添加插件版本字段，它只声明插件清单与宿主需求。
 
@@ -153,7 +153,7 @@
 
 1. 从 `main` 创建分支，完成代码、测试与必要的文档更新。
 2. 同步更新 `CHANGELOG.md` 顶部的 `## [未发布]` 小节：已有该小节则按分类追加或合并条目，没有则在顶部新建并补齐分类标题。
-3. **不要修改版本号**：日常提交不改动 `package.json`、`package-lock.json` 与 `shared/version.ts`。版本号只在发布提交中递增。
+3. **不要修改版本号**：日常提交不改动 `package.json`、`package-lock.json` 与 `shared/core/version.ts`。版本号只在发布提交中递增。
 4. 本地运行检查并通过：
 
    ```bash
@@ -169,12 +169,12 @@
 
 日常改动提交与发布提交的职责对照：
 
-| 动作           | 日常改动提交                | 版本发布提交                                                  |
-| -------------- | --------------------------- | ------------------------------------------------------------- |
-| 变更日志       | 追加到 `## [未发布]`        | 将 `## [未发布]` 改为 `## [x.y.z] - YYYY-MM-DD`               |
-| 版本号         | 不修改                      | 同步 `package.json`、`package-lock.json`、`shared/version.ts` |
-| 提交信息       | `feat` / `fix` / `chore` 等 | `chore(release): 发布 vx.y.z`                                 |
-| Git 与托管平台 | 普通提交或 PR               | 发布提交 + annotated tag + 推送 + GitHub Release              |
+| 动作           | 日常改动提交                | 版本发布提交                                                       |
+| -------------- | --------------------------- | ------------------------------------------------------------------ |
+| 变更日志       | 追加到 `## [未发布]`        | 将 `## [未发布]` 改为 `## [x.y.z] - YYYY-MM-DD`                    |
+| 版本号         | 不修改                      | 同步 `package.json`、`package-lock.json`、`shared/core/version.ts` |
+| 提交信息       | `feat` / `fix` / `chore` 等 | `chore(release): 发布 vx.y.z`                                      |
+| Git 与托管平台 | 普通提交或 PR               | 发布提交 + annotated tag + 推送 + GitHub Release                   |
 
 ### 3.4 紧急修复
 
@@ -209,7 +209,7 @@
    npm version x.y.z --no-git-tag-version
    ```
 
-2. 将 `shared/version.ts` 的 `TOOLKIT_VERSION` 改为 `"x.y.z"`。
+2. 将 `shared/core/version.ts` 的 `TOOLKIT_VERSION` 改为 `"x.y.z"`。
 3. 编辑 `CHANGELOG.md`：
    - 将顶部 `## [未发布]` 改为 `## [x.y.z] - YYYY-MM-DD`（发布当天日期）；
    - 核对分类顺序、合并重复条目并保持条目不遗漏；
@@ -227,7 +227,7 @@
 5. 只暂存发布相关文件并提交：
 
    ```bash
-   git add CHANGELOG.md package.json package-lock.json shared/version.ts
+   git add CHANGELOG.md package.json package-lock.json shared/core/version.ts
    git commit -m "chore(release): 发布 vx.y.z"
    ```
 
@@ -283,7 +283,7 @@
 发布中：
 
 - [ ] `## [未发布]` 已改为 `## [x.y.z] - YYYY-MM-DD`，底部链接已更新
-- [ ] `package.json`、`package-lock.json`、`shared/version.ts` 版本号一致
+- [ ] `package.json`、`package-lock.json`、`shared/core/version.ts` 版本号一致
 - [ ] 发布改动集中在 `chore(release): 发布 vx.y.z` 提交中
 - [ ] annotated tag `vx.y.z` 指向该发布提交
 - [ ] `main` 与标签已推送

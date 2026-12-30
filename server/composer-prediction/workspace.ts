@@ -1,5 +1,5 @@
 import { BOT_LABEL } from "../../shared/bots/bot";
-import type { PaseoApi } from "../paseo-types";
+import type { PaseoApi } from "../platform/paseo/types";
 import type { WorkspaceQuestion } from "./model";
 
 /** 最多参考的会话数：按最近提问时间取前几个，每个只读一页尾部时间线。 */

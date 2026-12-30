@@ -1,6 +1,6 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
-import type { Element } from "../chat-view/dom";
-import { createComposerAccess } from "../web/composer-bridge";
+import type { Element } from "../platform/web/dom-types";
+import { createComposerAccess } from "../platform/host-page/composer-bridge";
 
 /**
  * 把预测写成可编辑草稿，返回是否写入成功；只写入不发送。

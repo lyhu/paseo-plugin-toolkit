@@ -20,9 +20,19 @@
 ├── index.client.tsx      客户端入口与生命周期注册
 ├── index.server.ts       服务端入口与生命周期注册
 ├── client/               工作台导航、活动页签、机器人、会话列表、快捷提问、输入框预测、对话增强与设置 UI
+│   ├── platform/         平台层：DOM 类型与 Web 辅助、宿主网页集成、Paseo 客户端适配、功能域契约、i18n
+│   ├── ui/               共享 UI 原语（含 sidebar/ 共享侧栏原语）
+│   ├── runtime/          功能编排（组合根）
+│   └── <功能>/           功能 module
 ├── server/               工作台服务、机器人运行时、历史读取、摘要与预测任务、持久化与模型代理
+│   ├── platform/         平台层：宿主 Paseo 适配（paseo/）与持久化（storage/）
+│   └── <功能>/           功能 module
 └── shared/               RPC 契约、设置 schema、领域纯函数与 i18n 词典
+    ├── core/             共享内核：i18n、清理编排、Paseo 纯函数、版本号
+    └── <功能>/           功能契约
 ```
+
+依赖只能自上而下：平台层与共享内核不得导入功能 module，module 之间不得成环，由 `tests/architecture/layering.test.ts` 守护，详见 [ADR-0004](../adr/0004-platform-core-layering.md)。
 
 `client/`、`server/`、`shared/` 是同一上下文内的代码分层，不是独立领域上下文：它们共享一套术语，不各自维护 glossary 或 ADR。
 

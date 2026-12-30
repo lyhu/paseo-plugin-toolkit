@@ -1,5 +1,5 @@
 import { Platform } from "react-native";
-import type { Document, Element, MutationObserverApi, Window } from "../../chat-view/dom";
+import type { Document, Element, MutationObserverApi, Window } from "../../platform/web/dom-types";
 
 /**
  * 过渡方案 A2 的网页 DOM 适配：在 Paseo 原生「分叉消息」按钮旁注入「Fork对话」，点按弹出

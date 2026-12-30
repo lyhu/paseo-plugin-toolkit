@@ -15,7 +15,7 @@ import {
   type HandoffCard as Card,
   type HandoffStatus,
 } from "../../../../shared/bots/handoff";
-import { errorText } from "../../native";
+import { errorText } from "../../../ui/native";
 import { translate, useI18n, useT } from "../../i18n";
 
 const STATUS: Record<HandoffStatus["state"], string> = {

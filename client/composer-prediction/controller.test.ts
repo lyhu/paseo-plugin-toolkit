@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Element as PluginElement } from "../chat-view/dom";
+import type { Element as PluginElement } from "../platform/web/dom-types";
 import { createComposerPredictionController } from "./controller";
 
 const OVERLAY = '[data-testid="toolkit-composer-prediction"]';

@@ -19,10 +19,10 @@ import { BOT_TEMPLATES, type BotTemplate } from "../../shared/bots/templates";
 import { Avatar } from "./Avatar";
 import { NewBotDefaults } from "./NewBotDefaults";
 import type { LocalHost } from "./data";
-import { errorText, MONO_FONT, MONO_PROPS, nativeTokens, useHover } from "./native";
+import { errorText, MONO_FONT, MONO_PROPS, nativeTokens, useHover } from "../ui/native";
 import { Button, FormTextArea, SectionLink, SheetActions } from "./panel/controls";
 import type { MenuEntry } from "./ui/Menu";
-import { code, codeLine, ui } from "./typography";
+import { code, codeLine, ui } from "../ui/typography";
 import { useT, useI18n, translate } from "./i18n";
 
 type Colors = PluginTheme["colors"];

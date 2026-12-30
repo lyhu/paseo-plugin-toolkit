@@ -20,8 +20,8 @@ import {
   SheetFooter,
   TextAreaField,
 } from "../panel/controls";
-import { code, codeLine, ui } from "../typography";
-import { errorText, MONO_FONT, MONO_PROPS } from "../native";
+import { code, codeLine, ui } from "../../ui/typography";
+import { errorText, MONO_FONT, MONO_PROPS } from "../../ui/native";
 import { translate, useI18n, useT } from "../i18n";
 
 type Colors = PluginTheme["colors"];

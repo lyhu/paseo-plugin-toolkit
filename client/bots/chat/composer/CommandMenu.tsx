@@ -1,9 +1,9 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { ScrollView } from "@getpaseo/plugin/client/ui";
 import { Pressable, Text, View } from "react-native";
-import { nativeTokens } from "../../native";
+import { nativeTokens } from "../../../ui/native";
 import { useT } from "../../i18n";
-import { ui } from "../../typography";
+import { ui } from "../../../ui/typography";
 import type { SlashCommand } from "./logic";
 
 type Colors = PluginTheme["colors"];

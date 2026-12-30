@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { JSDOM } from "jsdom";
 import { afterEach, expect, it, vi } from "vitest";
 import { useWorkbenchModel } from "./data";
-import { createCatalog } from "../project-tree/catalog";
+import { createCatalog } from "./catalog";
 import { defaultWorkbenchState, readWorkbenchState } from "../../shared/workbench/state";
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 interface Root {

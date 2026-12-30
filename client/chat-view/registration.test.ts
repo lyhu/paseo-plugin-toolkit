@@ -1,15 +1,17 @@
 import * as React from "react";
+// @ts-expect-error 仓库未安装 @types/react-dom，仅测试使用服务端渲染。
 import { renderToStaticMarkup } from "react-dom/server";
 import * as JSX from "react/jsx-runtime";
 import * as zod from "zod";
 import * as Plugin from "@getpaseo/plugin";
+// @ts-expect-error react-native-web 未附带类型声明，仅测试用作 react-native 的 Web 实现。
 import * as ReactNative from "react-native-web";
 import { expect, it, vi } from "vitest";
 import { join, resolve } from "node:path";
 import { chatViewSettings } from "../../shared/settings/plugin";
 import { projectTreeSettings } from "../../shared/project-tree/contracts";
 import { sessionTitleSettings } from "../../shared/session-title/contracts";
-import { TOOLKIT_VERSION } from "../../shared/version";
+import { TOOLKIT_VERSION } from "../../shared/core/version";
 import { pathToFileURL, fileURLToPath } from "node:url";
 
 const defaultPaseoSource = resolve(fileURLToPath(new URL("../../", import.meta.url)), "../paseo");
@@ -130,18 +132,21 @@ it("loads sticky questions and sent-message protection while preserving native u
   const release = vi.fn(async () => {});
   const unsubscribe = vi.fn();
   const addTimelineTransformer = vi.fn(() => vi.fn());
-  const addTimelineRenderer = vi.fn(() => vi.fn());
+  const addTimelineRenderer = vi.fn((_renderer: { kind: string }) => vi.fn());
   const addFilePanel = vi.fn(() => vi.fn());
   const addComposerPill = vi.fn((pill) => {
     expect(typeof pill.button.icon).toBe("function");
     return { remove, update: vi.fn() };
   });
   const quickRemove = vi.fn();
-  const quickPills = vi.fn(() => ({ remove: quickRemove, update: vi.fn() }));
-  const archivePills = vi.fn(() => ({ remove: vi.fn(), update: vi.fn() }));
+  const quickPills = vi.fn((_pill: unknown) => ({ remove: quickRemove, update: vi.fn() }));
+  const archivePills = vi.fn((_pill: unknown) => ({ remove: vi.fn(), update: vi.fn() }));
   const removeSettings = vi.fn();
-  const addSettingsScreen = vi.fn(() => removeSettings);
-  const addSlashCommand = vi.fn(() => vi.fn());
+  const addSettingsScreen = vi.fn(
+    (_entry: { id: string; title: string; icon: string; Component: (props: any) => any }) =>
+      removeSettings,
+  );
+  const addSlashCommand = vi.fn((_command: { description: string }) => vi.fn());
   const removeComposerItem = vi.fn();
   const removeBotQuestions = vi.fn();
   const addComposerItem = vi.fn((item: { id: string; Component: unknown }) =>
@@ -184,7 +189,7 @@ it("loads sticky questions and sent-message protection while preserving native u
     },
     addTimelineTransformer,
     addTimelineRenderer,
-    addComposerPill: (pill) =>
+    addComposerPill: (pill: { id: string }) =>
       pill.id.startsWith("quick-questions-")
         ? quickPills(pill)
         : pill.id.startsWith("session-archive-")

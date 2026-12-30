@@ -1,4 +1,4 @@
-import type { NativeProjectGroup } from "../project-tree/native-groups";
+import type { NativeProjectGroup } from "./native-groups";
 import type { IndexStatus } from "../../shared/workbench/search";
 
 export type SearchScope = "all" | "project" | "workspace" | "session" | "host";

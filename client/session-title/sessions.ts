@@ -1,5 +1,5 @@
 import type { PluginWorkspaceLayoutState } from "@getpaseo/plugin/client";
-import type { PaseoAgent, PaseoApi } from "../paseo-types";
+import type { PaseoAgent, PaseoApi } from "../platform/paseo/types";
 
 /** Paseo 内置会话标签的面板 ID。 */
 const AGENT_PANEL_ID = "paseo/agent";

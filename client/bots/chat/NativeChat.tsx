@@ -4,12 +4,12 @@ import { useRef } from "react";
 import { View } from "react-native";
 import { useStickyMessage } from "../../chat-view/sticky/StickyBar";
 import { useStickyEnabled } from "../../chat-view/sticky/pill";
-import type { Element } from "../../chat-view/dom";
+import type { Element } from "../../platform/web/dom-types";
 import { findComposerRootWithin } from "../../running-border/dom";
 import { useHostComposerRunningBorder } from "../../running-border/use-host-composer";
 import type { BotHost } from "../data";
-import { domNode, ensureStyle } from "../web";
-import { NativeBotChatScope } from "./native-chat-context";
+import { domNode, ensureStyle } from "../../platform/web";
+import { NativeBotChatScope } from "../../chat-view/native-chat-context";
 
 const IN_FLIGHT_FORK_STYLE_ID = "pbot-native-chat-in-flight-fork";
 const IN_FLIGHT_FORK_SCOPE =

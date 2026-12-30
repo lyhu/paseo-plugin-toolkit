@@ -11,7 +11,7 @@ import { WORK_GROUPS, workGroup, type WorkItem } from "../../shared/bots/work-it
 import { translate, useI18n, useT } from "./i18n";
 import { formatRelativeTime } from "./i18n/format";
 import { Button, SearchField, StatusBadge } from "./panel/controls";
-import { ui } from "./typography";
+import { ui } from "../ui/typography";
 
 type Colors = PluginTheme["colors"];
 

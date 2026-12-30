@@ -17,7 +17,7 @@ import { mergeRoutineEdits } from "../../shared/bots/routine-edit";
 import { routineAttention } from "../../shared/bots/routines";
 import { routineStatusRpc } from "../../shared/bots/rpc";
 import { AvatarTheme } from "./Avatar";
-import { errorText, nativeTokens } from "./native";
+import { errorText, nativeTokens } from "../ui/native";
 import { translate, useI18n, useT } from "./i18n";
 import { RoutinesSection } from "./panel/RoutinesSection";
 import { MenuProvider } from "./ui/Menu";

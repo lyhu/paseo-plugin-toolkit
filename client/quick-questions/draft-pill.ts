@@ -5,13 +5,21 @@ import {
   readWorkspace,
   type Question,
 } from "../../shared/quick-questions/contracts";
-import type { Document, Element, MutationObserverApi, Window } from "../chat-view/dom";
-import { subscribeLocale, tr } from "../i18n";
+import type { Document, Element, MutationObserverApi, Window } from "../platform/web/dom-types";
+import { subscribeLocale, tr } from "../platform/i18n";
 import {
   findDraftComposerInput,
   getDraftComposerAccess,
   sendDraftComposer,
-} from "./draft-composer";
+} from "../platform/host-page/draft-composer";
+import {
+  createIcon,
+  labelElement,
+  mix,
+  stopEvent,
+  visibleImportPill,
+  workspaceIdFor,
+} from "../platform/host-page/import-pill";
 
 declare const document: Document;
 declare const window: Window;
@@ -27,9 +35,6 @@ declare const navigator: {
   clipboard?: { writeText(text: string): Promise<void> };
 };
 
-const IMPORT_PILL = '[data-testid="composer-import-agent-pill"]';
-const DECK_PREFIX = "workspace-deck-entry-";
-const DECK_ENTRY = `[data-testid^="${DECK_PREFIX}"]`;
 const FALLBACK_POLL_INTERVAL_MS = 1000;
 const SYNC_DEBOUNCE_MS = 100;
 const MAX_OWNERSHIP_CACHE = 64;
@@ -927,74 +932,8 @@ function isWeb(): boolean {
   return Platform.OS === "web" && typeof document !== "undefined";
 }
 
-export function visibleImportPill(): Element | undefined {
-  if (!isWeb()) return undefined;
-  const pills = document.body.querySelectorAll(IMPORT_PILL);
-  for (let index = 0; index < pills.length; index += 1) {
-    const pill = pills[index];
-    if (pill && isVisible(pill)) return pill;
-  }
-  return undefined;
-}
-
-export function workspaceIdFor(pill: Element): string {
-  const entry = pill.closest(DECK_ENTRY);
-  if (!entry || !isWeb()) return "";
-  const testId = entry.getAttribute("data-testid") ?? "";
-  if (!testId.startsWith(DECK_PREFIX)) return "";
-  const separator = testId.indexOf(":", DECK_PREFIX.length);
-  return separator === -1 ? "" : testId.slice(separator + 1);
-}
-
-function isVisible(element: Element): boolean {
-  if (!element.isConnected) return false;
-  const rect = element.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return false;
-  const style = window.getComputedStyle(element);
-  return style.display !== "none" && style.visibility !== "hidden";
-}
-
-export function labelElement(pill: Element): Element | undefined {
-  const nodes = pill.querySelectorAll("*");
-  for (let index = nodes.length - 1; index >= 0; index -= 1) {
-    const node = nodes[index];
-    if (!node) continue;
-    if ((node.textContent ?? "").trim() && !node.querySelector("*")) return node;
-  }
-  return undefined;
-}
-
-export function createIcon(paths: string[], size: number): Element {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", String(size));
-  svg.setAttribute("height", String(size));
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "2");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  for (const definition of paths) {
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", definition);
-    svg.appendChild(path);
-  }
-  return svg;
-}
-
 function opaque(color: string | undefined): boolean {
   if (!color) return false;
   const normalized = color.replace(/\s+/g, "").toLocaleLowerCase();
   return normalized !== "transparent" && !normalized.endsWith(",0)") && !normalized.endsWith("/0)");
-}
-
-export function mix(color: string, tint: string, tintPercent: number): string {
-  return `color-mix(in srgb, ${color} ${100 - tintPercent}%, ${tint} ${tintPercent}%)`;
-}
-
-export function stopEvent(event: unknown) {
-  const candidate = event as { preventDefault?(): void; stopPropagation?(): void };
-  candidate.preventDefault?.();
-  candidate.stopPropagation?.();
 }

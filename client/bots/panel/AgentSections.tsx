@@ -21,7 +21,7 @@ import {
   usePaseoTools,
   useProviders,
 } from "../data";
-import { errorText } from "../native";
+import { errorText } from "../../ui/native";
 import type { PanelProps } from "./BotPanel";
 import {
   AdvancedToggle,

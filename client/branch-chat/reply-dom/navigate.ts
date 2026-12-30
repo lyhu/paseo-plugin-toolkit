@@ -1,5 +1,5 @@
 import { Platform } from "react-native";
-import type { WebWindow } from "../../web/dom-types";
+import type { WebWindow } from "../../platform/web/dom-types";
 
 declare const window: WebWindow;
 declare const PopStateEvent: new (type: string, options: { state: unknown }) => unknown;

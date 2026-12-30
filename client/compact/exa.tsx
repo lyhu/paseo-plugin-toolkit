@@ -9,7 +9,7 @@ import {
 } from "../../shared/compact/exa";
 import { asRecord, fieldRawString } from "../../shared/compact/json-helpers";
 import { formatUnknownValue } from "../../shared/compact/presentation";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 import { PaseoCodeBlock, PromptBlock, Section } from "./primitives";
 import type { ActivityStyles } from "./styles";
 

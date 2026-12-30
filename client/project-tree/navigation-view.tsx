@@ -12,7 +12,7 @@ import {
   type TerminalRef,
   type WorkspaceRef,
 } from "@getpaseo/plugin/client";
-import type { CatalogSnapshot, CatalogWorkspace } from "./catalog";
+import type { CatalogSnapshot, CatalogWorkspace } from "../workbench/catalog";
 import type { WorkbenchModel, WorkbenchProject } from "../workbench/types";
 import {
   browse,
@@ -27,14 +27,14 @@ import {
   type LiveAgent,
   type LiveState,
   workspaceKey,
-} from "./agent-state";
+} from "../ui/sidebar/agent-state";
 import {
   clearFilters,
   type Filters,
   normalizeFilters,
   searchNavigation,
 } from "./navigation-search";
-import { observeAgents } from "../agent-directory";
+import { observeAgents } from "../platform/paseo/agent-directory";
 import {
   getNavigationMemoryContext,
   readHoverCardEnabled,
@@ -48,16 +48,14 @@ import {
   writeNavigationOptions,
 } from "./navigation-device";
 import { Icon, ProjectIcon, ProviderIcon, useToast } from "@getpaseo/plugin/client/ui";
+import { FOCUS_SEARCH_ACTION, hasActiveFilters, NavigationControls } from "./navigation-controls";
 import {
-  FOCUS_SEARCH_ACTION,
-  hasActiveFilters,
   hoverTransition,
-  NavigationControls,
   NavButton,
   navigationPalette,
   navMetrics,
   stateLabels,
-} from "./navigation-controls";
+} from "../ui/sidebar/style";
 import {
   editGroupMembersTabs,
   groupLabel,
@@ -68,7 +66,7 @@ import {
   reorderIds,
 } from "../workbench/groups";
 import { mountDragReorder } from "../workbench/reorder";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 import { eventMenuAnchor } from "./menu-anchor";
 import {
   NavigationActionMenu,
@@ -78,7 +76,7 @@ import {
 } from "./navigation-actions";
 import { archiveSession, formatActionError, unavailableReason } from "./navigation-action-runner";
 import { openSessionListPanel } from "../session-title/open-panel";
-import { SessionStatusDot, topLiveState, type StatusColors } from "./tree-status";
+import { SessionStatusDot, topLiveState, type StatusColors } from "../ui/sidebar/tree-status";
 import { sortSessions, sortWorkspaces, type NavigationOptions } from "./navigation-sort";
 import { LiveStrip, liveStripAgents } from "./live-strip";
 import { ArchivedSection } from "./archived";
@@ -90,9 +88,9 @@ import { SnapshotManager } from "./snapshot-manager";
 import { GroupSort } from "./group-sort";
 import { useWorkspaceCreate } from "./workspace-create";
 import { useWorkspaceTerminals } from "./workspace-terminals";
-import { latestTime } from "./relative-time";
-import { useRowActivity } from "./row-activity";
-import { RowAge } from "./row-age";
+import { latestTime } from "../ui/sidebar/relative-time";
+import { useRowActivity } from "../ui/sidebar/row-activity";
+import { RowAge } from "../ui/sidebar/row-age";
 import { createHoverCard, sessionContent, workspaceContent, type HoverCard } from "./hover-card";
 import { subscribeActivityLocate } from "../activity-tabs/routes";
 

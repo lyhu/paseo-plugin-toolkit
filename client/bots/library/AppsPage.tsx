@@ -20,7 +20,7 @@ import {
 } from "../panel/controls";
 import { useAppsAccounts, useAppsCatalog, useAppsInvalidate, useAppsStatus } from "./apps";
 import { AppLogo, DangerZone, PageTitle } from "./parts";
-import { errorText } from "../native";
+import { errorText } from "../../ui/native";
 import { translate, useI18n, useT } from "../i18n";
 
 type Colors = PluginTheme["colors"];

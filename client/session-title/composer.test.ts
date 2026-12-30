@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 const platform = vi.hoisted(() => ({ OS: "web" }));
 vi.mock("react-native", () => ({ Platform: platform }));
 import { installRichEditor } from "../../tests/support/rich-editor";
-import { getFocusedComposer, getTitleComposer } from "../web";
+import { getFocusedComposer, getTitleComposer } from "../platform/host-page/composer-bridge";
 
 afterEach(() => vi.unstubAllGlobals());
 function fixture() {

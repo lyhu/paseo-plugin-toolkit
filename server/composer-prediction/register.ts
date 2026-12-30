@@ -12,9 +12,9 @@ import {
   watchComposerPrediction,
   type ComposerPrediction,
 } from "../../shared/composer-prediction/contracts";
-import { isAgentBusy } from "../../shared/paseo-helpers";
+import { isAgentBusy } from "../../shared/core/paseo-helpers";
 import type { ModelStore } from "../models/storage";
-import { backgroundPaseo } from "../paseo/host-client";
+import { backgroundPaseo } from "../platform/paseo/host-client";
 import { readLatestTurnId } from "./history";
 import { createComposerPredictionService, type PredictionClient } from "./service";
 import { createPredictionStats, type PredictionStatsStore } from "./stats";

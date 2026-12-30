@@ -1,14 +1,14 @@
-import type { PaseoAgent } from "../paseo-types";
+import type { PaseoAgent } from "../platform/paseo/types";
 import { settingsRpc } from "@getpaseo/plugin";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { toolkitSettings, type ToolkitSettings } from "../../shared/settings/plugin";
-import { createEnhanceDomain } from "../chat-view/enhance";
-import type { FeatureDomain } from "../chat-view/feature";
+import { createEnhanceDomain } from "../prompt-enhancement";
+import type { FeatureDomain } from "../platform/feature/domain";
 import { createReadonlyDomain } from "../chat-view/readonly";
 import { createStickyDomain } from "../chat-view/sticky";
 import { createCompactActivity } from "../compact/register";
-import { setLocalePreference } from "../i18n";
-import { scheduleVisiblePoll } from "../web/visibility";
+import { setLocalePreference } from "../platform/i18n";
+import { scheduleVisiblePoll } from "../platform/web/visibility";
 
 type SwitchKey = "stickyEnabled" | "readonlyMessagesEnabled";
 
@@ -56,7 +56,7 @@ export function createFeatureController(
     lastApplied = { ...values };
     onSettingsChange(values);
     compact.apply(values.compactEnabled ? values.compactDisplayMode : undefined);
-    // 运行时语言唯一写入点：其它模块均从 `client/i18n` 读取或订阅。
+    // 运行时语言唯一写入点：其它模块均从 `client/platform/i18n` 读取或订阅。
     setLocalePreference(values.language);
     for (const domain of domains) domain.setEnabled(values[domain.settingKey]);
     enhance.setEnabled(values.enhanceEnabled, values.stickyEnabled);

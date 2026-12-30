@@ -4,12 +4,8 @@ import { act } from "react";
 // @ts-expect-error @types/react-dom is not installed in this repo
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
-import {
-  NavigationControls,
-  navigationPalette,
-  interactionStyle,
-  type NavigationControlsProps,
-} from "./navigation-controls";
+import { NavigationControls, type NavigationControlsProps } from "./navigation-controls";
+import { navigationPalette, interactionStyle } from "../ui/sidebar/style";
 import { clearFilters } from "./navigation-search";
 import { defaultNavigationOptions } from "./navigation-sort";
 

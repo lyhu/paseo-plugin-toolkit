@@ -14,7 +14,7 @@ vi.mock("react-native", () => ({
   ActivityIndicator: "ActivityIndicator",
 }));
 vi.mock("@getpaseo/plugin/client/ui", () => ({ Icon: "Icon" }));
-vi.mock("../../client/bots/native", () => ({
+vi.mock("../../client/ui/native", () => ({
   CONTENT_MAX_WIDTH: 820,
   nativeTokens: () => ({ dark: true, borderAccent: "#444" }),
   useHover: () => ({ hovered: false, hoverProps: {} }),
@@ -24,7 +24,7 @@ vi.mock("../../client/bots/i18n", () => ({
   useI18n: () => ({ locale: "en" }),
   useT: () => (text: string) => text,
 }));
-vi.mock("../../client/bots/typography", () => ({ ui: (size: number) => size }));
+vi.mock("../../client/ui/typography", () => ({ ui: (size: number) => size }));
 vi.mock("../../client/ui/tooltip", () => ({ tooltip: () => ({}) }));
 
 let root: ReactTestRenderer | undefined;

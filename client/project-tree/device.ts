@@ -1,5 +1,5 @@
 import { Platform, TurboModuleRegistry, type TurboModule } from "react-native";
-import { readDevicePreference as readWeb, writeDevicePreference as writeWeb } from "../web";
+import { readWebStorage, writeWebStorage } from "../platform/web/dom";
 
 interface NativeStorage extends TurboModule {
   multiGet(
@@ -8,6 +8,12 @@ interface NativeStorage extends TurboModule {
   ): void;
   multiSet(values: Array<[string, string]>, callback: (errors?: unknown[] | null) => void): void;
 }
+/** Web 端设备级项目树偏好在 localStorage 中的键前缀。 */
+const WEB_KEY_PREFIX = "toolkit.project-tree.";
+/** 读取 Web 端设备偏好；存储不可用（隐私模式等）时返回 null。 */
+const readWeb = (key: string) => readWebStorage(`${WEB_KEY_PREFIX}${key}`);
+/** 写入 Web 端设备偏好；存储不可用时忽略。 */
+const writeWeb = (key: string, value: string) => writeWebStorage(`${WEB_KEY_PREFIX}${key}`, value);
 const values = new Map<string, string>();
 // 本次运行中已写入的键：内存值即最新值，晚到的原生加载结果不得覆盖。
 const written = new Set<string>();

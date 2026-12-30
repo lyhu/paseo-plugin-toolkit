@@ -2,8 +2,11 @@ import { expect, it, vi } from "vitest";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { cancelTitle, queueClearTitle } from "../../shared/session-title/contracts";
 const state = vi.hoisted(() => ({ composer: vi.fn(), focused: vi.fn() }));
-vi.mock("../web", () => ({ getTitleComposer: state.composer, getFocusedComposer: state.focused }));
-vi.mock("../i18n", () => ({ tr: (text: string) => text }));
+vi.mock("../platform/host-page/composer-bridge", () => ({
+  getTitleComposer: state.composer,
+  getFocusedComposer: state.focused,
+}));
+vi.mock("../platform/i18n", () => ({ tr: (text: string) => text }));
 import { prepareClear } from "./prepare-clear";
 
 function fixture() {

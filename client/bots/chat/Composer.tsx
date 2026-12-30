@@ -31,26 +31,29 @@ import { uploadRpc } from "../../../shared/bots/rpc";
 import { LEARN_COMMAND } from "../../../shared/bots/skills";
 import { AttachmentPill, PendingAttachmentPill } from "../AttachmentPill";
 import type { BotHost } from "../data";
-import { readHostContentWidth, useHostSettingsRaw } from "../host-prefs";
+import { readHostContentWidth, useHostSettingsRaw } from "../../platform/paseo/host-prefs";
 import { homeIndicatorInset } from "../keyboard";
 import { translate, useI18n, useT } from "../i18n";
-import { CONTENT_MAX_WIDTH, errorText, nativeTokens, placeholderColor, useHover } from "../native";
+import {
+  CONTENT_MAX_WIDTH,
+  errorText,
+  nativeTokens,
+  placeholderColor,
+  useHover,
+} from "../../ui/native";
 import { isTouchLayout } from "../../../shared/bots/layout";
 import { newMessageId } from "./session/outbox";
 import { stopAgent } from "../stop-agent";
 import { measureAnchor, useMenu, type MenuEntry } from "../ui/Menu";
+import { domNode, focusWithRetries, hasTouchScreen, surfaceIsVisible } from "../../platform/web";
 import {
   decodeUtf8,
-  domNode,
-  focusWithRetries,
-  hasTouchScreen,
   listenForFileDrop,
   listenForImagePaste,
   pickFileHandles,
-  surfaceIsVisible,
   type FileHandle,
-} from "../web";
-import { content, ui } from "../typography";
+} from "../files";
+import { content, ui } from "../../ui/typography";
 import type { ChatPaneProps, OutgoingMessage } from "../ChatPane";
 import { ChatAgentControls } from "./composer/ChatAgentControls";
 import { CommandMenu } from "./composer/CommandMenu";

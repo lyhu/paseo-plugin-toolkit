@@ -1,8 +1,8 @@
 import { expect, it, vi } from "vitest";
-import { readHostContentWidth } from "../../client/bots/host-prefs";
+import { readHostContentWidth } from "../../client/platform/paseo/host-prefs";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
-vi.mock("../../client/bots/web", () => ({ readWebStorage: () => null }));
+vi.mock("../../client/platform/web", () => ({ readWebStorage: () => null }));
 
 it.each([
   [null, 820],

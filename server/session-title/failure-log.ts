@@ -19,8 +19,8 @@ import type {
 } from "../../shared/session-title/contracts";
 import { titleLength } from "../../shared/session-title/contracts";
 import { ProviderFailure } from "../../shared/models/failure";
-import { TOOLKIT_VERSION } from "../../shared/version";
-import { paseoHome } from "../models/storage";
+import { TOOLKIT_VERSION } from "../../shared/core/version";
+import { paseoHome } from "../platform/storage/paths";
 import {
   InvalidTitleError,
   TitleFailureError,

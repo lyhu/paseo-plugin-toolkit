@@ -17,10 +17,10 @@ import {
 } from "../../../../shared/bots/rpc";
 import { scanSkillText, skillBody } from "../../../../shared/bots/skills";
 import { skillQueryKey } from "../../library/SkillPage";
-import { errorText } from "../../native";
+import { errorText } from "../../../ui/native";
 import { translate, useI18n, useT } from "../../i18n";
 import { Alert } from "../../panel/controls";
-import { ui } from "../../typography";
+import { ui } from "../../../ui/typography";
 import { useBotSettings } from "../../useBotSettings";
 import { decideProposal } from "../proposal-decision";
 import { PlanCard } from "./PlanCard";

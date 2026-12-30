@@ -17,7 +17,7 @@ import { botMenuEntries, chatMenuEntries } from "../BotDialogs";
 import type { ChatMenuContext, MenuSource, Selection } from "../BotSidebar";
 import type { BotHost } from "../data";
 import type { SectionId } from "../panel/BotPanel";
-import { confirmDialog, errorText } from "../native";
+import { confirmDialog, errorText } from "../../ui/native";
 import { measureAnchor, type MenuEntry, type MenuSpec } from "../ui/Menu";
 import type { Translate } from "../../../shared/bots/translate";
 import { fullTimeline } from "../useChat";

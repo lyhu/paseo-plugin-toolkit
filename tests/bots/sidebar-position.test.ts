@@ -79,14 +79,14 @@ describe("sidebar route scroll anchors", () => {
       getItem: (key: string) => storage.get(key) ?? null,
       setItem: (key: string, value: string) => storage.set(key, value),
     });
-    const first = await import("../../client/bots/web");
+    const first = await import("../../client/platform/web");
     const a = list(),
       tracking = first.trackSidebarPosition(a, "host/team/context");
     a.node.scrollTop = 400;
     tracking.capture();
     tracking.dispose();
     vi.resetModules();
-    const next = await import("../../client/bots/web"),
+    const next = await import("../../client/platform/web"),
       b = list();
     next.trackSidebarPosition(b, "host/team/context").dispose();
     expect(b.node.scrollTop).toBe(400);
@@ -95,7 +95,7 @@ describe("sidebar route scroll anchors", () => {
     expect(other.node.scrollTop).toBe(0);
   });
   it("does not save transient clamping while other Bot queries still show skeletons", async () => {
-    const { trackSidebarPosition } = await import("../../client/bots/web");
+    const { trackSidebarPosition } = await import("../../client/platform/web");
     const a = list(),
       tracking = trackSidebarPosition(a, "scope");
     a.node.scrollTop = 400;
@@ -112,7 +112,7 @@ describe("sidebar route scroll anchors", () => {
     expect(b.node.scrollTop).toBe(400);
   });
   it("restores the same row and inset in a fresh route, even after rows were inserted above it", async () => {
-    const { trackSidebarPosition } = await import("../../client/bots/web");
+    const { trackSidebarPosition } = await import("../../client/platform/web");
     const a = list(),
       tracking = trackSidebarPosition(a, "host-a/team-a/full-list");
     a.node.scrollTop = 400;
@@ -127,7 +127,7 @@ describe("sidebar route scroll anchors", () => {
   });
 
   it("isolates host, team and filter contexts and ignores scrolls from hidden retained screens", async () => {
-    const { trackSidebarPosition } = await import("../../client/bots/web");
+    const { trackSidebarPosition } = await import("../../client/platform/web");
     const a = list(),
       tracking = trackSidebarPosition(a, "host-a/team-a/empty-query");
     a.node.scrollTop = 400;
@@ -154,7 +154,7 @@ describe("sidebar route scroll anchors", () => {
   });
 
   it("waits for the recorded row through content notifications rather than a fixed delay", async () => {
-    const { trackSidebarPosition } = await import("../../client/bots/web");
+    const { trackSidebarPosition } = await import("../../client/platform/web");
     const a = list(),
       tracking = trackSidebarPosition(a, "scope");
     a.node.scrollTop = 400;
@@ -171,7 +171,7 @@ describe("sidebar route scroll anchors", () => {
   });
 
   it("preserves a visible anchor through background title/message reordering", async () => {
-    const { trackSidebarPosition } = await import("../../client/bots/web");
+    const { trackSidebarPosition } = await import("../../client/platform/web");
     const a = list(),
       tracking = trackSidebarPosition(a, "scope");
     a.node.scrollTop = 400;
@@ -182,7 +182,7 @@ describe("sidebar route scroll anchors", () => {
   });
 
   it("lets explicit user scrolling supersede a pending restoration", async () => {
-    const { trackSidebarPosition } = await import("../../client/bots/web");
+    const { trackSidebarPosition } = await import("../../client/platform/web");
     const a = list(),
       tracking = trackSidebarPosition(a, "scope");
     a.node.scrollTop = 400;
@@ -201,7 +201,7 @@ describe("sidebar route scroll anchors", () => {
   it("does not access DOM or storage on React Native platforms", async () => {
     vi.doMock("react-native", () => ({ Platform: { OS: "ios" } }));
     try {
-      const { trackSidebarPosition } = await import("../../client/bots/web");
+      const { trackSidebarPosition } = await import("../../client/platform/web");
       const getScrollableNode = vi.fn(() => {
         throw new Error("DOM must not be accessed");
       });

@@ -20,7 +20,7 @@ import {
   memoryWriteRpc,
 } from "../../../shared/bots/rpc";
 import { useBotHost } from "../data";
-import { confirmDialog, errorText } from "../native";
+import { confirmDialog, errorText } from "../../ui/native";
 import type { PanelProps } from "./BotPanel";
 import { LibraryPicker } from "./LibraryPicker";
 import {

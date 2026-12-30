@@ -2,10 +2,10 @@ import type { PluginClientContext, PluginComposerPillItemProps } from "@getpaseo
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { Platform, View } from "react-native";
 import { createBranchChat } from "../../../shared/branch-chat/contracts";
-import { isAgentBusy } from "../../../shared/paseo-helpers";
-import { observeAgents } from "../../agent-directory";
-import type { Element as DomElement } from "../../chat-view/dom";
-import { tr, useLocale } from "../../i18n";
+import { isAgentBusy } from "../../../shared/core/paseo-helpers";
+import { observeAgents } from "../../platform/paseo/agent-directory";
+import type { Element as DomElement } from "../../platform/web/dom-types";
+import { tr, useLocale } from "../../platform/i18n";
 import {
   findAgentViewport,
   installReplyBranchButtons,

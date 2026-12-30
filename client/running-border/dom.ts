@@ -1,4 +1,4 @@
-import type { Element } from "../chat-view/dom";
+import type { Element } from "../platform/web/dom-types";
 
 /** 宿主 Agent 输入框根节点（`message-input-root`）。 */
 const ROOT_SELECTOR = '[data-testid="message-input-root"]';

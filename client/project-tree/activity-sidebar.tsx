@@ -22,8 +22,8 @@ import {
 import { Pressable, Text, View } from "react-native";
 import { BOT_LABEL, botSettings } from "../../shared/bots/bot";
 import { newUuid } from "../../shared/bots/uuid";
-import { observeAgents } from "../agent-directory";
-import { bucket, isVisibleSidebarAgent, workspaceKey } from "./agent-state";
+import { observeAgents } from "../platform/paseo/agent-directory";
+import { bucket, isVisibleSidebarAgent, workspaceKey } from "../ui/sidebar/agent-state";
 import { toolkitSettings } from "../../shared/settings/plugin";
 import { subscribeActivityTabs } from "../activity-tabs/registry";
 import {
@@ -46,7 +46,7 @@ import type {
 } from "../activity-tabs/sdk";
 import { BotsSurface } from "../bots/BotsSurface";
 import { attachBotSidebar, useBotSidebar } from "../bots/sidebar-state";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 import { ShortcutEditor, useActivityShortcuts } from "./activity-shortcuts";
 import { ActivityCommands } from "./activity-commands";
 import {

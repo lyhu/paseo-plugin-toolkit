@@ -3,7 +3,7 @@ import type {
   ToolCallDetail,
   ToolCallTimelineItem,
 } from "@getpaseo/protocol/agent-types";
-import { getPaseoToolLeafName } from "../paseo-helpers";
+import { getPaseoToolLeafName } from "../core/paseo-helpers";
 import type { PaletteMode } from "./settings";
 import { exaToolIcon, exaToolKind, exaToolLabel, exaToolSummary } from "./exa";
 import { githubToolIcon, githubToolKind, githubToolLabel, githubToolSummary } from "./github";

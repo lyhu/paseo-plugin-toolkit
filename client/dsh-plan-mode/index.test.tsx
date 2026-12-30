@@ -2,7 +2,10 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
 import type { PluginComposer } from "@getpaseo/plugin/client";
-import { DSH_PLAN_MODE_DEFAULT_APPLIED, DSH_PLAN_MODE_OPTION } from "../../shared/dsh-plan-mode";
+import {
+  DSH_PLAN_MODE_DEFAULT_APPLIED,
+  DSH_PLAN_MODE_OPTION,
+} from "../../shared/dsh-plan-mode/constants";
 import {
   DshPlanModeDefaultOff,
   dshPlanModeDefaultAction,

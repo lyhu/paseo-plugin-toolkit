@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { tr } from "../../i18n";
+import { tr } from "../../platform/i18n";
 import { FeatureRow, Section } from "../components";
 import {
   FEATURE_GROUPS,

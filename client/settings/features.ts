@@ -1,4 +1,4 @@
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 import type { ToolkitSettings, ToolkitSwitchKey } from "../../shared/settings/plugin";
 import type { SettingsScope, SettingsTabId } from "./types";
 

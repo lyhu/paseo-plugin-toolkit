@@ -2,9 +2,9 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { createKeyedJsonStore } from "../storage/keyed-json";
-import { fileStatStamp } from "../storage/revisioned-json";
-import { LocalizedError } from "../../shared/chat-view/i18n";
+import { createKeyedJsonStore } from "../platform/storage/keyed-json";
+import { fileStatStamp } from "../platform/storage/revisioned-json";
+import { LocalizedError } from "../../shared/core/i18n-core";
 import {
   DEFAULT_HISTORY_LIMIT,
   historyLimitSchema,

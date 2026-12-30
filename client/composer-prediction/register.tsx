@@ -9,9 +9,9 @@ import {
   dismissComposerPrediction,
   markComposerPredictionShown,
 } from "../../shared/composer-prediction/contracts";
-import { domNode } from "../bots/web";
-import type { Element } from "../chat-view/dom";
-import { tr, useLocale } from "../i18n";
+import { domNode } from "../platform/web";
+import type { Element } from "../platform/web/dom-types";
+import { tr, useLocale } from "../platform/i18n";
 import { findComposerRoot } from "../running-border/dom";
 import { createComposerPredictionController } from "./controller";
 import { writePredictionDraft } from "./draft";

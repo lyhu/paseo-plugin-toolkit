@@ -1,7 +1,7 @@
 import type { PluginSidebarViewProps } from "@getpaseo/plugin/client";
 import { useEffect, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 import { navigationCommands, selectCommand } from "./activity-commands";
 import { readDevicePreference, writeDevicePreference } from "./device";
 

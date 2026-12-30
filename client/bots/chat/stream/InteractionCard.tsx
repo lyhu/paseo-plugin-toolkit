@@ -26,7 +26,7 @@ import {
   type InteractionField,
   type InteractionResponse,
 } from "../../../../shared/bots/interaction";
-import { errorText } from "../../native";
+import { errorText } from "../../../ui/native";
 import { translate, useI18n, useT } from "../../i18n";
 import { TextAreaField } from "../../panel/controls";
 import { useDeviceStorage } from "../composer/storage";

@@ -12,7 +12,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { useWorkbenchModel } from "./data";
 import type { WorkbenchModel } from "./types";
 import { browse } from "../project-tree/navigation";
-import { createCatalog } from "../project-tree/catalog";
+import { createCatalog } from "./catalog";
 import {
   defaultWorkbenchState,
   readWorkbenchState,

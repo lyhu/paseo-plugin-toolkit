@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { findTextMatches } from "../../client/markdown/find-text";
+import { findTextMatches } from "../../client/markdown-find/find-text";
 import {
   applyMarkdownFind,
   clearMarkdownFind,
   markdownFindIsFocused,
   focusMarkdownFindRoot,
-} from "../../client/markdown/find-web";
-import { listenForFind } from "../../client/bots/web/dom";
+} from "../../client/markdown-find/find-web";
+import { listenForFind } from "../../client/platform/web/dom";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
 

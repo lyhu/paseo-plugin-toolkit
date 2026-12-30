@@ -1,5 +1,5 @@
 import type { PredictionRequestStatus } from "../../shared/composer-prediction/contracts";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 
 /** 结果提示在按钮上停留的时间，之后恢复原文案。 */
 export const FEEDBACK_MS = 2_500;

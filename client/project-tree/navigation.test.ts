@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createCatalog } from "./catalog";
+import { createCatalog } from "../workbench/catalog";
 import { browse, workspaceHints } from "./navigation";
 import { navigationFixture } from "./navigation-fixture";
 import { nativeWorkbenchProjects } from "../workbench/native-projects";

@@ -3,4 +3,4 @@ export type {
   PaseoAgent,
   PaseoAgentSendOptions,
   PaseoAgentPermissionResponse,
-} from "../paseo-types";
+} from "../platform/paseo/types";

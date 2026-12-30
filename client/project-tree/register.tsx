@@ -8,9 +8,9 @@ import {
 } from "@getpaseo/plugin/client";
 import { settingsRpc } from "@getpaseo/plugin";
 import { useEffect, useSyncExternalStore } from "react";
-import { catalogCacheSchema, createCatalog, readHostCatalog } from "./catalog";
+import { catalogCacheSchema, createCatalog, readHostCatalog } from "../workbench/catalog";
 import { loadDevicePreferences, readDevicePreference, writeDevicePreference } from "./device";
-import { subscribeLocale, tr, useLocale } from "../i18n";
+import { subscribeLocale, tr, useLocale } from "../platform/i18n";
 import {
   changeProjectTree,
   DEFAULT_PROJECT_TREE_VIEW_NAME,
@@ -30,7 +30,7 @@ import {
   readSidebarTrial,
   subscribeSidebarTrial,
 } from "./navigation-device";
-import { scheduleVisiblePoll } from "../web/visibility";
+import { scheduleVisiblePoll } from "../platform/web/visibility";
 import { LegacyProjectTreeScreen, LegacySidebar } from "./legacy-sidebar";
 
 export function registerProjectTree(client: PluginClientContext) {

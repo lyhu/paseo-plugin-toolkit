@@ -29,7 +29,7 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
   SettingsSection: "SettingsSection",
   copyText: rpc.copy,
 }));
-vi.mock("../../client/bots/native", () => ({
+vi.mock("../../client/ui/native", () => ({
   errorText: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =

@@ -2,8 +2,8 @@ import { createElement, type ComponentProps, type ReactNode } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { expect, it, vi } from "vitest";
 import { BotSidebar } from "../../client/bots/BotSidebar";
-import { navMetrics } from "../../client/project-tree/navigation-controls";
-import { SessionStatusDot } from "../../client/project-tree/tree-status";
+import { navMetrics } from "../../client/ui/sidebar/style";
+import { SessionStatusDot } from "../../client/ui/sidebar/tree-status";
 import { BotSchema, DEFAULT_BOT_LIST_UI } from "../../shared/bots/bot";
 
 const chatMocks = vi.hoisted(() => {
@@ -86,7 +86,7 @@ vi.mock("../../client/bots/i18n", () => ({
   translate: (_locale: string, key: string, { name } = { name: "" }) =>
     key.replace("{{name}}", name),
 }));
-vi.mock("../../client/bots/typography", () => ({ ui: (size: number) => size }));
+vi.mock("../../client/ui/typography", () => ({ ui: (size: number) => size }));
 vi.mock("../../client/ui/tooltip", () => ({ tooltip: () => ({}) }));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =

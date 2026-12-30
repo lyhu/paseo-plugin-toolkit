@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { describe, expect, it } from "vitest";
 import ts from "typescript";
-import { setLocalePreference } from "../../client/i18n";
+import { setLocalePreference } from "../../client/platform/i18n";
 import { I18nProvider, translate, useT, zhModules, zhResources } from "../../client/bots/i18n";
 import { formatRelativeTime } from "../../client/bots/i18n/format";
 

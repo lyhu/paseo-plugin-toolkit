@@ -1,7 +1,7 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 import type { TabSummary } from "./features";
 import type { SettingsTabId, SettingsTabMeta } from "./types";
 

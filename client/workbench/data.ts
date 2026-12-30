@@ -1,6 +1,6 @@
 import { type PluginClientContext } from "@getpaseo/plugin/client";
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { type CatalogSnapshot } from "../project-tree/catalog";
+import { type CatalogSnapshot } from "./catalog";
 import { hideProjectPreferenceUpdate } from "./groups";
 import { nativeWorkbenchProjects, nativeProjectPreferences } from "./native-projects";
 import {
@@ -16,7 +16,7 @@ import {
   cancelWorkbenchIndex,
   clearWorkbenchIndex,
 } from "../../shared/workbench/search";
-import { scheduleVisiblePoll } from "../web/visibility";
+import { scheduleVisiblePoll } from "../platform/web/visibility";
 import type { WorkbenchModel, WorkbenchSearchResult } from "./types";
 
 interface StoreSnapshot {

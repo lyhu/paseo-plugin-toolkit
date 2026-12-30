@@ -6,10 +6,10 @@ import type {
   PredictionStatKey,
 } from "../../shared/composer-prediction/contracts";
 import { ProviderFailure } from "../../shared/models/failure";
-import type { PaseoApi } from "../paseo-types";
+import type { PaseoApi } from "../platform/paseo/types";
 import { createChatClient, type ChatMessage, type CompleteOptions } from "../models/chat-client";
 import type { ModelStore } from "../models/storage";
-import { TimelineWalkError } from "../paseo/timeline";
+import { TimelineWalkError } from "../platform/paseo/timeline";
 import { readPredictionHistory, readTurnUserMessage } from "./history";
 import {
   buildDraftPredictionMessages,

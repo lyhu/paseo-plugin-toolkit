@@ -1,9 +1,9 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useEffect } from "react";
 import { Platform } from "react-native";
-import { nativeTokens } from "../bots/native";
-import { ui } from "../bots/typography";
-import { installWebTooltips, webTooltipsShown } from "../bots/web";
+import { nativeTokens } from "./native";
+import { ui } from "./typography";
+import { installWebTooltips, webTooltipsShown } from "../platform/web";
 
 // 跨领域复用的 Web 共享 DOM Tooltip（参照 Paseo components/ui/tooltip.tsx）：
 // 全局只挂载一个气泡节点跟随悬停元素，原生端与窄屏布局下不展示。

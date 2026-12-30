@@ -13,7 +13,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { readTitleFailure, type TitleJob } from "../../shared/session-title/contracts";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 import { Button, ThemeProvider } from "../ui/primitives";
 import { sessionActionError } from "./sessions";
 

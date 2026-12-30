@@ -9,6 +9,7 @@
 | [0001](0001-workspace-pins.md)          | 用跨视图的项目和工作区置顶取代收藏              | 已接受（含演进修订） |
 | [0002](0002-activity-tabs.md)           | 通过 Toolkit Tab API 向独立插件开放工作台活动栏 | 已接受               |
 | [0003](0003-activity-workspace-sync.md) | 活动页签与右侧工作区联动                        | 已接受               |
+| [0004](0004-platform-core-layering.md)  | 平台层、共享内核与功能 module 的分层            | 已接受               |
 
 ## 规则与约定
 

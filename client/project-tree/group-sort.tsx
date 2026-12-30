@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { Platform, Text, View } from "react-native";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 import { mountDragReorder, reorderIds } from "../workbench/reorder";
-import { NavButton, navigationPalette, navMetrics } from "./navigation-controls";
+import { NavButton, navigationPalette, navMetrics } from "../ui/sidebar/style";
 
 export function GroupSort({
   theme,

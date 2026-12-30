@@ -2,11 +2,11 @@ import { expect, it, vi } from "vitest";
 import type { PaseoAgent } from "@getpaseo/client";
 import type { PluginClientContext, PluginComposerPillContribution } from "@getpaseo/plugin/client";
 const state = vi.hoisted(() => ({ observe: vi.fn(), prepare: vi.fn() }));
-vi.mock("../agent-directory", () => ({ observeAgents: state.observe }));
+vi.mock("../platform/paseo/agent-directory", () => ({ observeAgents: state.observe }));
 vi.mock("./prepare-clear", () => ({ prepareClear: state.prepare }));
 vi.mock("react-native", () => ({ View: () => null }));
 vi.mock("@getpaseo/plugin/client/react-native", () => ({ Icon: () => null }));
-vi.mock("../i18n", () => ({ tr: (text: string) => text }));
+vi.mock("../platform/i18n", () => ({ tr: (text: string) => text }));
 import { registerTitlePills } from "./pills";
 it("prepares a manual clear without archiving the conversation", async () => {
   let listener!: { upsert(agent: PaseoAgent): void };

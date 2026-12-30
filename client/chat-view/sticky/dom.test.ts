@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { setLocalePreference } from "../locale";
+import { setLocalePreference } from "../../platform/i18n";
 import { installStickyMessages, watchEmbeddedStickyViewport } from "./dom";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
@@ -346,7 +346,7 @@ it("triggers onDetached when a high-level ancestor is removed from document.body
   const { scroller, parent } = setup({ onDetached });
   const grandparent = new Node();
   grandparent.appendChild(parent);
-  (globalThis as { document: { body: Node } }).document.body.appendChild(grandparent);
+  (globalThis as unknown as { document: { body: Node } }).document.body.appendChild(grandparent);
   // 模拟高层祖先从 document.body 移除
   grandparent.isConnected = false;
   parent.isConnected = false;

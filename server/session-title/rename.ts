@@ -1,4 +1,4 @@
-import { createPaseoCli, isAbortError } from "../paseo/cli";
+import { createPaseoCli, isAbortError } from "../platform/paseo/cli";
 import { TITLE_MESSAGES, TitleFailureError } from "./errors";
 
 const cli = createPaseoCli();

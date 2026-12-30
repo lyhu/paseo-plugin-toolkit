@@ -3,7 +3,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { Pressable, Text, View } from "react-native";
 import type { StoredBotChatMeta } from "../../../shared/bots/chat-records";
 import { useT } from "../i18n";
-import { ui } from "../typography";
+import { ui } from "../../ui/typography";
 
 /**
  * 只读会话顶部的说明条：

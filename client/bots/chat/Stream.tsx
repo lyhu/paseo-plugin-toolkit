@@ -18,12 +18,12 @@ import {
 import type { ComposerAttachment } from "../../../shared/bots/attachments";
 import type { BotVoice } from "../../../shared/bots/bot";
 import { bookmarkMatchesRow, type MessageBookmark } from "../../../shared/bots/bookmarks";
-import { CONTENT_MAX_WIDTH, nativeTokens } from "../native";
-import { readHostContentWidth, useHostSettingsRaw } from "../host-prefs";
+import { CONTENT_MAX_WIDTH, nativeTokens } from "../../ui/native";
+import { readHostContentWidth, useHostSettingsRaw } from "../../platform/paseo/host-prefs";
 import { translate, useI18n, useT } from "../i18n";
 import { sentAttachments } from "./session/outbox";
 import { canSpeak, speak, stopSpeaking } from "../speech";
-import { ui } from "../typography";
+import { ui } from "../../ui/typography";
 import type { ChatState } from "../useChat";
 import { PermissionCard } from "./Permission";
 import { FindBar } from "./FindBar";
@@ -50,7 +50,7 @@ import {
 } from "./stream/rows";
 import { SecondaryButton } from "./stream/ui";
 import { tooltip } from "../../ui/tooltip";
-import { scrollWebListToEnd, watchWebListSize } from "../web";
+import { scrollWebListToEnd, watchWebListSize } from "../../platform/web";
 
 type Colors = PluginTheme["colors"];
 

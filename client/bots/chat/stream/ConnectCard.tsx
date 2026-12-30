@@ -7,10 +7,10 @@ import type { AppSignIn } from "../../../../shared/bots/apps";
 import { BOT_LABEL } from "../../../../shared/bots/bot";
 import { useAppsAccounts, useAppsCatalog } from "../../library/apps";
 import { AppLogo } from "../../library/parts";
-import { errorText } from "../../native";
+import { errorText } from "../../../ui/native";
 import { translate, useI18n, useT } from "../../i18n";
 import { StatusBadge } from "../../panel/controls";
-import { ui } from "../../typography";
+import { ui } from "../../../ui/typography";
 import { useBotSettings } from "../../useBotSettings";
 import { CardButton } from "./ui";
 

@@ -4,7 +4,7 @@ import {
   claimDraftPredictionWorkspace,
   requestDraftPrediction,
 } from "../../shared/composer-prediction/contracts";
-import { COMPOSER_INPUT_SELECTOR } from "../web/composer-input";
+import { COMPOSER_INPUT_SELECTOR } from "../platform/host-page/composer-input";
 import { createDraftPredictionButton } from "./draft-button";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));

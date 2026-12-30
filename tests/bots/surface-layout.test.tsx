@@ -9,12 +9,12 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("@getpaseo/plugin/client/ui", () => ({ Icon: "Icon" }));
 vi.mock("../../client/bots/screen-navigation", () => ({ parentScreen: () => null }));
-vi.mock("../../client/bots/native", () => ({ nativeTokens: () => ({ surfaceSidebar: "#000" }) }));
+vi.mock("../../client/ui/native", () => ({ nativeTokens: () => ({ surfaceSidebar: "#000" }) }));
 vi.mock("../../client/bots/ui/Columns", () => ({
   SlideOver: "SlideOver",
   ResizeHandle: "ResizeHandle",
 }));
-vi.mock("../../client/bots/typography", () => ({ ui: (size: number) => size }));
+vi.mock("../../client/ui/typography", () => ({ ui: (size: number) => size }));
 
 import { SurfaceLayout } from "../../client/bots/surface/SurfaceLayout";
 

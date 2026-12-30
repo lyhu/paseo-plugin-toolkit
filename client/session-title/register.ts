@@ -1,6 +1,6 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { resumeTitles, startTitle } from "../../shared/session-title/contracts";
-import { subscribeLocale, tr } from "../i18n";
+import { subscribeLocale, tr } from "../platform/i18n";
 import { SessionTitlePanel } from "./panel";
 import { registerTitlePills } from "./pills";
 

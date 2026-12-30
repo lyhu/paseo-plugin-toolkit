@@ -13,9 +13,9 @@ import { readModels } from "../../shared/models/contracts";
 import { projectTreeSettings } from "../../shared/project-tree/contracts";
 import { sessionTitleSettings } from "../../shared/session-title/contracts";
 import { toolkitSettings, type ToolkitSettings } from "../../shared/settings/plugin";
-import { PASEO_REQUIREMENT, TOOLKIT_VERSION } from "../../shared/version";
-import { confirmDialog } from "../bots/native";
-import { currentLocale, tr, useLocale } from "../i18n";
+import { PASEO_REQUIREMENT, TOOLKIT_VERSION } from "../../shared/core/version";
+import { confirmDialog } from "../ui/native";
+import { currentLocale, tr, useLocale } from "../platform/i18n";
 import {
   loadNavigationDevice,
   readHoverCardEnabled,

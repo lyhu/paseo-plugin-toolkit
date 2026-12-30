@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPaseoClient, type PaseoAgentListResult, type PaseoClient } from "@getpaseo/client";
 import { createJobs } from "./jobs";
-import { renderMessage } from "../../shared/chat-view/i18n";
+import { renderMessage } from "../../shared/core/i18n-core";
 
 const clients: PaseoClient[] = [];
 const jobsToDispose: ReturnType<typeof createJobs>[] = [];

@@ -2,9 +2,9 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useRef, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, Text, View, useWindowDimensions } from "react-native";
-import { useHover } from "../../native";
+import { useHover } from "../../../ui/native";
 import { translate, useI18n } from "../../i18n";
-import { ui } from "../../typography";
+import { ui } from "../../../ui/typography";
 import { measureAnchor, useMenu, type MenuEntry } from "../../ui/Menu";
 import { tooltip } from "../../../ui/tooltip";
 import type {

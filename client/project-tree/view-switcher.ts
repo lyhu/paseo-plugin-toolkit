@@ -1,8 +1,8 @@
 import { Platform } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
-import type { Element } from "../chat-view/dom";
-import { sidebarListSlots } from "../web";
-import { tr } from "../i18n";
+import type { Element } from "../platform/web/dom-types";
+import { sidebarListSlots } from "./web-sidebar";
+import { tr } from "../platform/i18n";
 declare const document: {
   body: Element;
   createElement(tag: string): Element;

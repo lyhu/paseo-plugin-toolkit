@@ -8,7 +8,7 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { useState } from "react";
 import type { ToolSource } from "../../../../shared/bots/tool-results";
-import { errorText } from "../../native";
+import { errorText } from "../../../ui/native";
 import { translate, useI18n, useT } from "../../i18n";
 
 export function SourceCards({ sources }: { colors: PluginTheme["colors"]; sources: ToolSource[] }) {

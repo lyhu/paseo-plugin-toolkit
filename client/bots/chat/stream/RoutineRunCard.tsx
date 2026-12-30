@@ -5,7 +5,7 @@ import type { RoutineRunCard as RunCard } from "../../../../shared/bots/rpc";
 import { formatRelativeTime } from "../../i18n/format";
 import { translate, useI18n, useT } from "../../i18n";
 import { StatusBadge, type BadgeVariant } from "../../panel/controls";
-import { ui } from "../../typography";
+import { ui } from "../../../ui/typography";
 import { CardButton } from "./ui";
 
 type Colors = PluginTheme["colors"];

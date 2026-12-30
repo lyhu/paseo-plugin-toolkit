@@ -16,7 +16,7 @@ import {
   mcpOAuthStatusRpc,
   type McpOAuthStatus,
 } from "../../../shared/bots/mcp-oauth";
-import { errorText } from "../native";
+import { errorText } from "../../ui/native";
 import { useT } from "../i18n";
 
 interface McpOAuthProps {

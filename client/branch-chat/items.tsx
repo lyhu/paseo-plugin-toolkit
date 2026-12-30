@@ -2,7 +2,7 @@ import type { PluginTimelineItemProps } from "@getpaseo/plugin/client";
 import { Icon, Markdown } from "@getpaseo/plugin/client/ui";
 import { Pressable, Text, View } from "react-native";
 import type { BranchMarkerData, BranchMessageData } from "../../shared/branch-chat/timeline";
-import { tr, useLocale } from "../i18n";
+import { tr, useLocale } from "../platform/i18n";
 
 /**
  * 继承消息：样式对齐 Paseo 原生消息——用户消息为右对齐气泡，助手回复为全宽 Markdown 正文，

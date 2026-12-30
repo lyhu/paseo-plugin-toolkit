@@ -13,7 +13,7 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
 }));
 vi.mock("react-native", () => ({ Pressable: "Pressable", Text: "Text", View: "View" }));
 vi.mock("../../client/bots/data", () => ({ useBotHost: () => ({ isLocal: true }) }));
-vi.mock("../../client/bots/native", () => ({
+vi.mock("../../client/ui/native", () => ({
   useHover: () => ({ hovered: false, hoverProps: {} }),
   nativeTokens: () => ({
     foregroundExtraMuted: "#999",
@@ -21,7 +21,7 @@ vi.mock("../../client/bots/native", () => ({
     surfaceSidebar: "#fafafa",
   }),
 }));
-vi.mock("../../client/bots/typography", () => ({ ui: (size: number) => size }));
+vi.mock("../../client/ui/typography", () => ({ ui: (size: number) => size }));
 vi.mock("../../client/ui/tooltip", () => ({ tooltip: () => ({}) }));
 vi.mock("../../client/bots/ui/Columns", () => ({ ResizeHandle: "ResizeHandle" }));
 vi.mock("../../client/bots/panel/controls", () => ({

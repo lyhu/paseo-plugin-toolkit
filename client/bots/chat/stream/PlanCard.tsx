@@ -5,7 +5,7 @@ import { Pressable, Text, View } from "react-native";
 import type { PlanOutcome } from "../../../../shared/bots/tools";
 import { Markdown } from "../../Markdown";
 import { translate, useI18n } from "../../i18n";
-import { ui } from "../../typography";
+import { ui } from "../../../ui/typography";
 
 type Colors = PluginTheme["colors"];
 

@@ -1,5 +1,5 @@
 import sample from "./navigation.fixture.json";
-import { createCatalog } from "./catalog";
+import { createCatalog } from "../workbench/catalog";
 import { preferencesSchema } from "../../shared/workbench/state";
 import { nativeProjectPreferences, nativeWorkbenchProjects } from "../workbench/native-projects";
 import type { WorkbenchPreferences } from "../workbench/types";

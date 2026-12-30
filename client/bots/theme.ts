@@ -1,7 +1,7 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { TextStyle } from "react-native";
-import { MONO_FONT, nativeTokens } from "./native";
-import { code, ui } from "./typography";
+import { MONO_FONT, nativeTokens } from "../ui/native";
+import { code, ui } from "../ui/typography";
 
 type Colors = PluginTheme["colors"];
 

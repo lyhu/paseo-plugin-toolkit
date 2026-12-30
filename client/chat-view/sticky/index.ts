@@ -1,7 +1,7 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
-import { subscribeLocale } from "../../i18n";
-import { createAgentPills } from "../agent-pills";
-import type { FeatureDomain } from "../feature";
+import { subscribeLocale } from "../../platform/i18n";
+import { createAgentPills } from "../../platform/feature/agent-pills";
+import type { FeatureDomain } from "../../platform/feature/domain";
 import { cleanupStickyMessages } from "./StickyBar";
 import { createStickyPill } from "./pill";
 

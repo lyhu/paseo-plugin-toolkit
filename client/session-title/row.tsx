@@ -1,9 +1,9 @@
-import { isAgentBusy } from "../../shared/paseo-helpers";
+import { isAgentBusy } from "../../shared/core/paseo-helpers";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRpc, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import { copyText, Icon } from "@getpaseo/plugin/client/react-native";
-import type { PaseoAgent } from "../paseo-types";
+import type { PaseoAgent } from "../platform/paseo/types";
 import {
   ActivityIndicator,
   Modal as NativeModal,
@@ -21,10 +21,10 @@ import {
   type TitleJob,
 } from "../../shared/session-title/contracts";
 import { validManualTitle } from "../../shared/session-title/title";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 import { Button, Field, Label, Surface } from "../ui/primitives";
 import { sessionActionError } from "./sessions";
-import { useRowActivity } from "../project-tree/row-activity";
+import { useRowActivity } from "../ui/sidebar/row-activity";
 import { FailureDialog } from "./failure-dialog";
 
 export type NamingStatus = {

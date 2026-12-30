@@ -1,7 +1,7 @@
 import { JSDOM } from "jsdom";
 import { afterEach, expect, it, vi } from "vitest";
-import { mirrorNativeWorkspace, mountProjectSidebar, renderProjectSidebar } from "../web";
-import { createCatalog } from "./catalog";
+import { mirrorNativeWorkspace, mountProjectSidebar, renderProjectSidebar } from "./web-sidebar";
+import { createCatalog } from "../workbench/catalog";
 import { applyTreeCommand, type TreeCommand } from "../../shared/project-tree/model";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));

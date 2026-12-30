@@ -15,8 +15,8 @@ import {
 import { formatRelativeTime } from "../i18n/format";
 import { translate, useI18n, useT } from "../i18n";
 import { ToolCallDetailsContent } from "../chat/stream/details";
-import { confirmDialog, errorText, MONO_FONT, MONO_PROPS } from "../native";
-import { code, codeLine, ui } from "../typography";
+import { confirmDialog, errorText, MONO_FONT, MONO_PROPS } from "../../ui/native";
+import { code, codeLine, ui } from "../../ui/typography";
 import type { PanelProps } from "./BotPanel";
 import { Button, CardNote, DrillRow, SheetActions } from "./controls";
 

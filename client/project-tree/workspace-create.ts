@@ -6,7 +6,7 @@ import {
   type TerminalRef,
   type WorkspaceRef,
 } from "@getpaseo/plugin/client";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 
 // 插件不依赖 DOM 类型库，这里只声明本模块用到的最小 Web 接口。
 interface WebElement {

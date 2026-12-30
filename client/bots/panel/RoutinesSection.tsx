@@ -42,7 +42,7 @@ import {
 } from "../../../shared/bots/rpc";
 import { formatRelativeTime, translate, useI18n, useT, type Translate } from "../i18n";
 import { useBotChats, useBotHost, type BotHost } from "../data";
-import { confirmDialog, errorText } from "../native";
+import { confirmDialog, errorText } from "../../ui/native";
 import { useMenu } from "../ui/Menu";
 import {
   Alert,

@@ -24,7 +24,7 @@ import {
 import { PASEO_MCP_NAME } from "../../../shared/bots/paseo-tools";
 import { mcpSourcesRpc } from "../../../shared/bots/rpc";
 import { Button, FormTextArea, InputField, SheetFooter, TextAreaField } from "../panel/controls";
-import { ui } from "../typography";
+import { ui } from "../../ui/typography";
 import { translate, useI18n, useT } from "../i18n";
 
 type Colors = PluginTheme["colors"];

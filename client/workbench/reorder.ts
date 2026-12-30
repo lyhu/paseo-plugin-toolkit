@@ -1,4 +1,4 @@
-import type { Element } from "../chat-view/dom";
+import type { Element } from "../platform/web/dom-types";
 
 export function reorderIds(
   ids: string[],

@@ -1,7 +1,11 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { cancelTitle, queueClearTitle } from "../../shared/session-title/contracts";
-import { getFocusedComposer, getTitleComposer, type TitleComposer } from "../web";
-import { tr } from "../i18n";
+import {
+  getFocusedComposer,
+  getTitleComposer,
+  type TitleComposer,
+} from "../platform/host-page/composer-bridge";
+import { tr } from "../platform/i18n";
 
 /**
  * The agent's composer, located beside its pill when the host renders both in one pane, and

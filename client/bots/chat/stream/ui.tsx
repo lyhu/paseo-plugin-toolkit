@@ -12,16 +12,16 @@ import {
   type StyleProp,
   type TextStyle,
 } from "react-native";
-import { nativeTokens, useHover } from "../../native";
+import { nativeTokens, useHover } from "../../../ui/native";
 import { useT } from "../../i18n";
 import { speak, stopSpeaking, useSpeaking } from "../../speech";
-import { ui } from "../../typography";
+import { ui } from "../../../ui/typography";
 import { tooltip } from "../../../ui/tooltip";
 import {
   ensureAnimationVisibilitySync,
   PAGE_HIDDEN_ANIMATION_ATTR,
 } from "../../../ui/running-border";
-import { ensureStyle } from "../../web";
+import { ensureStyle } from "../../../platform/web";
 
 type Colors = PluginTheme["colors"];
 

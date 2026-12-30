@@ -3,7 +3,7 @@ import { SettingsCard, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/c
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { displayModeSchema, paletteModeSchema } from "../../../shared/compact/settings";
 import type { ToolkitSettings } from "../../../shared/settings/plugin";
-import { tr } from "../../i18n";
+import { tr } from "../../platform/i18n";
 import { InlineError, ModelDependency, NoteRow, Section } from "../components";
 import { type SwitchProps, featureMeta, type FeatureId } from "../features";
 import { PredictionStatsNote } from "./prediction-stats";

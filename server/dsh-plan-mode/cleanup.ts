@@ -1,6 +1,6 @@
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { DSH_PLAN_MODE_DEFAULT_APPLIED } from "../../shared/dsh-plan-mode";
+import { DSH_PLAN_MODE_DEFAULT_APPLIED } from "../../shared/dsh-plan-mode/constants";
 
 /**
  * 草稿 metadata 会随创建原样存到新 Agent 上。默认关闭的标记只是草稿期的内部记录，

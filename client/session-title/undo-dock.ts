@@ -1,5 +1,10 @@
 import { useEffect, useRef } from "react";
-import type { Document, Element, MutationObserverApi, ResizeObserverApi } from "../chat-view/dom";
+import type {
+  Document,
+  Element,
+  MutationObserverApi,
+  ResizeObserverApi,
+} from "../platform/web/dom-types";
 
 /**
  * Paseo 的归档撤销 Toast 由宿主创建，插件没有移动它的公开 API。这里只调整宿主 Toast

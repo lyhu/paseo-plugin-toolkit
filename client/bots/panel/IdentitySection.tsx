@@ -16,9 +16,9 @@ import { avatarStyle, AVATAR_STYLE_OPTIONS } from "../../../shared/bots/avatar-o
 import type { Bot, BotAvatar, BotVoice } from "../../../shared/bots/bot";
 import { Avatar } from "../Avatar";
 import type { PanelProps } from "./BotPanel";
-import { errorText, nativeTokens } from "../native";
+import { errorText, nativeTokens } from "../../ui/native";
 import { canSpeak, speak, useVoices } from "../speech";
-import { canPickFiles } from "../web";
+import { canPickFiles } from "../files";
 import { Button, DrillRow, InputField, SheetActions, TextAreaField } from "./controls";
 import { ColourRow, pickPicture, PictureSource } from "./picture";
 import { useIdentityDraft } from "./IdentityDraft";

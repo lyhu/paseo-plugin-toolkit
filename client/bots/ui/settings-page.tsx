@@ -1,6 +1,6 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Text } from "react-native";
-import { ui } from "../typography";
+import { ui } from "../../ui/typography";
 
 type Colors = PluginTheme["colors"];
 

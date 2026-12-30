@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect, type ComponentProps } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { expect, it, vi } from "vitest";
 import { BOT_LABEL } from "../../shared/bots/bot";
-import type { Listener } from "../agent-directory";
+import type { Listener } from "../platform/paseo/agent-directory";
 import { registerActivityTab } from "../activity-tabs/sdk";
 import { ActivityRail } from "./activity-rail";
 import { ActivitySidebar, type ActivityContribution } from "./activity-sidebar";
@@ -38,7 +38,7 @@ const state = vi.hoisted(() => ({
 }));
 const localApi = {};
 let directory: Listener;
-vi.mock("../agent-directory", () => ({
+vi.mock("../platform/paseo/agent-directory", () => ({
   observeAgents: (_api: unknown, listener: Listener) => {
     directory = listener;
     return () => {};

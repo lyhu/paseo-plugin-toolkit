@@ -1,8 +1,8 @@
 import { join } from "node:path";
 import { z } from "zod";
 import { jobSchema, resultSchema } from "../../shared/session-title/contracts";
-import { createKeyedJsonStore, type KeyedJsonStore } from "../storage/keyed-json";
-import { paseoHome } from "../models/storage";
+import { createKeyedJsonStore, type KeyedJsonStore } from "../platform/storage/keyed-json";
+import { paseoHome } from "../platform/storage/paths";
 
 const stateSchema = z.object({
   revision: z.number().int(),

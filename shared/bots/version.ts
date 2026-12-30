@@ -1,4 +1,4 @@
-export { TOOLKIT_VERSION as PLUGIN_VERSION } from "../version";
+export { TOOLKIT_VERSION as PLUGIN_VERSION } from "../core/version";
 
 export const PLUGIN_ID = "toolkit";
 

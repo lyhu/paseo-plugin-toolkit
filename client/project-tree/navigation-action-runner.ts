@@ -6,13 +6,13 @@ import {
   startTitle,
 } from "../../shared/session-title/contracts";
 import { MANUAL_TITLE_LIMIT, validManualTitle } from "../../shared/session-title/title";
-import { tr } from "../i18n";
+import { tr } from "../platform/i18n";
 import { sessionActionError } from "../session-title/sessions";
 import { showSessionArchiveUndo } from "../session-title/archive-undo";
 import { unarchiveSession } from "../session-title/unarchive";
 import { createGroupTabs, deleteGroupTabs, renameGroupTabs } from "../workbench/groups";
 import type { WorkbenchModel } from "../workbench/types";
-import { workspaceKey, type LiveState } from "./agent-state";
+import { workspaceKey, type LiveState } from "../ui/sidebar/agent-state";
 import type { MenuAnchor } from "./menu-anchor";
 
 export type NavigationMenuAnchor = MenuAnchor;

@@ -1,7 +1,7 @@
 import type { ComposerPrediction } from "../../shared/composer-prediction/contracts";
-import type { Document, Element, ResizeObserverApi, Window } from "../chat-view/dom";
-import { COMPOSER_INPUT_SELECTOR } from "../web/composer-input";
-import { isPageHidden, scheduleVisiblePoll } from "../web/visibility";
+import type { Document, Element, ResizeObserverApi, Window } from "../platform/web/dom-types";
+import { COMPOSER_INPUT_SELECTOR } from "../platform/host-page/composer-input";
+import { isPageHidden, scheduleVisiblePoll } from "../platform/web/visibility";
 
 declare const document: Document;
 declare const window: Window;

@@ -5,9 +5,9 @@ import {
 } from "@getpaseo/plugin/client";
 import { useRef } from "react";
 import { Platform, View } from "react-native";
-import type { Element } from "../chat-view/dom";
-import { domNode } from "../bots/web";
-import { tr } from "../i18n";
+import type { Element } from "../platform/web/dom-types";
+import { domNode } from "../platform/web";
+import { tr } from "../platform/i18n";
 import { isRunningStatus } from "../ui/running-border";
 import { findComposerRoot } from "./dom";
 import { useHostComposerRunningBorder } from "./use-host-composer";

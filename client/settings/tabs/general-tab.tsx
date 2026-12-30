@@ -7,7 +7,7 @@ import {
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { languageModeSchema, type ToolkitSettings } from "../../../shared/settings/plugin";
-import { tr } from "../../i18n";
+import { tr } from "../../platform/i18n";
 import { InlineError, Section } from "../components";
 import type { SettingsDocId } from "../features";
 

@@ -1,7 +1,7 @@
-import type { CatalogProject, CatalogSnapshot, CatalogWorkspace } from "./catalog";
+import type { CatalogProject, CatalogSnapshot, CatalogWorkspace } from "../workbench/catalog";
 import { orderedHosts } from "../workbench/host-order";
 import { groupLabel, nonAllGroups, projectsInGroup } from "../workbench/groups";
-import { conflictingProjectKeys } from "./native-groups";
+import { conflictingProjectKeys } from "../workbench/native-groups";
 import type { WorkbenchPreferences, WorkbenchProject } from "../workbench/types";
 
 export type Mode = "project" | "host" | "name" | "group";

@@ -1,5 +1,5 @@
-import type { CatalogWorkspace } from "./catalog";
-import type { LiveAgent } from "./agent-state";
+import type { CatalogWorkspace } from "../workbench/catalog";
+import type { LiveAgent } from "../ui/sidebar/agent-state";
 import type { Mode } from "./navigation";
 
 /** 排序方式：最近活动（新→旧 / 旧→新）或名称（A→Z / Z→A）。 */

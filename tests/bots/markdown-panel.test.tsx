@@ -1,6 +1,6 @@
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { MarkdownFindPanel } from "../../client/markdown/MarkdownFindPanel";
+import { MarkdownFindPanel } from "../../client/markdown-find/MarkdownFindPanel";
 
 const mocked = vi.hoisted(() => ({
   find: null as null | (() => void),
@@ -32,14 +32,14 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
   Markdown: "Markdown",
   ScrollView: "ScrollView",
 }));
-vi.mock("../../client/i18n", () => ({ useLocale: () => "en-US" }));
+vi.mock("../../client/platform/i18n", () => ({ useLocale: () => "en-US" }));
 vi.mock("../../client/bots/i18n", () => ({
   translate: (_locale: string, source: string, values?: Record<string, unknown>) =>
     source.replace(/\{\{\s*(\w+)\s*\}\}/g, (match, name: string) =>
       values && name in values ? String(values[name]) : match,
     ),
 }));
-vi.mock("../../client/bots/web", () => ({
+vi.mock("../../client/platform/web", () => ({
   listenForFind: (onFind: () => void) => {
     mocked.find = onFind;
     return () => {
@@ -47,7 +47,7 @@ vi.mock("../../client/bots/web", () => ({
     };
   },
 }));
-vi.mock("../../client/markdown/find-web", () => ({
+vi.mock("../../client/markdown-find/find-web", () => ({
   applyMarkdownFind: mocked.apply,
   clearMarkdownFind: mocked.clear,
   focusMarkdownFindRoot: mocked.focus,

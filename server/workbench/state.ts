@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { join } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { paseoHome } from "../models/storage";
-import { createRevisionedJsonStore } from "../storage/revisioned-json";
+import { paseoHome } from "../platform/storage/paths";
+import { createRevisionedJsonStore } from "../platform/storage/revisioned-json";
 import {
   defaultWorkbenchState,
   LEGACY_FAVORITES_GROUP_NAME,

@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { createPaseoApi } from "@getpaseo/client";
-import { paseoHome } from "../models/storage";
+import { paseoHome } from "../platform/storage/paths";
 import { renameSession } from "./rename";
-import { prepareProviderHistory, providerLocation } from "../session-delete/provider-history";
+import { prepareProviderHistory, providerLocation } from "./deletion/provider-history";
 
 // Opt-in acceptance against the local running plugin. Never prompts an AI or touches an existing agent.
 it.skipIf(process.env.TOOLKIT_TITLE_DAEMON !== "1")(

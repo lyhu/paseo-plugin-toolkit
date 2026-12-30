@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createCatalog, projectWorkspaces } from "./catalog";
+import { createCatalog, projectWorkspaces } from "../workbench/catalog";
 import { allSidebarSnapshot, groupSidebarSnapshot } from "./group-projection";
 import { navigationFixture } from "./navigation-fixture";
 import type { WorkbenchPreferences, WorkbenchProject } from "../workbench/types";

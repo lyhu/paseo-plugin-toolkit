@@ -5,8 +5,8 @@ import { Text, View } from "react-native";
 import { grayscaleAvatar, SPLASH_LINEUP, spriteAvatar } from "../../shared/bots/avatar";
 import { PLUGIN_VERSION } from "../../shared/bots/version";
 import { PixelSprite } from "./Avatar";
-import { nativeTokens } from "./native";
-import { ui } from "./typography";
+import { nativeTokens } from "../ui/native";
+import { ui } from "../ui/typography";
 import { useT } from "./i18n";
 
 type Colors = PluginTheme["colors"];

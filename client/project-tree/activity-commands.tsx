@@ -1,7 +1,7 @@
 import type { PluginCleanup } from "@getpaseo/plugin";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { useLayoutEffect, useRef } from "react";
-import { tr, useLocale } from "../i18n";
+import { tr, useLocale } from "../platform/i18n";
 
 interface Props {
   client: PluginClientContext;

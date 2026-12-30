@@ -6,9 +6,9 @@ import { faviconUrl, type AppCard } from "../../../shared/bots/apps";
 import type { Bot } from "../../../shared/bots/bot";
 import { Avatar } from "../Avatar";
 import { translate, useI18n } from "../i18n";
-import { confirmDialog, nativeTokens, useHover } from "../native";
+import { confirmDialog, nativeTokens, useHover } from "../../ui/native";
 import { CardNote, RowText, Switch } from "../panel/controls";
-import { ui } from "../typography";
+import { ui } from "../../ui/typography";
 import { tooltip } from "../../ui/tooltip";
 
 type Colors = PluginTheme["colors"];

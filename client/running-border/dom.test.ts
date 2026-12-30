@@ -1,6 +1,6 @@
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
-import type { Element } from "../chat-view/dom";
+import type { Element } from "../platform/web/dom-types";
 import {
   computedBorderProbe,
   findComposerCard,

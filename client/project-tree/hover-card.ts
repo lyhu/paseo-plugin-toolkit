@@ -1,9 +1,9 @@
 import { Platform } from "react-native";
 import { copyText } from "@getpaseo/plugin/client/ui";
-import type { Element } from "../chat-view/dom";
-import type { CatalogPullRequest } from "./catalog";
-import { shortAge } from "./relative-time";
-import { tr } from "../i18n";
+import type { Element } from "../platform/web/dom-types";
+import type { CatalogPullRequest } from "../workbench/catalog";
+import { shortAge } from "../ui/sidebar/relative-time";
+import { tr } from "../platform/i18n";
 
 // 插件不依赖 DOM 类型库，这里只声明本模块用到的最小 Web 接口。
 interface CardDocument {

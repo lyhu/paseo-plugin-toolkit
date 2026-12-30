@@ -55,11 +55,11 @@ vi.mock("../../client/bots/panel/controls", () => ({
 }));
 vi.mock("react-native", () => ({ Text: "Text", View: "View" }));
 vi.mock("../../client/bots/data", () => ({ useBotHost: () => ({ isLocal: true }) }));
-vi.mock("../../client/bots/native", () => ({
+vi.mock("../../client/ui/native", () => ({
   errorText: (error: Error) => error.message,
   confirmDialog: async () => true,
 }));
-vi.mock("../../client/bots/typography", () => ({ ui: (size: number) => size }));
+vi.mock("../../client/ui/typography", () => ({ ui: (size: number) => size }));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
   true;
