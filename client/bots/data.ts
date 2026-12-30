@@ -1,12 +1,12 @@
 import { getPaseoClient, usePaseo, useHosts, useRpc } from "@getpaseo/plugin/client";
-import type { PaseoApi } from "./paseo";
+import type { PaseoApi } from "../platform/paseo/types";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
 import { BOT_LABEL } from "../../shared/bots/bot";
 import type { StoredBotChatMeta } from "../../shared/bots/chat-records";
 import { paseoToolsState, type PaseoToolsConfig } from "../../shared/bots/paseo-tools";
 import { providerEntries } from "../../shared/bots/providers";
-import { botChatRecordsRpc } from "../../shared/bots/rpc";
+import { botChatRecordsRpc } from "../../shared/bots/rpc/chat-records";
 import { listAllBotChats, listBotChats, type BotChat, type SessionChat } from "./chat-directory";
 import { observeChatActivity } from "./chat-activity";
 import { botIdOfAgent, startChatSubscription } from "./chat-subscription";
@@ -110,6 +110,12 @@ export function useHostWorkspaces(host: BotHost) {
 }
 
 const reconcileRefresh = new Map<string, ReturnType<typeof setTimeout>>();
+
+/** 停用或卸载 Bots 时清理尚未触发的对账刷新定时器。 */
+export function clearReconcileRefresh(): void {
+  for (const timer of reconcileRefresh.values()) clearTimeout(timer);
+  reconcileRefresh.clear();
+}
 
 /**
  * 读取本机会话账本（仅本机 Host 可用；失败时降级为空，不影响 Paseo 列表）。

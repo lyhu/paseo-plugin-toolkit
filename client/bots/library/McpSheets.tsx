@@ -22,7 +22,7 @@ import {
   type McpServerConfig,
 } from "../../../shared/bots/bot";
 import { PASEO_MCP_NAME } from "../../../shared/bots/paseo-tools";
-import { mcpSourcesRpc } from "../../../shared/bots/rpc";
+import { mcpSourcesRpc } from "../../../shared/bots/rpc/library";
 import { Button, FormTextArea, InputField, SheetFooter, TextAreaField } from "../panel/controls";
 import { ui } from "../../ui/typography";
 import { translate, useI18n, useT } from "../i18n";

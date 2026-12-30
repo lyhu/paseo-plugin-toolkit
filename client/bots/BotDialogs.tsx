@@ -14,7 +14,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { Bot, BotAvatar, BotDefaults, Preset } from "../../shared/bots/bot";
-import { exportBotRpc } from "../../shared/bots/rpc";
+import { exportBotRpc } from "../../shared/bots/rpc/share";
 import { BOT_TEMPLATES, type BotTemplate } from "../../shared/bots/templates";
 import { Avatar } from "./Avatar";
 import { NewBotDefaults } from "./NewBotDefaults";

@@ -50,7 +50,7 @@ import {
   type BotGroup,
   type BotListUi,
 } from "../../shared/bots/bot";
-import type { PaseoAgent } from "../../client/bots/paseo";
+import type { PaseoAgent } from "../../client/platform/paseo/types";
 import type { MenuEntry, MenuSpec } from "../../client/bots/ui/Menu";
 import { createSurfaceMenus, type SurfaceMenuDeps } from "../../client/bots/surface/menus";
 import { readSessionList, runArchiveUndo } from "../../client/bots/chat/session-list-store";

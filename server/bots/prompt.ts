@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { PaseoApi } from "./paseo";
+import type { PaseoApi } from "../platform/paseo/types";
 import { recentWork } from "../../shared/bots/activity";
 import { selectPlaybooks } from "../../shared/bots/playbooks";
 import { paseoToolsState, type PaseoToolsConfig } from "../../shared/bots/paseo-tools";

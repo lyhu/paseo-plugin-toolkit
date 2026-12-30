@@ -49,11 +49,3 @@ export type ToolkitSettings = z.output<typeof toolkitSettings.schema>;
 export type ToolkitSwitchKey = {
   [K in keyof ToolkitSettings]: ToolkitSettings[K] extends boolean ? K : never;
 }[keyof ToolkitSettings];
-
-/** @deprecated 历史名称，请使用 {@link toolkitSettings}。 */
-export const chatViewSettings = toolkitSettings;
-/** @deprecated 历史名称，请使用 {@link ToolkitSettings}。 */
-export type ChatViewSettings = ToolkitSettings;
-
-export const pluginSettings = toolkitSettings;
-export type PluginSettings = ToolkitSettings;

@@ -41,7 +41,7 @@ export function SessionTitlePanel(props: PluginWorkspacePanelProps) {
     queryKey: statusKey,
     queryFn: async (): Promise<NamingStatus[]> => listStatus({ workspaceId: props.workspaceId }),
     refetchInterval: (query) =>
-      query.state.data?.some((entry) => busyPhase(entry.phase)) ? 1000 : 15000,
+      query.state.data?.some((entry) => busyPhase(entry.phase)) ? 2500 : 15000,
     refetchIntervalInBackground: false,
   });
   const [now, setNow] = useState(Date.now);

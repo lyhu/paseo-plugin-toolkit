@@ -35,12 +35,14 @@ export async function readHistory(
 ): Promise<HistoryQuestion[]> {
   const limit = options.limit ?? Infinity;
   const floor = options.floor ? Date.parse(options.floor) : -Infinity;
+  const hasFloor = Number.isFinite(floor);
   const maxPages = options.maxPages ?? 2000;
   const selected: HistoryQuestion[] = [];
   const unresolved = new Set<HistoryQuestion>();
   const identities = new Set<string>();
   let count = 0;
   let pages = 0;
+  let belowFloorPages = 0;
   try {
     const result = await walkTimelineBackwards(
       timeline,
@@ -48,6 +50,8 @@ export async function readHistory(
       (page) => {
         pages += 1;
         const seen = new Set<number>();
+        let sawBelowFloor = false;
+        let sawAboveFloor = false;
         for (const entry of [...page.entries].sort((a, b) => b.seqStart - a.seqStart)) {
           const item = entry.item;
           if (item.type === "assistant_message") {
@@ -60,8 +64,12 @@ export async function readHistory(
             continue;
           seen.add(entry.seqStart);
           count++;
-          // 早于全局下限的提问排不进全局 Top-N，不必保留。
-          if (Date.parse(entry.timestamp) < floor) continue;
+          // 早于全局下限的提问排不进全局 Top-N，不必保留并触发倒序翻页剪枝。
+          if (hasFloor && Date.parse(entry.timestamp) < floor) {
+            sawBelowFloor = true;
+            continue;
+          }
+          sawAboveFloor = true;
           const id = `${agentId}:${entry.seqStart}`;
           if (identities.has(id)) continue;
           const question: HistoryQuestion = {
@@ -89,6 +97,11 @@ export async function readHistory(
             identities.delete(removed.id);
             unresolved.delete(removed);
           }
+        }
+        // 已触及全局时间下限：若待补齐前置上下文已清空，或已多翻 1 页宽限，则立即中止更旧分页。
+        if (hasFloor && (sawBelowFloor || (belowFloorPages > 0 && !sawAboveFloor))) {
+          belowFloorPages += 1;
+          if (unresolved.size === 0 || belowFloorPages >= 2) return false;
         }
       },
     );

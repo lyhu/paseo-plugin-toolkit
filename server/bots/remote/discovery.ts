@@ -8,7 +8,7 @@ import {
   type ProjectLink,
 } from "../../../shared/bots/projects";
 import { botsHomePaths } from "../bot-home";
-import type { PaseoApi } from "../paseo";
+import type { PaseoApi } from "../../platform/paseo/types";
 import { RemoteError, type HostEntry, type RemoteHosts } from "./hosts";
 
 // Finds Paseo projects on this host and every online registered host, scores

@@ -24,8 +24,7 @@ import {
   type TaskStatus,
 } from "../../shared/bots/tasks";
 import { pluginDataPath } from "./bot-home";
-import { DocumentStore } from "./document-store";
-import { atomicWrite, readRegularText } from "./files";
+import { DocumentStore, readJsonDocument, writeJsonDocument } from "./document-store";
 
 // Tasks and their inbox share one single-writer queue: a report settles the
 // attempt, writes a receipt and appends a delivery, and a reader must never see
@@ -197,21 +196,9 @@ export class Tasks {
     private readonly inboxPath = join(pluginDataPath(), "inbox.json"),
   ) {}
 
-  private async readJson(path: string, limit: number): Promise<unknown> {
-    const text = await readRegularText(path, limit);
-    if (text === null) return null;
-    try {
-      return JSON.parse(text) as unknown;
-    } catch (error) {
-      throw new Error(`Couldn't parse ${path}. The existing file was kept intact.`, {
-        cause: error,
-      });
-    }
-  }
-
-  /** Reads both files, skipping individual rows that no longer match the schema. */
-  private async readState(): Promise<State> {
-    const rawTasks = await this.readJson(this.tasksPath, TASKS_FILE_LIMIT);
+  private readonly parseTasksDocument = (
+    rawTasks: unknown,
+  ): { tasks: Task[]; receipts: Receipt[] } => {
     let tasksRaw: unknown = [];
     let receiptsRaw: unknown = [];
     if (Array.isArray(rawTasks)) {
@@ -251,8 +238,10 @@ export class Tasks {
       }
       receipts.push(parsed.data);
     }
+    return { tasks, receipts };
+  };
 
-    const rawInbox = await this.readJson(this.inboxPath, INBOX_FILE_LIMIT);
+  private readonly parseInboxDocument = (rawInbox: unknown): InboxDelivery[] => {
     let deliveriesRaw: unknown = [];
     if (Array.isArray(rawInbox)) {
       deliveriesRaw = rawInbox;
@@ -272,6 +261,25 @@ export class Tasks {
       }
       deliveries.push(parsed.data);
     }
+    return deliveries;
+  };
+
+  /** Reads both files via stat-cached document store, skipping individual rows that no longer match the schema. */
+  private async readState(): Promise<State> {
+    const [{ tasks, receipts }, deliveries] = await Promise.all([
+      readJsonDocument(
+        this.tasksPath,
+        TASKS_FILE_LIMIT,
+        () => ({ tasks: [] as Task[], receipts: [] as Receipt[] }),
+        this.parseTasksDocument,
+      ),
+      readJsonDocument(
+        this.inboxPath,
+        INBOX_FILE_LIMIT,
+        () => [] as InboxDelivery[],
+        this.parseInboxDocument,
+      ),
+    ]);
     return { tasks, receipts, deliveries };
   }
 
@@ -290,14 +298,12 @@ export class Tasks {
           `Refusing to write invalid delivery at index ${index}: ${parsed.error.issues[0]?.message ?? "invalid"}`,
         );
     }
-    await atomicWrite(
-      this.tasksPath,
-      JSON.stringify({ version: 1, tasks: state.tasks, receipts: state.receipts }, null, 2),
-    );
-    await atomicWrite(
-      this.inboxPath,
-      JSON.stringify({ version: 1, deliveries: state.deliveries }, null, 2),
-    );
+    await writeJsonDocument(this.tasksPath, {
+      version: 1,
+      tasks: state.tasks,
+      receipts: state.receipts,
+    });
+    await writeJsonDocument(this.inboxPath, { version: 1, deliveries: state.deliveries });
   }
 
   /**

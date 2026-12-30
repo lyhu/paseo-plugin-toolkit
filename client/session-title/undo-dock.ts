@@ -223,15 +223,42 @@ function createController(doc: DockDocument, notifyReleased: () => void): () => 
     attach(host, dock);
   }
 
-  const hasElementMutation = (nodes: ArrayLike<unknown> | undefined): boolean => {
+  const RELEVANT_SELECTOR = `${TOAST_SELECTOR}, ${DOCK_SELECTOR}`;
+
+  const nodeTouchesDockOrToast = (node: unknown): boolean => {
+    const el = node as
+      | (Element & {
+          nodeType?: number;
+          firstElementChild?: Element | null;
+          matches?: (selector: string) => boolean;
+          querySelector?: (selector: string) => Element | null;
+        })
+      | null;
+    if (!el || el.nodeType !== 1) return false;
+    if (typeof el.matches === "function") {
+      try {
+        if (el.matches(RELEVANT_SELECTOR)) return true;
+      } catch {
+        // 忽略受限环境 matches 异常
+      }
+    }
+    // 普通流式输出叶子元素无子元素时直接跳过，避免无谓 querySelector。
+    if (!el.firstElementChild && typeof el.firstElementChild !== "undefined") return false;
+    return typeof el.querySelector === "function"
+      ? Boolean(el.querySelector(RELEVANT_SELECTOR))
+      : false;
+  };
+
+  const hasRelevantMutation = (nodes: ArrayLike<unknown> | undefined): boolean => {
     if (!nodes) return false;
     for (let i = 0; i < nodes.length; i += 1) {
-      if ((nodes[i] as { nodeType?: number } | null)?.nodeType === 1) return true;
+      if (nodeTouchesDockOrToast(nodes[i])) return true;
     }
     return false;
   };
 
-  // 空闲时仅关注元素节点增删与 data-testid 属性变化，忽略全页悬停样式/纯文本流式输出。
+  // 空闲时仅在新增/移除涉及归档 Toast 或停靠位，或 data-testid 变更时调度，
+  // 彻底过滤流式对话吐字与常规侧栏 DOM 变动引发的全文档查询。
   const observer =
     typeof MutationObserver !== "undefined"
       ? new MutationObserver((records) => {
@@ -242,8 +269,8 @@ function createController(doc: DockDocument, notifyReleased: () => void): () => 
             records.some(
               (record) =>
                 record.type === "attributes" ||
-                hasElementMutation(record.addedNodes) ||
-                hasElementMutation(record.removedNodes),
+                hasRelevantMutation(record.addedNodes) ||
+                hasRelevantMutation(record.removedNodes),
             )
           ) {
             schedule();

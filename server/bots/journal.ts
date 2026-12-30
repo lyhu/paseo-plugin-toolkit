@@ -66,10 +66,22 @@ async function snapshot(botId: string): Promise<Snapshot> {
   return files;
 }
 
+const MAX_SEEN_BOTS = 64;
+
 export class MemoryJournal {
   /** What each bot's memory looked like when the journal last checked. */
   private readonly seen = new Map<string, Snapshot>();
   private readonly queues = new Map<string, Promise<unknown>>();
+
+  private rememberSeen(botId: string, snap: Snapshot): void {
+    this.seen.delete(botId);
+    this.seen.set(botId, snap);
+    while (this.seen.size > MAX_SEEN_BOTS) {
+      const oldest = this.seen.keys().next().value;
+      if (oldest === undefined) break;
+      this.seen.delete(oldest);
+    }
+  }
 
   /** Runs one change per bot at a time. */
   private serial<T>(botId: string, work: () => Promise<T>): Promise<T> {
@@ -90,7 +102,7 @@ export class MemoryJournal {
       const previous = this.seen.get(botId);
       if (previous)
         await this.record(botId, previous, current, { actor: "you", via: "disk", chat: null });
-      this.seen.set(botId, current);
+      this.rememberSeen(botId, current);
     });
   }
 
@@ -102,7 +114,7 @@ export class MemoryJournal {
       // After a restart there's nothing to compare with until the next turn.
       if (previous)
         await this.record(botId, previous, current, { actor: "bot", via: "chat", chat });
-      this.seen.set(botId, current);
+      this.rememberSeen(botId, current);
     });
   }
 

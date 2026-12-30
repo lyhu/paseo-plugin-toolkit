@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
-const STEP_MS = 32;
+const STEP_MS = 64;
 /** Each step reveals this fraction of the text still hidden, and at least one character. */
-const CATCH_UP = 8;
+const CATCH_UP = 5;
 
 /**
  * Paces streamed text the way Paseo's assistant rows do: while a message streams, its text

@@ -2,7 +2,19 @@ import { hostBotSettings } from "./mcp-private";
 import type { PluginCleanup, PluginRpcContract } from "@getpaseo/plugin";
 import type { PluginSettings } from "@getpaseo/plugin/server";
 import { toolkitSettings } from "../../shared/settings/plugin";
-import * as botRpc from "../../shared/bots/rpc";
+import * as botRpcApps from "../../shared/bots/rpc/apps";
+import * as botRpcChatRecords from "../../shared/bots/rpc/chat-records";
+import * as botRpcCommands from "../../shared/bots/rpc/commands";
+import * as botRpcCore from "../../shared/bots/rpc/core";
+import * as botRpcFleet from "../../shared/bots/rpc/fleet";
+import * as botRpcLibrary from "../../shared/bots/rpc/library";
+import * as botRpcMemory from "../../shared/bots/rpc/memory";
+import * as botRpcPending from "../../shared/bots/rpc/pending";
+import * as botRpcProjects from "../../shared/bots/rpc/projects";
+import * as botRpcProposals from "../../shared/bots/rpc/proposals";
+import * as botRpcRoutines from "../../shared/bots/rpc/routines";
+import * as botRpcShare from "../../shared/bots/rpc/share";
+import * as botRpcTasks from "../../shared/bots/rpc/tasks";
 import * as interactionRpc from "../../shared/bots/interaction";
 import * as handoffRpc from "../../shared/bots/handoff";
 import * as oauthRpc from "../../shared/bots/mcp-oauth";
@@ -26,9 +38,11 @@ import { startTaskRuntime } from "./task-runtime";
 import { registerHandoffs } from "./handoffs";
 import { Relay } from "./relay";
 import { resetComposioCache } from "./composio";
+import { clearDocumentStoreCache } from "./document-store";
 import { registerProposalNotifications, resetProposalStores } from "./proposals";
 import { resetTaskStore } from "./tasks";
 import { BOT_TOOLS } from "./tools";
+import { clearChatContinuations } from "./tools/chats";
 import { botSettings } from "../../shared/bots/bot";
 import { registerApps } from "./registration/apps";
 import { registerCommands } from "./registration/commands";
@@ -37,7 +51,7 @@ import { registerMcp } from "./registration/mcp";
 import { registerMemory } from "./registration/memory";
 import { registerProjects } from "./registration/projects";
 import { registerSimpleRoutes } from "./registration/routes";
-import type { PaseoApi } from "./paseo";
+import type { PaseoApi } from "../platform/paseo/types";
 import { hostPaseo } from "../platform/paseo/host-client";
 
 type RpcHandler = (input: unknown, context: PluginHandlerContext) => unknown;
@@ -70,7 +84,19 @@ export default function registerBots(
 
   // 宿主在插件启动时读取 RPC 清单，处理函数随开关变化。
   const exports: unknown[] = Object.values({
-    ...botRpc,
+    ...botRpcCore,
+    ...botRpcMemory,
+    ...botRpcLibrary,
+    ...botRpcRoutines,
+    ...botRpcShare,
+    ...botRpcApps,
+    ...botRpcProposals,
+    ...botRpcTasks,
+    ...botRpcPending,
+    ...botRpcCommands,
+    ...botRpcFleet,
+    ...botRpcProjects,
+    ...botRpcChatRecords,
     ...interactionRpc,
     ...handoffRpc,
     ...oauthRpc,
@@ -184,11 +210,12 @@ function startBots(
   const scheduler = new RoutineScheduler(host, relay);
   const journal = new MemoryJournal();
   const commands = new CommandAllowlist();
+  const stopController = new AbortController();
   // 会话存档：归属账本始终保存；正文副本可在设置中关闭（默认开启）。
   const chatArchive = new BotChatArchive({
     transcriptsEnabled: async () => (await host.values())?.chatArchive?.transcripts !== false,
   });
-  void chatArchive
+  const migrateArchive = chatArchive
     .migrateLegacy(legacyChatRecordsDir())
     .catch((error: unknown) =>
       console.error("toolkit-bots: couldn't migrate the v1 chat archive", error),
@@ -212,12 +239,13 @@ function startBots(
   registerMemory(server, { journal });
   registerMcp(server, { oauth, oauthProxy });
   registerApps(server, { host, relay });
-  registerTaskRpc(server, host, relay, attach);
+  registerTaskRpc(server, host, relay, attach, stopController.signal);
   registerCommands(server, { commands });
   registerProjects(server, { host, attach });
   registerSimpleRoutes(server, { host, scheduler, library, attach, chatArchive });
 
   return async () => {
+    stopController.abort();
     unsubscribeHostApi?.();
     oauthProxy.stop();
     await oauth.stop();
@@ -230,9 +258,12 @@ function startBots(
     detachRemote();
     await startRelay;
     await relay.stop();
+    await migrateArchive;
     await prepareHome;
     resetComposioCache();
     resetTaskStore();
     resetProposalStores();
+    clearDocumentStoreCache();
+    clearChatContinuations();
   };
 }

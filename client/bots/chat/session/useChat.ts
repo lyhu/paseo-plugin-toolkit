@@ -1,4 +1,4 @@
-import type { PaseoApi } from "../../paseo";
+import type { PaseoApi } from "../../../platform/paseo/types";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRpc } from "@getpaseo/plugin/client";
 import { interactionRestoreRpc } from "../../../../shared/bots/interaction";

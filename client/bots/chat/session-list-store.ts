@@ -73,6 +73,12 @@ export function dismissArchiveUndo() {
   update({ undo: null });
 }
 
+/** 停用或卸载 Bots 时清理撤销归档定时器并复位列表状态。 */
+export function resetSessionListStore() {
+  clearTimer();
+  update({ open: false, undo: null });
+}
+
 /** 执行撤销：进行中不会自动消失；成功后移除入口，失败时保留入口并显示原因。 */
 export async function runArchiveUndo(errorText: (error: unknown) => string) {
   const entry = state.undo;

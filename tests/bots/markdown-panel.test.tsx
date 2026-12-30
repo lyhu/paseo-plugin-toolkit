@@ -32,13 +32,14 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
   Markdown: "Markdown",
   ScrollView: "ScrollView",
 }));
-vi.mock("../../client/platform/i18n", () => ({ useLocale: () => "en-US" }));
-vi.mock("../../client/bots/i18n", () => ({
-  translate: (_locale: string, source: string, values?: Record<string, unknown>) =>
-    source.replace(/\{\{\s*(\w+)\s*\}\}/g, (match, name: string) =>
-      values && name in values ? String(values[name]) : match,
-    ),
-}));
+vi.mock("../../client/platform/i18n", async () => {
+  const { translate } = await import("../../shared/core/i18n");
+  return {
+    useLocale: () => "en-US",
+    tr: (source: string, values?: Record<string, string | number>) =>
+      translate("en-US", source, values),
+  };
+});
 vi.mock("../../client/platform/web", () => ({
   listenForFind: (onFind: () => void) => {
     mocked.find = onFind;

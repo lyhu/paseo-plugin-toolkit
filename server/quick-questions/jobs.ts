@@ -47,7 +47,11 @@ export function createJobs() {
     }
     try {
       report(localized("quickQuestions.activity.finding", { limit: historyLimit }));
-      const agents = [];
+      const agents: Array<{
+        id: string;
+        title: string | null | undefined;
+        lastUserMessageAt: string | null;
+      }> = [];
       let cursor: string | undefined;
       do {
         checkCanceled(signal);
@@ -71,12 +75,13 @@ export function createJobs() {
         if (nextCursor === cursor) break;
         cursor = nextCursor;
       } while (cursor);
-      // 最近有提问的会话优先，全局下限尽快抬高，后面的旧会话可以直接跳过或提前停止。
-      agents.sort(
-        (a, b) =>
-          (b.lastUserMessageAt ? Date.parse(b.lastUserMessageAt) : Infinity) -
-            (a.lastUserMessageAt ? Date.parse(a.lastUserMessageAt) : Infinity) || 0,
-      );
+      // 最近有提问的会话优先，缺失时间戳的排在末尾，使全局下限尽快抬高以加速后续剪枝。
+      const parsedTime = (value: string | null) => {
+        if (!value) return -Infinity;
+        const parsed = Date.parse(value);
+        return Number.isNaN(parsed) ? -Infinity : parsed;
+      };
+      agents.sort((a, b) => parsedTime(b.lastUserMessageAt) - parsedTime(a.lastUserMessageAt));
       state.total = agents.length;
       report(localized("quickQuestions.activity.found", { count: agents.length }));
       let history: HistoryQuestion[] = [];
@@ -94,66 +99,77 @@ export function createJobs() {
         batch.push(item);
         size += length;
       }
-      for (const agent of agents) {
-        checkCanceled(signal);
-        const floor =
-          history.length >= historyLimit ? history[history.length - 1]!.timestamp : undefined;
-        if (
-          floor &&
-          agent.lastUserMessageAt &&
-          Date.parse(agent.lastUserMessageAt) < Date.parse(floor)
-        ) {
-          // 该会话最新的提问也早于当前 Top-N 中最旧的一条，不可能入选。
-          state.completed += 1;
-          continue;
-        }
-        report(
-          localized("quickQuestions.activity.reading", {
-            current: state.completed + 1,
-            total: agents.length,
-            title: agent.title || agent.id,
-          }),
-        );
-        try {
-          let count = 0;
-          const evidence = await readHistory(
-            paseo.agents.ref(agent.id).timeline,
-            agent.id,
-            signal,
-            {
-              limit: historyLimit,
-              ...(floor ? { floor } : {}),
-              onRead: (total) => {
-                count = total;
-              },
-            },
-          );
-          historyCount += count;
-          history = recentQuestions([...history, ...evidence], historyLimit);
-          state.read += 1;
-          report(
-            localized("quickQuestions.activity.read", {
-              title: agent.title || agent.id,
-              count,
-            }),
-            "success",
-          );
-        } catch (error) {
+      // 有限并发池（最多 4 路并发）并行拉取会话历史，共享动态抬升的 floor 下限。
+      const HISTORY_CONCURRENCY = 4;
+      let cursorIndex = 0;
+      const runHistoryWorker = async () => {
+        while (cursorIndex < agents.length) {
           checkCanceled(signal);
-          const reason =
-            error instanceof LocalizedError
-              ? localized(error.key, error.params, error.suffix)
-              : localized("quickQuestions.error.historyReadFailed", {
-                  detail: error instanceof Error ? error.message.slice(0, 240) : String(error),
-                });
-          state.failed.push({ agentId: agent.id, title: agent.title || agent.id, reason });
+          const agent = agents[cursorIndex++]!;
+          const floor =
+            history.length >= historyLimit ? history[history.length - 1]!.timestamp : undefined;
+          if (
+            floor &&
+            agent.lastUserMessageAt &&
+            Date.parse(agent.lastUserMessageAt) < Date.parse(floor)
+          ) {
+            // 该会话最新的提问也早于当前 Top-N 中最旧的一条，不可能入选。
+            state.completed += 1;
+            continue;
+          }
           report(
-            localized("quickQuestions.activity.readFailed", { title: agent.title || agent.id }),
-            "error",
+            localized("quickQuestions.activity.reading", {
+              current: Math.min(state.completed + 1, agents.length),
+              total: agents.length,
+              title: agent.title || agent.id,
+            }),
           );
+          try {
+            let count = 0;
+            const evidence = await readHistory(
+              paseo.agents.ref(agent.id).timeline,
+              agent.id,
+              signal,
+              {
+                limit: historyLimit,
+                ...(floor ? { floor } : {}),
+                onRead: (total) => {
+                  count = total;
+                },
+              },
+            );
+            historyCount += count;
+            history = recentQuestions([...history, ...evidence], historyLimit);
+            state.read += 1;
+            report(
+              localized("quickQuestions.activity.read", {
+                title: agent.title || agent.id,
+                count,
+              }),
+              "success",
+            );
+          } catch (error) {
+            checkCanceled(signal);
+            const reason =
+              error instanceof LocalizedError
+                ? localized(error.key, error.params, error.suffix)
+                : localized("quickQuestions.error.historyReadFailed", {
+                    detail: error instanceof Error ? error.message.slice(0, 240) : String(error),
+                  });
+            state.failed.push({ agentId: agent.id, title: agent.title || agent.id, reason });
+            report(
+              localized("quickQuestions.activity.readFailed", { title: agent.title || agent.id }),
+              "error",
+            );
+          }
+          state.completed += 1;
         }
-        state.completed += 1;
-      }
+      };
+      await Promise.all(
+        Array.from({ length: Math.min(HISTORY_CONCURRENCY, agents.length) }, () =>
+          runHistoryWorker(),
+        ),
+      );
       const selected = recentQuestions(history, historyLimit);
       state.messageCount = selected.length;
       report(

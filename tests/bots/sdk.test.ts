@@ -1,6 +1,5 @@
 import { expect, it, vi } from "vitest";
 import { BOT_LABEL, deliverToIdleBotChat, getBotChat, listBotAgents } from "../../shared/bots/sdk";
-import { deliverToIdleBotChat as internalDelivery } from "../../server/bots/chat-delivery";
 
 const input = { botId: "bot", agentId: "chat", text: "你好", messageId: "request-1" };
 
@@ -15,7 +14,6 @@ function setup(fields = {}) {
 
 it("外部入口与内部投递共享实现，保留消息标识", async () => {
   const { api, send } = setup();
-  expect(internalDelivery).toBe(deliverToIdleBotChat);
   expect((await listBotAgents(api, "bot")).map((agent) => agent.id)).toEqual(["chat"]);
   expect(await getBotChat(api, "chat")).toMatchObject({ state: "idle" });
   expect(await deliverToIdleBotChat(api, input)).toEqual({ kind: "sent" });

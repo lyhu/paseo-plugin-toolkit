@@ -9,8 +9,13 @@ import {
 } from "../../../shared/bots/projects";
 import { readChatReply } from "../chat-inspection";
 import type { BotsHost } from "../host";
-import type { PaseoApi } from "../paseo";
-import { classifyRemoteError, isTransientRemoteError, type RemoteHosts } from "./hosts";
+import type { PaseoApi } from "../../platform/paseo/types";
+import {
+  classifyRemoteError,
+  isTransientRemoteError,
+  withHostTimeout,
+  type RemoteHosts,
+} from "./hosts";
 import {
   canRecoverLost,
   nextState,
@@ -501,7 +506,16 @@ export class RemoteWatcher {
           for (const row of group) await this.offline(row.id, reason);
           continue;
         }
-        await this.reconcileHost(serverId, self, group);
+        try {
+          await withHostTimeout(
+            this.reconcileHost(serverId, self, group),
+            20_000,
+            `Host ${entry.label} timed out while reconciling dispatches.`,
+          );
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          for (const row of group) await this.offline(row.id, reason);
+        }
       }
     }
     // Reports that couldn't be delivered earlier; reuse already-read rows when nothing was watched.

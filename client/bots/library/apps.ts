@@ -1,7 +1,7 @@
 import { useRpc } from "@getpaseo/plugin/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AppAccount, AppCard } from "../../../shared/bots/apps";
-import { appsAccountsRpc, appsCatalogRpc, appsStatusRpc } from "../../../shared/bots/rpc";
+import { appsAccountsRpc, appsCatalogRpc, appsStatusRpc } from "../../../shared/bots/rpc/apps";
 
 // Connected-apps state lives with Composio on this host, not in the bots
 // settings, so the client reads it through the plugin's server.

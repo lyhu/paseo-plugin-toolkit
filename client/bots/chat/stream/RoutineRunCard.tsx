@@ -1,7 +1,7 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { Text, View } from "react-native";
-import type { RoutineRunCard as RunCard } from "../../../../shared/bots/rpc";
+import type { RoutineRunCard as RunCard } from "../../../../shared/bots/rpc/routines";
 import { formatRelativeTime } from "../../i18n/format";
 import { translate, useI18n, useT } from "../../i18n";
 import { StatusBadge, type BadgeVariant } from "../../panel/controls";

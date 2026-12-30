@@ -1,12 +1,16 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import type { PaseoAgent, PaseoAgentPermissionResponse, PaseoApi } from "../paseo";
+import type {
+  PaseoAgent,
+  PaseoAgentPermissionResponse,
+  PaseoApi,
+} from "../../platform/paseo/types";
 import { useRpc } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { botToolName } from "../../../shared/bots/bot-tools";
 import { shellCommand } from "../../../shared/bots/commands";
-import { commandAllowRpc } from "../../../shared/bots/rpc";
+import { commandAllowRpc } from "../../../shared/bots/rpc/commands";
 import { humanizeToolName, type ToolCallDetail } from "../../../shared/bots/tools";
 import { errorText } from "../../ui/native";
 import { translate, useI18n, useT } from "../i18n";

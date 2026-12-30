@@ -25,11 +25,10 @@ import {
   type ViewStyle,
 } from "react-native";
 import type { z } from "zod";
-import { useHighlightTokens } from "./highlight";
 import { ExaToolDetail } from "./exa";
 import { GithubToolDetail } from "./github";
 import { PaseoToolDetail } from "./paseo";
-import { TokenizedLines } from "./primitives";
+import { PaseoCodeBlock } from "./primitives";
 import { useActivityStyles, type ActivityStyles } from "./styles";
 import { tr } from "../platform/i18n";
 import {
@@ -63,11 +62,11 @@ import {
 } from "../../shared/compact/timeline";
 import {
   subscribeGroup,
+  getDisplayMode,
   getTurnGroup,
   formatGroupSummary,
   type GroupItemData,
 } from "./group-store";
-import { getDisplayMode } from "./transform";
 
 const MAX_VISIBLE_SUBAGENT_ACTIONS = 5;
 const MAX_TRACKED_AGENTS = 200;
@@ -199,56 +198,14 @@ function PathRow({
   );
 }
 
-function HighlightedCodeBlock({
-  code,
-  language,
-  theme,
-  label,
-  styles,
-}: {
+function HighlightedCodeBlock(props: {
   code: string;
   language: string;
   theme: Theme;
   label?: string;
   styles: ReturnType<typeof useActivityStyles>;
 }) {
-  const [showAll, setShowAll] = useState(false);
-  const preview = useMemo(() => previewText(code), [code]);
-  const displayCode = showAll ? code : preview.text;
-  const tokens = useHighlightTokens(displayCode, language, theme.colors);
-
-  return (
-    <View style={styles.section}>
-      {label ? <DetailLabel style={styles.detailLabel}>{label}</DetailLabel> : null}
-      <ScrollView horizontal nestedScrollEnabled style={styles.codeScroll}>
-        <View style={styles.codeSurface}>
-          {tokens ? (
-            <TokenizedLines lines={tokens} styles={styles} />
-          ) : (
-            <Text selectable style={styles.codeLine}>
-              {displayCode || " "}
-            </Text>
-          )}
-        </View>
-      </ScrollView>
-      {preview.truncated ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setShowAll(!showAll)}
-          style={styles.showMoreButton}
-        >
-          <Text style={styles.showMoreText}>
-            {showAll
-              ? tr("Show less")
-              : tr("Show all ({0} lines, {1} chars)", {
-                  0: preview.totalLines,
-                  1: preview.totalChars.toLocaleString(),
-                })}
-          </Text>
-        </Pressable>
-      ) : null}
-    </View>
-  );
+  return <PaseoCodeBlock {...props} hideDefaultLabel />;
 }
 
 function DiffBlock({

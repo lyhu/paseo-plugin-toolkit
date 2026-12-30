@@ -9,7 +9,7 @@ import {
 } from "../../../shared/bots/projects";
 import type { BotsHost } from "../host";
 import { allEntries, readHostProjects, workspaceName } from "./discovery";
-import { classifyRemoteError, type RemoteHosts } from "./hosts";
+import { classifyRemoteError, withHostTimeout, type RemoteHosts } from "./hosts";
 import type { ActivityStore, LinkStore } from "./stores";
 import { lastReply } from "./watcher";
 
@@ -106,7 +106,11 @@ export class ActivityObserver {
       let data: HostData;
       let agents: RawAgent[];
       try {
-        [data, agents] = await this.readHost(serverId, entry.self);
+        [data, agents] = await withHostTimeout(
+          this.readHost(serverId, entry.self),
+          20_000,
+          `Host ${entry.label} timed out while reading project activity.`,
+        );
       } catch (error) {
         const offline = classifyRemoteError(error) === "host_offline";
         for (const link of group)

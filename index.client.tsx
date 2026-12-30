@@ -70,6 +70,7 @@ export default function contribute(client: PluginClientContext) {
   const unobserveAgents = observeAgents(client.paseo, {
     upsert: (agent) => features.registerAgent(agent),
     remove: (id) => features.unregisterAgent(id),
+    reset: () => features.resetAgents(),
   });
 
   const SettingsComponent = (props: PluginSurfaceProps) => (

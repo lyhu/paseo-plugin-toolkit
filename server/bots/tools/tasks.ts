@@ -45,11 +45,18 @@ function readingAvailable(): boolean {
   return tasksEnabled();
 }
 
+const workerAvailableCache = new WeakMap<ToolCaller, Promise<boolean>>();
+
 /** Reporting and heartbeats only exist for the chat this task was dispatched to. */
 async function workerAvailable(caller: ToolCaller): Promise<boolean> {
   if (!tasksEnabled()) return false;
-  const active = await taskStore().activeAttemptForAgent(caller.agentId);
-  return active !== null && active.task.targetBotId === caller.bot.id;
+  const cached = workerAvailableCache.get(caller);
+  if (cached) return cached;
+  const pending = taskStore()
+    .activeAttemptForAgent(caller.agentId)
+    .then((active) => active !== null && active.task.targetBotId === caller.bot.id);
+  workerAvailableCache.set(caller, pending);
+  return pending;
 }
 
 function assertWorker(caller: ToolCaller, task: Task, attempt: Attempt): void {

@@ -15,7 +15,7 @@ import {
 } from "../../../shared/bots/projects";
 import { providerEntries } from "../../../shared/bots/providers";
 import { newUuid } from "../../../shared/bots/uuid";
-import type { PaseoApi } from "../paseo";
+import type { PaseoApi } from "../../platform/paseo/types";
 import { byIdOrName, visibleWorkspaces, workspaceName } from "./discovery";
 import { RemoteError, classifyRemoteError, isTransientRemoteError } from "./hosts";
 import type { RemoteServices } from "./index";

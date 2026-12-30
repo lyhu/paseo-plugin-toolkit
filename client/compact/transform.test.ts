@@ -2,12 +2,12 @@ import type { ToolCallDetail } from "@getpaseo/protocol/agent-types";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   createTurnActivityStore,
+  getTurnGroup,
   resetTurnIndex,
   setDisplayMode,
   transformReasoning,
   transformToolCall,
-} from "./transform";
-import { getTurnGroup } from "./group-store";
+} from "./group-store";
 
 function toolCall(
   detail: ToolCallDetail,

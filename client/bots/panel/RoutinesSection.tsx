@@ -39,7 +39,7 @@ import {
   routineStatusRpc,
   routineWebhookRpc,
   type RoutineRun,
-} from "../../../shared/bots/rpc";
+} from "../../../shared/bots/rpc/routines";
 import { formatRelativeTime, translate, useI18n, useT, type Translate } from "../i18n";
 import { useBotChats, useBotHost, type BotHost } from "../data";
 import { confirmDialog, errorText } from "../../ui/native";

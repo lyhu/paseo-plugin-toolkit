@@ -1,6 +1,7 @@
 import { useRpc } from "@getpaseo/plugin/client";
 import { useCallback, useMemo } from "react";
-import { ensureBotHomeRpc, mountRpc, systemPromptRpc } from "../../../shared/bots/rpc";
+import { ensureBotHomeRpc, systemPromptRpc } from "../../../shared/bots/rpc/core";
+import { mountRpc } from "../../../shared/bots/rpc/apps";
 import { planNewChat, startNewChat, type StartChatPorts, type StartChatRequest } from "./start";
 
 /**

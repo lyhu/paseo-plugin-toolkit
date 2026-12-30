@@ -13,7 +13,7 @@ import {
   projectsUnlinkRpc,
   projectsUpdateRpc,
   projectsVerifyRpc,
-} from "../../shared/bots/rpc";
+} from "../../shared/bots/rpc/projects";
 import { BOT_TEMPLATES } from "../../shared/bots/templates";
 import { makeBot, NOW } from "./helpers";
 

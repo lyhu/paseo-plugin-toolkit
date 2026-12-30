@@ -147,4 +147,28 @@ describe("module layering (ADR-0004)", () => {
   it("has no dependency cycles between modules", () => {
     expect(cycles(graph)).toEqual([]);
   });
+
+  it("keeps markdown-find decoupled from bots", () => {
+    expect(graph.get("client/markdown-find")?.has("client/bots") ?? false).toBe(false);
+  });
+
+  it("has no runtime value cycles inside server/bots", () => {
+    const botsRoot = join(root, "server/bots");
+    const files = sourceFiles(botsRoot);
+    const fileSet = new Set(files);
+    const valueGraph = new Map<string, Map<string, string[]>>();
+    const VALUE_IMPORT = /(?:^|[\s;])import\s+(?!type\b)[^"';]*?from\s*["'](\.[^"']*)["']/g;
+    for (const file of files) {
+      const from = relative(botsRoot, file);
+      const edges = new Map<string, string[]>();
+      valueGraph.set(from, edges);
+      for (const match of readFileSync(file, "utf8").matchAll(VALUE_IMPORT)) {
+        const target = resolveImport(file, match[1]!);
+        if (!target || !fileSet.has(target) || target === file) continue;
+        const to = relative(botsRoot, target);
+        edges.set(to, [from]);
+      }
+    }
+    expect(cycles(valueGraph)).toEqual([]);
+  });
 });

@@ -12,7 +12,7 @@ import {
 import { useState } from "react";
 import type { Bot, BotGroup } from "../../../shared/bots/bot";
 import { addImportedBots } from "../../../shared/bots/library";
-import { exportTeamRpc, importTeamRpc } from "../../../shared/bots/rpc";
+import { exportTeamRpc, importTeamRpc } from "../../../shared/bots/rpc/share";
 import { translate, useI18n, useT } from "../i18n";
 import { errorText } from "../../ui/native";
 import { Button, CardNote, FormTextArea, SheetActions } from "../panel/controls";

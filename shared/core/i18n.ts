@@ -23,59 +23,6 @@ export {
 } from "./i18n-core";
 
 const english: Record<string, string> = {
-  编辑器高亮: "Editor highlighting",
-  "当前高亮补丁无法匹配备份，请先恢复原始安装包。":
-    "This highlight patch has no matching backup. Restore the original app first.",
-  "作用于当前 Host 的 /Applications/Paseo.app；远程 Host 无法修改你电脑上的应用。":
-    "Applies to /Applications/Paseo.app on this Host. A remote Host cannot modify the app on your computer.",
-  "此功能会修改应用签名覆盖的前端资源，使原签名校验失败；不重新签名，也不重启 daemon。":
-    "This modifies signed frontend resources, invalidating the original app signature. It does not re-sign the app or restart the daemon.",
-  自动修补: "Automatic patching",
-  "加载 Toolkit 时自动检测并应用": "Check and apply when Toolkit loads",
-  "升级 Paseo 后重新加载 Toolkit，可重新应用；不兼容的版本会停止修改。":
-    "Reload Toolkit after upgrading Paseo to reapply. Incompatible builds are left unchanged.",
-  "正在检测高亮补丁…": "Checking highlight patch…",
-  "当前 Host 不是 macOS，无法修改本机 Paseo 应用。":
-    "This Host is not running macOS and cannot patch a local Paseo app.",
-  "当前 Host 未找到 /Applications/Paseo.app。": "This Host has no /Applications/Paseo.app.",
-  "检测到 Paseo，可应用编辑器高亮。": "Paseo detected. Editor highlighting can be applied.",
-  "高亮补丁已应用。请重新加载 Paseo 界面后打开文件。":
-    "Highlight patch applied. Reload the Paseo interface before opening files.",
-  "已恢复原始前端文件。请重新加载 Paseo 界面。":
-    "Original frontend restored. Reload the Paseo interface.",
-  "高亮补丁操作失败，详情如下。": "Highlight patch failed. See details below.",
-  "Paseo 版本：{0}": "Paseo version: {0}",
-  "检测时间：{0}": "Checked at: {0}",
-  "备份：{0}": "Backup: {0}",
-  重新检测: "Check again",
-  "正在应用高亮…": "Applying highlighting…",
-  立即应用高亮: "Apply highlighting now",
-  "正在恢复备份…": "Restoring backup…",
-  恢复高亮备份: "Restore highlight backup",
-  "恢复后如需保留原始文件，请先关闭自动修补；仅恢复与当前文件完全匹配的备份。":
-    "Turn off automatic patching before restoring if you want to keep the original files. Only a backup matching the current file can be restored.",
-  "应用补丁后需要重新加载整个 Paseo 界面，仅关闭再打开文件标签不会生效。请先保存未保存的文件。":
-    "Reload the entire Paseo interface after applying. Reopening a file tab is not enough. Save unsaved files first.",
-  "检测到其他版本或不完整的高亮补丁，请先恢复备份。":
-    "A different or incomplete highlight patch was found. Restore its backup first.",
-  "此 Paseo 前端结构不兼容，未修改任何文件。":
-    "This Paseo frontend structure is incompatible. No files were modified.",
-  "无法确认 Paseo 的高亮注册表，未修改任何文件。":
-    "Could not identify Paseo's highlight registry. No files were modified.",
-  "Paseo 文件已变化，已取消修改，请重新检测。":
-    "The Paseo file changed. Patching was cancelled; check again.",
-  "此 Paseo 版本尚未验证，未修改任何文件。":
-    "This Paseo version has not been verified. No files were modified.",
-  "无法确认 Paseo 的前端入口，未修改任何文件。":
-    "Could not identify Paseo's frontend entry. No files were modified.",
-  "Paseo 前端入口不是安装包内的普通文件，未修改任何文件。":
-    "Paseo's frontend entry is not a regular file inside the app. No files were modified.",
-  "高亮备份校验失败，未修改任何文件。":
-    "Highlight backup verification failed. No files were modified.",
-  "当前安装包没有可恢复的高亮补丁。": "The current app has no restorable highlight patch.",
-  "安装包与高亮备份不匹配，已取消恢复。":
-    "The highlight backup does not match this app. Restore was cancelled.",
-  "高亮备份校验失败，已取消恢复。": "Highlight backup verification failed. Restore was cancelled.",
   会话列表: "Sessions",
   刷新: "Refresh",
   全部: "All",
@@ -90,7 +37,6 @@ const english: Record<string, string> = {
   "打开会话：{0}": "Open session: {0}",
   "置顶会话：{0}": "Pin session: {0}",
   "取消置顶会话：{0}": "Unpin session: {0}",
-  "智能命名：{0}": "Generate title: {0}",
   "会话操作：{0}": "Session actions: {0}",
   "更多：{0}": "More: {0}",
   "归档会话：{0}": "Archive session: {0}",
@@ -128,9 +74,6 @@ const english: Record<string, string> = {
   "分组已变化，请关闭后重试。": "The group changed. Close this menu and try again.",
   "正在处理…": "Processing…",
   "操作失败，请重试。": "Action failed. Retry.",
-  "将永久删除此会话、Toolkit 总结和 Provider 原始历史，无法撤销。项目文件保留。":
-    "Permanently delete this session, Toolkit summaries and the provider's original history. This cannot be undone. Project files are kept.",
-  "命名请求失败，请重试。": "Could not start naming. Retry.",
   智能命名: "Smart titles",
   总结对话: "Summarizing",
   "命名失败，请重试。": "Naming failed. Retry.",
@@ -217,24 +160,14 @@ const english: Record<string, string> = {
   写回标题: "Saving title",
   轮次触发: "Turn completed",
   手动命名: "Manual naming",
-  历史结果: "Previous result",
   暂无记录: "No records yet",
-  "会话命名与归档记录，后台处理不会打断对话。":
-    "Session naming and archive history. Background processing does not interrupt your conversation.",
   "会话列表（{0}）": "Sessions ({0})",
   搜索会话: "Search sessions",
   会话中: "Active",
-  "{0} 次记录": "{0} runs",
-  "暂无匹配会话；命名后会出现在这里。": "No matching sessions. Sessions appear after naming.",
-  "选择会话后查看当次命名结果与历史记录。":
-    "Select a session to inspect naming results and history.",
   重新命名: "Rename",
   命名记录: "Naming history",
-  当次标题已设置: "Title saved in this run",
-  当次标题未写回: "Title not saved in this run",
   会话摘要: "Session summary",
   收起详情: "Hide details",
-  详细信息: "Details",
   "归档会话已变化，后台任务已停止，请重新命名。":
     "The archived conversation changed. The background task stopped; generate a new title.",
   "命名任务因插件重载中断，可重新命名。":
@@ -243,10 +176,6 @@ const english: Record<string, string> = {
     "Archiving did not complete. Check the connection and retry.",
   "归档结果需要核对，请确认会话状态后重试。":
     "The archive outcome needs verification. Check the session state before retrying.",
-  "「归档新建」立即执行 /clear，智能命名在后台继续；右侧「会话列表」可查找会话，行尾图标可触发智能命名。":
-    "Archive & new runs /clear immediately; smart naming continues in the background. Find sessions on the right and use the trailing icon to generate a title.",
-  自动总结调试: "Summary diagnostics",
-  自动总结: "Auto summary",
   根据会话内容生成标题: "Generate a title from the conversation",
   "会话已变化，已停止改名。": "The session changed. Renaming stopped.",
   "生成标题超时，请重试。": "Title generation timed out. Retry.",
@@ -254,45 +183,13 @@ const english: Record<string, string> = {
   "标题写入失败，请重试。": "Could not save the title. Retry.",
   "当前标题已合适。": "The current title already fits.",
   "已更新摘要，原标题已保留。": "Summary updated. Title unchanged.",
-  "会话 ID：{0}": "Session ID: {0}",
-  "已处理自动轮数：{0}": "Automatic turns processed: {0}",
-  "最近触发：轮次结束": "Last trigger: turn completed",
-  "最近触发：手动命令": "Last trigger: command",
-  "正在设置会话标题…": "Setting session title…",
-  "生成标题：{0}": "Generated title: {0}",
-  重新总结并自动设置标题: "Summarize and set title again",
-  "使用 /session-title 后台全量总结并自动设置标题；顶部「自动总结」可查看调试信息。":
-    "Use /session-title to summarize and set the title in the background. Open Auto summary in the header for diagnostics.",
-  "此会话已暂停自动命名，以保护人工标题或无法确认的轮次边界。":
-    "Automatic naming is paused to protect a manual title or uncertain turn boundaries.",
   "此推荐标题已应用，无需重复操作。": "This suggested title has already been applied.",
   会话智能命名: "Smart session titles",
-  会话总结与标题: "Session summary and title",
   "用法：/session-title（无需参数）": "Usage: /session-title (no arguments)",
-  "正在读取会话总结…": "Loading session summary…",
-  "会话文本将发送至 Toolkit 配置的模型服务；不包含工具原始输出和思考过程。":
-    "Conversation text is sent to the configured Toolkit model. Raw tool output and reasoning are excluded.",
-  "正在读取完整历史…": "Reading complete history…",
-  "正在总结分段 {0}/{1}": "Summarizing segment {0}/{1}",
   "已取消会话总结。": "Session summary canceled.",
-  "标题已应用。": "Title applied.",
-  "覆盖 {0} 条用户与助手消息 · 截至位置 {1}":
-    "Covers {0} user and assistant messages · through position {1}",
-  "原有标题：{0}": "Previous title: {0}",
-  应用推荐标题: "Apply suggested title",
-  "如需收尾，先审阅此总结，再执行 /clear。当前 Paseo 不支持插件在 /clear 前拦截。":
-    "To wrap up, review this summary, then run /clear. This Paseo version has no plugin interception before /clear.",
-  "正在读取设置…": "Loading settings…",
   重置设置: "Reset settings",
   自动命名: "Automatic naming",
-  前几轮自动维护业务标题: "Maintain business titles during the first few turns",
-  "仅对能够确认轮次的新会话生效；人工改名后停止覆盖。":
-    "Applies to new sessions with known turn boundaries. Stops after a manual rename.",
   "自动判断轮数（1–20）": "Automatic analysis turns (1–20)",
-  "标题最多字符数（1–100）": "Maximum title characters (1–100)",
-  "复用 Toolkit 模型：工作区覆盖优先，否则使用此 Host 默认模型。":
-    "Uses Toolkit models: workspace override first, otherwise this Host’s default.",
-  "请输入范围内的正整数。": "Enter a positive integer within the range.",
   "会话历史不完整，请刷新后重试；未执行改名。":
     "Conversation history is incomplete. Refresh and retry; no title was changed.",
   "会话历史分页未前进，请刷新后重试。": "History pagination made no progress. Refresh and retry.",
@@ -318,22 +215,16 @@ const english: Record<string, string> = {
   "会话总结已变化，请刷新后重试。": "The session summary changed. Refresh and retry.",
   "会话命名设置不可用，请刷新后重试。":
     "Session title settings are unavailable. Refresh and retry.",
-  全域总览: "Global Overview",
   未命名会话: "Untitled session",
-  显示会话列表: "Show session list",
-  隐藏会话列表: "Hide session list",
   "更多会话({0})": "More sessions ({0})",
   "收起会话({0})": "Collapse sessions ({0})",
   "重命名 workspace": "Rename workspace",
-  "复制 workspace": "Copy workspace name",
   "归档 workspace": "Archive workspace",
-  "归档 workspace？": "Archive workspace?",
   工作区操作: "Workspace actions",
   工作区名称: "Workspace name",
   "置顶设置保存失败，请刷新后重试。": "Could not save pins. Refresh and retry.",
   已置顶: "Pinned",
   新建: "New",
-  "新建：{0}": "New: {0}",
   "新建工作区：{0}": "New workspace: {0}",
   "展开/折叠：{0}": "Expand/collapse: {0}",
   "新建 Agent 会话": "New Agent session",
@@ -410,7 +301,6 @@ const english: Record<string, string> = {
   暂无工作区: "No workspaces",
   新建分组: "New group",
   添加项目: "Add projects",
-  加入分组: "Add to groups",
   管理所属分组: "Manage group membership",
   移出当前分组: "Remove from this group",
   排序项目: "Reorder projects",
@@ -532,11 +422,8 @@ const english: Record<string, string> = {
   "找不到可移除的项目实例。": "No project instances to remove were found.",
   "当前 Paseo 版本不支持移除项目，请升级到 0.23.0 或更高版本。":
     "This Paseo version can't remove projects. Upgrade to 0.23.0 or later.",
-  "点按、右键或长按打开操作菜单": "Tap, right-click, or long-press for actions",
   "已隐藏的项目（{0}）": "Hidden projects ({0})",
-  暂不可用的项目: "Unavailable project",
   "恢复显示：{0}": "Show again: {0}",
-  "清除记录：{0}": "Clear record: {0}",
   恢复: "Restore",
   清除: "Clear",
   "恢复项目失败，请稍后重试。": "Could not restore the project. Try again later.",
@@ -545,36 +432,18 @@ const english: Record<string, string> = {
     "Toolkit on this device is outdated and cannot save Workbench settings. Update the plugin and try again.",
   置顶工作区: "Pin workspace",
   取消置顶工作区: "Unpin workspace",
-  所选项目将保存到: "Selected projects are saved to ",
-  "Host 分组按资源归属自动更新；本次选择将保存到":
-    "Host groups update automatically by resource ownership; this selection is saved to ",
   "配置 Host": "Configuration Host",
-  "所有客户端请选择同一配置 Host；仅在该 Host 启用工作台。":
-    "Choose the same configuration Host on all clients; enable Workbench only on that Host.",
   "配置 Host 当前不可编辑，请等待恢复连接。":
     "Configuration Host is unavailable for editing. Wait for reconnection.",
   "工作台已停用。": "Workbench is disabled.",
-  "工作台已停用或配置 Host 已断开。":
-    "Workbench is disabled or its configuration Host disconnected.",
-  "工作区已创建，请刷新后检查归属。": "Workspace created. Refresh to check its project.",
-  "工作区已创建，但实际项目归属发生变化；请通过项目节点的菜单确认合并。":
-    "Workspace created, but its project changed. Confirm the merge from its project menu.",
-  结束管理: "Finish organizing",
-  管理目录: "Manage folders",
-  组织项目: "Organize projects",
   新建分类文件夹: "New folder",
   重命名: "Rename",
   "移动到…": "Move to…",
   隐藏项目节点: "Hide project",
-  显示项目节点: "Show project",
-  "隐藏空 workspace 项目节点": "Hide empty projects",
   正常显示: "Show project and workspaces",
   "仅显示 Workspace": "Show workspaces only",
   "隐藏整个 Project": "Hide project and workspaces",
-  取消全部隐藏: "Unhide all projects",
   已隐藏: "Hidden",
-  根节点更多操作: "More tree actions",
-  显示隐藏节点: "Show hidden nodes",
   删除文件夹: "Delete folder",
   "合并到…": "Merge into…",
   取消合并: "Split group",
@@ -582,28 +451,10 @@ const english: Record<string, string> = {
   名称: "Name",
   目标文件夹: "Destination folder",
   顶层: "Top level",
-  创建文件夹: "Create folder",
   保存名称: "Save name",
-  确认移动: "Confirm move",
-  "内容会提升到上一层，不会删除项目或 workspace。":
-    "Contents move to the parent folder. Projects and workspaces are preserved.",
-  确认删除文件夹: "Confirm folder deletion",
-  "整个项目及其全部 workspace 将合并显示。":
-    "The entire project and all its workspaces will be grouped together.",
-  确认合并: "Confirm merge",
-  拆出: "Separate",
-  "目标 Host 上的绝对目录路径": "Absolute directory path on the target Host",
-  "Workspace 名称（可选）": "Workspace name (optional)",
-  "所选目录已有项目归属，确认后将整体合并到当前显示组。":
-    "This directory belongs to another project. Confirming merges its entire group into this display group.",
-  确认合并并创建: "Confirm merge and create",
-  "创建 workspace": "Create workspace",
-  原生项目组操作: "Native project group actions",
-  整理此显示组: "Organize this display group",
   切换原生视图: "Switch to native view",
   项目操作: "Project actions",
   更多: "More",
-  更多项目: "More projects",
   分组与场景: "Groups and scenarios",
   "原生项目操作暂不可用，请切换原生视图后重试。":
     "Native project actions are unavailable. Switch to Native view and try again.",
@@ -617,29 +468,17 @@ const english: Record<string, string> = {
   工作台视图: "Workbench view",
   分组操作: "Group actions",
   只显示工作空间: "Show workspaces only",
-  分组在搜索工作台维护: "Manage groups in the search workbench",
-  "此分组暂无项目，请在搜索工作台添加。":
-    "This group has no projects. Add projects in the search workbench.",
-  复制完整路径: "Copy full path",
-  完整路径: "Full path",
   已复制: "Copied",
   复制失败: "Copy failed",
-  原生项目目录: "Native project directories",
-  "按 Host 展示原生项目及其工作空间。": "Native projects and their workspaces, grouped by Host.",
 
   工作台: "Workbench",
-  "{0}设置": "{0} settings",
-  "新增树节点...": "Add tree node...",
   管理: "Manage",
   原生视图: "Native view",
-  自定义视图: "Custom view",
   离线: "Offline",
   "正在读取项目…": "Loading projects…",
   暂无项目: "No projects",
-  "当前客户端不支持工作区导航，请更新 Paseo。": "Update Paseo to navigate to workspaces.",
   "Toolkit 模型": "Toolkit models",
   "Toolkit 模型设置": "Toolkit model settings",
-  "Toolkit 版本 v{0}": "Toolkit version v{0}",
   快捷提问: "Quick questions",
   维护快捷提问: "Manage quick questions",
   设置快捷提问: "Quick question settings",
@@ -687,10 +526,7 @@ const english: Record<string, string> = {
   点击铅笔可先编辑: "Click the pencil to edit it first",
   "无法发送，已复制到剪贴板。": "Could not send. Copied to the clipboard.",
   "无法发送。": "Could not send.",
-  "填入输入框：{0}": "Insert into composer: {0}",
   填入输入框: "Insert into composer",
-  "选择问题后会填入输入框，发送前仍可编辑。":
-    "Choosing a question fills the composer; edit it before sending.",
   "无法写入输入框，已复制到剪贴板。": "Could not write to the composer. Copied to the clipboard.",
   "无法写入输入框。": "Could not write to the composer.",
   无匹配结果: "No matches",
@@ -866,14 +702,10 @@ const english: Record<string, string> = {
   "请选择工作区。": "Select a workspace.",
   "候选任务已更新或尚未完成，请刷新后重试。":
     "The candidate task changed or is not finished. Refresh and retry.",
-  "共读取 {0} 条用户提问，选用最近 {1} 条参与总结":
-    "Read {0} user questions; using the latest {1} for this summary",
   "其他设备已更新此工作空间。请重新加载后再保存；当前编辑内容仍保留。":
     "Another device updated this workspace. Reload before saving; your draft is kept.",
   "历史分页没有前进，请重试。": "History pagination did not advance. Retry loading.",
   "历史读取不完整，请重试。": "History is incomplete. Retry loading.",
-  "合并第 {0} 轮第 {1}/{2} 组格式校验失败：{3} 正在自动重试 1/1":
-    "Merge round {0}, group {1}/{2} failed validation: {3} Retrying 1/1",
   "存在重复话术，请合并后保存。": "Duplicate questions found. Merge them before saving.",
   "工作区模型配置需要指定工作区。": "Select a workspace for a model override.",
   "工作空间不存在或已不可用。": "The workspace no longer exists or is unavailable.",
@@ -889,14 +721,7 @@ const english: Record<string, string> = {
     "Failed to load settings or the configuration is invalid. Please reload.",
   "快捷提问数据无法读取，请检查主机上的 toolkit 数据文件。":
     "Could not read quick questions. Check the Toolkit data file on this host.",
-  "总结失败，请重试。": "Summary failed. Please retry.",
-  "总结完成：生成 {0} 条候选，读取失败 {1} 个对话":
-    "Summary complete: {0} candidates; {1} conversations could not be read",
   "总结已取消，已保存的快捷提问不受影响": "Summary canceled. Saved quick questions are kept",
-  "总结服务请求失败（HTTP {0}），请检查连接配置或稍后重试。":
-    "Summary request failed (HTTP {0}). Check the connection or retry later.",
-  "找到 {0} 个对话，开始读取历史": "Found {0} conversations; reading history",
-  提供商不可用或历史无法恢复: "The provider is unavailable or history could not be restored",
   "服务未返回 JSON，请检查 API 地址。": "The service did not return JSON. Check the API URL.",
   "服务返回的模型列表格式不正确，可手动填写模型名称。":
     "The model list format is invalid. Enter a model name manually.",
@@ -906,10 +731,6 @@ const english: Record<string, string> = {
     "The response is missing valid candidates, text or sourceIds fields. Retry the summary.",
   "模型已连接，但未返回要求的 JSON 测试结果。请检查模型是否支持 JSON 输出。":
     "The model connected but did not return the required JSON test result. Check JSON output support.",
-  "模型服务请求失败（HTTP {0}），请检查地址、API Key 和模型。":
-    "Model request failed (HTTP {0}). Check the URL, API key and model.",
-  "模型服务连接超时（20 秒），请重试。":
-    "The model connection timed out after 20 seconds. Please retry.",
   "模型未返回文本，请检查模型是否支持 Chat Completions。":
     "The model returned no text. Check Chat Completions support.",
   "模型未返回有效文本，请检查模型配置。":
@@ -920,27 +741,15 @@ const english: Record<string, string> = {
     "The model returned invalid JSON. Retry the summary.",
   "模型配置已在其他页面更新，请重新加载后保存；当前草稿仍保留。":
     "Model configuration changed on another page. Reload before saving; your draft is kept.",
-  "正在使用 {0} 总结第 {1}/{2} 批（{3} 条提问）":
-    "Using {0} to summarize batch {1}/{2} ({3} questions)",
-  "正在合并第 {0} 轮 · {1}/{2} 组（{3} 条候选）":
-    "Merging round {0} · group {1}/{2} ({3} candidates)",
   正在启动总结: "Starting summary",
-  "正在查找当前工作空间的对话（包含归档），选取最近 {0} 条用户提问":
-    "Finding workspace conversations, including archived ones, for the latest {0} user questions",
-  "正在读取 {0}/{1}：{2}": "Reading {0}/{1}: {2}",
   "此工作空间正在总结，请等待或取消当前任务。":
     "A summary is already running for this workspace. Wait or cancel it.",
   "没有可总结的用户提问。请检查历史读取结果后重试。":
     "No user questions to summarize. Check history loading and retry.",
-  "第 {0}/{1} 批总结完成": "Batch {0}/{1} complete",
-  "第 {0}/{1} 批格式校验失败：{2} 正在自动重试 1/1":
-    "Batch {0}/{1} failed validation: {2} Retrying 1/1",
   "请使用不含凭据的 HTTP(S) API 地址。": "Use an HTTP(S) API URL without embedded credentials.",
   "请先保存总结模型的 API 地址和模型名称。": "Save the summary model API URL and model name first.",
   "请等待对话空闲后发送。": "Wait until the conversation is idle before sending.",
-  "读取失败：{0} · {1}": "Could not read {0} · {1}",
   "问题标识重复，请重新加载。": "Duplicate question IDs. Please reload.",
-  "{0}（已自动重试 1 次）": "{0} (retried once automatically)",
   "Toolkit 设置": "Toolkit Settings",
   "Toolkit 语言偏好": "Toolkit Language Preference",
   "选择 Toolkit 界面显示语言，也可跟随 Paseo 客户端默认设置。":
@@ -1113,7 +922,6 @@ const english: Record<string, string> = {
     "All options in this settings document will be reset. This cannot be undone.",
   恢复默认: "Reset to defaults",
   已恢复默认: "Defaults restored",
-  "恢复默认失败，请重试。": "Reset failed. Please try again.",
   "Toolkit 功能开关": "Toolkit feature switches",
   工作台设置: "Workbench settings",
   会话命名设置: "Session naming settings",
@@ -1261,6 +1069,13 @@ const english: Record<string, string> = {
   "DSH 计划模式默认关闭": "DSH plan mode off by default",
   "新建 DSH 草稿时自动把上一次记住的 Plan mode 关掉；手动打开仍然有效。":
     "Turns off the Plan mode DSH remembered from the last draft when you start a new one; turning it on by hand still works.",
+  // Markdown 文档页内查找 (Markdown find)
+  在此文档中查找: "Find in this document",
+  "第 {0} 个，共 {1} 个": "{0} of {1}",
+  无匹配: "No matches",
+  上一个匹配: "Previous match",
+  下一个匹配: "Next match",
+  关闭查找: "Close find",
 };
 export type TranslationValues = Record<string, string | number>;
 function render(template: string, values: TranslationValues) {

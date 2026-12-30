@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { ProposalSchema, type Proposal, type ProposalDecision } from "../../shared/bots/proposals";
 import { parseSkillFrontmatter } from "../../shared/bots/skills";
 import { pluginDataPath } from "./bot-home";
-import { deliverToIdleBotChat } from "./chat-delivery";
+import { deliverToIdleBotChat } from "../../shared/bots/sdk";
 import { DocumentStore, readJsonDocument, writeJsonDocument } from "./document-store";
 import type { BotsHost } from "./host";
 import { librarySkillPath, sha256, writeSkill } from "./library";
@@ -22,10 +22,11 @@ function storePath(): string {
 
 const stores = new Map<string, DocumentStore<{ proposals: Proposal[] }>>();
 
-/** 重置提案存储与投递队列的模块级缓存。 */
+/** 重置提案存储、投递队列与等待状态缓存。 */
 export function resetProposalStores(): void {
   stores.clear();
   deliveries.clear();
+  waitingByPath.clear();
 }
 
 function parseProposals(raw: unknown): { proposals: Proposal[] } {

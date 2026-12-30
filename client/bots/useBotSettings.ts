@@ -12,7 +12,19 @@ function useBotSettingsState() {
 }
 
 /**
- * The bots settings document with one write queue. Every write reads the latest
+ * 模块级共享写队列：同一运行实例下 BotsSurface / RoutinesScreen / ProposalCard 等
+ * 多个组件共享同一串行队列，避免并发保存互相触发乐观锁冲突。
+ */
+let sharedQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueBotSettingsWrite<T>(run: () => Promise<T>): Promise<T> {
+  const next = sharedQueue.catch(() => {}).then(run);
+  sharedQueue = next.catch(() => {});
+  return next;
+}
+
+/**
+ * The bots settings document with one shared write queue. Every write reads the latest
  * revision when it runs and retries on a conflict, so autosaves, menu actions
  * and the other plugin surface never overwrite each other.
  */
@@ -23,7 +35,6 @@ export function useBotSettings() {
   const t = useT();
   const latest = useRef(settings);
   latest.current = settings;
-  const queue = useRef<Promise<unknown>>(Promise.resolve());
   const waiters = useRef<Set<() => void>>(new Set());
 
   // 每次 revision/values/status 提交到 React 状态后唤醒正在等待新快照的队列写入。
@@ -99,12 +110,10 @@ export function useBotSettings() {
       toast.error(latest.current.saveError ?? fallbackError);
       return false;
     };
-    const result = queue.current.then(run).catch((error: unknown) => {
+    return enqueueBotSettingsWrite(run).catch((error: unknown) => {
       toast.error(error instanceof Error ? error.message : fallbackError);
       return false;
     });
-    queue.current = result.catch(() => false);
-    return result;
   };
 
   return { settings, latest, commit };

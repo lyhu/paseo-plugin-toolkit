@@ -1,5 +1,5 @@
 import type { BotsHost } from "../host";
-import type { PaseoApi } from "../paseo";
+import type { PaseoApi } from "../../platform/paseo/types";
 
 // Every call to another host goes through here: which hosts exist and are
 // online, a cached client per host, and one place that tells a host going away
@@ -30,6 +30,30 @@ export class RemoteError extends Error {
   ) {
     super(`[${code}] ${message}`);
   }
+}
+
+/** 为远端单次主机扫描加上超时熔断，避免单台挂起主机无限阻塞其余主机的巡检与对账。 */
+export function withHostTimeout<T>(
+  work: Promise<T>,
+  timeoutMs: number,
+  timeoutMessage: string,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new RemoteError("host_offline", timeoutMessage));
+    }, timeoutMs);
+    timer.unref?.();
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));

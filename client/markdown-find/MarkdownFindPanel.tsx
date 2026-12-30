@@ -11,8 +11,7 @@ import {
   type NativeSyntheticEvent,
   type TextInputKeyPressEventData,
 } from "react-native";
-import { useLocale } from "../platform/i18n";
-import { translate } from "../bots/i18n";
+import { tr, useLocale } from "../platform/i18n";
 import { listenForFind } from "../platform/web";
 import {
   applyMarkdownFind,
@@ -30,7 +29,8 @@ let nextHighlightId = 0;
  * Cmd/Ctrl+F 打开，全部匹配高亮，上下跳转，Esc 关闭。
  */
 export function MarkdownFindPanel({ file, theme, layout }: PluginFilePanelProps) {
-  const locale = useLocale();
+  const _locale = useLocale();
+  void _locale;
   const text = useFileText(file);
   const [findOpen, setFindOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -130,7 +130,6 @@ export function MarkdownFindPanel({ file, theme, layout }: PluginFilePanelProps)
           onPrevious={goPrevious}
           onNext={goNext}
           onClose={closeFind}
-          locale={locale}
         />
       ) : null}
       <View
@@ -165,7 +164,6 @@ function DocumentFindBar({
   onPrevious,
   onNext,
   onClose,
-  locale,
 }: {
   colors: PluginTheme["colors"];
   compact: boolean;
@@ -176,11 +174,10 @@ function DocumentFindBar({
   onPrevious(): void;
   onNext(): void;
   onClose(): void;
-  locale: "zh-CN" | "en-US";
 }) {
   const input = useRef<TextInput>(null);
   useEffect(() => input.current?.focus(), []);
-  const label = translate(locale, "Find in this document");
+  const label = tr("在此文档中查找");
   const onKeyPress = (
     event: NativeSyntheticEvent<TextInputKeyPressEventData & { shiftKey?: boolean }>,
   ) => {
@@ -234,29 +231,22 @@ function DocumentFindBar({
       />
       {query.trim() ? (
         <Text style={{ fontSize: 12, color: colors.foregroundMuted }}>
-          {total
-            ? translate(locale, "{{position}} of {{total}}", { position, total })
-            : translate(locale, "No matches")}
+          {total ? tr("第 {0} 个，共 {1} 个", { "0": position, "1": total }) : tr("无匹配")}
         </Text>
       ) : null}
       <FindIconButton
         colors={colors}
         icon="ChevronUp"
-        label={translate(locale, "Previous match")}
+        label={tr("上一个匹配")}
         onPress={onPrevious}
       />
       <FindIconButton
         colors={colors}
         icon="ChevronDown"
-        label={translate(locale, "Next match")}
+        label={tr("下一个匹配")}
         onPress={onNext}
       />
-      <FindIconButton
-        colors={colors}
-        icon="X"
-        label={translate(locale, "Close find")}
-        onPress={onClose}
-      />
+      <FindIconButton colors={colors} icon="X" label={tr("关闭查找")} onPress={onClose} />
     </View>
   );
 }

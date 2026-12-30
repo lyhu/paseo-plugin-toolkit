@@ -10,7 +10,7 @@ import {
   memoryReadRpc,
   memoryUndoRpc,
   memoryWriteRpc,
-} from "../../../shared/bots/rpc";
+} from "../../../shared/bots/rpc/memory";
 
 export interface MemoryRegistrationDeps {
   journal: MemoryJournal;

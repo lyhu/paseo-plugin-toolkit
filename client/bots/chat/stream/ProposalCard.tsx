@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { redactSecrets } from "../../../../shared/bots/activity";
 import type { Bot } from "../../../../shared/bots/bot";
-import { changeWarnings, describeChange } from "../../../../shared/bots/changes";
+import { changeWarnings, describeChange } from "../../../../shared/bots/changes-describe";
 import type { Proposal, ProposalDecision } from "../../../../shared/bots/proposals";
 import { describeSchedule, upcomingRuns } from "../../../../shared/bots/routines";
 import {
@@ -14,7 +14,7 @@ import {
   proposalDismissRpc,
   proposalGetRpc,
   proposalPrepareRpc,
-} from "../../../../shared/bots/rpc";
+} from "../../../../shared/bots/rpc/proposals";
 import { scanSkillText, skillBody } from "../../../../shared/bots/skills";
 import { skillQueryKey } from "../../library/SkillPage";
 import { errorText } from "../../../ui/native";

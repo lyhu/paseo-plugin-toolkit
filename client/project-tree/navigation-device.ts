@@ -133,19 +133,31 @@ export interface NavigationMemoryContext {
   scrollAnchorByMode: Partial<Record<Mode, string>>;
 }
 
+const MAX_SESSION_CONTEXTS = 64;
 const sessionContexts = new Map<string, NavigationMemoryContext>();
 
 export function getNavigationMemoryContext(
   configurationHost: string,
 ): NavigationMemoryContext | undefined {
-  return sessionContexts.get(configurationHost);
+  const hit = sessionContexts.get(configurationHost);
+  if (hit) {
+    sessionContexts.delete(configurationHost);
+    sessionContexts.set(configurationHost, hit);
+  }
+  return hit;
 }
 
 export function setNavigationMemoryContext(
   configurationHost: string,
   context: NavigationMemoryContext,
 ): void {
+  sessionContexts.delete(configurationHost);
   sessionContexts.set(configurationHost, context);
+  while (sessionContexts.size > MAX_SESSION_CONTEXTS) {
+    const oldest = sessionContexts.keys().next().value;
+    if (oldest === undefined) break;
+    sessionContexts.delete(oldest);
+  }
 }
 
 export function clearNavigationMemoryContext(configurationHost?: string): void {

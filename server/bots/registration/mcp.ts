@@ -11,7 +11,7 @@ import {
   mcpOAuthStartRpc,
   mcpOAuthStatusRpc,
 } from "../../../shared/bots/mcp-oauth";
-import { mcpProbeRpc, mcpProtectRpc, mcpSourcesRpc } from "../../../shared/bots/rpc";
+import { mcpProbeRpc, mcpProtectRpc, mcpSourcesRpc } from "../../../shared/bots/rpc/library";
 
 export interface McpRegistrationDeps {
   oauth: McpOAuth;

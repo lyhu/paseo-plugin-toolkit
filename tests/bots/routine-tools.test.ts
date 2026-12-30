@@ -3,7 +3,7 @@ import { cancelRoutineRun, listRoutines, runRoutine } from "../../server/bots/to
 import type { RoutineService } from "../../server/bots/host";
 import type { Routine } from "../../shared/bots/bot";
 import { QUIET_TOOLS } from "../../shared/bots/bot-tools";
-import type { RoutineRun } from "../../shared/bots/rpc";
+import type { RoutineRun } from "../../shared/bots/rpc/routines";
 import { fakeHost, makeBot, NOW } from "./helpers";
 
 const routine = (id: string, name = id): Routine => ({

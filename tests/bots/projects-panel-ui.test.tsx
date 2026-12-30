@@ -9,7 +9,7 @@ import {
   ProjectLinkSchema,
   type Dispatch,
 } from "../../shared/bots/projects";
-import { projectsUnlinkRpc, projectsUpdateRpc } from "../../shared/bots/rpc";
+import { projectsUnlinkRpc, projectsUpdateRpc } from "../../shared/bots/rpc/projects";
 import { makeBot, NOW } from "./helpers";
 
 vi.mock("@getpaseo/plugin/client", () => ({

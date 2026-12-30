@@ -1,7 +1,7 @@
 import { BOT_LABEL } from "../../shared/bots/bot";
 import type { StoredBotChatMeta } from "../../shared/bots/chat-records";
 import { listBotAgents } from "../../shared/bots/sdk";
-import type { PaseoAgent, PaseoApi } from "./paseo";
+import type { PaseoAgent, PaseoApi } from "../platform/paseo/types";
 import { observeChatActivity } from "./chat-activity";
 import { orderChats } from "../../shared/bots/sidebar";
 

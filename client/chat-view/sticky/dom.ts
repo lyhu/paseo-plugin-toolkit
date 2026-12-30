@@ -1,6 +1,7 @@
 import { Platform } from "react-native";
 import { copyText } from "@getpaseo/plugin/client/react-native";
 import { subscribeLocale, tr } from "../../platform/i18n";
+import { findUniqueInPane } from "../../platform/host-page/pane-probe";
 import type {
   Document,
   Element,
@@ -78,16 +79,9 @@ function syncBodyDetachObserver() {
 
 export function getStickyViewport(anchor: unknown): unknown | undefined {
   if (Platform.OS !== "web" || typeof document === "undefined") return undefined;
-  let element = anchor as Element | null;
-  const direct = element?.closest?.(SCROLL_SELECTOR);
-  if (direct) return direct;
-  while (element) {
-    const scrolls = element.querySelectorAll(SCROLL_SELECTOR);
-    if (scrolls.length === 1) return scrolls[0];
-    if (scrolls.length > 1) return undefined;
-    element = element.parentElement;
-  }
-  return undefined;
+  return (
+    findUniqueInPane(anchor as Element | null, SCROLL_SELECTOR, { includeSelf: true }) ?? undefined
+  );
 }
 
 /** AgentChat 会异步挂载时间线，也会在重连时替换视口。只查找当前嵌入会话。 */
@@ -201,8 +195,11 @@ export function installStickyMessages(
   }
 
   let userAppearanceMatched = false;
+  let lastAppearanceRowCount = -1;
   function matchUserAppearance(rows: Element[]) {
     if (userAppearanceMatched) return userAppearance;
+    if (rows.length === lastAppearanceRowCount) return userAppearance;
+    lastAppearanceRowCount = rows.length;
     const message = rows
       .map((row) => row.querySelector('[data-testid="user-message"] [data-message-text="true"]'))
       .find(Boolean);
@@ -240,18 +237,30 @@ export function installStickyMessages(
     return userAppearance;
   }
 
-  function updateDisclosure(prompt: StickyPrompt, viewportHeight: number) {
+  let lastDisclosureKey = "";
+
+  function updateDisclosure(prompt: StickyPrompt, viewportHeight: number, barWidth: number) {
     if (!overlay) return;
-    if (displayedPromptId !== prompt.id) {
+    const promptChanged = displayedPromptId !== prompt.id;
+    if (promptChanged) {
       displayedPromptId = prompt.id;
       expanded = false;
       overlay.resetCopy();
       overlay.text.scrollTop = 0;
     }
-    overlay.text.style.maxHeight = expanded
+    const nextMaxHeight = expanded
       ? `${Math.max(textLineHeight * 3, viewportHeight - 96)}px`
       : `${textLineHeight * 3}px`;
-    overlay.text.style.overflowY = expanded ? "auto" : "hidden";
+    const disclosureKey = `${prompt.id}|${prompt.text.length}|${expanded ? 1 : 0}|${nextMaxHeight}|${Math.round(barWidth)}`;
+    if (!promptChanged && disclosureKey === lastDisclosureKey) return;
+    lastDisclosureKey = disclosureKey;
+    if (overlay.text.style.maxHeight !== nextMaxHeight) {
+      overlay.text.style.maxHeight = nextMaxHeight;
+    }
+    const nextOverflowY = expanded ? "auto" : "hidden";
+    if (overlay.text.style.overflowY !== nextOverflowY) {
+      overlay.text.style.overflowY = nextOverflowY;
+    }
     const overflowing = overlay.text.scrollHeight > overlay.text.clientHeight + 1;
     // Only the collapsed measurement decides whether the bar has anything to disclose; while
     // expanded the scroll height reflects the taller box instead.
@@ -571,7 +580,7 @@ export function installStickyMessages(
       ellipsisBackground = styles.backgroundColor;
       overlay.ellipsis.style.backgroundColor = styles.backgroundColor;
     }
-    updateDisclosure(prompt, viewport.height);
+    updateDisclosure(prompt, viewport.height, bounds.width);
   }
   function schedule() {
     if (!stopped && frame === null) frame = window.requestAnimationFrame(update);
@@ -614,6 +623,8 @@ export function installStickyMessages(
   const onResize = () => {
     lastContentBounds = undefined;
     userAppearanceMatched = false;
+    lastAppearanceRowCount = -1;
+    lastDisclosureKey = "";
     schedule();
   };
   const resizeObserver = new ResizeObserver(onResize);

@@ -11,7 +11,7 @@ import {
   memoryLogRpc,
   memoryUndoRpc,
   type JournalRow,
-} from "../../../shared/bots/rpc";
+} from "../../../shared/bots/rpc/memory";
 import { formatRelativeTime } from "../i18n/format";
 import { translate, useI18n, useT } from "../i18n";
 import { ToolCallDetailsContent } from "../chat/stream/details";

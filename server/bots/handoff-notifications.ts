@@ -13,7 +13,7 @@ import { pluginDataPath } from "./bot-home";
 import { inspectBotChat, readChatReply } from "./chat-inspection";
 import { atomicWrite, ensureRealDirectory, missingFile, readRegularText } from "./files";
 import type { BotsHost } from "./host";
-import type { PaseoApi } from "./paseo";
+import type { PaseoApi } from "../platform/paseo/types";
 
 const FinishedTurnSchema = z.object({
   agent: z.object({

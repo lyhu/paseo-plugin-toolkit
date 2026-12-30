@@ -11,6 +11,7 @@ import {
   BRANCH_MESSAGE_KIND,
   BRANCH_MESSAGE_VERSION,
   BRANCH_METADATA_KEY,
+  BRANCH_PLUGIN_ID,
   type BranchMarkerData,
   type BranchMessageData,
   type BranchMetadata,
@@ -50,6 +51,54 @@ export interface BranchChatResult {
   messageCount: number;
 }
 
+/** 单次分支读取来源时间线的最大分页数，防止异常时间线无限拉取耗尽内存。 */
+const MAX_SOURCE_TIMELINE_PAGES = 500;
+
+function projectSourceEntry(raw: {
+  seqStart: number;
+  item: {
+    type: string;
+    text?: unknown;
+    messageId?: unknown;
+    pluginId?: unknown;
+    kind?: unknown;
+    data?: unknown;
+  };
+}): ReplyAnchorEntry | null {
+  const { item } = raw;
+  if (item.type === "user_message") {
+    if (typeof item.text !== "string" || !item.text.trim()) return null;
+    return { seqStart: raw.seqStart, item: { type: "user_message", text: item.text } };
+  }
+  if (item.type === "assistant_message") {
+    if (typeof item.text !== "string" || !item.text.trim()) return null;
+    return {
+      seqStart: raw.seqStart,
+      item: {
+        type: "assistant_message",
+        text: item.text,
+        ...(typeof item.messageId === "string" ? { messageId: item.messageId } : {}),
+      },
+    };
+  }
+  if (
+    item.type === "plugin" &&
+    item.pluginId === BRANCH_PLUGIN_ID &&
+    item.kind === BRANCH_MESSAGE_KIND
+  ) {
+    return {
+      seqStart: raw.seqStart,
+      item: {
+        type: "plugin",
+        pluginId: item.pluginId,
+        kind: item.kind,
+        data: item.data,
+      },
+    };
+  }
+  return null;
+}
+
 async function readSourceEntries(
   timeline: Parameters<typeof walkTimelineBackwards>[0],
   signal: AbortSignal,
@@ -57,11 +106,21 @@ async function readSourceEntries(
   const entries: ReplyAnchorEntry[] = [];
   try {
     // projected 投影合并助手流式分块；冻结 tail 上界，避免读取期间混入新轮次。
+    // 每页即时投影裁剪，仅保留文本消息与嵌套分支条目，立即丢弃巨型 tool_call / tool_result 载荷。
     await walkTimelineBackwards(
       timeline,
-      { signal, limit: 100, projection: "projected", freezeTail: true },
+      {
+        signal,
+        limit: 100,
+        projection: "projected",
+        freezeTail: true,
+        maxPages: MAX_SOURCE_TIMELINE_PAGES,
+      },
       (page) => {
-        for (const entry of page.entries) entries.push(entry as ReplyAnchorEntry);
+        for (const entry of page.entries) {
+          const projected = projectSourceEntry(entry as ReplyAnchorEntry);
+          if (projected) entries.push(projected);
+        }
       },
     );
   } catch (error) {

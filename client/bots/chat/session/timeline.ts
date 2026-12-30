@@ -1,4 +1,4 @@
-import type { PaseoAgent, PaseoApi } from "../../paseo";
+import type { PaseoAgent, PaseoApi } from "../../../platform/paseo/types";
 import { mergeEntries } from "../stream/model";
 import { dropTimeline, recallTimeline, rememberTimeline } from "../timeline-cache";
 

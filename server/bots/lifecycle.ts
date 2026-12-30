@@ -7,7 +7,7 @@ import type { CommandAllowlist } from "./commands";
 import type { BotsHost } from "./host";
 import { allowsOAuthTool, applyOAuthOpenMounts } from "./mcp-oauth-lifecycle";
 import type { McpOAuthProxy } from "./mcp-oauth-proxy";
-import type { PaseoApi } from "./paseo";
+import type { PaseoApi } from "../platform/paseo/types";
 
 export interface BotsLifecycleDeps {
   host: BotsHost;

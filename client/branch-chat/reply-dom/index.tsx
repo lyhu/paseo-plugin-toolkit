@@ -5,6 +5,7 @@ import { createBranchChat } from "../../../shared/branch-chat/contracts";
 import { isAgentBusy } from "../../../shared/core/paseo-helpers";
 import { observeAgents } from "../../platform/paseo/agent-directory";
 import type { Element as DomElement } from "../../platform/web/dom-types";
+import { startVisibleInterval } from "../../platform/web/visibility";
 import { tr, useLocale } from "../../platform/i18n";
 import {
   findAgentViewport,
@@ -193,9 +194,9 @@ function ReplyBranchAnchor({
       if (next) cleanup = installReplyBranchButtons(next, optionsRef.current);
     };
     sync();
-    const timer = setInterval(sync, VIEWPORT_POLL_MS);
+    const stopPoll = startVisibleInterval(sync, VIEWPORT_POLL_MS);
     return () => {
-      clearInterval(timer);
+      stopPoll();
       cleanup?.();
       viewportRef.current = undefined;
     };

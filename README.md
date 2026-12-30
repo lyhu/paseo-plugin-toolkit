@@ -18,7 +18,7 @@
 | Prompt enhancement       | Rewrites a draft into a clearer, more executable prompt using project context, with restore                                                                                                                                                   | On                     | Composer "Enhance prompt", `/enhance`               |
 | Composer prediction      | After each turn, predicts your next message from the current chat; press Tab to accept as an editable draft without sending. Tap **Anticipate** above the composer to predict on demand (new-agent drafts use the workspace's past questions) | On                     | Idle composer, press Tab to accept                  |
 | Shared models            | Host-default and workspace-override models shared by summaries, enhancement and session titles                                                                                                                                                | Requires configuration | Toolkit Settings → AI model                         |
-| Bots                     | [Bot chats](README_zh.md#机器人对话), memory, routines, teams, skills and tools                                                                                                                                                               | Off                    | Toolkit Settings → Bots                             |
+| Bots                     | [Bot chats](#bot-chats), memory, routines, teams, skills and tools                                                                                                                                                                            | Off                    | Toolkit Settings → Bots                             |
 
 > [!NOTE]
 > Features that depend on shared models (history summaries, prompt enhancement, composer prediction, smart session titles) do not call any model until an endpoint is configured; the UI tells you it is missing.
@@ -30,6 +30,27 @@
 3. **Configure a model**: on **AI model**, enter an OpenAI Chat Completions–compatible endpoint, API key and model, then run the connection test. This enables history summaries, prompt enhancement, composer prediction and smart session titles.
 4. **Try the defaults**: open any agent conversation. Reasoning and tool calls fold into one summary line per turn (compact activity); the current question sticks to the top as you scroll up; **Quick questions**, **Sticky Questions** and **Archive & new** appear above the composer, **Enhance prompt** appears in the composer toolbar, and the right Explorer offers **Sessions**.
 5. **Enable the workbench if you need it**: on one always-online configuration Host, turn on **Workbench → Enable workbench**. For project-first navigation, also turn on the **new sidebar** switch on each device and pick the workbench view name in Paseo **Settings → Sidebar → Sidebar view**.
+
+## Bot Chats
+
+Bots are off by default. Turn on **Enable bots** under **Toolkit Settings → Bots**, click the bot icon on the far left of the workbench activity rail, and use **+** in the header to create a bot. Expand a bot for its chats, or use the bottom links for Inbox, Teams, Skills & tools. Click the folder icon to return to Projects; your device remembers the last selection. When Workbench is off, you can still open Bots from the Command Center.
+
+Click **Check** under **Toolkit Settings → Bots → Bot diagnostics** to inspect routine scheduling, legacy directory migration, and pending approvals. When delivery outcome is unknown, verify the original conversation and inbox receipt first; if an interactive card reply is missing from the conversation, click **Resend** to retry with the same message ID (already-delivered messages are deduplicated).
+
+The bot conversation header includes a **Sessions** icon (left of the find button) that opens the shared session list with filtering, search, pins, and context menus; archiving from the bot sidebar happens without confirmation and shows an **Undo archive** prompt at the top of the session list for about 8 seconds.
+
+**Following a cross-host project**
+
+1. Open the lead bot's **Settings → Projects → Find project** to confirm each copy's host, workspace, and environment. New chats offer editable starter prompts such as project progress and ops inspection (which checks recent reports first and only asks ops bots for read-only collection when missing or stale).
+2. Open **Inbox → Work items** at the bottom of the bot sidebar. Filter by bot, status, or space-separated keywords (e.g. `shop prod`), jump back to the originating or execution chat, or open a reachable remote session. Approvals stay on the target host; offline or archived entries remain under **Projects → Remote agents**.
+3. Under **Projects → Project activity**, filter **Host actions** to search recent manual changes; the `project_activity` tool searches the latest 500 entries for that bot.
+4. Check **Manage routines** (or each bot's routine settings) to spot missed runs or repeated failures.
+
+Work items cover local bots' delegations and project dispatches by default; hosts with `PASEO_BOTS_TASKS=1` also include orchestrated tasks and acceptance evidence. See the [feature comparison and collaboration rules](docs/product/prd.md#37-机器人协作与跨机项目管理) and preview the [wide task detail](docs/images/bots-work-items.zh.png) or [compact approval view](docs/images/bots-work-items-compact.zh.png).
+
+Developers can query existing bot chats and deliver messages with the [Toolkit Bot Chat SDK](docs/bot-sdk.md).
+
+Bot data lives in `$PASEO_HOME/plugin-data/toolkit-bots` (with legacy directory migration that keeps symlinks and logs conflicts). Bot settings are isolated per plugin ID by Paseo and are not copied from standalone `paseo-bots`: export bots or teams from the standalone plugin first, disable it, then import into Toolkit to avoid running duplicate routines.
 
 ## Requirements and Platform Support
 
@@ -147,7 +168,7 @@ Once enabled, browse projects, hosts, names, or groups from the sidebar. Opening
 
 On desktop and web, use the new sidebar’s activity rail to switch between Projects, Bots (when enabled) and independent extensions. Drag a tab to reorder it. Right-click a tab to show or hide tabs, move them, or reset the layout. Device preferences survive reinstalls. Use the Command Center to switch to a tab or cycle through visible tabs. Use **Set tab shortcuts** in the context menu to assign your own shortcuts. None are reserved by default.
 
-Plugin authors can copy the [TypeScript SDK](client/activity-tabs/sdk.tsx) into their client plugin. See the [integration guide](docs/toolkit-tab.md) and [checklist example](client/activity-tabs/example.tsx) for registration, live badges, menus, activation and cleanup. Extension panels keep their state when switching. A failed panel can be retried independently. The classic sidebar and mobile clients keep their existing behavior.
+Plugin authors can copy the [TypeScript SDK](client/activity-tabs/sdk.tsx) into their client plugin. See the [integration guide](docs/toolkit-tab.md) and [checklist example](examples/activity-tabs/example.tsx) for registration, live badges, menus, activation and cleanup. Extension panels keep their state when switching. A failed panel can be retried independently. The classic sidebar and mobile clients keep their existing behavior.
 
 ### Classic sidebar (Workbench view / Native view)
 
@@ -198,6 +219,8 @@ Click the **settings icon** in the top-right corner of the popover (or use the C
 - **Explicit Persistence**: When there are changes, a save bar appears at the bottom with a count of additions, edits, deletions and reordering. Click **Save** to write them, or **Discard changes**.
 
 > Quick questions access is governed by two independent switches: a global host-level switch (**Toolkit Settings → Conversation & input → Quick questions**) and a workspace-level switch next to the maintenance panel title.
+
+If a legacy question library exceeds the read limit, copy the file first and run `node scripts/recover-quick-questions.mjs library-copy.json output-dir`. Regular files up to 32 MiB are supported; the script keeps the copy intact and splits verified chunks of up to 500 entries and 4 MiB each without modifying the live library.
 
 ### Intelligent Workspace History Summaries
 
@@ -275,7 +298,7 @@ The main feature switches and global preferences share one settings screen (**Se
 
 ![Toolkit settings overview in English](assets/screenshot-settings-en.png)
 
-> Interface screenshot: the English settings overview in Toolkit v0.8.0, listing feature switches, scopes and sync state. Switch values come from the author's host configuration; the host name is shown as Local, and no keys, model endpoints, sessions or bot content are included.
+> Interface screenshot: English settings overview captured in Toolkit v0.8.0 (current versions keep the same layout with additional toggles such as Host seal), listing feature switches, scopes and sync state. Switch values come from the author's host configuration; the host name is shown as Local, and no keys, model endpoints, sessions or bot content are included.
 
 - **Overview**: every feature grouped as Conversation display / Composer tools / File preview / Sessions / Workbench / Bots, with its status (enabled, disabled, needs setup, not supported on this platform, requires parent feature, failed to load). Search names and descriptions, toggle a switch in place or jump to its tab; the **Needs attention** filter shows only features that need setup or failed to load.
 - **Conversation & input**: compact activity (with layout and palette), sticky questions, read-only message protection, running border, host seal; prompt enhancement, composer prediction (with local stats and reset), quick questions, Archive & new, Fork conversation (transitional), DSH Plan mode default off; Markdown find preview.
@@ -292,26 +315,24 @@ The main feature switches and global preferences share one settings screen (**Se
 
 ## Data Storage and Privacy
 
-Data is managed centrally under the host `PASEO_HOME` directory:
+**Bot upgrades and MCP backups**: Before upgrading, back up Host bot settings and legacy/new bot directories under `$PASEO_HOME/plugin-data`. After upgrading to bot settings v4, back up `$PASEO_HOME/toolkit/mcp/host.key` separately. Protected MCP parameters, environment variables, headers, and sensitive URLs are encrypted locally with `<stored>` placeholders and exported as `<redacted>`.
 
-| Path                                                      | Content                                                                 |
-| --------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `~/.paseo/toolkit/project-tree.json`                      | Workbench structure, cross-Host project references, and revision        |
-| `~/.paseo/plugin-settings/toolkit/project-tree.json`      | Workbench switch and view name on the configuration Host                |
-| `~/.paseo/toolkit/workbench/`                             | Preferences and pins, and history index shards                          |
-| `~/.paseo/toolkit/models.json`                            | Host default model, workspace overrides, and credentials                |
-| `~/.paseo/toolkit/quick-questions/<workspace-hash>.json`  | Workspace question library, limits, and summary prompt                  |
-| `~/.paseo/toolkit/session-title/`                         | Session naming summary state and failure diagnostics (`failures.jsonl`) |
-| `~/.paseo/plugin-settings/toolkit/session-title.json`     | Smart naming switch, turn count, and title length                       |
-| `~/.paseo/toolkit/composer-prediction-stats.json`         | Local composer-prediction outcome counters (no conversation text)       |
-| `~/.paseo/plugin-data/toolkit-bots/`                      | Bot definitions, memory, routines, teams, and dispatch ledgers          |
-| `~/.paseo/toolkit/mcp/host.key`                           | Host encryption key for protected MCP credential fields                 |
-| `~/.paseo/plugin-settings/toolkit/chat-view-display.json` | Feature switches, language, compact activity display mode and palette   |
+Data lives under the host `PASEO_HOME` directory (see [docs/product/prd.md §5.1](docs/product/prd.md#51-数据路径与契约) for the complete path, schema version, and contract table):
+
+| Key Path                                           | Content                                                                                 |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `~/.paseo/toolkit/`                                | Workbench state/search shards, models, quick questions, prediction stats                |
+| `~/.paseo/plugin-settings/toolkit/`                | Host switches (`project-tree.json`, `session-title.json`, `chat-view-display.json` v12) |
+| `~/.paseo/plugin-data/toolkit-bots/`               | Bot definitions, memory, routines, teams, dispatch ledgers                              |
+| `~/.paseo/plugin-data/toolkit-bots/chats/<botId>/` | Bot chat ledger (`index.json`) and transcript copies (`transcripts/`)                   |
+| `~/.paseo/toolkit/mcp/host.key`                    | Host encryption key for protected MCP credential fields                                 |
 
 The new sidebar switch, view selection and collapsed state are device preferences stored locally on the client.
 
-- **Permission Hardening**: Sensitive configuration files (models, credentials, question libraries) are created with restrictive `0600` file permissions.
+- **Permission Hardening**: Sensitive configuration files (models, credentials, question libraries, bot transcripts) are created with restrictive `0600` file permissions.
 - **Zero Third-party Intermediaries**: History summaries, prompt enhancement, composer prediction (only user and assistant text from the current thread, and only while that chat is open in a web or desktop composer) and session naming send only the necessary text to your configured endpoint, with obvious secrets (API keys, tokens, private keys, links carrying keys) hidden first. Composer prediction keeps only local counts of its results, never conversation text. Requests are dispatched directly from the daemon host without external telemetry or intermediate relay services.
+- **Bot Chat Archive**: Each bot's chat ledger and user/assistant transcript copies stay local under `~/.paseo/plugin-data/toolkit-bots/chats/` (`0600`), excluding reasoning, tool calls, and raw attachments. Turn off transcript copies or clear saved transcripts under **Settings → Bots → Chat archive**; deleting the directory also removes the ledger needed to recover detached chats after Paseo removes a project.
+- **Historical Bot Chat Import**: Run `node scripts/import-bot-chat-ledger.mjs` from the source checkout to preview detached bot chats in `paseo.db` (read-only), then add `--write` to queue pending merge files. Opening that bot's **Sessions** list merges them and backfills transcripts without modifying Paseo's database.
 
 ## Compatibility
 
@@ -332,7 +353,7 @@ client/
   ui/                  Shared UI primitives: native tokens, typography, tooltips, running border
     sidebar/           Shared sidebar primitives: metrics & palette, live agent state, status dots, row age
   runtime/             Feature controller (composition root) and toggleable registration helpers
-  activity-tabs/       Toolkit Tab v1 registry, SDK, and checklist example
+  activity-tabs/       Toolkit Tab v1 registry and SDK
   bots/                Bots surface, chat views, inbox/work items, routines, teams, and library
   branch-chat/         Fork-conversation entry and flat branched-session rendering
   chat-view/           Sticky questions and read-only guard
@@ -360,7 +381,7 @@ server/
   models/              Model storage repository, secret redaction, and endpoint probes
   project-tree/        Workbench RPC handlers and persistence services
   prompt-enhancement/  Prompt enhancement service and context extractors
-  quick-questions/     History readers, summary job orchestrators, persistence, and recovery script
+  quick-questions/     History readers, summary job orchestrators, and persistence
   session-title/       Session naming, history readers, failure diagnostics log
     deletion/          Permanent deletion for Paseo and local Codex / Claude / Grok histories
   workbench/           Preference state and history search
@@ -379,6 +400,9 @@ shared/
   session-title/       Session title rules and contracts
   settings/            Global plugin settings schema and definitions
   workbench/           Workbench state, search, and AI contracts
+examples/
+  activity-tabs/       Toolkit Tab v1 checklist example
+scripts/               Offline recovery, bot chat import, SDK packing, and intent routing example
 tests/
   architecture/        Layering, cycle, and runtime-dependency guards
   bots/                Bots tests (kept centralized)

@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import type { Bot, LibraryMcpServer } from "../../../shared/bots/bot";
 import { mcpServerTested, mcpTarget } from "../../../shared/bots/library";
-import { mcpProbeRpc } from "../../../shared/bots/rpc";
+import { mcpProbeRpc } from "../../../shared/bots/rpc/library";
 import { formatRelativeTime } from "../i18n/format";
 import { translate, useI18n, useT } from "../i18n";
 import { errorText, MONO_FONT, MONO_PROPS } from "../../ui/native";

@@ -1,4 +1,5 @@
 import { Platform } from "react-native";
+import { findUniqueInPane } from "../../platform/host-page/pane-probe";
 import type { Document, Element, MutationObserverApi, Window } from "../../platform/web/dom-types";
 
 /**
@@ -101,16 +102,9 @@ function isWeb(): boolean {
 /** 从输入框旁的锚点向上查找同一会话面板中唯一的时间线视口；分屏时不会跨面板误取。 */
 export function findAgentViewport(anchor: unknown): Element | undefined {
   if (!isWeb()) return undefined;
-  let element = anchor as Element | null;
-  const direct = element?.closest?.(SCROLL_SELECTOR);
-  if (direct) return direct;
-  while (element) {
-    const scrolls = element.querySelectorAll(SCROLL_SELECTOR);
-    if (scrolls.length === 1) return scrolls[0];
-    if (scrolls.length > 1) return undefined;
-    element = element.parentElement;
-  }
-  return undefined;
+  return (
+    findUniqueInPane(anchor as Element | null, SCROLL_SELECTOR, { includeSelf: true }) ?? undefined
+  );
 }
 
 /**
@@ -430,6 +424,7 @@ export function installReplyBranchButtons(
     if (focusFirst) items[0]!.item.focus();
   };
 
+  let hasInjected = false;
   const decorate = (footer: Element) => {
     if (footer.querySelector(`[${MARK}]`) || footer.querySelector(WORKING_SELECTOR)) return;
     const trigger = footer.querySelector(FORK_TRIGGER_SELECTOR);
@@ -480,11 +475,69 @@ export function installReplyBranchButtons(
       if (button.getAttribute("aria-disabled") !== "true") button.style.opacity = "0.8";
     });
     row.insertBefore(wrapper, slot.nextElementSibling);
+    hasInjected = true;
   };
 
   const removeInjected = () => {
     closeMenu(true);
+    if (!hasInjected) return;
+    hasInjected = false;
     for (const node of Array.from(viewport.querySelectorAll(`[${MARK}]`))) node.remove();
+  };
+
+  const isOwnNode = (node: unknown): boolean => {
+    const el = node as Element | null;
+    return Boolean(el && typeof el.getAttribute === "function" && el.getAttribute(MARK) !== null);
+  };
+
+  const nodeContainsSelector = (node: Element, selector: string): boolean => {
+    const maybeMatches = (node as unknown as { matches?: (sel: string) => boolean }).matches;
+    if (typeof maybeMatches === "function") {
+      try {
+        if (maybeMatches.call(node, selector)) return true;
+      } catch {
+        // 忽略受限环境 matches 异常
+      }
+    }
+    const firstChild = (node as unknown as { firstElementChild?: Element | null })
+      .firstElementChild;
+    if (!firstChild && typeof firstChild !== "undefined") return false;
+    return typeof node.querySelector === "function" ? Boolean(node.querySelector(selector)) : false;
+  };
+
+  const shouldScanForMutations = (
+    records?: ArrayLike<{
+      addedNodes?: ArrayLike<unknown>;
+      removedNodes?: ArrayLike<unknown>;
+    }>,
+  ): boolean => {
+    if (!records || records.length === 0) return true;
+    const busy = installation.options.sessionBusy === true;
+    let sawForeignElement = false;
+    for (let i = 0; i < records.length; i += 1) {
+      const record = records[i];
+      if (!record) continue;
+      if (record.addedNodes) {
+        for (let j = 0; j < record.addedNodes.length; j += 1) {
+          const node = record.addedNodes[j] as { nodeType?: number } | null;
+          if (!node || node.nodeType !== 1 || isOwnNode(node)) continue;
+          sawForeignElement = true;
+          if (!busy || hasInjected) return true;
+          if (nodeContainsSelector(node as unknown as Element, FOOTER_SELECTOR)) return true;
+          if (nodeContainsSelector(node as unknown as Element, FORK_TRIGGER_SELECTOR)) return true;
+        }
+      }
+      if (record.removedNodes) {
+        for (let j = 0; j < record.removedNodes.length; j += 1) {
+          const node = record.removedNodes[j] as { nodeType?: number } | null;
+          if (!node || node.nodeType !== 1 || isOwnNode(node)) continue;
+          sawForeignElement = true;
+          if (!busy || hasInjected) return true;
+          if (nodeContainsSelector(node as unknown as Element, WORKING_SELECTOR)) return true;
+        }
+      }
+    }
+    return busy && !hasInjected ? false : sawForeignElement;
   };
 
   const scan = () => {
@@ -496,8 +549,14 @@ export function installReplyBranchButtons(
     for (const footer of Array.from(viewport.querySelectorAll(FOOTER_SELECTOR))) decorate(footer);
   };
   // 在 MutationObserver 回调（微任务，浏览器绘制之前）里同步补齐：完成轮次的底栏与复制按钮
-  // 同一次提交挂载，按钮因此与复制按钮在同一帧出现。自身插入触发的二次回调不会再改动 DOM。
-  const observer = new MutationObserver(scan);
+  // 同一次提交挂载，按钮因此与复制按钮在同一帧出现。流式输出期间过滤掉纯文本与非底栏变动，
+  // 避免每个流式块都全视口扫描 FOOTER_SELECTOR。
+  const observer = new MutationObserver((...args: unknown[]) => {
+    const records = args[0] as
+      | ArrayLike<{ addedNodes?: ArrayLike<unknown>; removedNodes?: ArrayLike<unknown> }>
+      | undefined;
+    if (shouldScanForMutations(records)) scan();
+  });
   observer.observe(viewport, { childList: true, subtree: true });
   scan();
   installation.rescan = scan;

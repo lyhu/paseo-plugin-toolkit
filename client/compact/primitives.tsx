@@ -327,12 +327,14 @@ export function PaseoCodeBlock({
   code,
   language,
   label,
+  hideDefaultLabel = false,
   theme,
   styles,
 }: {
   code: string;
   language: string;
   label?: string;
+  hideDefaultLabel?: boolean;
   theme: Theme;
   styles: ActivityStyles;
 }) {
@@ -340,8 +342,9 @@ export function PaseoCodeBlock({
   const preview = useMemo(() => previewText(code), [code]);
   const displayCode = showAll ? code : preview.text;
   const tokens = useHighlightTokens(displayCode, language, theme.colors);
-  return (
-    <Section title={label ?? tr("Output")} styles={styles}>
+  const heading = label ?? (hideDefaultLabel ? undefined : tr("Output"));
+  const body = (
+    <>
       <ScrollView horizontal nestedScrollEnabled style={styles.codeScroll}>
         <View style={styles.codeSurface}>
           {tokens ? (
@@ -369,6 +372,12 @@ export function PaseoCodeBlock({
           </Text>
         </Pressable>
       ) : null}
+    </>
+  );
+  if (!heading) return <View style={styles.section}>{body}</View>;
+  return (
+    <Section title={heading} styles={styles}>
+      {body}
     </Section>
   );
 }

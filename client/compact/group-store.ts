@@ -333,17 +333,26 @@ export function createTurnActivityStore(options?: TurnActivityStoreOptions): Tur
   let notifyMicrotaskScheduled = false;
   let currentDisplayMode: DisplayMode = "folded";
 
+  const MAX_AGENT_STATES = 64;
   function ensureAgentState(agentId?: string): { bucket: string; state: AgentTurnState } {
     const bucket = normalizeAgentBucket(agentId);
     let state = agentStates.get(bucket);
-    if (!state) {
-      state = {
-        turnIndex: 0,
-        turnKey: makeTurnKey(bucket, "turn_0"),
-        reasoningCounter: 0,
-        activeReasoningId: null,
-      };
+    if (state) {
+      agentStates.delete(bucket);
       agentStates.set(bucket, state);
+      return { bucket, state };
+    }
+    state = {
+      turnIndex: 0,
+      turnKey: makeTurnKey(bucket, "turn_0"),
+      reasoningCounter: 0,
+      activeReasoningId: null,
+    };
+    agentStates.set(bucket, state);
+    while (agentStates.size > MAX_AGENT_STATES) {
+      const oldest = agentStates.keys().next().value;
+      if (oldest === undefined) break;
+      agentStates.delete(oldest);
     }
     return { bucket, state };
   }
@@ -695,6 +704,37 @@ export function createTurnActivityStore(options?: TurnActivityStoreOptions): Tur
 }
 
 export const defaultTurnActivityStore = createTurnActivityStore();
+
+export function setDisplayMode(mode: DisplayMode): void {
+  defaultTurnActivityStore.setDisplayMode(mode);
+}
+
+export function getDisplayMode(): DisplayMode {
+  return defaultTurnActivityStore.getDisplayMode();
+}
+
+export function recordTurnBoundary(boundaryItem?: TurnBoundaryItem, agentId?: string): void {
+  defaultTurnActivityStore.recordTurnBoundary(boundaryItem, agentId);
+}
+
+export function markCurrentTurnFinished(timestamp?: number, agentId?: string): void {
+  defaultTurnActivityStore.markCurrentTurnFinished(timestamp, agentId);
+}
+
+export function getCurrentTurnIndex(agentId?: string): number {
+  return defaultTurnActivityStore.getCurrentTurnIndex(agentId);
+}
+
+export function getCurrentTurnKey(agentId?: string): string {
+  return defaultTurnActivityStore.getCurrentTurnKey(agentId);
+}
+
+export function resetTurnIndex(agentId?: string): void {
+  defaultTurnActivityStore.resetTurnIndex(agentId);
+}
+
+export const transformReasoning = defaultTurnActivityStore.transformReasoning;
+export const transformToolCall = defaultTurnActivityStore.transformToolCall;
 
 export const subscribeGroup = defaultTurnActivityStore.subscribeGroup;
 export const markTurnFinished = defaultTurnActivityStore.markTurnFinished;

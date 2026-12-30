@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Animated, Easing, Platform } from "react-native";
 import {
-  ensureRunningBorderStyle,
+  mountRunningBorderStyle,
   RUNNING_BORDER_COLORS,
   RUNNING_BORDER_DATASET,
   RUNNING_BORDER_PERIOD_MS,
@@ -21,7 +21,8 @@ const NO_PROPS = {};
  */
 export function useRunningBorderProps(running: boolean): object {
   useEffect(() => {
-    if (web && running) ensureRunningBorderStyle();
+    if (!web || !running) return;
+    return mountRunningBorderStyle();
   }, [running]);
   return web && running ? WEB_CARD_PROPS : NO_PROPS;
 }

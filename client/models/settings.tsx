@@ -1,5 +1,5 @@
 import { tr } from "../platform/i18n";
-import { useReducer } from "react";
+import { useEffect, useReducer, useState } from "react";
 import { View } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc } from "@getpaseo/plugin/client";
@@ -99,10 +99,18 @@ function ModelEditor({
     ) => ({ ...previous, ...update }),
     initial(data, scope),
   );
+  const [dirty, setDirty] = useState(false);
   const configure = useRpc(saveModel);
   const inherit = useRpc(inheritModel);
   const cache = useQueryClient();
+  // 后台 30s 轮询收到新版 revision 且用户尚未编辑草稿时，静默同步到最新配置，避免误锁未脏表单。
+  useEffect(() => {
+    if (!dirty && draft.revision !== data.revision) {
+      patch(initial(data, scope));
+    }
+  }, [data, dirty, draft.revision, scope]);
   function saved(next: ModelState) {
+    setDirty(false);
     patch(initial(next, scope));
     cache.setQueryData(["toolkit", "models", hostId, workspaceId ?? "host"], next);
     void cache.invalidateQueries({ queryKey: ["toolkit", "models", hostId] });
@@ -119,7 +127,7 @@ function ModelEditor({
     },
     onSuccess: saved,
   });
-  const stale = draft.revision !== data.revision;
+  const stale = dirty && draft.revision !== data.revision;
   return (
     <View style={{ gap: 8 }}>
       {stale && (
@@ -127,6 +135,7 @@ function ModelEditor({
           <Label error>{tr("模型配置已更新，当前草稿保留。")}</Label>
           <Button
             onPress={() => {
+              setDirty(false);
               patch(initial(data, scope));
               save.reset();
               reset.reset();
@@ -141,6 +150,7 @@ function ModelEditor({
         workspaceId={workspaceId}
         values={draft}
         onChange={(update) => {
+          setDirty(true);
           patch(update);
           save.reset();
           reset.reset();

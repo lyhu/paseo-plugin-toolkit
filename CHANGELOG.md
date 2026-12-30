@@ -17,6 +17,18 @@
 
 ### 变更
 
+- **拆分核心大文件并合并两套悬停卡片共享底座**（全部公开导出与交互契约保持不变）：
+  - 抽离 [hover-card-core.ts](client/project-tree/hover-card-core.ts)，统一新版摘要卡片（`hover-card.ts`）与旧版镜像卡片（`web-sidebar/hover-card.ts`）的定位翻转与视口夹紧、Lucide SVG 图标绘制、关闭宽限及视口关闭监听，并补充 `computeHoverCardPosition` 单测。
+  - 将 `server/session-title/service.ts` 从约 1,299 行收敛为 118 行组装门面，拆分为 `service/` 下 6 个无环子模块（`policy`、`runtime`、`jobs`、`workflow`、`operations`、`archive`），并新增 `service/policy.test.ts`（7 个纯函数用例）。
+  - 将 `client/project-tree/navigation-view.tsx` 从约 3,061 行收敛为 1,125 行主视图组装文件，拆分为 `navigation-view/` 下 9 个无环子模块（`rows`、`use-live-agents`、`use-hidden-projects`、`use-pinned-items`、`use-navigation-sort`、`use-tree-locate`、`sections`、`workspace-nodes`、`branch-nodes`）。
+- **拆分旧版侧栏渲染器 `client/project-tree/web-sidebar.ts`**：保持全部 8 个公共导出不变，将其收敛为 12 行纯 re-export 门面，并拆分为 `web-sidebar/` 下的 10 个职责模块（`state`、`types`、`native-bridge`、`native-mirror`、`native-menus`、`hover-card`、`menu`、`mount`、`rows`、`render`）；将原本分散的 5 个 `WeakMap` 收敛为单一 `SidebarMountState`，合并 `mountNativeMenuItem` 与 `mountWorkspaceMenuExtras` 为 `mountNativeMenuEntries`，原地复用 `<style>` 节点，并移除零读取的 `readOnly`、`viewName` 死参数。配套将 `sidebar.test.ts` 拆分为 `sidebar-render.test.ts`、`sidebar-mirror.test.ts`、`sidebar-mount.test.ts` 与 `sidebar-menu.test.ts` 四份测试文件（保留全部 25 个原有用例），新增 `tests/support/sidebar-test-support.ts` 与 `web-sidebar/types.test.ts`。
+- 全面优化插件前后端架构、性能、体积与资源占用（P0–P2 治理）：
+  - **解耦非 Bots 静态依赖与分发包瘦身**：Markdown 页内查找改用主插件 i18n，不再静态引入 Bots 词典；活动栏中的 `BotsSurface` 改为 `React.lazy` 按需加载；Bots 中文词典改为按需惰性合并；拆分 `shared/bots/changes.ts` 为 Schema、展示描述与服务端应用三层，并将客户端 30 处 `shared/bots/rpc` barrel 导入替换为精准子路径；收窄 `package.json` `"files"` 白名单排除零引用 `bot-icons`、`recover.mjs` 与 `example.tsx`（分发包压缩体积直降 317.6 KB / -15%），清理 35 条已移除的编辑器高亮死词条与 `.oxlintrc.json`/`.oxfmtrc.json` 幽灵路径，合并 `HighlightedCodeBlock` 到 `PaseoCodeBlock`。
+  - **遏制流式输出期 DOM 观察器风暴与布局抖动**：为回复分叉按钮注入、图片自适应尺寸与归档撤销停靠位增加节点过滤与合帧批处理；回复分叉视口轮询接入可见性感知定时器；吸顶提问缓存展开态与样式探测结果，消除流式帧中的同步回流；下沉 `findUniqueInPane` 收敛 4 处面板探测并复用 `COMPOSER_INPUT_SELECTOR`；主机印章改为全局共享单一 SVG 滤镜。
+  - **优化高频列表与聊天流渲染**：项目导航树对高频 Agent 更新按展示字段去重并做微任务合批、复用项目分支计算并在空搜索词下跳过全量文本归一化；机器人侧栏搜索增加 150ms 防抖并稳定滚动位置键；机器人聊天流将查找/书签高亮键从共享上下文移出并修复操作栏击穿 `React.memo`，流式 Markdown 步进周期调整为 64ms；Markdown 页内查找改用 $O(M+N)$ 双指针并缓存切换高亮 Range；活动栏未读统计解耦工作区变动，不再重建全 Host 订阅。
+  - **优化服务端热路径、缓存与并发治理**：Bots 原子写盘改用真异步 `fs/promises`；交互卡片恢复增加目录指纹与会话索引 O(1) 跳过无卡片会话；任务存储接入 stat 指纹缓存，任务运行时通过活跃会话集合守卫全局订阅，MCP 工具单次请求内缓存 worker 判定；`KeyedJsonStore` 写入/删除增量更新投影缓存并减半克隆，命名面板轮询放宽至 2.5s；会话标题服务加入跨会话 LLM 并发信号量（上限 3）；快捷提问历史采样改为 4 路有限并发并修复 `floor` 提前剪枝与无时间戳排序；分支对话翻页时即时裁剪掉工具调用等大载荷并加 500 页上限；`/enhance` 环境探测改用单次异步目录读取与 `Promise.all` 并行执行；`BotChatIndex` 满载改为局部 LRU 淘汰防负缓存雪崩；`remote/{observer,watcher}` 加入 20s 单主机超时熔断，`importSkills` 增加 120s 总超时上限。
+  - **体积与重复代码精简**：`activity-sidebar` 的 `BotsSurface` 改回静态导入（宿主为单文件打包，`lazy()` 无法分包，反而多出 `__esm` 惰性包装器，约 +88 KB 未压缩）；`image-sizer` 跳过纯文本流式节点；抽离 `client/platform/host-page/draft-pill-controller.ts`，`draft-pill.ts` 与 `draft-button.ts` 合计减少约 500 行镜像重复实现；`compact/paseo.tsx` 的 30 个工具视图改为数据驱动描述（约 1,900 行降至约 630 行，工具覆盖不变）；清理 109 条无引用的 `shared/core/i18n.ts` 词条；将 `example.tsx` 迁至 `examples/`、`recover.mjs` 迁至 `scripts/recover-quick-questions.mjs`。
+  - **架构分层与依赖环收敛**：抽离 `server/bots/remote/guards.ts` 消除 `server/bots/` 内部运行时值循环依赖；参数化 `client/platform/web/sidebar-scroll.ts` 去除平台层对 Bots 标识的硬编码耦合；强化 `tests/architecture/layering.test.ts` 固化无值循环与 `markdown-find` 解耦守卫。
 - 重构快捷提问维护页的交互：
   - 分为「话术库」与「智能总结」两个标签页，总结结果不再把话术列表挤到下方；有候选或总结进行中时标签上显示候选数或进度，话术库有未保存修改时显示圆点。
   - 工作区「快捷入口」改为标题右侧的开关，切换后立即生效，不再与话术草稿一起保存。
@@ -30,9 +42,29 @@
   - 术语统一：「workspace」改为「工作区」，「固定到顶部 / 取消固定 / 已固定」改为「置顶 / 取消置顶 / 已置顶」，机器人页签中会话的「聊天」改为「会话」，「复制 agentId」与「复制聊天 ID」统一为「复制 Agent ID」。
   - 消除歧义：工作区菜单「复制 workspace」改为「复制名称」，Bot 菜单「复制」（生成副本）改为「创建副本」，「复制记录」改为「复制会话记录」，「管理所属分组」改为「设置所属分组…」（对话框标题同步），「团队地图」改为「打开团队地图」。
 
+### 移除
+
+- 移除源码仓库中零引用的 `assets/bot-icons/`（11 个文件，约 320 KB）、过期的 `toolkit-bot-sdk-0.8.1.tgz`，以及无引用的设置别名 `pluginSettings` 与已弃用的 `chatViewSettings`。
+- 删除 `server/bots/paseo.ts`、`client/bots/paseo.ts`、`client/bots/useChat.ts`、`server/bots/chat-delivery.ts`、`client/compact/transform.ts`、`shared/bots/rpc.ts` 六个纯转发文件，调用方改为直连目标模块。
+- 移除旧版侧栏渲染器中生产环境不可达的「可编辑树」分支（拖拽排序、内联重命名、新建分类、移动与删除节点，生产始终以只读模式运行），约减少 640 行生产代码及配套旧测试。
+
 ### 修复
 
+- 修复前后端运行期资源泄漏、并发与生命周期缺陷：
+  - 修复会话标题服务的边界问题：`commitTitle` 回读校验统一归一化 `workspaceId`（`undefined` 与 `null`），`rename` 失败回读前后补齐取消信号检查，`scheduleClearWait` 重排前先清理旧定时器，`queueClear` 命中重载遗留的 `working` 任务且无活跃定时器时补排核实，并移除 `cancel()` 中已被 `invalidate()` 覆盖的冗余内存赋值；
+  - 修复旧版侧栏项目/分组行 `mouseenter` 的 16ms 悬停定时器未保存清理句柄，避免移出或重绘后残留定时器误触发；
+  - 将 `useBotSettings` 写队列升级为共享写队列，消除多个 Bots 面板同时保存设置时的乐观锁冲突；
+  - 机器人例程 `manualRequests` 达到 10,000 条上限时改为按 LRU 淘汰旧条目，不再永久拒绝新的手动调用；
+  - 为机器人会话标题生成轮询增加最大次数上限与组件卸载中断，避免异常状态下无限每秒请求；
+  - 关闭 `botsEnabled` 或插件卸载时完整清理客户端内存缓存（已发附件、时间线、命令缓存、路由状态、活动观测、撤销归档与对账定时器及语音朗读）以及服务端文档缓存、提案等待表、检索游标、在途迁移与 15 分钟 `watchTasks` 长轮询；
+  - 新增引用计数 `mountStyle` 与 `mountRunningBorderStyle`，修复 `running-border` 全局 `visibilitychange` 监听器与 `<style>` 永久泄漏，并清理 `tooltip` 归零时的主题对象持有；
+  - 为 `composio.toolsCache`、`MemoryJournal.seen`、`compact/group-store.agentStates`、`navigation-device.sessionContexts`、`session-title.blocked` 与 `hover-card.getters` 补齐有界 LRU 淘汰，并在 `hover-card.hide()` 清理残留 `copyTimers`；
+  - 补全主入口 `observeAgents.reset` 回调以清除断线重连期间的陈旧 Agent 状态；串行化 `createCompactActivity` 异步卸载与挂载防止快切模式交错；修复 `DshPlanModeDefaultOff` 复用草稿时未复位去重标记、`ModelEditor` 后台轮询误锁未编辑表单以及 `useWorkbenchModel` 在 render 阶段写入外部 store 的问题。
 - Agent 输入框上方的 Toolkit 按钮顺序固定为「快捷提问 · 归档新建 · 意图预判 · 吸顶提问」（草稿行仍为「导入会话 · 快捷提问 · 意图预判」，宿主的改动统计始终在最后），不再因各功能开关与会话发现的到达先后而每次不同。宿主按注册先后追加按钮，插件改为按会话统一登记：排在前面的按钮晚到时，会撤下其后的按钮再按顺序重新挂回，并保留其禁用状态与文案；「快捷提问」始终排首位，不会被重挂，已打开的弹层不受影响。
+
+### 安全
+
+- 将全量密钥脱敏规则统一抽离至 `shared/core/redact.ts`，并让 `server/session-title/failure-log.ts` 复用全量脱敏，补齐失败日志与「复制诊断信息」对 JWT、PEM 私钥、GitHub/AWS/Google/Slack 凭据及 URL 查询参数密钥的脱敏覆盖。
 
 ## [0.9.0] - 2026-12-27
 

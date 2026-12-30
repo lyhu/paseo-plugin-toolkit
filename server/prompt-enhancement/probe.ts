@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
+import type { Dirent } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { promisify } from "node:util";
-import { existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
 import type { EnvironmentProfile, ProjectKind } from "../../shared/prompt-enhancement";
 import {
   CONTEXT_REFERENCES,
@@ -21,7 +21,7 @@ const execFileAsync = promisify(execFile);
  */
 const GIT_TIMEOUT_MS = 1500;
 const REFERENCES = CONTEXT_REFERENCES;
-const MONOREPO_MARKERS = ["pnpm-workspace.yaml", "lerna.json", "nx.json", "turbo.json"];
+const MONOREPO_MARKERS = new Set(["pnpm-workspace.yaml", "lerna.json", "nx.json", "turbo.json"]);
 const SOURCE_DIRECTORIES = ["src", "app", "packages", "lib"];
 const TEST_DIRECTORIES = new Set(["__tests__", "test", "tests", "spec"]);
 
@@ -39,18 +39,26 @@ export async function collectEnvironmentProfile(root: string): Promise<Environme
     references: [],
   };
   try {
-    const manifest = await readPackageManifest(root);
-    const facts = await readManifestFacts(root, manifest ?? null);
+    // 单次异步目录扫描 + 并行读取 manifest、热点文件与参考文档，减少 /enhance 探测串行延迟。
+    const [entries, manifest, references] = await Promise.all([
+      safeEntries(root),
+      readPackageManifest(root),
+      readReferences(root),
+    ]);
+    const [facts, hotspots] = await Promise.all([
+      readManifestFacts(root, manifest ?? null),
+      collectHotspots(root, entries),
+    ]);
     profile.languages = facts.languages;
     profile.packageManagers = facts.packageManagers;
     profile.frameworks = facts.frameworks;
     profile.commands = facts.commands;
     profile.conventions = facts.conventions;
     profile.constraints = facts.constraints;
-    profile.projectKind = detectKind(root, facts, manifest);
-    profile.hotspots = await collectHotspots(root);
-    profile.references = await readReferences(root);
-    if (safeEntries(root).some((entry) => entry.isDirectory() && TEST_DIRECTORIES.has(entry.name)))
+    profile.projectKind = detectKind(entries, facts, manifest);
+    profile.hotspots = hotspots;
+    profile.references = references;
+    if (entries.some((entry) => entry.isDirectory() && TEST_DIRECTORIES.has(entry.name)))
       profile.conventions.push("使用独立测试目录");
   } catch {
     // Keep whatever was read; a partial profile still beats no profile.
@@ -59,14 +67,13 @@ export async function collectEnvironmentProfile(root: string): Promise<Environme
 }
 
 function detectKind(
-  root: string,
+  entries: readonly Dirent[],
   facts: ManifestFacts,
   manifest: PackageManifest | undefined,
 ): ProjectKind {
-  if (MONOREPO_MARKERS.some((marker) => existsSync(join(root, marker)))) return "monorepo";
+  if (entries.some((entry) => MONOREPO_MARKERS.has(entry.name))) return "monorepo";
   if (!manifest)
-    return safeEntries(root).filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
-      .length >= 3
+    return entries.filter((entry) => entry.isFile() && entry.name.endsWith(".md")).length >= 3
       ? "docs"
       : "unknown";
   if (manifest.workspaces) return "monorepo";
@@ -78,11 +85,15 @@ function detectKind(
   return "unknown";
 }
 
-async function collectHotspots(root: string): Promise<EnvironmentProfile["hotspots"]> {
-  const changed = await readChangedFiles(root);
+async function collectHotspots(
+  root: string,
+  entries: readonly Dirent[],
+): Promise<EnvironmentProfile["hotspots"]> {
+  const hasGit = entries.some((entry) => entry.name === ".git");
+  const changed = hasGit ? await readChangedFiles(root) : [];
   if (changed.length)
     return changed.map((path) => ({ path, reason: "\u5de5\u4f5c\u533a\u5df2\u6539\u52a8" }));
-  return safeEntries(root)
+  return entries
     .filter((entry) => entry.isDirectory() && SOURCE_DIRECTORIES.includes(entry.name))
     .slice(0, 3)
     .map((entry) => ({ path: entry.name, reason: "\u4e3b\u8981\u6e90\u7801\u76ee\u5f55" }));
@@ -90,7 +101,6 @@ async function collectHotspots(root: string): Promise<EnvironmentProfile["hotspo
 
 /** Git is consulted only for a worktree view; any failure leaves the profile without hotspots. */
 async function readChangedFiles(root: string): Promise<string[]> {
-  if (!existsSync(join(root, ".git"))) return [];
   try {
     const { stdout } = await execFileAsync("git", ["status", "--porcelain"], {
       cwd: root,
@@ -109,17 +119,18 @@ async function readChangedFiles(root: string): Promise<string[]> {
 }
 
 async function readReferences(root: string): Promise<EnvironmentProfile["references"]> {
-  const references: EnvironmentProfile["references"] = [];
-  for (const name of REFERENCES) {
-    const excerpt = (await readContextFile(root, name, true)).trim();
-    if (excerpt) references.push({ path: name, excerpt });
-  }
-  return references;
+  const excerpts = await Promise.all(
+    REFERENCES.map(async (name) => ({
+      path: name,
+      excerpt: (await readContextFile(root, name, true)).trim(),
+    })),
+  );
+  return excerpts.filter((item) => item.excerpt.length > 0);
 }
 
-function safeEntries(root: string) {
+async function safeEntries(root: string): Promise<Dirent[]> {
   try {
-    return readdirSync(root, { withFileTypes: true });
+    return await readdir(root, { withFileTypes: true });
   } catch {
     return [];
   }

@@ -39,7 +39,6 @@ it("switches directly between workbench and native trees without a dropdown", as
     renderProjectSidebar(root, {
       snapshot: catalog.read(),
       theme,
-      readOnly: true,
       collapsed: new Set(),
       toggle() {},
       open() {},
@@ -145,7 +144,6 @@ it("keeps repeated projects and workspaces independent across groups, refreshes 
           },
         };
       },
-      readOnly: true,
       sessionVisibility: new Map([[id, true]]),
       openSession() {},
       theme: { colors: {} } as never,

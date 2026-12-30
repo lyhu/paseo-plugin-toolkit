@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Bot, Library, PluginServers } from "../../shared/bots/bot";
-import type { PaseoApi } from "../../client/bots/paseo";
+import type { PaseoApi } from "../../client/platform/paseo/types";
 import type { StartChatPorts } from "../../client/bots/chat/start";
 import { planNewChat, startNewChat } from "../../client/bots/chat/start";
 

@@ -1,11 +1,10 @@
-import { Platform } from "react-native";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import {
   claimWorkspace,
   readWorkspace,
   type Question,
 } from "../../shared/quick-questions/contracts";
-import type { Document, Element, MutationObserverApi, Window } from "../platform/web/dom-types";
+import type { Document, Element, Window } from "../platform/web/dom-types";
 import { subscribeLocale, tr } from "../platform/i18n";
 import {
   findDraftComposerInput,
@@ -13,32 +12,18 @@ import {
   sendDraftComposer,
 } from "../platform/host-page/draft-composer";
 import {
-  createIcon,
-  labelElement,
-  mix,
-  stopEvent,
-  visibleImportPill,
-  workspaceIdFor,
-} from "../platform/host-page/import-pill";
+  createDraftPillButton,
+  createDraftPillController,
+  isDraftPillWeb,
+} from "../platform/host-page/draft-pill-controller";
+import { createIcon, labelElement, mix, stopEvent } from "../platform/host-page/import-pill";
 
 declare const document: Document;
 declare const window: Window;
-interface MutationRecordLike {
-  addedNodes?: ArrayLike<{ nodeType?: number }>;
-  removedNodes?: ArrayLike<{ nodeType?: number }>;
-  target?: unknown;
-}
-declare const MutationObserver:
-  | (new (callback: (records: MutationRecordLike[]) => void) => MutationObserverApi)
-  | undefined;
 declare const navigator: {
   clipboard?: { writeText(text: string): Promise<void> };
 };
 
-const FALLBACK_POLL_INTERVAL_MS = 1000;
-const SYNC_DEBOUNCE_MS = 100;
-const MAX_OWNERSHIP_CACHE = 64;
-const CLAIM_RETRY_MS = 3000;
 const POPOVER_WIDTH = 340;
 const POPOVER_GAP = 8;
 const POPOVER_MAX_HEIGHT = 460;
@@ -81,40 +66,18 @@ export interface DraftPillController {
  * quick-questions popover in the same realm, so the whole entry point stays inside the plugin.
  */
 export function createDraftPill(client: PluginClientContext): DraftPillController {
-  let enabled = false;
-  let stopped = false;
-  let timer: ReturnType<typeof setInterval> | undefined;
-  let syncTimer: ReturnType<typeof setTimeout> | undefined;
-  let observer: MutationObserverApi | null = null;
-  let detachSyncListeners: (() => void) | null = null;
-  let button: Element | null = null;
   let label: Element | null = null;
-  let anchor: Element | null = null;
-  let styledPill: Element | null = null;
   let popover: Element | null = null;
   let keyword = "";
   let overwrite: { draft: string; text: string; send: boolean } | undefined;
   let listElement: Element | null = null;
   let statusElement: Element | null = null;
   let detachPopoverListeners: (() => void) | null = null;
-  let workspaceId = "";
-  /**
-   * A workspace is owned by exactly one connected host. Every host evaluates this plugin, so the
-   * host must prove ownership before touching the shared draft pill row.
-   */
-  let ownership: "unknown" | "owned" | "foreign" = "unknown";
-  const ownershipByWorkspace = new Map<string, boolean>();
-  let claimToken = 0;
-  let claimRetry: ReturnType<typeof setTimeout> | undefined;
   let data: QuestionsData | null = null;
   let loading = false;
   let error = "";
   let message = "";
   let request = 0;
-  let baseBackground = "transparent";
-  let baseColor = "inherit";
-  let hoverBackground = "transparent";
-  let hoverColor = "inherit";
   let palette: Palette = {
     surface: "#ffffff",
     surfaceAlt: "#f4f4f5",
@@ -125,120 +88,52 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
     danger: "#dc2626",
   };
 
-  const unsubscribeLocale = subscribeLocale(() => {
-    if (stopped || !enabled || !isWeb()) return;
-    closePopover();
-    removeButton();
-    sync();
+  const host = createDraftPillController({
+    initialEnabled: false,
+    cursor: "pointer",
+    claim: (target) => client.rpc(claimWorkspace, { workspaceId: target }),
+    buildButton,
+    ignoredElements: () => [popover],
+    onWorkspaceChange: resetWorkspaceState,
+    onDetach() {
+      resetWorkspaceState();
+      label = null;
+    },
+    onSync() {
+      if (popover) positionPopover();
+    },
   });
 
-  function sync() {
-    if (stopped || !enabled || !isWeb()) return;
-    const pill = visibleImportPill();
-    if (!pill) {
-      detach();
-      return;
-    }
-    const nextWorkspaceId = workspaceIdFor(pill);
-    if (!nextWorkspaceId) {
-      detach();
-      return;
-    }
-    if (nextWorkspaceId !== workspaceId) {
-      closePopover();
-      workspaceId = nextWorkspaceId;
-      data = null;
-      error = "";
-      message = "";
-      const claimed = ownershipByWorkspace.get(nextWorkspaceId);
-      ownership = claimed === undefined ? "unknown" : claimed ? "owned" : "foreign";
-      if (claimed === undefined) claimOwnership();
-    }
-    anchor = pill;
-    if (ownership === "owned") mountButton(pill);
-    else removeButton();
-    if (popover) positionPopover();
-  }
+  const unsubscribeLocale = subscribeLocale(() => {
+    if (!host.isEnabled() || !isDraftPillWeb()) return;
+    closePopover();
+    host.remount();
+  });
 
-  function claimOwnership() {
-    const target = workspaceId;
-    if (!target || stopped || !enabled) return;
-    clearClaimRetry();
-    const token = ++claimToken;
-    void client
-      .rpc(claimWorkspace, { workspaceId: target })
-      .then((result) => {
-        if (stopped || !enabled || workspaceId !== target || token !== claimToken) return;
-        ownershipByWorkspace.set(target, result.claimed);
-        if (ownershipByWorkspace.size > MAX_OWNERSHIP_CACHE) {
-          const oldest = ownershipByWorkspace.keys().next().value;
-          if (oldest !== undefined) ownershipByWorkspace.delete(oldest);
-        }
-        ownership = result.claimed ? "owned" : "foreign";
-        if (result.claimed) sync();
-        else removeButton();
-      })
-      .catch(() => {
-        if (stopped || !enabled || workspaceId !== target || token !== claimToken) return;
-        // Leave ownership unknown and retry; a disconnected host must not claim the row.
-        ownership = "unknown";
-        claimRetry = setTimeout(() => {
-          claimRetry = undefined;
-          claimOwnership();
-        }, CLAIM_RETRY_MS);
-      });
-  }
-
-  function clearClaimRetry() {
-    if (claimRetry !== undefined) clearTimeout(claimRetry);
-    claimRetry = undefined;
-  }
-
-  function mountButton(pill: Element) {
-    const parent = pill.parentElement;
-    if (!parent) return;
-    if (!button) button = buildButton();
-    // Only insert when the button is detached. Reasserting the exact sibling position every poll
-    // makes two plugin instances trade places forever when several hosts are connected.
-    if (button.parentElement !== parent) {
-      parent.insertBefore(button, pill.nextElementSibling);
-    }
-    if (styledPill !== pill) {
-      styleButton(button, pill);
-      styledPill = pill;
-    }
+  function resetWorkspaceState() {
+    closePopover();
+    data = null;
+    error = "";
+    message = "";
   }
 
   function buildButton(): Element {
-    const element = document.createElement("button");
-    element.setAttribute("type", "button");
-    element.setAttribute("data-testid", "toolkit-quick-questions-pill");
-    element.setAttribute("aria-haspopup", "dialog");
-    element.setAttribute("aria-expanded", "false");
-    const icon = createIcon(ICON_MESSAGE, 14);
-    icon.style.pointerEvents = "none";
-    label = document.createElement("span");
-    label.textContent = tr("快捷提问");
-    label.style.pointerEvents = "none";
-    element.appendChild(icon);
-    element.appendChild(label);
-    element.addEventListener("click", (event) => {
-      stopEvent(event);
-      if (popover) closePopover();
-      else openPopover();
+    const built = createDraftPillButton({
+      testId: "toolkit-quick-questions-pill",
+      iconPaths: ICON_MESSAGE,
+      attributes: {
+        "aria-haspopup": "dialog",
+        "aria-expanded": "false",
+      },
+      getColors: () => host.getColors(),
+      onClick() {
+        if (popover) closePopover();
+        else openPopover();
+      },
     });
-    element.addEventListener("mouseenter", () => {
-      if (!element.isConnected) return;
-      element.style.backgroundColor = hoverBackground;
-      element.style.color = hoverColor;
-    });
-    element.addEventListener("mouseleave", () => {
-      if (!element.isConnected) return;
-      element.style.backgroundColor = baseBackground;
-      element.style.color = baseColor;
-    });
-    applyLabels(element);
-    return element;
+    label = built.label;
+    applyLabels(built.element);
+    return built.element;
   }
 
   function applyLabels(element: Element) {
@@ -248,50 +143,10 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
     if (label) label.textContent = text;
   }
 
-  function styleButton(element: Element, pill: Element) {
-    const pillStyle = window.getComputedStyle(pill);
-    const pillLabel = labelElement(pill);
-    const labelStyle = pillLabel ? window.getComputedStyle(pillLabel) : pillStyle;
-    const input = findDraftComposerInput(workspaceId);
-    const inputStyle = input ? window.getComputedStyle(input) : labelStyle;
-    baseBackground = pillStyle.backgroundColor || "transparent";
-    baseColor = labelStyle.color || pillStyle.color || "inherit";
-    hoverColor = inputStyle.color || baseColor;
-    hoverBackground =
-      baseBackground === "transparent"
-        ? baseBackground
-        : mix(baseBackground, hoverColor || baseColor, 7);
-    Object.assign(element.style, {
-      appearance: "none",
-      webkitAppearance: "none",
-      display: "inline-flex",
-      alignItems: "center",
-      justifyContent: "center",
-      columnGap: pillStyle.gap || "8px",
-      minHeight: pillStyle.minHeight || "32px",
-      paddingTop: pillStyle.paddingTop || "4px",
-      paddingRight: pillStyle.paddingRight || "12px",
-      paddingBottom: pillStyle.paddingBottom || "4px",
-      paddingLeft: pillStyle.paddingLeft || "12px",
-      borderRadius: pillStyle.borderTopLeftRadius || "16px",
-      borderWidth: pillStyle.borderTopWidth || "1px",
-      borderStyle: pillStyle.borderTopStyle || "solid",
-      borderColor: pillStyle.borderTopColor || "transparent",
-      backgroundColor: baseBackground,
-      color: baseColor,
-      fontFamily: labelStyle.fontFamily || pillStyle.fontFamily || "inherit",
-      fontSize: labelStyle.fontSize || pillStyle.fontSize || "13px",
-      fontWeight: labelStyle.fontWeight || "400",
-      lineHeight: labelStyle.lineHeight || "normal",
-      whiteSpace: "nowrap",
-      cursor: "pointer",
-      boxSizing: "border-box",
-      transition: "background-color 120ms ease, color 120ms ease",
-    });
-  }
-
   function openPopover() {
-    if (!button || !anchor || !workspaceId) return;
+    const button = host.getButton();
+    const anchor = host.getAnchor();
+    if (!button || !anchor || !host.getWorkspaceId()) return;
     palette = resolvePalette(anchor);
     popover = buildPopover();
     document.body.appendChild(popover);
@@ -312,31 +167,11 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
     overwrite = undefined;
     statusElement = null;
     request += 1;
-    button?.setAttribute("aria-expanded", "false");
-  }
-
-  function detach() {
-    closePopover();
-    removeButton();
-    claimToken += 1;
-    clearClaimRetry();
-    ownership = "unknown";
-    workspaceId = "";
-    data = null;
-    error = "";
-    message = "";
-  }
-
-  function removeButton() {
-    button?.remove();
-    button = null;
-    label = null;
-    anchor = null;
-    styledPill = null;
+    host.getButton()?.setAttribute("aria-expanded", "false");
   }
 
   function load() {
-    const target = workspaceId;
+    const target = host.getWorkspaceId();
     const token = ++request;
     loading = true;
     error = "";
@@ -345,13 +180,13 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
     return client
       .rpc(readWorkspace, { workspaceId: target })
       .then((result) => {
-        if (!popover || target !== workspaceId || token !== request) return;
+        if (!popover || target !== host.getWorkspaceId() || token !== request) return;
         data = result;
         loading = false;
         render();
       })
       .catch((cause: unknown) => {
-        if (!popover || target !== workspaceId || token !== request) return;
+        if (!popover || target !== host.getWorkspaceId() || token !== request) return;
         data = null;
         loading = false;
         error = cause instanceof Error ? cause.message : String(cause);
@@ -420,7 +255,7 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
     });
     settings.addEventListener("click", (event) => {
       stopEvent(event);
-      const target = workspaceId;
+      const target = host.getWorkspaceId();
       closePopover();
       if (target) client.openPanel("quick-questions", { workspaceId: target });
     });
@@ -681,6 +516,7 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
   }
 
   function mayReplace(text: string, send: boolean) {
+    const workspaceId = host.getWorkspaceId();
     const draft = workspaceId && getDraftComposerAccess(workspaceId)?.read();
     if (
       !draft ||
@@ -696,6 +532,7 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
 
   function sendNow(text: string) {
     if (!mayReplace(text, true)) return;
+    const workspaceId = host.getWorkspaceId();
     if (workspaceId && sendDraftComposer(workspaceId, text)) {
       closePopover();
       return;
@@ -705,6 +542,7 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
 
   function editFirst(text: string) {
     if (!mayReplace(text, false)) return;
+    const workspaceId = host.getWorkspaceId();
     if (workspaceId && getDraftComposerAccess(workspaceId)?.write(text)) {
       closePopover();
       return;
@@ -720,16 +558,24 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
       return;
     }
     const currentPopover = popover;
-    const currentWorkspace = workspaceId;
+    const currentWorkspace = host.getWorkspaceId();
     void clipboard.writeText(text).then(
       () => {
-        if (!currentPopover || popover !== currentPopover || workspaceId !== currentWorkspace)
+        if (
+          !currentPopover ||
+          popover !== currentPopover ||
+          host.getWorkspaceId() !== currentWorkspace
+        )
           return;
         message = copiedMessage;
         renderStatus();
       },
       () => {
-        if (!currentPopover || popover !== currentPopover || workspaceId !== currentWorkspace)
+        if (
+          !currentPopover ||
+          popover !== currentPopover ||
+          host.getWorkspaceId() !== currentWorkspace
+        )
           return;
         message = failureMessage;
         renderStatus();
@@ -740,6 +586,7 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
   function installPopoverListeners() {
     const onPointerDown = (event: unknown) => {
       const target = (event as { target?: unknown }).target;
+      const button = host.getButton();
       if (!popover || !button) return;
       if (popover.contains(target) || button.contains(target)) return;
       closePopover();
@@ -763,6 +610,7 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
   }
 
   function positionPopover() {
+    const button = host.getButton();
     if (!popover || !button) return;
     const rect = button.getBoundingClientRect();
     const viewportWidth = window.innerWidth || 1024;
@@ -792,7 +640,7 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
     const pillStyle = window.getComputedStyle(pill);
     const pillLabel = labelElement(pill);
     const labelStyle = pillLabel ? window.getComputedStyle(pillLabel) : pillStyle;
-    const input = findDraftComposerInput(workspaceId);
+    const input = findDraftComposerInput(host.getWorkspaceId());
     const inputStyle = input ? window.getComputedStyle(input) : labelStyle;
     const surface = surfaceBackground(pill);
     const surfaceAlt = opaque(pillStyle.backgroundColor) ? pillStyle.backgroundColor : surface;
@@ -821,115 +669,15 @@ export function createDraftPill(client: PluginClientContext): DraftPillControlle
       : "#ffffff";
   }
 
-  function scheduleSync() {
-    if (stopped || !enabled || !isWeb() || syncTimer !== undefined) return;
-    syncTimer = setTimeout(() => {
-      syncTimer = undefined;
-      sync();
-    }, SYNC_DEBOUNCE_MS);
-  }
-
-  function hasRelevantNodes(nodes: ArrayLike<{ nodeType?: number }> | undefined): boolean {
-    if (!nodes) return false;
-    for (let index = 0; index < nodes.length; index += 1) {
-      const node = nodes[index];
-      if (!node || node.nodeType !== 1) continue;
-      if (node === popover || node === button) continue;
-      if (popover?.contains(node) || button?.contains(node)) continue;
-      return true;
-    }
-    return false;
-  }
-
-  function isRelevantMutation(records: MutationRecordLike[]): boolean {
-    if (!Array.isArray(records) || records.length === 0) return true;
-    const mounted = Boolean(button?.isConnected && anchor?.isConnected);
-    for (let index = 0; index < records.length; index += 1) {
-      const record = records[index]!;
-      const target = record.target;
-      if (
-        (popover && (target === popover || popover.contains(target))) ||
-        (button && (target === button || button.contains(target)))
-      ) {
-        continue;
-      }
-      if (hasRelevantNodes(record.removedNodes)) return true;
-      if (!mounted && hasRelevantNodes(record.addedNodes)) return true;
-    }
-    return false;
-  }
-
-  function start() {
-    if (stopped || !isWeb()) return;
-    if (typeof document !== "undefined" && document.hidden) return;
-    if (!observer && !timer) {
-      if (typeof MutationObserver === "function" && document.body) {
-        observer = new MutationObserver((records) => {
-          if (isRelevantMutation(records)) scheduleSync();
-        });
-        observer.observe(document.body, { childList: true, subtree: true });
-        if (window.addEventListener && window.removeEventListener) {
-          window.addEventListener("resize", scheduleSync);
-          window.addEventListener("popstate", scheduleSync);
-          detachSyncListeners = () => {
-            window.removeEventListener("resize", scheduleSync);
-            window.removeEventListener("popstate", scheduleSync);
-          };
-        }
-      } else {
-        timer = setInterval(sync, FALLBACK_POLL_INTERVAL_MS);
-      }
-      sync();
-    }
-  }
-
-  function stop() {
-    if (timer !== undefined) clearInterval(timer);
-    timer = undefined;
-    if (syncTimer !== undefined) clearTimeout(syncTimer);
-    syncTimer = undefined;
-    observer?.disconnect();
-    observer = null;
-    detachSyncListeners?.();
-    detachSyncListeners = null;
-  }
-
-  const onVisibilityChange = () => {
-    if (stopped || !enabled || !isWeb()) return;
-    if (document.hidden) stop();
-    else start();
-  };
-  if (isWeb() && typeof document !== "undefined" && document.addEventListener) {
-    document.addEventListener("visibilitychange", onVisibilityChange);
-  }
-
   return {
     setEnabled(next: boolean) {
-      if (stopped || next === enabled) return;
-      enabled = next;
-      if (next) start();
-      else {
-        stop();
-        detach();
-      }
+      host.setEnabled(next);
     },
     dispose() {
-      if (stopped) return;
-      stopped = true;
-      enabled = false;
-      stop();
-      detach();
-      ownershipByWorkspace.clear();
+      host.dispose();
       unsubscribeLocale();
-      if (isWeb() && typeof document !== "undefined" && document.removeEventListener) {
-        document.removeEventListener("visibilitychange", onVisibilityChange);
-      }
     },
   };
-}
-
-function isWeb(): boolean {
-  return Platform.OS === "web" && typeof document !== "undefined";
 }
 
 function opaque(color: string | undefined): boolean {

@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { RemoteHosts } from "./hosts";
-import type { PaseoApi } from "../paseo";
+import type { PaseoApi } from "../../platform/paseo/types";
 
 function fixture() {
   const created: Array<{ dispose: ReturnType<typeof vi.fn> }> = [];

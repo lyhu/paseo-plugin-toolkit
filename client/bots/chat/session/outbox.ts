@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { PaseoAgentSendOptions, PaseoApi } from "../../paseo";
+import type { PaseoAgentSendOptions, PaseoApi } from "../../../platform/paseo/types";
 import type { ComposerAttachment, WireAttachment } from "../../../../shared/bots/attachments";
 import { toWire } from "../../../../shared/bots/attachments";
 import { expandLearn } from "../../../../shared/bots/skills";
@@ -123,6 +123,15 @@ export function clearSentAttachments(): void {
   sent.clear();
   sentOrder.clear();
   sentBytes = 0;
+}
+
+/** 停用或卸载 Bots 时清空所有待发队列、暂停状态及最高 48MB 的已发附件缓存。 */
+export function clearOutboxState(): void {
+  clearSentAttachments();
+  queues.clear();
+  pausedQueues.clear();
+  emitQueue();
+  emitQueuePause();
 }
 
 // ---------------------------------------------------------------- send queue

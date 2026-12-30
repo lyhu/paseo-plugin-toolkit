@@ -120,13 +120,15 @@ export function RowContent({
   row,
   context,
   compactBottom,
+  highlighted: highlightedProp,
 }: {
   row: StreamRow;
   context: RowContext;
   compactBottom: boolean;
+  highlighted?: boolean;
 }) {
   const { colors } = context;
-  const highlighted = context.highlightKey === row.key;
+  const highlighted = highlightedProp ?? context.highlightKey === row.key;
   switch (row.kind) {
     case "user":
       return (
@@ -138,7 +140,8 @@ export function RowContent({
           timestamp={row.timestamp}
           attachments={context.attachmentsFor(row)}
           highlighted={highlighted}
-          actions={<MessageActions row={row} context={context} />}
+          actionRow={row}
+          actionContext={context}
         />
       );
     case "assistant":
@@ -148,7 +151,8 @@ export function RowContent({
           text={row.text}
           phase={row.phase}
           compactBottom={compactBottom}
-          actions={row.phase === "complete" ? <MessageActions row={row} context={context} /> : null}
+          actionRow={row.phase === "complete" ? row : null}
+          actionContext={context}
         />
       );
     case "thought":
@@ -283,7 +287,8 @@ const UserMessage = memo(function UserMessage({
   cardReply,
   timestamp,
   attachments,
-  actions,
+  actionRow,
+  actionContext,
   highlighted,
 }: {
   colors: Colors;
@@ -292,7 +297,8 @@ const UserMessage = memo(function UserMessage({
   cardReply?: string;
   timestamp: number;
   attachments: ComposerAttachment[];
-  actions?: ReactNode;
+  actionRow?: Extract<StreamRow, { kind: "user" }>;
+  actionContext?: RowContext;
   highlighted?: boolean;
 }) {
   const tr = useT();
@@ -410,7 +416,7 @@ const UserMessage = memo(function UserMessage({
             </Pressable>
           ) : null}
         </View>
-        {hasText || actions ? (
+        {hasText || (actionRow && actionContext) ? (
           <View
             pointerEvents={showTrailing ? "auto" : "none"}
             style={{
@@ -434,7 +440,9 @@ const UserMessage = memo(function UserMessage({
                 style={{ alignSelf: "center", marginRight: -4 }}
               />
             ) : null}
-            {actions}
+            {actionRow && actionContext ? (
+              <MessageActions row={actionRow} context={actionContext} />
+            ) : null}
           </View>
         ) : null}
       </HoverArea>
@@ -520,13 +528,15 @@ const AssistantMessage = memo(function AssistantMessage({
   text,
   phase,
   compactBottom,
-  actions,
+  actionRow,
+  actionContext,
 }: {
   colors: Colors;
   text: string;
   phase: "streaming" | "complete";
   compactBottom: boolean;
-  actions?: ReactNode;
+  actionRow?: Extract<StreamRow, { kind: "assistant" }> | null;
+  actionContext?: RowContext;
 }) {
   const tr = useT();
   const capped = useMemo(() => capMessageForRender(text), [text]);
@@ -556,9 +566,9 @@ const AssistantMessage = memo(function AssistantMessage({
           {tr("This message was capped ({{bytes}} bytes).", { bytes })}
         </Text>
       ) : null}
-      {actions ? (
+      {actionRow && actionContext ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 6 }}>
-          {actions}
+          <MessageActions row={actionRow} context={actionContext} />
         </View>
       ) : null}
     </View>

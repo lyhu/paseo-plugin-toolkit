@@ -14,7 +14,7 @@ import {
   taskUnblockRpc,
   taskWatchRpc,
   tasksListRpc,
-} from "../../shared/bots/rpc";
+} from "../../shared/bots/rpc/tasks";
 import type { BotsHost } from "./host";
 import type { Relay } from "./relay";
 import { taskStore, tasksEnabled, type Tasks } from "./tasks";
@@ -120,6 +120,7 @@ export function registerTaskRpc(
   host: BotsHost,
   relay: Relay,
   attach: (context: PluginHandlerContext) => void = ({ paseo }) => host.attach(paseo),
+  stopSignal?: AbortSignal,
 ): void {
   server.handle(tasksListRpc, async (input, context) => {
     attach(context);
@@ -206,6 +207,7 @@ export function registerTaskRpc(
         taskIds: input.taskIds,
         kinds: input.kinds,
         timeoutMs: input.timeoutMs,
+        signal: stopSignal,
       }),
     };
   });

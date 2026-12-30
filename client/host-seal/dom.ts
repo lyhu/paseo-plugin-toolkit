@@ -1,4 +1,5 @@
 import type { Document, Element, ResizeObserverApi, Window } from "../platform/web/dom-types";
+import { findUniqueInPane } from "../platform/host-page/pane-probe";
 
 declare const document: Document;
 declare const window: Window;
@@ -42,17 +43,37 @@ export interface HostSealHandle {
  * 同一层出现多个视口时无法判定归属，返回 null，绝不把印章挂到相邻面板。
  */
 export function findChatViewport(anchor: Element | null): Element | null {
-  let scope = anchor?.parentElement ?? null;
-  for (let depth = 0; scope && depth < SEARCH_DEPTH; depth += 1) {
-    const viewports = scope.querySelectorAll(SCROLL_SELECTOR);
-    if (viewports.length === 1) return viewports[0]!;
-    if (viewports.length > 1) return null;
-    scope = scope.parentElement;
-  }
-  return null;
+  return findUniqueInPane(anchor, SCROLL_SELECTOR, { maxDepth: SEARCH_DEPTH });
 }
 
-let filterSeq = 0;
+const SHARED_FILTER_ID = "toolkit-host-seal-ink";
+const SHARED_FILTER_ATTR = "data-toolkit-host-seal-filter";
+const sharedFilterRefs = new WeakMap<Document, { count: number; node: Element }>();
+
+/** 全局共享单一 SVG 滤镜节点（按文档引用计数挂载/释放），避免多会话重复创建 GPU 噪声滤镜。 */
+function acquireSharedInkFilter(doc: Document): () => void {
+  const existing = sharedFilterRefs.get(doc);
+  if (existing && existing.node.isConnected) {
+    existing.count += 1;
+  } else {
+    const node = createInkFilter(SHARED_FILTER_ID);
+    node.setAttribute(SHARED_FILTER_ATTR, "");
+    doc.body?.appendChild(node);
+    sharedFilterRefs.set(doc, { count: 1, node });
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const entry = sharedFilterRefs.get(doc);
+    if (!entry) return;
+    entry.count -= 1;
+    if (entry.count <= 0) {
+      sharedFilterRefs.delete(doc);
+      entry.node.remove();
+    }
+  };
+}
 
 /** 极轻的印泥颗粒与边缘起伏；只作用于印章自身，不影响周围内容。 */
 function createInkFilter(id: string): Element {
@@ -117,7 +138,7 @@ export function mountHostSeal(
 ): HostSealHandle | null {
   const parent = viewport.parentElement;
   if (!parent) return null;
-  const filterId = `toolkit-host-seal-ink-${++filterSeq}`;
+  const releaseFilter = acquireSharedInkFilter(document);
 
   const seal = document.createElement("div");
   seal.setAttribute(HOST_SEAL_ATTR, "");
@@ -144,7 +165,7 @@ export function mountHostSeal(
     whiteSpace: "nowrap",
     overflow: "hidden",
     textOverflow: "ellipsis",
-    filter: `url(#${filterId})`,
+    filter: `url(#${SHARED_FILTER_ID})`,
   });
   // 内框：传统印章的双线边。
   const frame = document.createElement("span");
@@ -160,7 +181,6 @@ export function mountHostSeal(
     pointerEvents: "none",
   });
   const text = document.createElement("span");
-  seal.appendChild(createInkFilter(filterId));
   seal.appendChild(frame);
   seal.appendChild(text);
   parent.appendChild(seal);
@@ -228,6 +248,7 @@ export function mountHostSeal(
       window.removeEventListener("resize", schedule);
       if (frameRequest !== null) window.cancelAnimationFrame(frameRequest);
       seal.remove();
+      releaseFilter();
     },
   };
 }

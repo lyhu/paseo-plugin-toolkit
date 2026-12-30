@@ -1,6 +1,6 @@
 import { BOT_LABEL } from "../../../shared/bots/bot";
 import { ROUTINE_LABEL } from "../../../shared/bots/chat";
-import type { PaseoApi } from "../paseo";
+import type { PaseoApi } from "../../platform/paseo/types";
 import { inspectBotChat } from "../chat-inspection";
 
 // chat -> bot 的归属索引。
@@ -31,12 +31,16 @@ export class BotChatIndex {
   constructor(private readonly currentPaseo: () => PaseoApi | null) {}
 
   private rememberBotId(agentId: string, botId: string | null): void {
-    if (this.chatBots.size > MAX_CACHE_ENTRIES) {
-      this.chatBots.clear();
-      this.chatInfos.clear();
-    }
+    this.chatBots.delete(agentId);
     this.chatBots.set(agentId, botId);
     if (botId === null) this.chatInfos.delete(agentId);
+    // 局部 LRU 淘汰最旧条目，避免整表 .clear() 引发负缓存雪崩。
+    while (this.chatBots.size > MAX_CACHE_ENTRIES) {
+      const oldest = this.chatBots.keys().next().value;
+      if (oldest === undefined) break;
+      this.chatBots.delete(oldest);
+      this.chatInfos.delete(oldest);
+    }
   }
 
   /** 在 agent.open.before 等已携带 labels 的钩子中预热归属缓存，避免后续多余 IPC。 */
@@ -102,6 +106,12 @@ export class BotChatIndex {
   /** chat 创建时 label 里带的 bot；其他 agent 返回 null。 */
   async botIdOf(agentId: string): Promise<string | null> {
     const known = this.chatBots.get(agentId);
-    return known !== undefined ? known : ((await this.chatOf(agentId))?.botId ?? null);
+    if (known !== undefined) {
+      // 命中后刷新 LRU 顺序。
+      this.chatBots.delete(agentId);
+      this.chatBots.set(agentId, known);
+      return known;
+    }
+    return (await this.chatOf(agentId))?.botId ?? null;
   }
 }

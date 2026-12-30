@@ -7,7 +7,7 @@ import {
   projectsUnlinkRpc,
   projectsUpdateRpc,
   projectsVerifyRpc,
-} from "../../../shared/bots/rpc";
+} from "../../../shared/bots/rpc/projects";
 import type { BotsHost } from "../host";
 import { candidateRef, groupCandidates } from "../remote/discovery";
 import { listBotProjectsView, updateLinkFromPanelOperation } from "../remote/operations";

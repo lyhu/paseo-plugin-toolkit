@@ -167,7 +167,7 @@ paseo plugin enable toolkit
 
 桌面端和网页端的新版侧栏可同时显示项目、按设置启用的机器人和独立插件提供的活动页签。拖动页签可排序，右键菜单可调整显隐、上移、下移或重置布局。偏好保存在本设备，重新安装扩展后可恢复。命令中心可直接选择页签或循环切换可见页签，右键选择「设置页签快捷键」可自行绑定组合键，默认不占用快捷键。
 
-开发者可将 [TypeScript SDK](client/activity-tabs/sdk.tsx) 复制到自己的客户端插件。详见[接入指南](docs/toolkit-tab.md)与[巡检清单示例](client/activity-tabs/example.tsx)，涵盖注册、动态角标、菜单、激活与注销。切换时已打开的导航树保留状态。扩展面板加载失败时可单独重试。经典侧栏和移动端沿用原有交互。
+开发者可将 [TypeScript SDK](client/activity-tabs/sdk.tsx) 复制到自己的客户端插件。详见[接入指南](docs/toolkit-tab.md)与[巡检清单示例](examples/activity-tabs/example.tsx)，涵盖注册、动态角标、菜单、激活与注销。切换时已打开的导航树保留状态。扩展面板加载失败时可单独重试。经典侧栏和移动端沿用原有交互。
 
 ### 经典侧栏（工作台视图 / 原生视图）
 
@@ -223,7 +223,7 @@ paseo plugin enable toolkit
 
 > 快捷提问入口受两级开关控制：主机级全局开关（**Toolkit 设置 → 对话与输入 → 快捷提问**）以及维护页标题右侧的工作区级开关。
 
-旧词库超出读取上限时，先复制词库，再运行 `node server/quick-questions/recover.mjs 词库副本.json 新导出目录`。支持不超过 32 MiB 的普通文件。脚本保留原副本并核对拆分结果，每份最多 500 条、4 MiB。核实后再选择要恢复的内容，脚本不会替换线上词库。
+旧词库超出读取上限时，先复制词库，再运行 `node scripts/recover-quick-questions.mjs 词库副本.json 新导出目录`。支持不超过 32 MiB 的普通文件。脚本保留原副本并核对拆分结果，每份最多 500 条、4 MiB。核实后再选择要恢复的内容，脚本不会替换线上词库。
 
 ### 从工作区对话智能总结
 
@@ -302,7 +302,7 @@ Toolkit 的主要功能开关与全局偏好集中在设置面板中（路径：
 
 ![Toolkit 设置英文概览](assets/screenshot-settings-en.png)
 
-> 界面截图：Toolkit v0.8.0 英文设置概览，列出当前 Host 的功能开关、作用域与同步状态。开关取自本机配置，Host 名称显示为 Local，不包含密钥、模型地址、会话或机器人内容。
+> 界面截图：摄于 Toolkit v0.8.0 英文设置概览（当前版本布局一致，并新增「主机印章」等开关），列出功能开关、作用域与同步状态。开关取自本机配置，Host 名称显示为 Local，不包含密钥、模型地址、会话或机器人内容。
 
 - **概览**：按「对话显示 / 输入框工具 / 文件预览 / 会话 / 工作台 / 机器人」分组列出全部功能的状态（已启用、已停用、需要配置、不支持此平台、需先启用上级功能、读取失败），可搜索功能名称和说明，直接切换开关或跳转到对应分页；「需要处理」筛选只显示需配置或读取失败的功能。
 - **对话与输入**：紧凑活动（含显示方式与配色）、吸顶提问、只读消息保护、运行中边框、主机印章；提示词增强、输入框预测（含本机效果统计与重置）、快捷提问、归档新建、Fork对话（过渡）、DSH 计划模式默认关闭；Markdown 查找预览。
@@ -325,22 +325,15 @@ Toolkit 的主要功能开关与全局偏好集中在设置面板中（路径：
 - MCP 来源先显示名称和数量，选择后预览。疑似凭据的命令参数（如 `--token` 之后的值、`KEY=...`、常见令牌格式、带凭据或查询串的 URL、较长随机串）、环境变量值、请求头值与敏感 URL 由本机加密保护，其余参数保持可见。保留 `<stored>` 沿用原值，输入新值替换，删除对应行清除。更换命令、参数或目标时需重新填写受保护的字段。`host.key` 首尾的空白和换行会被忽略；密钥损坏或不可读时，尚未加密的配置保持原样并在该 MCP 上提示，修复密钥后重新保存即可。启用前在来源主机核实完整命令和参数。
 - 导出文件以 `<redacted>` 代替受保护字段。导入后、密钥遗失或迁往其他 Host 时需在目标主机重新配置并测试。已保存到旧会话或旧备份的明文不会被追溯清理。
 
-插件数据在主机 `PASEO_HOME` 目录下统一管理：
+插件数据在主机 `PASEO_HOME` 目录下统一管理（完整路径、schema 版本与存储契约见 [docs/product/prd.md §5.1](docs/product/prd.md#51-数据路径与契约)）：
 
-| 存储路径                                                  | 内容说明                                                   |
-| --------------------------------------------------------- | ---------------------------------------------------------- |
-| `~/.paseo/toolkit/project-tree.json`                      | 工作台结构、跨 Host 项目引用与修订号                       |
-| `~/.paseo/plugin-settings/toolkit/project-tree.json`      | 配置 Host 的工作台开关与视图名称                           |
-| `~/.paseo/toolkit/workbench/`                             | 偏好与置顶、历史索引分片                                   |
-| `~/.paseo/toolkit/models.json`                            | 主机全局模型、工作区覆盖及 API 凭据                        |
-| `~/.paseo/toolkit/quick-questions/<workspace-hash>.json`  | 工作区快捷提问库、样本量与总结提示词                       |
-| `~/.paseo/toolkit/session-title/`                         | 会话命名摘要状态与失败诊断日志（`failures.jsonl`）         |
-| `~/.paseo/plugin-settings/toolkit/session-title.json`     | 会话智能命名开关、轮数与标题长度                           |
-| `~/.paseo/toolkit/composer-prediction-stats.json`         | 输入框预测本机效果统计次数（不含会话内容）                 |
-| `~/.paseo/plugin-data/toolkit-bots/`                      | 机器人定义、记忆、例程、团队与派发账本                     |
-| `~/.paseo/plugin-data/toolkit-bots/chats/<botId>/`        | 机器人会话账本（`index.json`）与正文副本（`transcripts/`） |
-| `~/.paseo/toolkit/mcp/host.key`                           | 本机加密受保护 MCP 凭据字段使用的主机密钥                  |
-| `~/.paseo/plugin-settings/toolkit/chat-view-display.json` | 功能开关、多语言偏好、紧凑活动显示方式与配色               |
+| 主要路径                                           | 内容说明                                                                            |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `~/.paseo/toolkit/`                                | 工作台状态与历史索引分片、模型凭据、快捷提问词库、命名日志与预测统计                |
+| `~/.paseo/plugin-settings/toolkit/`                | 主机开关（`project-tree.json`、`session-title.json`、`chat-view-display.json` v12） |
+| `~/.paseo/plugin-data/toolkit-bots/`               | 机器人定义、记忆、例程、团队与派发账本                                              |
+| `~/.paseo/plugin-data/toolkit-bots/chats/<botId>/` | 机器人会话账本（`index.json`）与正文副本（`transcripts/`）                          |
+| `~/.paseo/toolkit/mcp/host.key`                    | 本机加密受保护 MCP 凭据字段使用的主机密钥                                           |
 
 新版侧栏开关、视图选择与折叠状态属于设备偏好，保存在当前客户端本地。
 
@@ -368,7 +361,7 @@ client/
   ui/                  共享 UI 原语：原生风格令牌、字号、Tooltip、运行中边框
     sidebar/           共享侧栏原语：度量与配色、Agent 实时状态、状态点、行时间
   runtime/             功能编排（组合根）与可开关注册辅助
-  activity-tabs/       Toolkit Tab v1 注册中心、SDK 与清单示例
+  activity-tabs/       Toolkit Tab v1 注册中心与 SDK
   bots/                机器人页面、对话、收件箱/工作项、例程、团队与资料库
   branch-chat/         Fork 对话入口与分支会话平铺渲染
   chat-view/           吸顶提问与只读消息保护
@@ -396,7 +389,7 @@ server/
   models/              模型存储、代理请求、密钥隐藏与连通性探测
   project-tree/        工作台 RPC 处理与持久化服务
   prompt-enhancement/  提示词增强服务与项目上下文提取
-  quick-questions/     历史会话读取、总结任务调度、存储持久化与离线恢复脚本
+  quick-questions/     历史会话读取、总结任务调度与存储持久化
   session-title/       会话命名、历史读取与失败诊断日志
     deletion/          会话及 Codex / Claude / Grok 本机原始历史永久删除
   workbench/           偏好状态与历史搜索
@@ -415,6 +408,9 @@ shared/
   session-title/       会话标题规则与契约
   settings/            全局插件设置 schema 与定义
   workbench/           工作台状态与搜索契约
+examples/
+  activity-tabs/       Toolkit Tab v1 清单示例
+scripts/               离线恢复、机器人历史导入、Bot SDK 打包与意图路由示例
 tests/
   architecture/        分层、依赖环与运行时依赖声明守护测试
   bots/                机器人测试（保持集中存放）

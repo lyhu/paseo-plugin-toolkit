@@ -26,7 +26,7 @@ import {
   projectsUpdateRpc,
   projectsVerifyRpc,
   type ProjectCandidateRow,
-} from "../../../shared/bots/rpc";
+} from "../../../shared/bots/rpc/projects";
 import { useBotHost } from "../data";
 import { formatRelativeTime } from "../i18n/format";
 import { translate, useI18n, useT } from "../i18n";

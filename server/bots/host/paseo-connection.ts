@@ -1,4 +1,4 @@
-import type { PaseoApi } from "../paseo";
+import type { PaseoApi } from "../../platform/paseo/types";
 
 // Paseo 只在 RPC handler 与 lifecycle hook 里把 API 交给插件；Toolkit 通过插件入口
 // `index.server.ts` 共享同一份原生宿主 API，并在 `attach` 时广播给监听者。这里只记录当前连接与失败原因。

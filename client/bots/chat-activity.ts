@@ -16,6 +16,13 @@ const dates = new Map<string, number>();
 const STORAGE_KEY = "paseo-bots:chat-activity:v1";
 const LIMIT = 2000;
 let loaded = false;
+
+/** 停用或卸载 Bots 时清空内存活动观测缓存。 */
+export function clearChatActivity(): void {
+  observations.clear();
+  dates.clear();
+  loaded = false;
+}
 const date = (value?: string | null) => Date.parse(value ?? "") || 0;
 
 function storage() {

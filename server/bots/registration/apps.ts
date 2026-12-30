@@ -25,7 +25,7 @@ import {
   appsStatusRpc,
   appsToolsRpc,
   mountRpc,
-} from "../../../shared/bots/rpc";
+} from "../../../shared/bots/rpc/apps";
 
 export interface AppsRegistrationDeps {
   host: BotsHost;

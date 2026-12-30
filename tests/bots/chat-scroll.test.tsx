@@ -1,7 +1,7 @@
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatStream, type ChatStreamProps } from "../../client/bots/chat/Stream";
-import type { ChatState } from "../../client/bots/useChat";
+import type { ChatState } from "../../client/bots/chat/session/useChat";
 
 const mocked = vi.hoisted(() => ({
   list: { scrollToOffset: vi.fn(), scrollToIndex: vi.fn(), scrollToEnd: vi.fn() },

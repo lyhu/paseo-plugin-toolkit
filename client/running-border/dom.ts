@@ -1,4 +1,6 @@
 import type { Element } from "../platform/web/dom-types";
+import { COMPOSER_INPUT_SELECTOR } from "../platform/host-page/composer-input";
+import { findUniqueInPane } from "../platform/host-page/pane-probe";
 
 /** 宿主 Agent 输入框根节点（`message-input-root`）。 */
 const ROOT_SELECTOR = '[data-testid="message-input-root"]';
@@ -16,14 +18,7 @@ export type BorderProbe = (node: Element) => boolean;
  * 同一层出现多个输入框时无法判定归属，返回 null，绝不误伤相邻面板。
  */
 export function findComposerRoot(anchor: Element | null): Element | null {
-  let scope = anchor?.parentElement ?? null;
-  for (let depth = 0; scope && depth < ROOT_SEARCH_DEPTH; depth += 1) {
-    const roots = scope.querySelectorAll(ROOT_SELECTOR);
-    if (roots.length === 1) return roots[0]!;
-    if (roots.length > 1) return null;
-    scope = scope.parentElement;
-  }
-  return null;
+  return findUniqueInPane(anchor, ROOT_SELECTOR, { maxDepth: ROOT_SEARCH_DEPTH });
 }
 
 /** 容器内唯一的输入框根节点（如机器人聊天内嵌的宿主 AgentChat）；没有或多于一个时返回 null。 */
@@ -41,6 +36,7 @@ export function findComposerRootWithin(container: Element | null): Element | nul
 export function findComposerCard(root: Element, hasBorder: BorderProbe): Element | null {
   if (root.querySelector(FULLSCREEN_SELECTOR)) return null;
   const input =
+    root.querySelector(COMPOSER_INPUT_SELECTOR) ??
     root.querySelector("textarea") ??
     root.querySelector('[contenteditable="true"]') ??
     root.querySelector('[contenteditable=""]');

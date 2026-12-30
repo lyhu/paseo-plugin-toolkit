@@ -9,7 +9,7 @@ import {
 } from "../../../shared/bots/activity";
 import { BOT_LABEL } from "../../../shared/bots/bot";
 import { memoryTexts } from "../memory";
-import type { PaseoApi } from "../paseo";
+import type { PaseoApi } from "../../platform/paseo/types";
 import { defineTool, type ToolCaller } from "./mcp";
 
 type TimelinePage = Awaited<
@@ -49,6 +49,11 @@ interface Continuation {
 // A cursor is an opaque, caller-scoped continuation, never a caller-supplied agent id or SDK cursor.
 // Keep a completed page's result too: repeating a call after a lost reply must not skip that page.
 const continuations = new Map<string, Continuation>();
+
+/** 停用或卸载 Bots 时清空聊天检索游标缓存。 */
+export function clearChatContinuations(): void {
+  continuations.clear();
+}
 const TTL = 15 * 60_000;
 const MAX_CONTINUATIONS = 100;
 const MAX_REQUESTS = 20;

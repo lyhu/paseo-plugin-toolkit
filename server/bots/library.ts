@@ -194,7 +194,11 @@ export async function importSkills({
     );
 
   const downloaded: { files: Map<string, string>; origin: string; name: string }[] = [];
+  const deadline = Date.now() + 120_000;
   for (const dir of skillDirs) {
+    if (Date.now() > deadline) {
+      throw new Error("Skill import timed out. Select a smaller folder or a direct SKILL.md link.");
+    }
     const base = dir === "." ? "" : `${dir}/`;
     const blobs = tree.tree
       .filter((entry) => entry.type === "blob" && entry.path.startsWith(base))
@@ -212,6 +216,11 @@ export async function importSkills({
       );
     const files = new Map<string, string>();
     for (const blob of blobs) {
+      if (Date.now() > deadline) {
+        throw new Error(
+          "Skill import timed out. Select a smaller folder or a direct SKILL.md link.",
+        );
+      }
       if ((blob.size ?? 0) > MAX_FILE_BYTES)
         throw new Error(`A skill file exceeds 512 KB: ${blob.path}`);
       const path = blob.path.slice(base.length);

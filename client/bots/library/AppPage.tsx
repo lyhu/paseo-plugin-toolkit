@@ -11,7 +11,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { accountLabel, type AppAccount, type AppCard } from "../../../shared/bots/apps";
 import type { Bot } from "../../../shared/bots/bot";
-import { appsDisconnectRpc, appsRenameRpc } from "../../../shared/bots/rpc";
+import { appsDisconnectRpc, appsRenameRpc } from "../../../shared/bots/rpc/apps";
 import { RenameDialog } from "../BotDialogs";
 import { confirmDialog, errorText } from "../../ui/native";
 import { translate, useI18n, useT } from "../i18n";

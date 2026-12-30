@@ -11,7 +11,7 @@ import {
   taskUnblockRpc,
   taskWatchRpc,
   tasksListRpc,
-} from "../../shared/bots/rpc";
+} from "../../shared/bots/rpc/tasks";
 import type { InboxDelivery } from "../../shared/bots/tasks";
 import { Tasks } from "../../server/bots/tasks";
 import { registerTaskRpc, TASKS_DISABLED, watchTasksForStore } from "../../server/bots/task-rpc";

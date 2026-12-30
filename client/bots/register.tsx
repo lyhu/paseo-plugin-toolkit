@@ -4,7 +4,14 @@ import { useEffect, type ReactNode } from "react";
 import { View } from "react-native";
 import { z } from "zod";
 import { BotsSurface } from "./BotsSurface";
-import { BOT_SCREENS, resolveBotScreen } from "./screen-navigation";
+import { BOT_SCREENS, clearScreenNavigationState, resolveBotScreen } from "./screen-navigation";
+import { clearChatActivity } from "./chat-activity";
+import { clearCommandCache } from "./chat/Composer";
+import { clearOutboxState } from "./chat/session/outbox";
+import { resetSessionListStore } from "./chat/session-list-store";
+import { clearTimelineCache } from "./chat/timeline-cache";
+import { clearReconcileRefresh } from "./data";
+import { stopSpeaking } from "./speech";
 import { NativeConnectCard } from "./chat/stream/ConnectCard";
 import { ProposalCard } from "./chat/stream/ProposalCard";
 import { RoutineRunCard } from "./chat/stream/RoutineRunCard";
@@ -27,13 +34,9 @@ import { installTooltips } from "../ui/tooltip";
 import { appSignIns } from "../../shared/bots/apps";
 import { BOT_LABEL } from "../../shared/bots/bot";
 import { proposalIdOf } from "../../shared/bots/proposals";
-import {
-  APP_SIGN_IN_CARD,
-  AppSignInSchema,
-  helloRpc,
-  ROUTINE_RUN_CARD,
-  RoutineRunCardSchema,
-} from "../../shared/bots/rpc";
+import { APP_SIGN_IN_CARD, AppSignInSchema } from "../../shared/bots/rpc/apps";
+import { helloRpc } from "../../shared/bots/rpc/core";
+import { ROUTINE_RUN_CARD, RoutineRunCardSchema } from "../../shared/bots/rpc/routines";
 import { LEARN_COMMAND, learnPrompt } from "../../shared/bots/skills";
 
 /** The plugin's screen, under the id of the sidebar item it replaced so saved links still open it. */
@@ -291,5 +294,14 @@ export default function contribute(client: PluginClientContext) {
   );
   return async () => {
     await Promise.all(cleanups.map((remove) => remove()));
+    // 关闭 Bots 或插件卸载时释放内存缓存、在途定时器与语音播放。
+    clearReconcileRefresh();
+    clearOutboxState();
+    clearTimelineCache();
+    clearCommandCache();
+    clearScreenNavigationState();
+    clearChatActivity();
+    resetSessionListStore();
+    stopSpeaking();
   };
 }

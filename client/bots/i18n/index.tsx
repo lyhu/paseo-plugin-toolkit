@@ -15,16 +15,40 @@ export { formatRelativeTime } from "./format";
 
 export const zhModules = { common, shell, menus, botPanel, chat, library, teams };
 
-export const zhResources: Record<string, string> = Object.assign(
-  {},
-  common,
-  shell,
-  menus,
-  botPanel,
-  chat,
-  library,
-  teams,
-);
+let mergedZhResources: Record<string, string> | null = null;
+
+/** 按需合并中文词典，避免英文环境或未打开 Bots 时在模块加载阶段分配全量映射表。 */
+function getZhResources(): Record<string, string> {
+  if (!mergedZhResources) {
+    mergedZhResources = {
+      ...common,
+      ...shell,
+      ...menus,
+      ...botPanel,
+      ...chat,
+      ...library,
+      ...teams,
+    };
+  }
+  return mergedZhResources;
+}
+
+export const zhResources: Record<string, string> = new Proxy({} as Record<string, string>, {
+  get(_target, prop) {
+    return typeof prop === "string" ? getZhResources()[prop] : undefined;
+  },
+  has(_target, prop) {
+    return typeof prop === "string" && prop in getZhResources();
+  },
+  ownKeys() {
+    return Reflect.ownKeys(getZhResources());
+  },
+  getOwnPropertyDescriptor(_target, prop) {
+    return typeof prop === "string"
+      ? Object.getOwnPropertyDescriptor(getZhResources(), prop)
+      : undefined;
+  },
+});
 
 const enMessages = {
   screens: {

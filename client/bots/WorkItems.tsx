@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import { isBotLocal, type Bot } from "../../shared/bots/bot";
 import { foldText, redactSecrets } from "../../shared/bots/activity";
-import { taskGetRpc } from "../../shared/bots/rpc";
+import { taskGetRpc } from "../../shared/bots/rpc/tasks";
 import { WORK_GROUPS, workGroup, type WorkItem } from "../../shared/bots/work-items";
 import { translate, useI18n, useT } from "./i18n";
 import { formatRelativeTime } from "./i18n/format";

@@ -3,7 +3,7 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { Modal, SettingsCard, SettingsSection } from "@getpaseo/plugin/client/ui";
 import { useState } from "react";
 import { Text, View } from "react-native";
-import { skillImportRpc, skillWriteRpc } from "../../../shared/bots/rpc";
+import { skillImportRpc, skillWriteRpc } from "../../../shared/bots/rpc/library";
 import {
   parseSkillFrontmatter,
   parseSkillSource,

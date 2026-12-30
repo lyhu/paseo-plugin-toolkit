@@ -32,7 +32,7 @@ import { ui } from "../ui/typography";
 import { measureAnchor } from "./ui/Menu";
 import { useT } from "./i18n";
 import { listenForFind } from "../platform/web";
-import type { ChatState } from "./useChat";
+import type { ChatState } from "./chat/session/useChat";
 import { HeaderButton } from "./ui/HeaderButton";
 import { tooltip } from "../ui/tooltip";
 

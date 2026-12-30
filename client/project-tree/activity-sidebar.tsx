@@ -171,42 +171,75 @@ function useUnreadCounts(localId: string) {
       .sort(),
   );
   const [counts, setCounts] = useState({ bots: 0, projects: 0 });
+  const visibleRef = useRef(new Set<string>());
+  const activeBotsRef = useRef(new Set<string>());
+  const recomputeRef = useRef<() => void>(() => {});
+  visibleRef.current = new Set(JSON.parse(visibleWorkspaces) as string[]);
+  activeBotsRef.current = new Set(JSON.parse(activeBots) as string[]);
+
+  // 工作区列表或活跃机器人集合变更时，仅在内存重算未读计数，不再摧毁并重建全 Host observeAgents 订阅。
   useEffect(() => {
-    const totals = { bots: 0, projects: 0 };
-    setCounts({ ...totals });
-    const visible = new Set(JSON.parse(visibleWorkspaces) as string[]);
-    const activeBotIds = new Set(JSON.parse(activeBots) as string[]);
-    function watch(api: ReturnType<typeof getPaseoClient>, hostId: string) {
-      const unread = new Map<string, keyof typeof totals>();
-      function update(id: string, next?: keyof typeof totals) {
-        const previous = unread.get(id);
-        if (previous === next) return;
-        if (previous) totals[previous]--;
-        if (next) {
-          unread.set(id, next);
-          totals[next]++;
-        } else unread.delete(id);
-        setCounts({ ...totals });
+    recomputeRef.current();
+  }, [activeBots, visibleWorkspaces]);
+
+  useEffect(() => {
+    const snapshots = new Map<
+      string,
+      { hostId: string; workspaceId: string | null; botId: string | null; visibleSidebar: boolean }
+    >();
+    const recompute = () => {
+      const visible = visibleRef.current;
+      const activeBotIds = activeBotsRef.current;
+      let bots = 0;
+      let projects = 0;
+      for (const entry of snapshots.values()) {
+        if (entry.botId) {
+          if (activeBotIds.has(entry.botId)) bots += 1;
+        } else if (
+          entry.visibleSidebar &&
+          entry.workspaceId &&
+          visible.has(workspaceKey(entry.hostId, entry.workspaceId))
+        ) {
+          projects += 1;
+        }
       }
+      setCounts((prev) =>
+        prev.bots === bots && prev.projects === projects ? prev : { bots, projects },
+      );
+    };
+    recomputeRef.current = recompute;
+    setCounts({ bots: 0, projects: 0 });
+
+    function watch(api: ReturnType<typeof getPaseoClient>, hostId: string) {
+      const hostKeys = new Set<string>();
+      const removeKey = (id: string) => {
+        const key = `${hostId}\0${id}`;
+        if (hostKeys.delete(key)) {
+          snapshots.delete(key);
+          recompute();
+        }
+      };
       return observeAgents(api, {
         upsert(agent) {
-          if (agent.archivedAt || bucket(agent) !== "finished") return update(agent.id);
-          const botId = agent.labels?.[BOT_LABEL];
-          if (botId) return update(agent.id, activeBotIds.has(botId) ? "bots" : undefined);
-          update(
-            agent.id,
-            isVisibleSidebarAgent(agent) &&
-              !!agent.workspaceId &&
-              visible.has(workspaceKey(hostId, agent.workspaceId))
-              ? "projects"
-              : undefined,
-          );
+          if (agent.archivedAt || bucket(agent) !== "finished") {
+            removeKey(agent.id);
+            return;
+          }
+          const key = `${hostId}\0${agent.id}`;
+          hostKeys.add(key);
+          snapshots.set(key, {
+            hostId,
+            workspaceId: agent.workspaceId ?? null,
+            botId: agent.labels?.[BOT_LABEL] ?? null,
+            visibleSidebar: isVisibleSidebarAgent(agent),
+          });
+          recompute();
         },
-        remove: (id) => update(id),
+        remove: removeKey,
         reset() {
-          for (const category of unread.values()) totals[category]--;
-          unread.clear();
-          setCounts({ ...totals });
+          for (const key of hostKeys) snapshots.delete(key);
+          hostKeys.clear();
+          recompute();
         },
       });
     }
@@ -220,8 +253,11 @@ function useUnreadCounts(localId: string) {
       }
       stops.push(watch(api, id));
     }
-    return () => stops.forEach((stop) => stop());
-  }, [activeBots, local, localId, remoteIds, visibleWorkspaces]);
+    return () => {
+      recomputeRef.current = () => {};
+      stops.forEach((stop) => stop());
+    };
+  }, [local, localId, remoteIds]);
   return counts;
 }
 

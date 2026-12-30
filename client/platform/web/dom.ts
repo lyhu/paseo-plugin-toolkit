@@ -71,6 +71,7 @@ export interface DomImage {
 export interface DomStyleNode {
   id: string;
   textContent: string | null;
+  remove?(): void;
 }
 export interface DomCanvas {
   width: number;
@@ -425,6 +426,8 @@ export function writeWebStorage(key: string, value: string): void {
   }
 }
 
+const mountedStyleCounts = new Map<string, number>();
+
 /** Adds a stylesheet to the page once, updating it when the CSS changes; a no-op off the web. */
 export function ensureStyle(id: string, css: string): void {
   if (!isWeb || typeof document === "undefined" || !document.head) return;
@@ -437,6 +440,25 @@ export function ensureStyle(id: string, css: string): void {
   node.id = id;
   node.textContent = css;
   document.head.appendChild(node);
+}
+
+/** 引用计数安全地挂载样式标签，最后一个使用者卸载时自动移除 DOM 节点。 */
+export function mountStyle(id: string, css: string): () => void {
+  if (!isWeb || typeof document === "undefined" || !document.head) return () => {};
+  ensureStyle(id, css);
+  mountedStyleCounts.set(id, (mountedStyleCounts.get(id) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const next = (mountedStyleCounts.get(id) ?? 1) - 1;
+    if (next > 0) {
+      mountedStyleCounts.set(id, next);
+      return;
+    }
+    mountedStyleCounts.delete(id);
+    document.getElementById(id)?.remove?.();
+  };
 }
 
 /** Whether the pointer can hover, as on desktop web; false on phones, true when the browser can't say. */

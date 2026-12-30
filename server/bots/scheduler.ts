@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, readdir, rm } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
-import type { PaseoApi } from "./paseo";
+import type { PaseoApi } from "../platform/paseo/types";
 import type { PluginTurnOutcome } from "@getpaseo/plugin/server";
 import { foldText } from "../../shared/bots/activity";
 import { isBotActive, isBotLocal, type Bot, type Routine } from "../../shared/bots/bot";
@@ -16,7 +16,7 @@ import {
   type RoutineRun,
   type RoutineRunCard,
   type RoutineRunDelivery,
-} from "../../shared/bots/rpc";
+} from "../../shared/bots/rpc/routines";
 import { decide, localTimeZone } from "../../shared/bots/routines";
 import { newUuid } from "../../shared/bots/uuid";
 import { missingFile } from "./files";
@@ -615,6 +615,9 @@ export class RoutineScheduler {
       records[routine.id] = record;
       if (manualRequestKeyHash && record.manualRequests?.[manualRequestKeyHash]) {
         const previousId = record.manualRequests[manualRequestKeyHash];
+        // 刷新 LRU 顺序，避免活跃重放键被较早淘汰。
+        delete record.manualRequests[manualRequestKeyHash];
+        record.manualRequests[manualRequestKeyHash] = previousId;
         const previous = record.runs.find((entry) => entry.id === previousId);
         if (!previous)
           throw new Error(
@@ -622,10 +625,6 @@ export class RoutineScheduler {
           );
         return { ...previous };
       }
-      if (manualRequestKeyHash && Object.keys(record.manualRequests ?? {}).length >= 10_000)
-        throw new Error(
-          "This routine has reached its limit of 10,000 remembered manual tool requests. It can still run on its schedule or from the routine's Run now button.",
-        );
       if (webhookIdempotency) {
         const previous = record.webhookRequests?.[webhookIdempotency.requestKeyHash];
         if (previous) {
@@ -672,7 +671,17 @@ export class RoutineScheduler {
         output: null,
         error: null,
       };
-      if (manualRequestKeyHash) (record.manualRequests ??= {})[manualRequestKeyHash] = run.id;
+      if (manualRequestKeyHash) {
+        const requests = (record.manualRequests ??= {});
+        requests[manualRequestKeyHash] = run.id;
+        // 超出上限按最久未使用（插入/访问顺序）淘汰旧条目，避免达到 10,000 条后永久拒服。
+        const keys = Object.keys(requests);
+        if (keys.length > 10_000) {
+          for (const key of keys.slice(0, keys.length - 10_000)) {
+            delete requests[key];
+          }
+        }
+      }
       if (trigger === "schedule") record.lastRunAt = due.toISOString();
       try {
         if (!this.paseo)

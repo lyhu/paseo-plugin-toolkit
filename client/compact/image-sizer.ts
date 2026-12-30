@@ -266,6 +266,12 @@ export function setupNaturalImageSizing(): () => void {
     sizedImages.add(img);
   }
 
+  function hasPossibleImageChild(candidate: Partial<HTMLImageElement & ParentNode>): boolean {
+    if (candidate.firstElementChild === null) return false;
+    if (candidate.firstElementChild !== undefined) return true;
+    return Boolean(candidate.firstChild);
+  }
+
   function scanRoot(root: ParentNode | Node): void {
     if (root.nodeType !== 1) return;
     const candidate = root as Partial<HTMLImageElement & ParentNode>;
@@ -273,7 +279,7 @@ export function setupNaturalImageSizing(): () => void {
       applyImageSizing(candidate as HTMLImageElement);
       return;
     }
-    if (!candidate.firstChild) return;
+    if (!hasPossibleImageChild(candidate)) return;
     if (typeof candidate.querySelectorAll === "function") {
       try {
         candidate.querySelectorAll<HTMLImageElement>("img").forEach(applyImageSizing);
@@ -293,15 +299,48 @@ export function setupNaturalImageSizing(): () => void {
   }
 
   let observer: MutationObserver | null = null;
+  const pendingNodes = new Set<Node>();
+  let scheduledFrame: number | null = null;
+  let scheduledMicrotask = false;
+
+  function flushPending(): void {
+    scheduledFrame = null;
+    scheduledMicrotask = false;
+    if (disposed || pendingNodes.size === 0) {
+      pendingNodes.clear();
+      return;
+    }
+    const batch = Array.from(pendingNodes);
+    pendingNodes.clear();
+    for (const node of batch) scanRoot(node);
+  }
+
+  function scheduleFlush(): void {
+    if (disposed || scheduledFrame !== null || scheduledMicrotask) return;
+    if (typeof requestAnimationFrame === "function") {
+      scheduledFrame = requestAnimationFrame(flushPending);
+    } else {
+      scheduledMicrotask = true;
+      queueMicrotask(flushPending);
+    }
+  }
+
   if (typeof MutationObserver === "function" && document.body) {
     try {
       observer = new MutationObserver((mutations) => {
+        if (disposed) return;
+        let queued = false;
         for (const mutation of mutations) {
           if (mutation.type !== "childList") continue;
           mutation.addedNodes.forEach((node) => {
-            if (node.nodeType === 1) scanRoot(node);
+            if (node.nodeType !== 1) return;
+            const candidate = node as Partial<HTMLImageElement & ParentNode>;
+            if (candidate.tagName !== "IMG" && !hasPossibleImageChild(candidate)) return;
+            pendingNodes.add(node);
+            queued = true;
           });
         }
+        if (queued) scheduleFlush();
       });
       observer.observe(document.body, { childList: true, subtree: true });
     } catch {
@@ -329,6 +368,12 @@ export function setupNaturalImageSizing(): () => void {
     disposed = true;
     observer?.disconnect();
     observer = null;
+    if (scheduledFrame !== null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(scheduledFrame);
+    }
+    scheduledFrame = null;
+    scheduledMicrotask = false;
+    pendingNodes.clear();
 
     for (const removeLoad of pendingLoadCleanup.values()) removeLoad();
     pendingLoadCleanup.clear();

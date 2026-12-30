@@ -80,6 +80,7 @@ export function installTooltips(): () => void {
     if (installCount === 0 && uninstallWeb) {
       uninstallWeb();
       uninstallWeb = null;
+      colors = null;
     }
   };
 }

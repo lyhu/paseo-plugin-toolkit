@@ -1,15 +1,15 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 
 import { ColorfulReasoning, ColorfulToolCall } from "./activity";
-import { normalizeTimestamp } from "./group-store";
 import {
   markCurrentTurnFinished,
+  normalizeTimestamp,
   recordTurnBoundary,
   resetTurnIndex,
   setDisplayMode,
   transformReasoning,
   transformToolCall,
-} from "./transform";
+} from "./group-store";
 import { setupNaturalImageSizing } from "./image-sizer";
 import type { DisplayMode } from "../../shared/compact/settings";
 import {
@@ -44,8 +44,10 @@ function readBoundaryTimestamp(item: unknown): number | undefined {
 
 export function createCompactActivity(client: PluginClientContext) {
   let mode: DisplayMode | undefined;
+  let desiredMode: DisplayMode | undefined;
   let removers: Array<() => unknown> = [];
   let pendingDispose: Promise<void> | null = null;
+  let generation = 0;
 
   function runRemovers(list: Array<() => unknown>, startIndex = 0): Promise<void> | null {
     for (let i = startIndex; i < list.length; i++) {
@@ -65,6 +67,8 @@ export function createCompactActivity(client: PluginClientContext) {
   }
 
   function dispose(): Promise<void> {
+    generation += 1;
+    desiredMode = undefined;
     if (!mode && removers.length === 0) {
       return pendingDispose ?? Promise.resolve();
     }
@@ -90,10 +94,7 @@ export function createCompactActivity(client: PluginClientContext) {
     return task;
   }
 
-  function apply(next: DisplayMode | undefined) {
-    if (mode === next) return;
-    void dispose();
-    if (!next) return;
+  function mount(next: DisplayMode) {
     mode = next;
     setDisplayMode(next);
     removers.push(setupNaturalImageSizing());
@@ -152,6 +153,23 @@ export function createCompactActivity(client: PluginClientContext) {
         Component: ColorfulToolCall,
       }),
     );
+  }
+
+  function apply(next: DisplayMode | undefined) {
+    if (desiredMode === next && mode === next && !pendingDispose) return;
+    const prevDispose = dispose();
+    desiredMode = next;
+    const ticket = generation;
+    if (!next) return;
+    // 无异步卸载在途时走同步挂载；若前一次卸载包含异步 remover，则等待其彻底完成后再挂载，防止新旧 renderer 交错。
+    if (!pendingDispose) {
+      mount(next);
+      return;
+    }
+    void prevDispose.then(() => {
+      if (generation !== ticket || desiredMode !== next) return;
+      mount(next);
+    });
   }
 
   return { apply, dispose };

@@ -1,4 +1,4 @@
-import type { PaseoAgent } from "./paseo";
+import type { PaseoAgent } from "../platform/paseo/types";
 
 // Keeps the chat-list subscription alive. The daemon only pushes agent updates
 // to sessions that registered through a list request, so a failed registration

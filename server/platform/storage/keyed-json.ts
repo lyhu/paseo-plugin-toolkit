@@ -91,9 +91,38 @@ export function createKeyedJsonStore<T extends { revision: number }>(
     entries: Map<string, { stamp: string; value: unknown }>;
   }
   const projections = new Map<(value: T) => unknown, ProjectionCache>();
-  /** 本进程写入/删除后强制下次投影列表逐文件校验。 */
-  function touchProjections() {
-    for (const projection of projections.values()) projection.dirStamp = null;
+  /** 本进程写入后增量更新已热投影缓存的该单条记录与目录指纹，避免下次 listProjected 触发全目录 readdir/lstat 风暴。 */
+  function updateProjections(name: string, stamp: string, value: T) {
+    if (projections.size === 0 || !filePattern.test(name)) return;
+    let dirStamp: string | null = null;
+    try {
+      dirStamp = fileStatStamp(directory);
+    } catch {
+      dirStamp = null;
+    }
+    const now = Date.now();
+    for (const [project, state] of projections) {
+      if (state.dirStamp === null) continue;
+      state.entries.set(name, { stamp, value: project(value) });
+      state.dirStamp = dirStamp;
+      state.validatedAt = now;
+    }
+  }
+  function removeFromProjections(name: string) {
+    if (projections.size === 0) return;
+    let dirStamp: string | null = null;
+    try {
+      dirStamp = fileStatStamp(directory);
+    } catch {
+      dirStamp = null;
+    }
+    const now = Date.now();
+    for (const state of projections.values()) {
+      if (state.dirStamp === null) continue;
+      state.entries.delete(name);
+      state.dirStamp = dirStamp;
+      state.validatedAt = now;
+    }
   }
 
   function getCached(name: string, stamp: string): T | null {
@@ -146,26 +175,28 @@ export function createKeyedJsonStore<T extends { revision: number }>(
     if (current.revision !== expectedRevision) {
       throw new Error(concurrencyError);
     }
-    const mutated = mutate(structuredClone(current));
+    const mutated = mutate(current);
     const next = normalize(schema.parse({ ...mutated, revision: current.revision + 1 }));
     // 对照读取时的指纹，包含原先不存在的分片，不依赖回调可能更新的 LRU。
     const latest = existsSync(path) ? fileStatStamp(path) : undefined;
     if (latest !== loaded?.stamp) throw new Error(concurrencyError);
     writePrivateJsonFile(path, next, { maxBytes });
-    touchProjections();
     try {
-      setCache(name, fileStatStamp(path), next);
+      const nextStamp = fileStatStamp(path);
+      setCache(name, nextStamp, next);
+      updateProjections(name, nextStamp, next);
     } catch {
       cache.delete(name);
+      for (const state of projections.values()) state.dirStamp = null;
     }
-    return structuredClone(next);
+    return next;
   }
 
   function remove(key: string): void {
     const name = filename(key);
     cache.delete(name);
     rmSync(join(directory, name), { force: true });
-    touchProjections();
+    removeFromProjections(name);
   }
 
   /** 解析一个文件但不写入 LRU：顺序扫描不应把热点条目挤出缓存。 */

@@ -372,6 +372,27 @@ describe("natural image sizer", () => {
     }
   });
 
+  it("跳过无子元素的纯文本流式节点，避免触发 querySelectorAll", async () => {
+    const { window } = new JSDOM(`<div data-testid="assistant-message" id="msg"></div>`);
+    const { document, MutationObserver } = window;
+    vi.stubGlobal("document", document);
+    vi.stubGlobal("MutationObserver", MutationObserver);
+    const cleanup = setupNaturalImageSizing();
+    try {
+      const msg = document.getElementById("msg")!;
+      const span = document.createElement("span");
+      span.textContent = "流式文本增量";
+      const querySpy = vi.spyOn(span, "querySelectorAll");
+      msg.appendChild(span);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(querySpy).not.toHaveBeenCalled();
+    } finally {
+      cleanup();
+      vi.unstubAllGlobals();
+      window.close();
+    }
+  });
+
   it("injects declarative style tag scoped to message containers", () => {
     class MockStyleElement {
       attributes = new Map<string, string>();

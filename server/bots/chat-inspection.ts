@@ -2,7 +2,7 @@ import { lastTurn } from "../../shared/bots/activity";
 import { BOT_LABEL } from "../../shared/bots/bot";
 import { ASKED_BY_LABEL } from "../../shared/bots/handoff";
 import { ROUTINE_LABEL } from "../../shared/bots/chat";
-import type { PaseoApi } from "./paseo";
+import type { PaseoApi } from "../platform/paseo/types";
 
 // 一处回答“这个 chat 属于谁、是否还活着、最后一条回复是什么”。
 // 工具、调度器、交互卡片与通知投递都只声明需要的归属规则，不再各自 refresh 后拼判定。

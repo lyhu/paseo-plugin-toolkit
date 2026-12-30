@@ -5,7 +5,7 @@ Toolkit Tab 为独立的 Paseo 客户端插件在桌面端和网页端的新版�
 ## 运行示例
 
 1. 在 daemon 所在机器上运行 `paseo plugin init /absolute/path/to/activity-tab-example`，在生成的目录中运行 `npm install`。确认 `paseo-plugin.json` 的 `id` 是 `activity-tab-example`。
-2. 将 [SDK 源文件](../client/activity-tabs/sdk.tsx) 复制为插件的 `client/sdk.tsx`，将 [巡检清单示例](../client/activity-tabs/example.tsx) 复制为同目录下的 `client/example.tsx`。将插件根目录的 `index.client.tsx` 改为以下内容。
+2. 将 [SDK 源文件](../client/activity-tabs/sdk.tsx) 复制为插件的 `client/sdk.tsx`，将 [巡检清单示例](../examples/activity-tabs/example.tsx) 复制为同目录下的 `client/example.tsx`。将插件根目录的 `index.client.tsx` 改为以下内容。
 
    ```tsx
    export { default } from "./client/example";

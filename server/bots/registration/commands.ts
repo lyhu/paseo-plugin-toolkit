@@ -1,5 +1,9 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { commandAllowRpc, commandListRpc, commandRemoveRpc } from "../../../shared/bots/rpc";
+import {
+  commandAllowRpc,
+  commandListRpc,
+  commandRemoveRpc,
+} from "../../../shared/bots/rpc/commands";
 import type { CommandAllowlist } from "../commands";
 
 export interface CommandsRegistrationDeps {

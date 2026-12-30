@@ -9,7 +9,7 @@ import {
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { matchesQuery } from "../../../shared/bots/library";
-import { appsRemoveKeyRpc, appsLoginRpc, appsCancelLoginRpc } from "../../../shared/bots/rpc";
+import { appsRemoveKeyRpc, appsLoginRpc, appsCancelLoginRpc } from "../../../shared/bots/rpc/apps";
 import {
   Button,
   CardNote,

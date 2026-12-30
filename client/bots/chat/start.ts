@@ -5,7 +5,7 @@ import {
   type StartChatInput as SharedStartChatInput,
 } from "../../../shared/bots/chat";
 import { newUuid } from "../../../shared/bots/uuid";
-import type { PaseoApi } from "../paseo";
+import type { PaseoApi } from "../../platform/paseo/types";
 
 /** The first message a new chat is created with. */
 export interface NewChatMessage {

@@ -4,6 +4,17 @@ import type { Element } from "../platform/web/dom-types";
 import type { CatalogPullRequest } from "../workbench/catalog";
 import { shortAge } from "../ui/sidebar/relative-time";
 import { tr } from "../platform/i18n";
+import {
+  CARD_CHECK_ICON,
+  CARD_COPY_ICON,
+  HOVER_CARD_HIDE_DELAY,
+  applyHoverCardPosition,
+  computeHoverCardPosition,
+  createHoverCardCloseTimer,
+  drawCardSvgIcon,
+} from "./hover-card-core";
+
+export { computeHoverCardPosition } from "./hover-card-core";
 
 // 插件不依赖 DOM 类型库，这里只声明本模块用到的最小 Web 接口。
 interface CardDocument {
@@ -285,15 +296,7 @@ const WIDTH = 280;
 const GAP = 8;
 /** 卡片与悬停行右缘的间距。 */
 const OFFSET = 6;
-const SVG_NS = "http://www.w3.org/2000/svg";
-/** Lucide copy / check 图标路径。 */
-const COPY_ICON = [
-  ["rect", { width: "14", height: "14", x: "8", y: "8", rx: "2", ry: "2" }],
-  ["path", { d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" }],
-] as const;
-const CHECK_ICON = [["path", { d: "M20 6 9 17l-5-5" }]] as const;
 const SHOW_DELAY = 400;
-const HIDE_DELAY = 100;
 /** 卡片刚隐藏后的这段时间内移到相邻行时立即显示，便于连续浏览。 */
 const WARM_WINDOW = 300;
 const MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
@@ -313,13 +316,13 @@ export function createHoverCard(options?: {
   let card: Element | null = null;
   let current: { key: string; anchor: Element } | null = null;
   let showTimer: ReturnType<typeof setTimeout> | undefined;
-  let hideTimer: ReturnType<typeof setTimeout> | undefined;
   let hiddenAt = 0;
 
+  const closeTimer = createHoverCardCloseTimer(hide, HOVER_CARD_HIDE_DELAY);
   const clearTimers = () => {
     clearTimeout(showTimer);
-    clearTimeout(hideTimer);
-    showTimer = hideTimer = undefined;
+    showTimer = undefined;
+    closeTimer.clear();
   };
 
   const el = (tag: string, parent: Element, style: Record<string, string>, text?: string) => {
@@ -344,28 +347,7 @@ export function createHoverCard(options?: {
   const drawIcon = (
     parent: Element,
     shapes: readonly (readonly [string, Readonly<Record<string, string>>])[],
-  ) => {
-    while (parent.firstElementChild) parent.firstElementChild.remove();
-    const svg = document!.createElementNS(SVG_NS, "svg");
-    for (const [name, value] of Object.entries({
-      width: "12",
-      height: "12",
-      viewBox: "0 0 24 24",
-      fill: "none",
-      stroke: "currentColor",
-      "stroke-width": "2",
-      "stroke-linecap": "round",
-      "stroke-linejoin": "round",
-      "aria-hidden": "true",
-    }))
-      svg.setAttribute(name, value);
-    for (const [tag, attrs] of shapes) {
-      const shape = document!.createElementNS(SVG_NS, tag);
-      for (const [name, value] of Object.entries(attrs)) shape.setAttribute(name, value);
-      svg.appendChild(shape);
-    }
-    parent.appendChild(svg);
-  };
+  ) => drawCardSvgIcon(document!, parent, shapes, 12, "2");
 
   const copyTimers = new Set<ReturnType<typeof setTimeout>>();
   /** 值前的复制按钮：点按后短暂变为对勾。 */
@@ -389,7 +371,7 @@ export function createHoverCard(options?: {
     button.setAttribute("type", "button");
     button.setAttribute("aria-label", copy.label);
     button.setAttribute("title", copy.label);
-    drawIcon(button, COPY_ICON);
+    drawIcon(button, CARD_COPY_ICON);
     button.addEventListener("pointerenter", () => {
       button.style.color = colors!.foreground;
       button.style.background = colors!.border;
@@ -401,12 +383,12 @@ export function createHoverCard(options?: {
     button.addEventListener("click", () => {
       void Promise.resolve(copyText(copy.text)).then(
         () => {
-          drawIcon(button, CHECK_ICON);
+          drawIcon(button, CARD_CHECK_ICON);
           button.style.color = colors!.success;
           button.setAttribute("title", tr("已复制"));
           const timer = setTimeout(() => {
             copyTimers.delete(timer);
-            drawIcon(button, COPY_ICON);
+            drawIcon(button, CARD_COPY_ICON);
             button.style.color = colors!.muted;
             button.setAttribute("title", copy.label);
           }, 1200);
@@ -530,15 +512,17 @@ export function createHoverCard(options?: {
 
   const place = () => {
     if (!card || !current) return;
-    const rect = current.anchor.getBoundingClientRect();
-    const vw = window!.innerWidth;
-    const vh = window!.innerHeight;
-    // 紧贴悬停行右缘；右侧放不下时（侧栏在右边）改为紧贴左缘。
-    let left = rect.right + OFFSET;
-    if (left + WIDTH > vw - GAP) left = Math.max(GAP, rect.left - WIDTH - OFFSET);
-    const height = card.getBoundingClientRect().height;
-    const top = Math.max(GAP, Math.min(rect.top - 4, vh - height - GAP));
-    Object.assign(card.style, { left: `${left}px`, top: `${top}px` });
+    const position = computeHoverCardPosition({
+      anchor: current.anchor.getBoundingClientRect(),
+      cardWidth: WIDTH,
+      cardHeight: card.getBoundingClientRect().height,
+      viewportWidth: window!.innerWidth,
+      viewportHeight: window!.innerHeight,
+      offset: OFFSET,
+      edge: GAP,
+      topShift: -4,
+    });
+    applyHoverCardPosition(card, position);
   };
 
   const show = () => {
@@ -551,7 +535,7 @@ export function createHoverCard(options?: {
       card = document!.createElement("div");
       card.setAttribute("role", "tooltip");
       card.setAttribute("data-testid", "toolkit-hover-card");
-      card.addEventListener("pointerenter", () => clearTimeout(hideTimer));
+      card.addEventListener("pointerenter", () => closeTimer.clear());
       card.addEventListener("pointerleave", () => leave());
       document!.body.appendChild(card);
     }
@@ -585,6 +569,8 @@ export function createHoverCard(options?: {
 
   function hide() {
     clearTimers();
+    for (const timer of copyTimers) clearTimeout(timer);
+    copyTimers.clear();
     if (card) {
       card.remove();
       card = null;
@@ -595,12 +581,12 @@ export function createHoverCard(options?: {
 
   function leave() {
     clearTimeout(showTimer);
+    showTimer = undefined;
     if (!card) {
       current = null;
       return;
     }
-    clearTimeout(hideTimer);
-    hideTimer = setTimeout(hide, HIDE_DELAY);
+    closeTimer.schedule();
   }
 
   return {
@@ -608,9 +594,15 @@ export function createHoverCard(options?: {
     setColors(next: CardColors) {
       colors = next;
     },
-    /** 登记某一行的摘要读取函数（每次渲染覆盖为最新数据）。 */
+    /** 登记某一行的摘要读取函数（每次渲染覆盖为最新数据，带上限防长期运行累积）。 */
     register(key: string, getter: () => CardContent | null) {
+      getters.delete(key);
       getters.set(key, getter);
+      while (getters.size > 512) {
+        const oldest = getters.keys().next().value;
+        if (oldest === undefined) break;
+        getters.delete(oldest);
+      }
     },
     /** 指针进入工作区行：首次延迟显示；卡片已显示或刚隐藏时立即切换。 */
     enter(key: string, anchor: unknown) {

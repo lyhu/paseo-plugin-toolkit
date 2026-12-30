@@ -1,8 +1,8 @@
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useChat, type ChatState } from "../../client/bots/useChat";
+import { useChat, type ChatState } from "../../client/bots/chat/session/useChat";
 import { clearTimelineCache } from "../../client/bots/chat/timeline-cache";
-import type { PaseoApi } from "../../client/bots/paseo";
+import type { PaseoApi } from "../../client/platform/paseo/types";
 
 const restoreCards = vi.hoisted(() => vi.fn(async () => ({})));
 vi.mock("@getpaseo/plugin/client", () => ({ useRpc: () => restoreCards }));

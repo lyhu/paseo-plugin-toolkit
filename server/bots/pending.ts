@@ -6,7 +6,7 @@ import type { Task } from "../../shared/bots/tasks";
 import { hasPendingMigration } from "./bot-home";
 import type { BotsHost } from "./host";
 import { interactions } from "./interactions";
-import type { PaseoApi } from "./paseo";
+import type { PaseoApi } from "../platform/paseo/types";
 import { listPendingProposals } from "./proposals";
 import { taskStore, tasksEnabled } from "./tasks";
 import { WorkIndex } from "./work-items";

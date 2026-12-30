@@ -13,7 +13,7 @@ import { useState } from "react";
 import { APPS_MCP_NAME } from "../../../shared/bots/apps";
 import { botMcpServers, toolGrants } from "../../../shared/bots/bot";
 import { TOOLS_MCP_NAME } from "../../../shared/bots/bot-tools";
-import { commandListRpc, commandRemoveRpc } from "../../../shared/bots/rpc";
+import { commandListRpc, commandRemoveRpc } from "../../../shared/bots/rpc/commands";
 import {
   useAgentProfiles,
   useBotHost,

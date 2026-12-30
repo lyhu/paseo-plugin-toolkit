@@ -1,6 +1,6 @@
 import type { PluginTimelineItemProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/react-native";
-import React from "react";
+import React, { type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { ChildAgentTimeline } from "./child-agent";
 import {
@@ -33,7 +33,8 @@ import {
 } from "../../shared/compact/presentation";
 
 type Theme = PluginTimelineItemProps["theme"];
-
+type CategoryKey = keyof ActivityPalette["categoryColors"];
+type FieldEntry = [string, unknown];
 type PaseoProps = {
   toolName: string;
   input: unknown;
@@ -42,6 +43,57 @@ type PaseoProps = {
   palette: ActivityPalette;
   styles: ActivityStyles;
 };
+type ToolCtx = {
+  leaf: string;
+  input: JsonRecord | null;
+  output: JsonRecord | null;
+  result: JsonRecord | null;
+  rawResult: unknown;
+  theme: Theme;
+  palette: ActivityPalette;
+  styles: ActivityStyles;
+};
+type ListLine = {
+  text: string | undefined;
+  clamp?: number;
+  selectable?: boolean;
+  color?: string;
+  keep?: boolean;
+};
+type RecordListSpec = {
+  prefix: string;
+  empty?: string;
+  section?: (count: number) => string;
+  title: (r: JsonRecord | null) => string;
+  titleLines?: number;
+  titleColor?: (r: JsonRecord | null, p: ActivityPalette) => string | undefined;
+  pill?: (r: JsonRecord | null) => string | undefined;
+  trailing?: (r: JsonRecord | null, p: ActivityPalette) => { text?: string; color?: string };
+  icon?: { name: "SquareTerminal"; color: CategoryKey };
+  fields?: (r: JsonRecord | null) => FieldEntry[];
+  lines?: (r: JsonRecord | null, p: ActivityPalette) => ListLine[];
+};
+
+/** 将 "key:Label" 简写列表解析为字段键值对，避免手写大量二元元组。 */
+const pick = (r: JsonRecord | null, defs: readonly string[]): FieldEntry[] =>
+  defs.map((d) => {
+    const i = d.indexOf(":");
+    const key = i >= 0 ? d.slice(0, i) : d;
+    return [i >= 0 ? d.slice(i + 1) : humanizeKey(d), r?.[key]];
+  });
+const str = (r: JsonRecord | null, key: string) => fieldString(r, key);
+const joinMeta = (...parts: Array<string | undefined>) => parts.filter(Boolean).join(" · ");
+const l = (text: string | undefined, opts?: Omit<ListLine, "text">): ListLine => ({
+  text,
+  ...opts,
+});
+const m = (text: string | undefined, clamp?: number): ListLine => ({ text, clamp, keep: true });
+const first = (r: JsonRecord | null, fallback: string, ...keys: string[]) =>
+  keys.map((k) => str(r, k)).find(Boolean) ?? fallback;
+
+function Stack({ styles, children }: { styles: ActivityStyles; children: ReactNode }) {
+  return <View style={styles.paseoStack}>{children}</View>;
+}
 
 function OutputFields({
   result,
@@ -50,14 +102,13 @@ function OutputFields({
   styles,
 }: {
   result: JsonRecord | null;
-  fields: Array<[string, string]>;
+  fields: readonly string[];
   palette: ActivityPalette;
   styles: ActivityStyles;
 }) {
-  const values = fields.map(([key, label]) => [label, result?.[key]] as [string, unknown]);
   return (
     <Section title="Result" styles={styles}>
-      <PaseoFields fields={values} palette={palette} styles={styles} />
+      <PaseoFields fields={pick(result, fields)} palette={palette} styles={styles} />
     </Section>
   );
 }
@@ -71,23 +122,255 @@ function ActionResult({
   result: JsonRecord | null;
   palette: ActivityPalette;
   styles: ActivityStyles;
-  fields?: Array<[string, string]>;
+  fields?: readonly string[];
 }) {
-  const visibleFields = fields
-    .map(([key, label]) => [label, result?.[key]] as [string, unknown])
-    .filter(([, value]) => value !== undefined);
   const success = result?.success;
   return (
     <Section title="Result" styles={styles}>
       <View style={styles.paseoRows}>
-        {typeof success === "boolean" ? (
+        {typeof success === "boolean" && (
           <StatusPill value={success ? "Success" : "Failed"} palette={palette} styles={styles} />
-        ) : null}
-        <PaseoFields fields={visibleFields} palette={palette} styles={styles} />
+        )}
+        <PaseoFields
+          fields={pick(result, fields).filter(([, v]) => v !== undefined)}
+          palette={palette}
+          styles={styles}
+        />
       </View>
     </Section>
   );
 }
+
+/** 通用声明式列表组件，统一 Paseo 工具的所有条目卡片、空态与分区标题。 */
+function RecordList({
+  items,
+  spec,
+  palette,
+  styles,
+}: {
+  items: unknown[];
+  spec: RecordListSpec;
+  palette: ActivityPalette;
+  styles: ActivityStyles;
+}) {
+  if (!items.length) return spec.empty ? <Text style={styles.empty}>{spec.empty}</Text> : null;
+  const body = (
+    <View style={styles.paseoList}>
+      {items.map((item) => {
+        const r = asRecord(item);
+        const pill = spec.pill?.(r);
+        const trail = spec.trailing?.(r, palette);
+        const tColor = spec.titleColor?.(r, palette);
+        const fields = spec.fields?.(r);
+        return (
+          <View key={stableItemKey(item, spec.prefix)} style={styles.paseoListItem}>
+            <View style={styles.paseoListItemHeader}>
+              <Text
+                numberOfLines={spec.titleLines}
+                style={
+                  tColor
+                    ? [styles.paseoListItemTitle, { color: tColor }]
+                    : styles.paseoListItemTitle
+                }
+              >
+                {spec.title(r)}
+              </Text>
+              {pill && <StatusPill value={pill} palette={palette} styles={styles} />}
+              {trail?.text && (
+                <Text
+                  style={
+                    trail.color
+                      ? [styles.paseoListItemMeta, { color: trail.color }]
+                      : styles.paseoListItemMeta
+                  }
+                >
+                  {trail.text}
+                </Text>
+              )}
+              {spec.icon && (
+                <Icon
+                  name={spec.icon.name}
+                  color={palette.categoryColors[spec.icon.color]}
+                  size={12}
+                />
+              )}
+            </View>
+            {fields && <PaseoFields fields={fields} palette={palette} styles={styles} />}
+            {spec.lines?.(r, palette).map((row, i) =>
+              row.text || row.keep ? (
+                <Text
+                  key={i}
+                  numberOfLines={row.clamp}
+                  selectable={row.selectable}
+                  style={
+                    row.color
+                      ? [styles.paseoListItemMeta, { color: row.color }]
+                      : styles.paseoListItemMeta
+                  }
+                >
+                  {row.text}
+                </Text>
+              ) : null,
+            )}
+          </View>
+        );
+      })}
+    </View>
+  );
+  return spec.section ? (
+    <Section title={spec.section(items.length)} styles={styles}>
+      {body}
+    </Section>
+  ) : (
+    body
+  );
+}
+
+const LIST_SPECS = {
+  modes: {
+    prefix: "mode",
+    section: () => "Available modes",
+    title: (r) => first(r, "Mode", "label", "id"),
+    trailing: (r, p) => ({ text: str(r, "id"), color: p.categoryColors.agent }),
+    lines: (r) => [l(str(r, "description"))],
+  },
+  permissions: {
+    prefix: "permission",
+    empty: "No pending permissions.",
+    title: (r) => first(r, "Permission request", "title", "name"),
+    pill: (r) => str(r, "kind"),
+    lines: (r) => {
+      const actions = fieldArray(r, "actions");
+      return [
+        l(str(r, "description"), { selectable: true }),
+        l(
+          actions.length
+            ? `Actions: ${actions.map((a) => str(asRecord(a), "label") ?? "Action").join(" · ")}`
+            : undefined,
+        ),
+      ];
+    },
+  },
+  agents: {
+    prefix: "agent",
+    section: (n) => `Agents (${n})`,
+    title: (r) => first(r, "Agent", "title", "shortId", "id"),
+    titleLines: 1,
+    pill: (r) => str(r, "status"),
+    lines: (r) => [
+      m(joinMeta(str(r, "provider"), str(r, "model")), 1),
+      m(first(r, "", "cwd", "id"), 2),
+    ],
+  },
+  workspaces: {
+    prefix: "workspace",
+    empty: "No workspaces returned.",
+    section: (n) => `Workspaces (${n})`,
+    title: (r) => first(r, "Workspace", "title", "workspaceId"),
+    pill: (r) => str(r, "isolation"),
+    lines: (r) => [m(str(r, "cwd"), 2), m(str(r, "workspaceId"))],
+  },
+  scripts: {
+    prefix: "script",
+    empty: "No workspace scripts returned.",
+    section: (n) => `Scripts (${n})`,
+    title: (r) => str(r, "scriptName") ?? "Script",
+    pill: (r) => str(r, "lifecycle"),
+    lines: (r) => [
+      m(joinMeta(str(r, "type"), str(r, "health"), str(r, "port"))),
+      m(first(r, "", "proxyUrl", "localProxyUrl"), 1),
+    ],
+  },
+  terminals: {
+    prefix: "terminal",
+    empty: "No terminals returned.",
+    section: (n) => `Terminals (${n})`,
+    title: (r) => first(r, "Terminal", "name", "id"),
+    icon: { name: "SquareTerminal", color: "shell" },
+    lines: (r) => [m(str(r, "cwd"), 2), m(str(r, "id"))],
+  },
+  schedules: {
+    prefix: "schedule",
+    empty: "No schedules returned.",
+    section: (n) => `Schedules (${n})`,
+    title: (r) => first(r, "Schedule", "name", "id"),
+    pill: (r) => str(r, "status"),
+    lines: (r) => [
+      m(str(asRecord(r?.cadence), "expression") ?? str(r, "nextRunAt")),
+      m(str(r, "prompt"), 1),
+    ],
+  },
+  runs: {
+    prefix: "run",
+    empty: "No schedule runs returned.",
+    section: (n) => `Runs (${n})`,
+    title: (r) => first(r, "Run", "scheduledFor", "id"),
+    pill: (r) => str(r, "status"),
+    lines: (r, p) => [
+      m(joinMeta(str(r, "agentId"), str(r, "workspaceId"))),
+      l(str(r, "output"), { selectable: true }),
+      l(str(r, "error"), { selectable: true, color: p.statusColors.failed }),
+    ],
+  },
+  providers: {
+    prefix: "provider",
+    empty: "No providers returned.",
+    section: (n) => `Providers (${n})`,
+    title: (r) => first(r, "Provider", "label", "id"),
+    pill: (r) => str(r, "status"),
+    lines: (r) => [m(str(r, "description"), 2), m(str(r, "id"))],
+  },
+  models: {
+    prefix: "model",
+    empty: "No models returned.",
+    section: (n) => `Models (${n})`,
+    title: (r) => first(r, "Model", "label", "id"),
+    pill: (r) => (fieldBoolean(r, "isDefault") ? "Default" : undefined),
+    lines: (r) => [m(str(r, "id")), l(str(r, "description"))],
+  },
+  profiles: {
+    prefix: "profile",
+    empty: "No profiles returned.",
+    section: (n) => `Profiles (${n})`,
+    title: (r) => first(r, "Profile", "name", "id"),
+    fields: (r) =>
+      pick(r, ["provider:Provider", "model:Model", "modeId:Mode", "thinkingOptionId:Thinking"]),
+    lines: (r) => [l(str(r, "notes"), { selectable: true })],
+  },
+  features: {
+    prefix: "feature",
+    section: (n) => `Features (${n})`,
+    title: (r) => first(r, "Feature", "label", "id"),
+    pill: (r) => (r?.value !== undefined ? scalarText(r.value) : undefined),
+    lines: (r) => [m(str(r, "description"))],
+  },
+  browserTabs: {
+    prefix: "tab",
+    empty: "No browser tabs returned.",
+    section: (n) => `Browser tabs (${n})`,
+    title: (r) => str(r, "title") ?? "Untitled page",
+    titleLines: 1,
+    pill: (r) => (fieldBoolean(r, "isActive") ? "Active" : undefined),
+    lines: (r) => [m(str(r, "url"), 1), m(str(r, "browserId"))],
+  },
+  consoleLogs: {
+    prefix: "console",
+    section: (n) => `Console (${n})`,
+    title: (r) => str(r, "level") ?? "log",
+    titleColor: (r, p) => statusColor(str(r, "level") ?? "log", p),
+    trailing: (r) => ({ text: str(r, "source") }),
+    lines: (r) => [l(str(r, "message"), { selectable: true, keep: true })],
+  },
+  networkLogs: {
+    prefix: "network",
+    section: (n) => `Network (${n})`,
+    title: (r) => `${str(r, "method") ?? "Request"} ${fieldNumber(r, "status") ?? ""}`,
+    titleLines: 1,
+    trailing: (r) => ({ text: `${fieldNumber(r, "duration") ?? ""} ms` }),
+    lines: (r) => [m(str(r, "url"), 2)],
+  },
+} as Record<string, RecordListSpec>;
+type ListKey = keyof typeof LIST_SPECS;
 
 function AgentSnapshot({
   snapshot,
@@ -100,20 +383,21 @@ function AgentSnapshot({
 }) {
   if (!snapshot) return <Text style={styles.empty}>No agent snapshot returned.</Text>;
   const capabilities = asRecord(snapshot.capabilities);
-  const modes = fieldArray(snapshot, "availableModes");
   const permissions = fieldArray(snapshot, "pendingPermissions");
   return (
-    <View style={styles.paseoStack}>
+    <Stack styles={styles}>
       <PaseoFields
         fields={[
-          ["Agent", snapshot.id],
-          ["Title", snapshot.title],
-          ["Provider", snapshot.provider],
-          ["Model", snapshot.model],
-          ["Status", snapshot.status],
-          ["Working directory", snapshot.cwd],
-          ["Workspace", snapshot.workspaceId],
-          ["Mode", snapshot.currentModeId],
+          ...pick(snapshot, [
+            "id:Agent",
+            "title:Title",
+            "provider:Provider",
+            "model:Model",
+            "status:Status",
+            "cwd:Working directory",
+            "workspaceId:Workspace",
+            "currentModeId:Mode",
+          ]),
           ["Thinking", snapshot.effectiveThinkingOptionId ?? snapshot.thinkingOptionId],
           ["Attention", snapshot.attentionReason],
           ["Last error", snapshot.lastError],
@@ -121,919 +405,40 @@ function AgentSnapshot({
         palette={palette}
         styles={styles}
       />
-      {typeof snapshot.status === "string" ? (
+      {typeof snapshot.status === "string" && (
         <StatusPill value={snapshot.status} palette={palette} styles={styles} />
-      ) : null}
-      {capabilities ? (
+      )}
+      {capabilities && (
         <Section title="Capabilities" styles={styles}>
           <View style={styles.paseoChips}>
             {Object.entries(capabilities)
-              .filter(([, value]) => value === true)
-              .map(([key]) => (
-                <View key={key} style={styles.paseoChip}>
-                  <Text style={styles.paseoChipText}>{humanizeKey(key)}</Text>
+              .filter(([, v]) => v === true)
+              .map(([k]) => (
+                <View key={k} style={styles.paseoChip}>
+                  <Text style={styles.paseoChipText}>{humanizeKey(k)}</Text>
                 </View>
               ))}
           </View>
         </Section>
-      ) : null}
-      {modes.length > 0 ? <ModeList modes={modes} palette={palette} styles={styles} /> : null}
-      {permissions.length > 0 ? (
-        <Section title={`Pending permissions (${permissions.length})`} styles={styles}>
-          <PermissionList permissions={permissions} palette={palette} styles={styles} />
-        </Section>
-      ) : null}
-    </View>
-  );
-}
-
-function ModeList({
-  modes,
-  palette,
-  styles,
-}: {
-  modes: unknown[];
-  palette: ActivityPalette;
-  styles: ActivityStyles;
-}) {
-  if (modes.length === 0) return null;
-  return (
-    <Section title="Available modes" styles={styles}>
-      <View style={styles.paseoList}>
-        {modes.map((mode) => {
-          const record = asRecord(mode);
-          return (
-            <View key={stableItemKey(mode, "mode")} style={styles.paseoListItem}>
-              <View style={styles.paseoListItemHeader}>
-                <Text style={styles.paseoListItemTitle}>
-                  {fieldString(record, "label") ?? fieldString(record, "id") ?? "Mode"}
-                </Text>
-                {fieldString(record, "id") ? (
-                  <Text style={[styles.paseoListItemMeta, { color: palette.categoryColors.agent }]}>
-                    {fieldString(record, "id")}
-                  </Text>
-                ) : null}
-              </View>
-              {fieldString(record, "description") ? (
-                <Text style={styles.paseoListItemMeta}>{fieldString(record, "description")}</Text>
-              ) : null}
-            </View>
-          );
-        })}
-      </View>
-    </Section>
-  );
-}
-
-function PermissionList({
-  permissions,
-  palette,
-  styles,
-}: {
-  permissions: unknown[];
-  palette: ActivityPalette;
-  styles: ActivityStyles;
-}) {
-  if (permissions.length === 0) return <Text style={styles.empty}>No pending permissions.</Text>;
-  return (
-    <View style={styles.paseoList}>
-      {permissions.map((permission) => {
-        const record = asRecord(permission);
-        const actions = fieldArray(record, "actions");
-        return (
-          <View key={stableItemKey(permission, "permission")} style={styles.paseoListItem}>
-            <View style={styles.paseoListItemHeader}>
-              <Text style={styles.paseoListItemTitle}>
-                {fieldString(record, "title") ??
-                  fieldString(record, "name") ??
-                  "Permission request"}
-              </Text>
-              {fieldString(record, "kind") ? (
-                <StatusPill
-                  value={fieldString(record, "kind")!}
-                  palette={palette}
-                  styles={styles}
-                />
-              ) : null}
-            </View>
-            {fieldString(record, "description") ? (
-              <Text selectable style={styles.paseoListItemMeta}>
-                {fieldString(record, "description")}
-              </Text>
-            ) : null}
-            {actions.length > 0 ? (
-              <Text style={styles.paseoListItemMeta}>
-                Actions:{" "}
-                {actions
-                  .map((action) => fieldString(asRecord(action), "label") ?? "Action")
-                  .join(" · ")}
-              </Text>
-            ) : null}
-          </View>
-        );
-      })}
-    </View>
-  );
-}
-
-function AgentTool({
-  leaf,
-  input,
-  result,
-  theme,
-  palette,
-  styles,
-}: Omit<PaseoProps, "toolName" | "output"> & {
-  leaf: string;
-  result: unknown;
-}) {
-  const inputRecord = asRecord(input);
-  const outputRecord = asRecord(result);
-  switch (leaf) {
-    case "create_agent": {
-      const childAgentId = extractPaseoChildAgentId(outputRecord);
-      const provider = fieldString(inputRecord, "provider");
-      const settings = asRecord(inputRecord?.settings);
-      const thinkingOptionId = fieldString(settings, "thinkingOptionId");
-      const subtitle = [
-        provider,
-        thinkingOptionId ? `Thinking option ${thinkingOptionId}` : undefined,
-        inputRecord?.background === true ? "Background" : undefined,
-        inputRecord?.notifyOnFinish === true ? "Notify on finish" : undefined,
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      const status = fieldString(outputRecord, "status");
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoHero
-            icon="Bot"
-            title={fieldString(inputRecord, "title") ?? "New agent"}
-            subtitle={subtitle}
-            status={status}
-            palette={palette}
-            color={palette.categoryColors.agent}
-            styles={styles}
-          />
-          <PromptBlock
-            text={fieldString(inputRecord, "initialPrompt")}
-            label=""
-            compact
-            styles={styles}
-          />
-          {childAgentId ? (
-            <ChildAgentTimeline agentId={childAgentId} palette={palette} styles={styles} />
-          ) : null}
-        </View>
-      );
-    }
-    case "send_agent_prompt":
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoHero
-            icon="Send"
-            title={fieldString(inputRecord, "agentId") ?? "Agent"}
-            subtitle={fieldString(inputRecord, "sessionMode")}
-            color={palette.categoryColors.agent}
-            styles={styles}
-          />
-          <PromptBlock text={fieldString(inputRecord, "prompt")} styles={styles} />
-          <Section title="Delivery" styles={styles}>
-            <PaseoFields
-              fields={[
-                ["Background", inputRecord?.background],
-                ["Notify on finish", inputRecord?.notifyOnFinish],
-              ]}
-              palette={palette}
-              styles={styles}
-            />
-          </Section>
-          <OutputFields
-            result={outputRecord}
-            fields={[
-              ["status", "Status"],
-              ["lastMessage", "Last message"],
-              ["guidance", "Guidance"],
-            ]}
-            palette={palette}
-            styles={styles}
-          />
-          {fieldString(outputRecord, "status") ? (
-            <StatusPill
-              value={fieldString(outputRecord, "status")!}
-              palette={palette}
-              styles={styles}
-            />
-          ) : null}
-          {outputRecord?.permission ? (
-            <Section title="Permission" styles={styles}>
-              <PermissionList
-                permissions={[outputRecord.permission]}
-                palette={palette}
-                styles={styles}
-              />
-            </Section>
-          ) : null}
-        </View>
-      );
-    case "get_agent_status":
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoHero
-            icon="Activity"
-            title={fieldString(inputRecord, "agentId") ?? "Agent status"}
-            color={palette.categoryColors.agent}
-            styles={styles}
-          />
-          <AgentSnapshot
-            snapshot={asRecord(outputRecord?.snapshot) ?? outputRecord}
-            palette={palette}
-            styles={styles}
-          />
-        </View>
-      );
-    case "list_agents":
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoFields
-            fields={[
-              ["Working directory", inputRecord?.cwd],
-              ["Statuses", inputRecord?.statuses],
-              ["Since (hours)", inputRecord?.sinceHours],
-              ["Limit", inputRecord?.limit],
-              ["Include archived", inputRecord?.includeArchived],
-            ]}
-            palette={palette}
-            styles={styles}
-          />
-          <AgentList
-            agents={fieldArray(outputRecord, "agents")}
-            palette={palette}
-            styles={styles}
-          />
-        </View>
-      );
-    case "get_agent_activity":
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoFields
-            fields={[
-              ["Agent", inputRecord?.agentId],
-              ["Limit", inputRecord?.limit],
-              ["Mode", outputRecord?.currentModeId],
-              ["Updates", outputRecord?.updateCount],
-            ]}
-            palette={palette}
-            styles={styles}
-          />
-          {fieldString(outputRecord, "content") ? (
-            <PaseoCodeBlock
-              code={fieldString(outputRecord, "content")!}
-              language="markdown"
-              label="Activity"
-              theme={theme}
-              styles={styles}
-            />
-          ) : null}
-        </View>
-      );
-    case "set_agent_mode":
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoHero
-            icon="SlidersHorizontal"
-            title={fieldString(inputRecord, "modeId") ?? "Set mode"}
-            subtitle={fieldString(inputRecord, "agentId")}
-            color={palette.categoryColors.agent}
-            styles={styles}
-          />
-          <ActionResult
-            result={outputRecord}
-            fields={[["newMode", "New mode"]]}
-            palette={palette}
-            styles={styles}
-          />
-        </View>
-      );
-    case "update_agent":
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoFields
-            fields={[
-              ["Agent", inputRecord?.agentId],
-              ["Name", inputRecord?.name],
-              ["Labels", inputRecord?.labels],
-              ["Settings", inputRecord?.settings],
-            ]}
-            palette={palette}
-            styles={styles}
-          />
-          <ActionResult result={outputRecord} palette={palette} styles={styles} />
-        </View>
-      );
-    case "cancel_agent":
-    case "archive_agent":
-    case "kill_agent":
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoHero
-            icon={
-              leaf === "cancel_agent" ? "CircleStop" : leaf === "kill_agent" ? "CircleX" : "Archive"
-            }
-            title={fieldString(inputRecord, "agentId") ?? "Agent"}
-            color={palette.categoryColors.agent}
-            styles={styles}
-          />
-          <ActionResult result={outputRecord} palette={palette} styles={styles} />
-        </View>
-      );
-    case "list_pending_permissions":
-      return (
-        <View style={styles.paseoStack}>
-          <PermissionList
-            permissions={fieldArray(outputRecord, "permissions")}
-            palette={palette}
-            styles={styles}
-          />
-        </View>
-      );
-    case "respond_to_permission":
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoFields
-            fields={[
-              ["Agent", inputRecord?.agentId],
-              ["Request", inputRecord?.requestId],
-              ["Response", inputRecord?.response],
-            ]}
-            palette={palette}
-            styles={styles}
-          />
-          <ActionResult result={outputRecord} palette={palette} styles={styles} />
-        </View>
-      );
-    default:
-      return <FallbackPaseo input={input} result={result} palette={palette} styles={styles} />;
-  }
-}
-
-function AgentList({
-  agents,
-  palette,
-  styles,
-}: {
-  agents: unknown[];
-  palette: ActivityPalette;
-  styles: ActivityStyles;
-}) {
-  return (
-    <Section title={`Agents (${agents.length})`} styles={styles}>
-      {agents.length === 0 ? (
-        <Text style={styles.empty}>No agents returned.</Text>
-      ) : (
-        <View style={styles.paseoList}>
-          {agents.map((agent) => {
-            const record = asRecord(agent);
-            return (
-              <View key={stableItemKey(agent, "agent")} style={styles.paseoListItem}>
-                <View style={styles.paseoListItemHeader}>
-                  <Text numberOfLines={1} style={styles.paseoListItemTitle}>
-                    {fieldString(record, "title") ??
-                      fieldString(record, "shortId") ??
-                      fieldString(record, "id") ??
-                      "Agent"}
-                  </Text>
-                  {fieldString(record, "status") ? (
-                    <StatusPill
-                      value={fieldString(record, "status")!}
-                      palette={palette}
-                      styles={styles}
-                    />
-                  ) : null}
-                </View>
-                <Text numberOfLines={1} style={styles.paseoListItemMeta}>
-                  {[fieldString(record, "provider"), fieldString(record, "model")]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </Text>
-                <Text numberOfLines={2} style={styles.paseoListItemMeta}>
-                  {fieldString(record, "cwd") ?? fieldString(record, "id")}
-                </Text>
-              </View>
-            );
-          })}
-        </View>
       )}
-    </Section>
-  );
-}
-
-function WorkspaceSummary({
-  result,
-  palette,
-  styles,
-}: {
-  result: JsonRecord | null;
-  palette: ActivityPalette;
-  styles: ActivityStyles;
-}) {
-  return (
-    <OutputFields
-      result={result}
-      fields={[
-        ["workspaceId", "Workspace"],
-        ["projectId", "Project"],
-        ["cwd", "Working directory"],
-        ["isolation", "Isolation"],
-        ["kind", "Kind"],
-        ["title", "Title"],
-      ]}
-      palette={palette}
-      styles={styles}
-    />
-  );
-}
-
-function WorkspaceTool({
-  leaf,
-  input,
-  result,
-  palette,
-  styles,
-}: Omit<PaseoProps, "toolName" | "output" | "theme"> & {
-  leaf: string;
-  result: unknown;
-}) {
-  const inputRecord = asRecord(input);
-  const outputRecord = asRecord(result);
-  switch (leaf) {
-    case "create_workspace":
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoHero
-            icon="FolderPlus"
-            title={fieldString(inputRecord, "title") ?? "New workspace"}
-            subtitle={fieldString(inputRecord, "isolation")}
-            color={palette.categoryColors.file}
-            styles={styles}
-          />
-          <Section title="Configuration" styles={styles}>
-            <PaseoFields
-              fields={[
-                ["Isolation", inputRecord?.isolation],
-                ["Path", inputRecord?.path],
-                ["Project", inputRecord?.projectId],
-                ["Mode", inputRecord?.mode],
-                ["Worktree", inputRecord?.worktreeSlug],
-                ["Branch", inputRecord?.branchName ?? inputRecord?.branch],
-                ["Base branch", inputRecord?.baseBranch],
-                ["Change request", inputRecord?.prNumber],
-                ["Forge", inputRecord?.forge],
-              ]}
-              palette={palette}
-              styles={styles}
-            />
-          </Section>
-          <WorkspaceSummary result={outputRecord} palette={palette} styles={styles} />
-        </View>
-      );
-    case "list_workspaces":
-      return (
-        <WorkspaceList
-          workspaces={fieldArray(outputRecord, "workspaces")}
-          palette={palette}
-          styles={styles}
-        />
-      );
-    case "archive_workspace":
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoHero
-            icon="Archive"
-            title={fieldString(inputRecord, "workspaceId") ?? "Workspace"}
-            color={palette.categoryColors.file}
-            styles={styles}
-          />
-          <ActionResult
-            result={outputRecord}
-            fields={[
-              ["workspaceId", "Workspace"],
-              ["archivedAgentIds", "Archived agents"],
-              ["removedDirectory", "Removed directory"],
-            ]}
-            palette={palette}
-            styles={styles}
-          />
-        </View>
-      );
-    case "rename_workspace":
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoFields
-            fields={[
-              ["Workspace", inputRecord?.workspaceId],
-              ["New title", inputRecord?.title],
-            ]}
-            palette={palette}
-            styles={styles}
-          />
-          <ActionResult
-            result={outputRecord}
-            fields={[
-              ["workspaceId", "Workspace"],
-              ["title", "Title"],
-            ]}
-            palette={palette}
-            styles={styles}
-          />
-        </View>
-      );
-    default:
-      return <FallbackPaseo input={input} result={result} palette={palette} styles={styles} />;
-  }
-}
-
-function WorkspaceList({
-  workspaces,
-  palette,
-  styles,
-}: {
-  workspaces: unknown[];
-  palette: ActivityPalette;
-  styles: ActivityStyles;
-}) {
-  if (workspaces.length === 0) {
-    return <Text style={styles.empty}>No workspaces returned.</Text>;
-  }
-  return (
-    <Section title={`Workspaces (${workspaces.length})`} styles={styles}>
-      <View style={styles.paseoList}>
-        {workspaces.map((workspace) => {
-          const record = asRecord(workspace);
-          return (
-            <View key={stableItemKey(workspace, "workspace")} style={styles.paseoListItem}>
-              <View style={styles.paseoListItemHeader}>
-                <Text style={styles.paseoListItemTitle}>
-                  {fieldString(record, "title") ??
-                    fieldString(record, "workspaceId") ??
-                    "Workspace"}
-                </Text>
-                {fieldString(record, "isolation") ? (
-                  <StatusPill
-                    value={fieldString(record, "isolation")!}
-                    palette={palette}
-                    styles={styles}
-                  />
-                ) : null}
-              </View>
-              <Text numberOfLines={2} style={styles.paseoListItemMeta}>
-                {fieldString(record, "cwd")}
-              </Text>
-              <Text style={styles.paseoListItemMeta}>{fieldString(record, "workspaceId")}</Text>
-            </View>
-          );
-        })}
-      </View>
-    </Section>
-  );
-}
-
-function ScriptList({
-  scripts,
-  palette,
-  styles,
-}: {
-  scripts: unknown[];
-  palette: ActivityPalette;
-  styles: ActivityStyles;
-}) {
-  if (scripts.length === 0) {
-    return <Text style={styles.empty}>No workspace scripts returned.</Text>;
-  }
-  return (
-    <Section title={`Scripts (${scripts.length})`} styles={styles}>
-      <View style={styles.paseoList}>
-        {scripts.map((script) => {
-          const record = asRecord(script);
-          return (
-            <View key={stableItemKey(script, "script")} style={styles.paseoListItem}>
-              <View style={styles.paseoListItemHeader}>
-                <Text style={styles.paseoListItemTitle}>
-                  {fieldString(record, "scriptName") ?? "Script"}
-                </Text>
-                {fieldString(record, "lifecycle") ? (
-                  <StatusPill
-                    value={fieldString(record, "lifecycle")!}
-                    palette={palette}
-                    styles={styles}
-                  />
-                ) : null}
-              </View>
-              <Text style={styles.paseoListItemMeta}>
-                {[
-                  fieldString(record, "type"),
-                  fieldString(record, "health"),
-                  fieldString(record, "port"),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </Text>
-              <Text numberOfLines={1} style={styles.paseoListItemMeta}>
-                {fieldString(record, "proxyUrl") ?? fieldString(record, "localProxyUrl")}
-              </Text>
-            </View>
-          );
-        })}
-      </View>
-    </Section>
-  );
-}
-
-function TerminalList({
-  terminals,
-  palette,
-  styles,
-}: {
-  terminals: unknown[];
-  palette: ActivityPalette;
-  styles: ActivityStyles;
-}) {
-  if (terminals.length === 0) {
-    return <Text style={styles.empty}>No terminals returned.</Text>;
-  }
-  return (
-    <Section title={`Terminals (${terminals.length})`} styles={styles}>
-      <View style={styles.paseoList}>
-        {terminals.map((terminal) => {
-          const record = asRecord(terminal);
-          return (
-            <View key={stableItemKey(terminal, "terminal")} style={styles.paseoListItem}>
-              <View style={styles.paseoListItemHeader}>
-                <Text style={styles.paseoListItemTitle}>
-                  {fieldString(record, "name") ?? fieldString(record, "id") ?? "Terminal"}
-                </Text>
-                <Icon name="SquareTerminal" color={palette.categoryColors.shell} size={12} />
-              </View>
-              <Text numberOfLines={2} style={styles.paseoListItemMeta}>
-                {fieldString(record, "cwd")}
-              </Text>
-              <Text style={styles.paseoListItemMeta}>{fieldString(record, "id")}</Text>
-            </View>
-          );
-        })}
-      </View>
-    </Section>
-  );
-}
-
-function TerminalTool({
-  leaf,
-  input,
-  result,
-  theme,
-  palette,
-  styles,
-}: Omit<PaseoProps, "toolName" | "output"> & {
-  leaf: string;
-  result: unknown;
-}) {
-  const inputRecord = asRecord(input);
-  const outputRecord = asRecord(result);
-  switch (leaf) {
-    case "list_workspace_scripts":
-    case "start_workspace_script":
-    case "stop_workspace_script": {
-      const scriptResult = asRecord(result)?.script ?? result;
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoFields
-            fields={[
-              ["Workspace", inputRecord?.workspaceId],
-              ["Script", inputRecord?.scriptName],
-            ]}
-            palette={palette}
-            styles={styles}
-          />
-          {leaf === "list_workspace_scripts" ? (
-            <ScriptList
-              scripts={fieldArray(outputRecord, "scripts")}
-              palette={palette}
-              styles={styles}
-            />
-          ) : (
-            <Section title="Script" styles={styles}>
-              <ScriptList scripts={[scriptResult]} palette={palette} styles={styles} />
-            </Section>
-          )}
-        </View>
-      );
-    }
-    case "list_terminals":
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoFields
-            fields={[
-              ["Working directory", inputRecord?.cwd],
-              ["All directories", inputRecord?.all],
-            ]}
-            palette={palette}
-            styles={styles}
-          />
-          <TerminalList
-            terminals={fieldArray(outputRecord, "terminals")}
-            palette={palette}
-            styles={styles}
-          />
-        </View>
-      );
-    case "create_terminal":
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoFields
-            fields={[
-              ["Working directory", inputRecord?.cwd],
-              ["Workspace", inputRecord?.workspaceId],
-              ["Name", inputRecord?.name],
-            ]}
-            palette={palette}
-            styles={styles}
-          />
-          <Section title="Terminal" styles={styles}>
-            <TerminalList terminals={[result]} palette={palette} styles={styles} />
-          </Section>
-        </View>
-      );
-    case "capture_terminal": {
-      const lines = fieldArray(outputRecord, "lines").map(scalarText).join("\n");
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoFields
-            fields={[
-              ["Terminal", inputRecord?.terminalId],
-              ["Start", inputRecord?.start],
-              ["End", inputRecord?.end],
-              ["Scrollback", inputRecord?.scrollback],
-              ["Strip ANSI", inputRecord?.stripAnsi],
-              ["Total lines", outputRecord?.totalLines],
-            ]}
-            palette={palette}
-            styles={styles}
-          />
-          {lines ? (
-            <PaseoCodeBlock
-              code={lines}
-              language="ansi"
-              label="Captured output"
-              theme={theme}
-              styles={styles}
-            />
-          ) : (
-            <Text style={styles.empty}>No terminal output returned.</Text>
-          )}
-        </View>
-      );
-    }
-    case "send_terminal_keys":
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoFields
-            fields={[
-              ["Terminal", inputRecord?.terminalId],
-              ["Keys", inputRecord?.keys],
-              ["Literal", inputRecord?.literal],
-            ]}
-            palette={palette}
-            styles={styles}
-          />
-          <ActionResult result={outputRecord} palette={palette} styles={styles} />
-        </View>
-      );
-    case "kill_terminal":
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoHero
-            icon="CircleX"
-            title={fieldString(inputRecord, "terminalId") ?? "Terminal"}
-            color={palette.categoryColors.shell}
-            styles={styles}
-          />
-          <ActionResult result={outputRecord} palette={palette} styles={styles} />
-        </View>
-      );
-    default:
-      return <FallbackPaseo input={input} result={result} palette={palette} styles={styles} />;
-  }
-}
-
-function ScheduleTool({
-  leaf,
-  input,
-  result,
-  theme: _theme,
-  palette,
-  styles,
-}: Omit<PaseoProps, "toolName" | "output"> & {
-  leaf: string;
-  result: unknown;
-}) {
-  const inputRecord = asRecord(input);
-  const outputRecord = asRecord(result);
-  const isMutation = [
-    "delete_heartbeat",
-    "pause_schedule",
-    "resume_schedule",
-    "delete_schedule",
-  ].includes(leaf);
-  if (isMutation) {
-    return (
-      <View style={styles.paseoStack}>
-        <PaseoHero
-          icon={leaf.startsWith("delete") ? "Trash2" : leaf === "pause_schedule" ? "Pause" : "Play"}
-          title={fieldString(inputRecord, "id") ?? "Schedule"}
-          color={palette.categoryColors.plan}
-          styles={styles}
-        />
-        <ActionResult result={outputRecord} palette={palette} styles={styles} />
-      </View>
-    );
-  }
-  if (leaf === "list_schedules")
-    return (
-      <ScheduleList
-        schedules={fieldArray(outputRecord, "schedules")}
+      <RecordList
+        items={fieldArray(snapshot, "availableModes")}
+        spec={LIST_SPECS.modes}
         palette={palette}
         styles={styles}
       />
-    );
-  if (leaf === "schedule_logs")
-    return (
-      <ScheduleRuns runs={fieldArray(outputRecord, "runs")} palette={palette} styles={styles} />
-    );
-  if (leaf === "inspect_schedule" || leaf === "run_schedule_once")
-    return (
-      <View style={styles.paseoStack}>
-        <ScheduleSummary schedule={outputRecord} palette={palette} styles={styles} />
-        <ScheduleRuns runs={fieldArray(outputRecord, "runs")} palette={palette} styles={styles} />
-      </View>
-    );
-  if (leaf === "create_schedule" || leaf === "create_heartbeat") {
-    return (
-      <View style={styles.paseoStack}>
-        <PaseoHero
-          icon={leaf === "create_heartbeat" ? "HeartPulse" : "CalendarClock"}
-          title={
-            fieldString(inputRecord, "name") ??
-            (leaf === "create_heartbeat" ? "New heartbeat" : "New schedule")
-          }
-          subtitle={fieldString(inputRecord, "cron")}
-          color={palette.categoryColors.plan}
-          styles={styles}
-        />
-        <PromptBlock text={fieldString(inputRecord, "prompt")} styles={styles} />
-        <Section title="Configuration" styles={styles}>
-          <PaseoFields
-            fields={[
-              ["Cron", inputRecord?.cron],
-              ["Timezone", inputRecord?.timezone],
-              ["Provider", inputRecord?.provider],
-              ["Working directory", inputRecord?.cwd],
-              ["Isolation", inputRecord?.isolation],
-              ["Maximum runs", inputRecord?.maxRuns],
-              ["Expires in", inputRecord?.expiresIn],
-            ]}
+      {permissions.length > 0 && (
+        <Section title={`Pending permissions (${permissions.length})`} styles={styles}>
+          <RecordList
+            items={permissions}
+            spec={LIST_SPECS.permissions}
             palette={palette}
             styles={styles}
           />
         </Section>
-        <ScheduleSummary schedule={outputRecord} palette={palette} styles={styles} />
-      </View>
-    );
-  }
-  if (leaf === "update_schedule")
-    return (
-      <View style={styles.paseoStack}>
-        <PaseoFields
-          fields={[
-            ["Schedule", inputRecord?.id],
-            ["Name", inputRecord?.name],
-            ["Prompt", inputRecord?.prompt],
-            ["Cron", inputRecord?.cron],
-            ["Timezone", inputRecord?.timezone],
-            ["Provider", inputRecord?.provider],
-            ["Model", inputRecord?.model],
-            ["Mode", inputRecord?.mode],
-            ["Working directory", inputRecord?.cwd],
-            ["Maximum runs", inputRecord?.maxRuns],
-            ["Expires in", inputRecord?.expiresIn],
-            ["Clear expiry", inputRecord?.clearExpires],
-          ]}
-          palette={palette}
-          styles={styles}
-        />
-        <ScheduleSummary schedule={outputRecord} palette={palette} styles={styles} />
-      </View>
-    );
-  return <FallbackPaseo input={input} result={result} palette={palette} styles={styles} />;
+      )}
+    </Stack>
+  );
 }
 
 function ScheduleSummary({
@@ -1046,856 +451,667 @@ function ScheduleSummary({
   styles: ActivityStyles;
 }) {
   if (!schedule) return <Text style={styles.empty}>No schedule returned.</Text>;
-  const cadence = asRecord(schedule.cadence);
   const target = asRecord(schedule.target);
-  const targetConfig = asRecord(target?.config);
+  const cfg = asRecord(target?.config);
+  const status = str(schedule, "status");
   return (
-    <View style={styles.paseoStack}>
+    <Stack styles={styles}>
       <OutputFields
         result={schedule}
         fields={[
-          ["id", "ID"],
-          ["name", "Name"],
-          ["status", "Status"],
-          ["nextRunAt", "Next run"],
-          ["lastRunAt", "Last run"],
-          ["expiresAt", "Expires"],
-          ["maxRuns", "Maximum runs"],
+          "id:ID",
+          "name:Name",
+          "status:Status",
+          "nextRunAt:Next run",
+          "lastRunAt:Last run",
+          "expiresAt:Expires",
+          "maxRuns:Maximum runs",
         ]}
         palette={palette}
         styles={styles}
       />
-      <PromptBlock text={fieldString(schedule, "prompt")} styles={styles} />
+      <PromptBlock text={str(schedule, "prompt")} styles={styles} />
       <Section title="Cadence and target" styles={styles}>
         <PaseoFields
           fields={[
-            ["Cadence", cadence],
+            ["Cadence", asRecord(schedule.cadence)],
             ["Target", target?.type],
             ["Agent", target?.agentId],
-            ["Provider", targetConfig?.provider],
-            ["Model", targetConfig?.model],
-            ["Mode", targetConfig?.modeId],
-            ["Working directory", targetConfig?.cwd],
-            ["Isolation", targetConfig?.isolation],
+            ...pick(cfg, [
+              "provider:Provider",
+              "model:Model",
+              "modeId:Mode",
+              "cwd:Working directory",
+              "isolation:Isolation",
+            ]),
           ]}
           palette={palette}
           styles={styles}
         />
       </Section>
-      {fieldString(schedule, "status") ? (
-        <StatusPill value={fieldString(schedule, "status")!} palette={palette} styles={styles} />
-      ) : null}
-    </View>
+      {status && <StatusPill value={status} palette={palette} styles={styles} />}
+    </Stack>
   );
 }
 
-function ScheduleList({
-  schedules,
-  palette,
-  styles,
-}: {
-  schedules: unknown[];
-  palette: ActivityPalette;
-  styles: ActivityStyles;
-}) {
-  if (schedules.length === 0) {
-    return <Text style={styles.empty}>No schedules returned.</Text>;
-  }
-  return (
-    <Section title={`Schedules (${schedules.length})`} styles={styles}>
-      <View style={styles.paseoList}>
-        {schedules.map((schedule) => {
-          const record = asRecord(schedule);
-          return (
-            <View key={stableItemKey(schedule, "schedule")} style={styles.paseoListItem}>
-              <View style={styles.paseoListItemHeader}>
-                <Text style={styles.paseoListItemTitle}>
-                  {fieldString(record, "name") ?? fieldString(record, "id") ?? "Schedule"}
-                </Text>
-                {fieldString(record, "status") ? (
-                  <StatusPill
-                    value={fieldString(record, "status")!}
-                    palette={palette}
-                    styles={styles}
-                  />
-                ) : null}
-              </View>
-              <Text style={styles.paseoListItemMeta}>
-                {fieldString(asRecord(record?.cadence), "expression") ??
-                  fieldString(record, "nextRunAt")}
-              </Text>
-              <Text numberOfLines={1} style={styles.paseoListItemMeta}>
-                {fieldString(record, "prompt")}
-              </Text>
-            </View>
-          );
-        })}
-      </View>
-    </Section>
-  );
-}
+/** 统一工具详情描述符：按固定顺序渲染 Hero、Prompt、输入/输出字段、状态、代码块、列表与扩展区。 */
+type ToolSpec = {
+  hero?: {
+    icon: string;
+    cat: CategoryKey;
+    title: (c: ToolCtx) => string;
+    sub?: (c: ToolCtx) => string | undefined;
+    status?: boolean;
+  };
+  prompt?: { key: string; label?: string; compact?: boolean };
+  input?: readonly string[] | ((c: ToolCtx) => FieldEntry[]);
+  inputTitle?: string;
+  fields?: (c: ToolCtx) => FieldEntry[];
+  output?: readonly string[];
+  action?: true | readonly string[];
+  pill?: boolean;
+  summary?: "agent" | "schedule";
+  code?: Array<{
+    from: "input" | "result";
+    key: string;
+    lang: string;
+    label: string;
+    lines?: boolean;
+    empty?: string;
+  }>;
+  lists?: Array<{
+    spec: ListKey;
+    key?: string;
+    single?: (c: ToolCtx) => unknown;
+    section?: string;
+    empty?: string;
+  }>;
+  note?: string;
+  extra?: (c: ToolCtx) => ReactNode;
+};
 
-function ScheduleRuns({
-  runs,
-  palette,
-  styles,
-}: {
-  runs: unknown[];
-  palette: ActivityPalette;
-  styles: ActivityStyles;
-}) {
-  if (runs.length === 0) {
-    return <Text style={styles.empty}>No schedule runs returned.</Text>;
-  }
-  return (
-    <Section title={`Runs (${runs.length})`} styles={styles}>
-      <View style={styles.paseoList}>
-        {runs.map((run) => {
-          const record = asRecord(run);
-          return (
-            <View key={stableItemKey(run, "run")} style={styles.paseoListItem}>
-              <View style={styles.paseoListItemHeader}>
-                <Text style={styles.paseoListItemTitle}>
-                  {fieldString(record, "scheduledFor") ?? fieldString(record, "id") ?? "Run"}
-                </Text>
-                {fieldString(record, "status") ? (
-                  <StatusPill
-                    value={fieldString(record, "status")!}
-                    palette={palette}
-                    styles={styles}
-                  />
-                ) : null}
-              </View>
-              <Text style={styles.paseoListItemMeta}>
-                {[fieldString(record, "agentId"), fieldString(record, "workspaceId")]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </Text>
-              {fieldString(record, "output") ? (
-                <Text selectable style={styles.paseoListItemMeta}>
-                  {fieldString(record, "output")}
-                </Text>
-              ) : null}
-              {fieldString(record, "error") ? (
-                <Text
-                  selectable
-                  style={[styles.paseoListItemMeta, { color: palette.statusColors.failed }]}
-                >
-                  {fieldString(record, "error")}
-                </Text>
-              ) : null}
-            </View>
-          );
-        })}
-      </View>
-    </Section>
-  );
-}
+const heroAct = (
+  icon: string,
+  cat: CategoryKey,
+  key: string,
+  fb: string,
+  fields?: readonly string[],
+): ToolSpec => ({
+  hero: { icon, cat, title: ({ input }) => str(input, key) ?? fb },
+  action: fields ?? true,
+});
+const schedCreate = (icon: string, fb: string): ToolSpec => ({
+  hero: {
+    icon,
+    cat: "plan",
+    title: ({ input }) => str(input, "name") ?? fb,
+    sub: ({ input }) => str(input, "cron"),
+  },
+  prompt: { key: "prompt" },
+  inputTitle: "Configuration",
+  input: [
+    "cron:Cron",
+    "timezone:Timezone",
+    "provider:Provider",
+    "cwd:Working directory",
+    "isolation:Isolation",
+    "maxRuns:Maximum runs",
+    "expiresIn:Expires in",
+  ],
+  summary: "schedule",
+});
+const SCRIPT_FIELDS = ["workspaceId:Workspace", "scriptName:Script"];
+const SCRIPT_MUT: ToolSpec = {
+  input: SCRIPT_FIELDS,
+  lists: [
+    {
+      spec: "scripts",
+      section: "Script",
+      single: ({ result, rawResult }) => result?.script ?? rawResult,
+    },
+  ],
+};
+const SCHED_RUNS: ToolSpec = { summary: "schedule", lists: [{ spec: "runs", key: "runs" }] };
 
-function ProviderTool({
-  leaf,
-  input,
-  result,
-  palette,
-  styles,
-}: Omit<PaseoProps, "toolName" | "output" | "theme"> & {
-  leaf: string;
-  result: unknown;
-}) {
-  const inputRecord = asRecord(input);
-  const outputRecord = asRecord(result);
-  if (leaf === "list_providers")
-    return (
-      <ProviderList
-        providers={fieldArray(outputRecord, "providers")}
-        palette={palette}
-        styles={styles}
-      />
-    );
-  if (leaf === "list_models")
-    return (
-      <View style={styles.paseoStack}>
-        <PaseoHero
-          icon="Cpu"
-          title={
-            fieldString(outputRecord, "provider") ??
-            fieldString(inputRecord, "provider") ??
-            "Models"
-          }
-          color={palette.categoryColors.agent}
-          styles={styles}
-        />
-        <ModelList models={fieldArray(outputRecord, "models")} palette={palette} styles={styles} />
-      </View>
-    );
-  if (leaf === "list_profiles")
-    return (
-      <ProfileList
-        profiles={fieldArray(outputRecord, "profiles")}
-        palette={palette}
-        styles={styles}
-      />
-    );
-  if (leaf === "inspect_provider")
-    return (
-      <View style={styles.paseoStack}>
-        <PaseoHero
-          icon="ScanSearch"
-          title={
-            fieldString(outputRecord, "label") ??
-            fieldString(outputRecord, "provider") ??
-            fieldString(inputRecord, "provider") ??
-            "Provider"
-          }
-          subtitle={fieldString(outputRecord, "description")}
-          color={palette.categoryColors.agent}
-          styles={styles}
-        />
-        <PaseoFields
-          fields={[
-            ["Provider", outputRecord?.provider ?? inputRecord?.provider],
-            ["Status", outputRecord?.status],
-            ["Enabled", outputRecord?.enabled],
-            ["Selected model", outputRecord?.selectedModel],
-          ]}
-          palette={palette}
-          styles={styles}
-        />
-        {fieldString(outputRecord, "status") ? (
-          <StatusPill
-            value={fieldString(outputRecord, "status")!}
+const TOOL_SPECS: Record<string, ToolSpec> = {
+  create_agent: {
+    hero: {
+      icon: "Bot",
+      cat: "agent",
+      title: ({ input }) => str(input, "title") ?? "New agent",
+      sub: ({ input }) => {
+        const t = str(asRecord(input?.settings), "thinkingOptionId");
+        return joinMeta(
+          str(input, "provider"),
+          t ? `Thinking option ${t}` : undefined,
+          input?.background === true ? "Background" : undefined,
+          input?.notifyOnFinish === true ? "Notify on finish" : undefined,
+        );
+      },
+      status: true,
+    },
+    prompt: { key: "initialPrompt", label: "", compact: true },
+    extra: ({ result, palette, styles }) => {
+      const id = extractPaseoChildAgentId(result);
+      return id ? <ChildAgentTimeline agentId={id} palette={palette} styles={styles} /> : null;
+    },
+  },
+  send_agent_prompt: {
+    hero: {
+      icon: "Send",
+      cat: "agent",
+      title: ({ input }) => str(input, "agentId") ?? "Agent",
+      sub: ({ input }) => str(input, "sessionMode"),
+    },
+    prompt: { key: "prompt" },
+    inputTitle: "Delivery",
+    input: ["background:Background", "notifyOnFinish:Notify on finish"],
+    output: ["status:Status", "lastMessage:Last message", "guidance:Guidance"],
+    pill: true,
+    extra: ({ result, palette, styles }) =>
+      result?.permission ? (
+        <Section title="Permission" styles={styles}>
+          <RecordList
+            items={[result.permission]}
+            spec={LIST_SPECS.permissions}
             palette={palette}
             styles={styles}
           />
-        ) : null}
-        <ModeList modes={fieldArray(outputRecord, "modes")} palette={palette} styles={styles} />
-        <FeatureList
-          features={fieldArray(outputRecord, "features")}
+        </Section>
+      ) : null,
+  },
+  get_agent_status: {
+    hero: {
+      icon: "Activity",
+      cat: "agent",
+      title: ({ input }) => str(input, "agentId") ?? "Agent status",
+    },
+    summary: "agent",
+  },
+  list_agents: {
+    input: [
+      "cwd:Working directory",
+      "statuses:Statuses",
+      "sinceHours:Since (hours)",
+      "limit:Limit",
+      "includeArchived:Include archived",
+    ],
+    lists: [{ spec: "agents", key: "agents", empty: "No agents returned." }],
+  },
+  get_agent_activity: {
+    fields: ({ input, result }) => [
+      ["Agent", input?.agentId],
+      ["Limit", input?.limit],
+      ["Mode", result?.currentModeId],
+      ["Updates", result?.updateCount],
+    ],
+    code: [{ from: "result", key: "content", lang: "markdown", label: "Activity" }],
+  },
+  set_agent_mode: {
+    hero: {
+      icon: "SlidersHorizontal",
+      cat: "agent",
+      title: ({ input }) => str(input, "modeId") ?? "Set mode",
+      sub: ({ input }) => str(input, "agentId"),
+    },
+    action: ["newMode:New mode"],
+  },
+  update_agent: {
+    input: ["agentId:Agent", "name:Name", "labels:Labels", "settings:Settings"],
+    action: true,
+  },
+  cancel_agent: heroAct("CircleStop", "agent", "agentId", "Agent"),
+  archive_agent: heroAct("Archive", "agent", "agentId", "Agent"),
+  kill_agent: heroAct("CircleX", "agent", "agentId", "Agent"),
+  list_pending_permissions: { lists: [{ spec: "permissions", key: "permissions" }] },
+  respond_to_permission: {
+    input: ["agentId:Agent", "requestId:Request", "response:Response"],
+    action: true,
+  },
+  create_workspace: {
+    hero: {
+      icon: "FolderPlus",
+      cat: "file",
+      title: ({ input }) => str(input, "title") ?? "New workspace",
+      sub: ({ input }) => str(input, "isolation"),
+    },
+    inputTitle: "Configuration",
+    input: ({ input }) => [
+      ...pick(input, [
+        "isolation:Isolation",
+        "path:Path",
+        "projectId:Project",
+        "mode:Mode",
+        "worktreeSlug:Worktree",
+      ]),
+      ["Branch", input?.branchName ?? input?.branch],
+      ...pick(input, ["baseBranch:Base branch", "prNumber:Change request", "forge:Forge"]),
+    ],
+    output: [
+      "workspaceId:Workspace",
+      "projectId:Project",
+      "cwd:Working directory",
+      "isolation:Isolation",
+      "kind:Kind",
+      "title:Title",
+    ],
+  },
+  list_workspaces: { lists: [{ spec: "workspaces", key: "workspaces" }] },
+  archive_workspace: heroAct("Archive", "file", "workspaceId", "Workspace", [
+    "workspaceId:Workspace",
+    "archivedAgentIds:Archived agents",
+    "removedDirectory:Removed directory",
+  ]),
+  rename_workspace: {
+    input: ["workspaceId:Workspace", "title:New title"],
+    action: ["workspaceId:Workspace", "title:Title"],
+  },
+  list_workspace_scripts: { input: SCRIPT_FIELDS, lists: [{ spec: "scripts", key: "scripts" }] },
+  start_workspace_script: SCRIPT_MUT,
+  stop_workspace_script: SCRIPT_MUT,
+  list_terminals: {
+    input: ["cwd:Working directory", "all:All directories"],
+    lists: [{ spec: "terminals", key: "terminals" }],
+  },
+  create_terminal: {
+    input: ["cwd:Working directory", "workspaceId:Workspace", "name:Name"],
+    lists: [{ spec: "terminals", section: "Terminal", single: ({ rawResult }) => rawResult }],
+  },
+  capture_terminal: {
+    fields: ({ input, result }) => [
+      ...pick(input, [
+        "terminalId:Terminal",
+        "start:Start",
+        "end:End",
+        "scrollback:Scrollback",
+        "stripAnsi:Strip ANSI",
+      ]),
+      ["Total lines", result?.totalLines],
+    ],
+    code: [
+      {
+        from: "result",
+        key: "lines",
+        lang: "ansi",
+        label: "Captured output",
+        lines: true,
+        empty: "No terminal output returned.",
+      },
+    ],
+  },
+  send_terminal_keys: {
+    input: ["terminalId:Terminal", "keys:Keys", "literal:Literal"],
+    action: true,
+  },
+  kill_terminal: heroAct("CircleX", "shell", "terminalId", "Terminal"),
+  delete_heartbeat: heroAct("Trash2", "plan", "id", "Schedule"),
+  delete_schedule: heroAct("Trash2", "plan", "id", "Schedule"),
+  pause_schedule: heroAct("Pause", "plan", "id", "Schedule"),
+  resume_schedule: heroAct("Play", "plan", "id", "Schedule"),
+  list_schedules: { lists: [{ spec: "schedules", key: "schedules" }] },
+  schedule_logs: { lists: [{ spec: "runs", key: "runs" }] },
+  inspect_schedule: SCHED_RUNS,
+  run_schedule_once: SCHED_RUNS,
+  create_schedule: schedCreate("CalendarClock", "New schedule"),
+  create_heartbeat: schedCreate("HeartPulse", "New heartbeat"),
+  update_schedule: {
+    input: [
+      "id:Schedule",
+      "name:Name",
+      "prompt:Prompt",
+      "cron:Cron",
+      "timezone:Timezone",
+      "provider:Provider",
+      "model:Model",
+      "mode:Mode",
+      "cwd:Working directory",
+      "maxRuns:Maximum runs",
+      "expiresIn:Expires in",
+      "clearExpires:Clear expiry",
+    ],
+    summary: "schedule",
+  },
+  list_providers: { lists: [{ spec: "providers", key: "providers" }] },
+  list_models: {
+    hero: {
+      icon: "Cpu",
+      cat: "agent",
+      title: ({ input, result }) => str(result, "provider") ?? str(input, "provider") ?? "Models",
+    },
+    lists: [{ spec: "models", key: "models" }],
+  },
+  list_profiles: { lists: [{ spec: "profiles", key: "profiles" }] },
+  inspect_provider: {
+    hero: {
+      icon: "ScanSearch",
+      cat: "agent",
+      title: ({ input, result }) =>
+        str(result, "label") ?? str(result, "provider") ?? str(input, "provider") ?? "Provider",
+      sub: ({ result }) => str(result, "description"),
+    },
+    fields: ({ input, result }) => [
+      ["Provider", result?.provider ?? input?.provider],
+      ["Status", result?.status],
+      ["Enabled", result?.enabled],
+      ["Selected model", result?.selectedModel],
+    ],
+    pill: true,
+    lists: [
+      { spec: "modes", key: "modes" },
+      { spec: "features", key: "features" },
+    ],
+  },
+  speak: {
+    hero: { icon: "MicVocal", cat: "communication", title: () => "Speak" },
+    prompt: { key: "text", label: "Message" },
+    action: true,
+  },
+  browser_list_tabs: { lists: [{ spec: "browserTabs", key: "tabs" }] },
+  browser_new_tab: {
+    hero: {
+      icon: "Globe2",
+      cat: "search",
+      title: ({ input, result }) => str(result, "url") ?? str(input, "url") ?? "New browser tab",
+      sub: ({ result }) => str(result, "browserId"),
+    },
+    fields: ({ result }) =>
+      pick(result, ["browserId:Browser tab", "workspaceId:Workspace", "url:URL"]),
+  },
+  browser_snapshot: {
+    fields: ({ result }) =>
+      pick(result, [
+        "browserId:Browser tab",
+        "url:URL",
+        "title:Title",
+        "format:Format",
+        "truncated:Truncated",
+        "stats:Statistics",
+      ]),
+    code: [{ from: "result", key: "snapshot", lang: "yaml", label: "Page snapshot" }],
+  },
+  browser_screenshot: {
+    fields: ({ input, result }) => [
+      ...pick(result, [
+        "browserId:Browser tab",
+        "mimeType:MIME type",
+        "width:Width",
+        "height:Height",
+      ]),
+      ["Full page", input?.fullPage],
+    ],
+    note: "Screenshot data is available to the host as an image attachment.",
+  },
+  browser_logs: {
+    fields: ({ input, result }) => [
+      ["Browser tab", result?.browserId],
+      ["Maximum entries", input?.maxEntries],
+    ],
+    extra: ({ result, palette, styles }) => (
+      <Stack styles={styles}>
+        <RecordList
+          items={fieldArray(result, "console")}
+          spec={LIST_SPECS.consoleLogs}
           palette={palette}
           styles={styles}
         />
-      </View>
-    );
-  return <FallbackPaseo input={input} result={result} palette={palette} styles={styles} />;
-}
+        <RecordList
+          items={fieldArray(result, "network")}
+          spec={LIST_SPECS.networkLogs}
+          palette={palette}
+          styles={styles}
+        />
+      </Stack>
+    ),
+  },
+  browser_evaluate: {
+    fields: ({ input, result }) => [
+      ["Browser tab", result?.browserId],
+      ["Element", input?.ref],
+    ],
+    code: [
+      { from: "input", key: "function", lang: "javascript", label: "Function" },
+      { from: "result", key: "resultJson", lang: "json", label: "Result" },
+    ],
+  },
+};
 
-function ProviderList({
-  providers,
-  palette,
-  styles,
-}: {
-  providers: unknown[];
-  palette: ActivityPalette;
-  styles: ActivityStyles;
-}) {
-  if (providers.length === 0) {
-    return <Text style={styles.empty}>No providers returned.</Text>;
-  }
+function renderSpec(spec: ToolSpec, ctx: ToolCtx) {
+  const { input, result, theme, palette, styles } = ctx;
+  const status = str(result, "status");
+  const inputFields = spec.input
+    ? typeof spec.input === "function"
+      ? spec.input(ctx)
+      : pick(input, spec.input)
+    : null;
   return (
-    <Section title={`Providers (${providers.length})`} styles={styles}>
-      <View style={styles.paseoList}>
-        {providers.map((provider) => {
-          const record = asRecord(provider);
+    <Stack styles={styles}>
+      {spec.hero && (
+        <PaseoHero
+          icon={spec.hero.icon}
+          title={spec.hero.title(ctx)}
+          subtitle={spec.hero.sub?.(ctx)}
+          status={spec.hero.status ? status : undefined}
+          palette={spec.hero.status ? palette : undefined}
+          color={palette.categoryColors[spec.hero.cat]}
+          styles={styles}
+        />
+      )}
+      {spec.prompt && (
+        <PromptBlock
+          text={str(input, spec.prompt.key)}
+          label={spec.prompt.label}
+          compact={spec.prompt.compact}
+          styles={styles}
+        />
+      )}
+      {inputFields &&
+        (spec.inputTitle ? (
+          <Section title={spec.inputTitle} styles={styles}>
+            <PaseoFields fields={inputFields} palette={palette} styles={styles} />
+          </Section>
+        ) : (
+          <PaseoFields fields={inputFields} palette={palette} styles={styles} />
+        ))}
+      {spec.fields && <PaseoFields fields={spec.fields(ctx)} palette={palette} styles={styles} />}
+      {spec.output && (
+        <OutputFields result={result} fields={spec.output} palette={palette} styles={styles} />
+      )}
+      {spec.pill && status && <StatusPill value={status} palette={palette} styles={styles} />}
+      {spec.action && (
+        <ActionResult
+          result={result}
+          fields={Array.isArray(spec.action) ? spec.action : undefined}
+          palette={palette}
+          styles={styles}
+        />
+      )}
+      {spec.summary === "agent" && (
+        <AgentSnapshot
+          snapshot={asRecord(result?.snapshot) ?? result}
+          palette={palette}
+          styles={styles}
+        />
+      )}
+      {spec.summary === "schedule" && (
+        <ScheduleSummary schedule={result} palette={palette} styles={styles} />
+      )}
+      {spec.code?.map((b) => {
+        const src = b.from === "input" ? input : result;
+        const text = b.lines ? fieldArray(src, b.key).map(scalarText).join("\n") : str(src, b.key);
+        return text ? (
+          <PaseoCodeBlock
+            key={b.key}
+            code={text}
+            language={b.lang}
+            label={b.label}
+            theme={theme}
+            styles={styles}
+          />
+        ) : b.empty ? (
+          <Text key={b.key} style={styles.empty}>
+            {b.empty}
+          </Text>
+        ) : null;
+      })}
+      {spec.lists?.map((entry, i) => {
+        const items = entry.single ? [entry.single(ctx)] : fieldArray(result, entry.key!);
+        const ls = LIST_SPECS[entry.spec];
+        if (entry.empty) {
           return (
-            <View key={stableItemKey(provider, "provider")} style={styles.paseoListItem}>
-              <View style={styles.paseoListItemHeader}>
-                <Text style={styles.paseoListItemTitle}>
-                  {fieldString(record, "label") ?? fieldString(record, "id") ?? "Provider"}
-                </Text>
-                {fieldString(record, "status") ? (
-                  <StatusPill
-                    value={fieldString(record, "status")!}
-                    palette={palette}
-                    styles={styles}
-                  />
-                ) : null}
-              </View>
-              <Text numberOfLines={2} style={styles.paseoListItemMeta}>
-                {fieldString(record, "description")}
-              </Text>
-              <Text style={styles.paseoListItemMeta}>{fieldString(record, "id")}</Text>
-            </View>
+            <Section key={i} title={ls.section!(items.length)} styles={styles}>
+              {items.length ? (
+                <RecordList
+                  items={items}
+                  spec={{ ...ls, section: undefined }}
+                  palette={palette}
+                  styles={styles}
+                />
+              ) : (
+                <Text style={styles.empty}>{entry.empty}</Text>
+              )}
+            </Section>
           );
-        })}
-      </View>
-    </Section>
+        }
+        const node = <RecordList items={items} spec={ls} palette={palette} styles={styles} />;
+        return entry.section ? (
+          <Section key={i} title={entry.section} styles={styles}>
+            {node}
+          </Section>
+        ) : (
+          <React.Fragment key={i}>{node}</React.Fragment>
+        );
+      })}
+      {spec.note && <Text style={styles.mutedText}>{spec.note}</Text>}
+      {spec.extra?.(ctx)}
+    </Stack>
   );
 }
 
-function ModelList({
-  models,
-  palette,
-  styles,
-}: {
-  models: unknown[];
-  palette: ActivityPalette;
-  styles: ActivityStyles;
-}) {
-  if (models.length === 0) {
-    return <Text style={styles.empty}>No models returned.</Text>;
-  }
-  return (
-    <Section title={`Models (${models.length})`} styles={styles}>
-      <View style={styles.paseoList}>
-        {models.map((model) => {
-          const record = asRecord(model);
-          return (
-            <View key={stableItemKey(model, "model")} style={styles.paseoListItem}>
-              <View style={styles.paseoListItemHeader}>
-                <Text style={styles.paseoListItemTitle}>
-                  {fieldString(record, "label") ?? fieldString(record, "id") ?? "Model"}
-                </Text>
-                {fieldBoolean(record, "isDefault") ? (
-                  <StatusPill value="Default" palette={palette} styles={styles} />
-                ) : null}
-              </View>
-              <Text style={styles.paseoListItemMeta}>{fieldString(record, "id")}</Text>
-              {fieldString(record, "description") ? (
-                <Text style={styles.paseoListItemMeta}>{fieldString(record, "description")}</Text>
-              ) : null}
-            </View>
-          );
-        })}
-      </View>
-    </Section>
-  );
-}
+const BROWSER_LABELS: Record<string, string> = {
+  browserId: "Browser tab",
+  ref: "Element",
+  sourceRef: "Source element",
+  targetRef: "Target element",
+  url: "URL",
+  value: "Value",
+  text: "Text",
+  key: "Key",
+  button: "Button",
+  doubleClick: "Double click",
+  modifiers: "Modifiers",
+  filePaths: "Files",
+  fullPage: "Full page",
+  maxEntries: "Maximum entries",
+  timeoutMs: "Timeout",
+  deltaX: "Horizontal delta",
+  deltaY: "Vertical delta",
+  width: "Width",
+  height: "Height",
+  function: "Function",
+};
+const BROWSER_EXCLUDED = new Set([
+  "command",
+  "browserId",
+  "snapshot",
+  "console",
+  "network",
+  "resultJson",
+]);
 
-function ProfileList({
-  profiles,
-  palette,
-  styles,
-}: {
-  profiles: unknown[];
-  palette: ActivityPalette;
-  styles: ActivityStyles;
-}) {
-  if (profiles.length === 0) {
-    return <Text style={styles.empty}>No profiles returned.</Text>;
-  }
-  return (
-    <Section title={`Profiles (${profiles.length})`} styles={styles}>
-      <View style={styles.paseoList}>
-        {profiles.map((profile) => {
-          const record = asRecord(profile);
-          return (
-            <View key={stableItemKey(profile, "profile")} style={styles.paseoListItem}>
-              <View style={styles.paseoListItemHeader}>
-                <Text style={styles.paseoListItemTitle}>
-                  {fieldString(record, "name") ?? fieldString(record, "id") ?? "Profile"}
-                </Text>
-              </View>
-              <PaseoFields
-                fields={[
-                  ["Provider", record?.provider],
-                  ["Model", record?.model],
-                  ["Mode", record?.modeId],
-                  ["Thinking", record?.thinkingOptionId],
-                ]}
-                palette={palette}
-                styles={styles}
-              />
-              {fieldString(record, "notes") ? (
-                <Text selectable style={styles.paseoListItemMeta}>
-                  {fieldString(record, "notes")}
-                </Text>
-              ) : null}
-            </View>
-          );
-        })}
-      </View>
-    </Section>
-  );
-}
-
-function FeatureList({
-  features,
-  palette,
-  styles,
-}: {
-  features: unknown[];
-  palette: ActivityPalette;
-  styles: ActivityStyles;
-}) {
-  if (features.length === 0) return null;
-  return (
-    <Section title={`Features (${features.length})`} styles={styles}>
-      <View style={styles.paseoList}>
-        {features.map((feature) => {
-          const record = asRecord(feature);
-          return (
-            <View key={stableItemKey(feature, "feature")} style={styles.paseoListItem}>
-              <View style={styles.paseoListItemHeader}>
-                <Text style={styles.paseoListItemTitle}>
-                  {fieldString(record, "label") ?? fieldString(record, "id") ?? "Feature"}
-                </Text>
-                {record?.value !== undefined ? (
-                  <StatusPill value={scalarText(record.value)} palette={palette} styles={styles} />
-                ) : null}
-              </View>
-              <Text style={styles.paseoListItemMeta}>{fieldString(record, "description")}</Text>
-            </View>
-          );
-        })}
-      </View>
-    </Section>
-  );
-}
-
-function BrowserTool({
-  leaf,
-  input,
-  output,
-  result,
-  theme,
-  palette,
-  styles,
-}: Omit<PaseoProps, "toolName"> & { leaf: string; result: unknown }) {
-  const inputRecord = asRecord(input);
-  const outputRecord = asRecord(output);
-  const resultRecord = asRecord(result);
-  const browserResult = resultRecord?.ok === true ? asRecord(resultRecord.result) : resultRecord;
-  const browserFailure =
-    outputRecord?.ok === false ? outputRecord : resultRecord?.ok === false ? resultRecord : null;
-  if (browserFailure) {
-    const error = asRecord(browserFailure.error);
+function renderBrowser(ctx: ToolCtx) {
+  const { leaf, input, output, result, palette, styles } = ctx;
+  const br = result?.ok === true ? asRecord(result.result) : result;
+  const fail = output?.ok === false ? output : result?.ok === false ? result : null;
+  if (fail) {
+    const err = asRecord(fail.error);
     return (
-      <View style={styles.paseoStack}>
+      <Stack styles={styles}>
         <PaseoFields
           fields={[
-            ["Browser tab", inputRecord?.browserId],
-            ["Error", error?.message],
-            ["Retryable", error?.retryable],
+            ["Browser tab", input?.browserId],
+            ["Error", err?.message],
+            ["Retryable", err?.retryable],
           ]}
           palette={palette}
           styles={styles}
         />
         <StatusPill value="Failed" palette={palette} styles={styles} />
-      </View>
+      </Stack>
     );
   }
-  switch (leaf) {
-    case "browser_list_tabs":
-      return (
-        <BrowserTabList
-          tabs={fieldArray(asRecord(browserResult), "tabs")}
-          palette={palette}
-          styles={styles}
-        />
-      );
-    case "browser_new_tab":
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoHero
-            icon="Globe2"
-            title={
-              fieldString(asRecord(browserResult), "url") ??
-              fieldString(inputRecord, "url") ??
-              "New browser tab"
-            }
-            subtitle={fieldString(asRecord(browserResult), "browserId")}
-            color={palette.categoryColors.search}
-            styles={styles}
-          />
-          <PaseoFields
-            fields={[
-              ["Browser tab", asRecord(browserResult)?.browserId],
-              ["Workspace", asRecord(browserResult)?.workspaceId],
-              ["URL", asRecord(browserResult)?.url],
-            ]}
-            palette={palette}
-            styles={styles}
-          />
-        </View>
-      );
-    case "browser_snapshot":
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoFields
-            fields={[
-              ["Browser tab", browserResult?.browserId],
-              ["URL", browserResult?.url],
-              ["Title", browserResult?.title],
-              ["Format", browserResult?.format],
-              ["Truncated", browserResult?.truncated],
-              ["Statistics", browserResult?.stats],
-            ]}
-            palette={palette}
-            styles={styles}
-          />
-          {fieldString(browserResult, "snapshot") ? (
-            <PaseoCodeBlock
-              code={fieldString(browserResult, "snapshot")!}
-              language="yaml"
-              label="Page snapshot"
-              theme={theme}
-              styles={styles}
-            />
-          ) : null}
-        </View>
-      );
-    case "browser_screenshot":
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoFields
-            fields={[
-              ["Browser tab", browserResult?.browserId],
-              ["MIME type", browserResult?.mimeType],
-              ["Width", browserResult?.width],
-              ["Height", browserResult?.height],
-              ["Full page", inputRecord?.fullPage],
-            ]}
-            palette={palette}
-            styles={styles}
-          />
-          <Text style={styles.mutedText}>
-            Screenshot data is available to the host as an image attachment.
-          </Text>
-        </View>
-      );
-    case "browser_logs":
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoFields
-            fields={[
-              ["Browser tab", browserResult?.browserId],
-              ["Maximum entries", inputRecord?.maxEntries],
-            ]}
-            palette={palette}
-            styles={styles}
-          />
-          <BrowserLogs
-            consoleEntries={fieldArray(browserResult, "console")}
-            networkEntries={fieldArray(browserResult, "network")}
-            palette={palette}
-            styles={styles}
-          />
-        </View>
-      );
-    case "browser_evaluate":
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoFields
-            fields={[
-              ["Browser tab", browserResult?.browserId],
-              ["Element", inputRecord?.ref],
-            ]}
-            palette={palette}
-            styles={styles}
-          />
-          {fieldString(inputRecord, "function") ? (
-            <PaseoCodeBlock
-              code={fieldString(inputRecord, "function")!}
-              language="javascript"
-              label="Function"
-              theme={theme}
-              styles={styles}
-            />
-          ) : null}
-          {fieldString(browserResult, "resultJson") ? (
-            <PaseoCodeBlock
-              code={fieldString(browserResult, "resultJson")!}
-              language="json"
-              label="Result"
-              theme={theme}
-              styles={styles}
-            />
-          ) : null}
-        </View>
-      );
-    default:
-      return (
-        <View style={styles.paseoStack}>
-          <PaseoFields
-            fields={browserInputFields(leaf, inputRecord)}
-            palette={palette}
-            styles={styles}
-          />
-          <PaseoFields
-            fields={browserOutputFields(leaf, browserResult)}
-            palette={palette}
-            styles={styles}
-          />
-        </View>
-      );
-  }
-}
-
-function browserInputFields(leaf: string, input: JsonRecord | null): Array<[string, unknown]> {
-  if (!input) return [];
-  const labels: Record<string, string> = {
-    browserId: "Browser tab",
-    ref: "Element",
-    sourceRef: "Source element",
-    targetRef: "Target element",
-    url: "URL",
-    value: "Value",
-    text: "Text",
-    key: "Key",
-    button: "Button",
-    doubleClick: "Double click",
-    modifiers: "Modifiers",
-    filePaths: "Files",
-    fullPage: "Full page",
-    maxEntries: "Maximum entries",
-    timeoutMs: "Timeout",
-    deltaX: "Horizontal delta",
-    deltaY: "Vertical delta",
-    width: "Width",
-    height: "Height",
-    function: "Function",
-  };
-  const excluded = new Set(["browserId"]);
-  return Object.entries(input)
-    .filter(
-      ([key, value]) => value !== undefined && (!excluded.has(key) || leaf === "browser_list_tabs"),
-    )
-    .map(([key, value]) => [labels[key] ?? humanizeKey(key), value]);
-}
-
-function browserOutputFields(leaf: string, result: JsonRecord | null): Array<[string, unknown]> {
-  if (!result) return [];
-  const excluded = new Set([
-    "command",
-    "browserId",
-    "snapshot",
-    "console",
-    "network",
-    "resultJson",
-  ]);
-  return Object.entries(result)
-    .filter(([key, value]) => value !== undefined && !excluded.has(key))
-    .map(([key, value]) => [humanizeKey(key), value]);
-}
-
-function BrowserTabList({
-  tabs,
-  palette,
-  styles,
-}: {
-  tabs: unknown[];
-  palette: ActivityPalette;
-  styles: ActivityStyles;
-}) {
-  if (tabs.length === 0) {
-    return <Text style={styles.empty}>No browser tabs returned.</Text>;
-  }
+  const spec = TOOL_SPECS[leaf];
+  if (spec) return renderSpec(spec, { ...ctx, result: br });
   return (
-    <Section title={`Browser tabs (${tabs.length})`} styles={styles}>
-      <View style={styles.paseoList}>
-        {tabs.map((tab) => {
-          const record = asRecord(tab);
-          return (
-            <View key={stableItemKey(tab, "tab")} style={styles.paseoListItem}>
-              <View style={styles.paseoListItemHeader}>
-                <Text numberOfLines={1} style={styles.paseoListItemTitle}>
-                  {fieldString(record, "title") ?? "Untitled page"}
-                </Text>
-                {fieldBoolean(record, "isActive") ? (
-                  <StatusPill value="Active" palette={palette} styles={styles} />
-                ) : null}
-              </View>
-              <Text numberOfLines={1} style={styles.paseoListItemMeta}>
-                {fieldString(record, "url")}
-              </Text>
-              <Text style={styles.paseoListItemMeta}>{fieldString(record, "browserId")}</Text>
-            </View>
-          );
-        })}
-      </View>
-    </Section>
-  );
-}
-
-function BrowserLogs({
-  consoleEntries,
-  networkEntries,
-  palette,
-  styles,
-}: {
-  consoleEntries: unknown[];
-  networkEntries: unknown[];
-  palette: ActivityPalette;
-  styles: ActivityStyles;
-}) {
-  return (
-    <View style={styles.paseoStack}>
-      <Section title={`Console (${consoleEntries.length})`} styles={styles}>
-        <View style={styles.paseoList}>
-          {consoleEntries.map((entry) => {
-            const record = asRecord(entry);
-            const level = fieldString(record, "level") ?? "log";
-            return (
-              <View key={stableItemKey(entry, "console")} style={styles.paseoListItem}>
-                <View style={styles.paseoListItemHeader}>
-                  <Text style={[styles.paseoListItemTitle, { color: statusColor(level, palette) }]}>
-                    {level}
-                  </Text>
-                  <Text style={styles.paseoListItemMeta}>{fieldString(record, "source")}</Text>
-                </View>
-                <Text selectable style={styles.paseoListItemMeta}>
-                  {fieldString(record, "message")}
-                </Text>
-              </View>
-            );
-          })}
-        </View>
-      </Section>
-      <Section title={`Network (${networkEntries.length})`} styles={styles}>
-        <View style={styles.paseoList}>
-          {networkEntries.map((entry) => {
-            const record = asRecord(entry);
-            return (
-              <View key={stableItemKey(entry, "network")} style={styles.paseoListItem}>
-                <View style={styles.paseoListItemHeader}>
-                  <Text numberOfLines={1} style={styles.paseoListItemTitle}>
-                    {fieldString(record, "method") ?? "Request"}{" "}
-                    {fieldNumber(record, "status") ?? ""}
-                  </Text>
-                  <Text style={styles.paseoListItemMeta}>{fieldNumber(record, "duration")} ms</Text>
-                </View>
-                <Text numberOfLines={2} style={styles.paseoListItemMeta}>
-                  {fieldString(record, "url")}
-                </Text>
-              </View>
-            );
-          })}
-        </View>
-      </Section>
-    </View>
-  );
-}
-
-function FallbackPaseo({
-  input,
-  result,
-  palette,
-  styles,
-}: {
-  input: unknown;
-  result: unknown;
-  palette: ActivityPalette;
-  styles: ActivityStyles;
-}) {
-  return (
-    <View style={styles.paseoStack}>
-      <Section title="Input" styles={styles}>
-        <PaseoFieldValue value={input} palette={palette} styles={styles} />
-      </Section>
-      <Section title="Result" styles={styles}>
-        <PaseoFieldValue value={result} palette={palette} styles={styles} />
-      </Section>
-    </View>
-  );
-}
-
-function PaseoFailure({
-  result,
-  palette,
-  styles,
-}: {
-  result: unknown;
-  palette: ActivityPalette;
-  styles: ActivityStyles;
-}) {
-  const failure = asRecord(result);
-  const error = asRecord(failure?.error);
-  return (
-    <View style={styles.paseoStack}>
-      <StatusPill value="Failed" palette={palette} styles={styles} />
+    <Stack styles={styles}>
       <PaseoFields
-        fields={[
-          ["Code", error?.code],
-          ["Error", error?.message ?? failure?.error],
-          ["Retryable", error?.retryable],
-        ]}
+        fields={
+          input
+            ? Object.entries(input)
+                .filter(([k, v]) => v !== undefined && k !== "browserId")
+                .map(([k, v]) => [BROWSER_LABELS[k] ?? humanizeKey(k), v])
+            : []
+        }
         palette={palette}
         styles={styles}
       />
-    </View>
+      <PaseoFields
+        fields={
+          br
+            ? Object.entries(br)
+                .filter(([k, v]) => v !== undefined && !BROWSER_EXCLUDED.has(k))
+                .map(([k, v]) => [humanizeKey(k), v])
+            : []
+        }
+        palette={palette}
+        styles={styles}
+      />
+    </Stack>
   );
 }
 
 export function PaseoToolDetail({ toolName, input, output, theme, palette, styles }: PaseoProps) {
   const leaf = paseoToolLeafName(toolName);
   if (!leaf) return null;
-  const result = paseoToolResult(output);
-  if (asRecord(result)?.ok === false) {
-    return <PaseoFailure result={result} palette={palette} styles={styles} />;
-  }
-  if (leaf.startsWith("browser_")) {
+  const rawResult = paseoToolResult(output);
+  const result = asRecord(rawResult);
+  if (result?.ok === false) {
+    const err = asRecord(result.error);
     return (
-      <BrowserTool
-        leaf={leaf}
-        input={input}
-        output={output}
-        result={result}
-        theme={theme}
-        palette={palette}
-        styles={styles}
-      />
-    );
-  }
-  if (leaf.includes("agent") || leaf.includes("permission")) {
-    return (
-      <AgentTool
-        leaf={leaf}
-        input={input}
-        result={result}
-        theme={theme}
-        palette={palette}
-        styles={styles}
-      />
-    );
-  }
-  if (leaf.includes("workspace") && !leaf.includes("script")) {
-    return (
-      <WorkspaceTool leaf={leaf} input={input} result={result} palette={palette} styles={styles} />
-    );
-  }
-  if (leaf.includes("terminal") || leaf.includes("workspace_script")) {
-    return (
-      <TerminalTool
-        leaf={leaf}
-        input={input}
-        result={result}
-        theme={theme}
-        palette={palette}
-        styles={styles}
-      />
-    );
-  }
-  if (leaf.includes("schedule") || leaf.includes("heartbeat")) {
-    return (
-      <ScheduleTool
-        leaf={leaf}
-        input={input}
-        result={result}
-        theme={theme}
-        palette={palette}
-        styles={styles}
-      />
-    );
-  }
-  if (leaf.includes("provider") || leaf.includes("profile") || leaf === "list_models") {
-    return (
-      <ProviderTool leaf={leaf} input={input} result={result} palette={palette} styles={styles} />
-    );
-  }
-  if (leaf === "speak") {
-    const inputRecord = asRecord(input);
-    return (
-      <View style={styles.paseoStack}>
-        <PaseoHero
-          icon="MicVocal"
-          title="Speak"
-          color={palette.categoryColors.communication}
+      <Stack styles={styles}>
+        <StatusPill value="Failed" palette={palette} styles={styles} />
+        <PaseoFields
+          fields={[
+            ["Code", err?.code],
+            ["Error", err?.message ?? result.error],
+            ["Retryable", err?.retryable],
+          ]}
+          palette={palette}
           styles={styles}
         />
-        <PromptBlock text={fieldString(inputRecord, "text")} label="Message" styles={styles} />
-        <ActionResult result={asRecord(result)} palette={palette} styles={styles} />
-      </View>
+      </Stack>
     );
   }
-  return <FallbackPaseo input={input} result={result} palette={palette} styles={styles} />;
+  const ctx: ToolCtx = {
+    leaf,
+    input: asRecord(input),
+    output: asRecord(output),
+    result,
+    rawResult,
+    theme,
+    palette,
+    styles,
+  };
+  if (leaf.startsWith("browser_")) return renderBrowser(ctx);
+  const spec = TOOL_SPECS[leaf];
+  if (spec) return renderSpec(spec, ctx);
+  return (
+    <Stack styles={styles}>
+      <Section title="Input" styles={styles}>
+        <PaseoFieldValue value={input} palette={palette} styles={styles} />
+      </Section>
+      <Section title="Result" styles={styles}>
+        <PaseoFieldValue value={rawResult} palette={palette} styles={styles} />
+      </Section>
+    </Stack>
+  );
 }

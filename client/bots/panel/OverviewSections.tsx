@@ -19,7 +19,7 @@ import {
 } from "../../../shared/bots/bot";
 import { teamOf } from "../../../shared/bots/groups";
 import { describeSchedule } from "../../../shared/bots/routines";
-import { systemPromptRpc } from "../../../shared/bots/rpc";
+import { systemPromptRpc } from "../../../shared/bots/rpc/core";
 import { useBotChats, useBotHost } from "../data";
 import { formatRelativeTime } from "../i18n/format";
 import { translate, useI18n, useT } from "../i18n";

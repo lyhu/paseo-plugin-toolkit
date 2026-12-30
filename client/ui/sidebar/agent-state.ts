@@ -137,19 +137,30 @@ export function createLiveAgentTracker() {
     if (set.size === 0) byWorkspace.delete(wsKey);
   };
 
+  const sameLiveAgent = (a: LiveAgent, b: LiveAgent): boolean =>
+    a.workspaceId === b.workspaceId &&
+    a.title === b.title &&
+    a.state === b.state &&
+    a.busy === b.busy &&
+    a.provider === b.provider &&
+    a.activityAt === b.activityAt &&
+    a.lastActiveAt === b.lastActiveAt &&
+    JSON.stringify(a.detail) === JSON.stringify(b.detail);
+
   const upsert = (
     hostId: string,
     agent: AgentLike,
     visibleWorkspaces?: ReadonlySet<string>,
-  ): void => {
-    if (!agent.id) return;
+  ): boolean => {
+    if (!agent.id) return false;
     const key = liveAgentKey(hostId, agent.id);
     const prev = agents.get(key);
-    if (prev) removeFromWorkspace(prev, key);
 
     if (!isVisibleSidebarAgent(agent, visibleWorkspaces, hostId)) {
+      if (!prev) return false;
+      removeFromWorkspace(prev, key);
       agents.delete(key);
-      return;
+      return true;
     }
 
     const next: LiveAgent = {
@@ -164,6 +175,8 @@ export function createLiveAgentTracker() {
       lastActiveAt: agentLastActiveAt(agent),
       detail: agentDetail(agent),
     };
+    if (prev && sameLiveAgent(prev, next)) return false;
+    if (prev) removeFromWorkspace(prev, key);
     agents.set(key, next);
     const wsKey = workspaceKey(hostId, next.workspaceId);
     let set = byWorkspace.get(wsKey);
@@ -172,6 +185,7 @@ export function createLiveAgentTracker() {
       byWorkspace.set(wsKey, set);
     }
     set.add(key);
+    return true;
   };
 
   const remove = (hostId: string, id: string): void => {

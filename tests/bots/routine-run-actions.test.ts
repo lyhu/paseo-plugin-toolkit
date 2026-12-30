@@ -5,7 +5,7 @@ import {
   visibleRoutineRuns,
 } from "../../client/bots/panel/routine-runs";
 import type { Routine } from "../../shared/bots/bot";
-import { routineCancelRunRpc, type RoutineRun } from "../../shared/bots/rpc";
+import { routineCancelRunRpc, type RoutineRun } from "../../shared/bots/rpc/routines";
 
 const routine = (id: string): Routine => ({
   id,

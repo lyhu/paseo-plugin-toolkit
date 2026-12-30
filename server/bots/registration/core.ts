@@ -1,6 +1,6 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import type { Library } from "../../../shared/bots/bot";
-import { ensureBotHomeRpc, helloRpc, systemPromptRpc } from "../../../shared/bots/rpc";
+import { ensureBotHomeRpc, helloRpc, systemPromptRpc } from "../../../shared/bots/rpc/core";
 import { ensureBotHome } from "../bot-home";
 import type { BotsHost } from "../host";
 import { systemPrompt } from "../prompt";

@@ -189,20 +189,24 @@ export function searchNavigation(input: SearchInput, filters: Filters): SearchOu
     if (filters.connection === "online" && !isOnline) continue;
     if (filters.connection === "offline" && isOnline) continue;
 
-    const groupNames = projectGroupNames.get(project.id) ?? [];
-    const baseFields = [
-      project.name,
-      instance.path,
-      hostId,
-      hostLabel.get(hostId) ?? "",
-      ...groupNames,
-    ].map(foldText);
+    const hasTerms = terms.length > 0;
+    const baseFields = hasTerms
+      ? [
+          project.name,
+          instance.path,
+          hostId,
+          hostLabel.get(hostId) ?? "",
+          ...(projectGroupNames.get(project.id) ?? []),
+        ].map(foldText)
+      : [];
 
     const workspaces = workspacesByProject.get(project.id) ?? [];
 
     if (workspaces.length === 0) {
-      const missing = terms.filter((t) => !baseFields.some((f) => f.includes(t)));
-      if (missing.length > 0) continue;
+      if (hasTerms) {
+        const missing = terms.filter((t) => !baseFields.some((f) => f.includes(t)));
+        if (missing.length > 0) continue;
+      }
       if (filters.states.length > 0 || providerSet || filters.unreadOnly) continue;
       matchedProjectIds.add(project.id);
       hits.push({ kind: "project", hostId, id: instance.projectId, projectKey: project.id });
@@ -210,14 +214,17 @@ export function searchNavigation(input: SearchInput, filters: Filters): SearchOu
     }
 
     for (const ws of workspaces) {
-      const wsFields = [
-        ...baseFields,
-        foldText(ws.name),
-        foldText(ws.cwd ?? ""),
-        foldText(ws.currentBranch ?? ""),
-      ];
-      const missing = terms.filter((t) => !wsFields.some((f) => f.includes(t)));
       const wsAgents = agentsByWorkspace.get(workspaceKey(hostId, ws.id)) ?? [];
+      let missing: string[] = [];
+      if (hasTerms) {
+        const wsFields = [
+          ...baseFields,
+          foldText(ws.name),
+          foldText(ws.cwd ?? ""),
+          foldText(ws.currentBranch ?? ""),
+        ];
+        missing = terms.filter((t) => !wsFields.some((f) => f.includes(t)));
+      }
       const matchedAgents =
         missing.length === 0
           ? wsAgents

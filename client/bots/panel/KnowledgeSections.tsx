@@ -18,7 +18,7 @@ import {
   memoryListRpc,
   memoryReadRpc,
   memoryWriteRpc,
-} from "../../../shared/bots/rpc";
+} from "../../../shared/bots/rpc/memory";
 import { useBotHost } from "../data";
 import { confirmDialog, errorText } from "../../ui/native";
 import type { PanelProps } from "./BotPanel";

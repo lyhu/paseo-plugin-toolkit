@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createHoverCard,
   agoText,
+  computeHoverCardPosition,
   formatCreated,
   sessionContent,
   summarySections,
@@ -172,4 +173,35 @@ it("悬停等待期间或卡片显示后关闭开关，均不保留浮层", () =
     card.hide();
     vi.useRealTimers();
   }
+});
+
+describe("computeHoverCardPosition", () => {
+  it("右侧空间足够时紧贴锚点或容器右缘，空间不足时翻到左侧并夹紧视口", () => {
+    expect(
+      computeHoverCardPosition({
+        anchor: { left: 8, right: 272, top: 120, height: 40 },
+        container: { left: 0, right: 280, top: 0, height: 600 },
+        cardWidth: 260,
+        cardHeight: 140,
+        viewportWidth: 1200,
+        viewportHeight: 800,
+        offset: 4,
+        edge: 8,
+        round: true,
+      }),
+    ).toEqual({ left: 284, top: 120 });
+
+    expect(
+      computeHoverCardPosition({
+        anchor: { left: 900, right: 1180, top: 760, height: 40 },
+        cardWidth: 280,
+        cardHeight: 180,
+        viewportWidth: 1200,
+        viewportHeight: 800,
+        offset: 6,
+        edge: 8,
+        topShift: -4,
+      }),
+    ).toEqual({ left: 614, top: 612 });
+  });
 });

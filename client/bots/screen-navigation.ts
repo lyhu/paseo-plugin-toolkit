@@ -153,16 +153,26 @@ export function libraryTarget(params: PluginScreenParams): LibraryTarget | null 
 // A newly composed chat gets its daemon ID after this route was pushed. Keep
 // that ID if Paseo remounts the draft route when navigating back from settings.
 const startedChats = new Map<string, string>();
+const MAX_AUTOMATIC_CHATS = 256;
 // A responsive layout can remount a setup chat before its creation completes.
 // The route owns that automatic prompt, not the mounted component instance.
 const automaticChats = new Set<string>();
 export function claimAutomaticChat(selectionKey: string): boolean {
   if (automaticChats.has(selectionKey)) return false;
+  if (automaticChats.size >= MAX_AUTOMATIC_CHATS) {
+    const oldest = automaticChats.values().next().value;
+    if (oldest !== undefined) automaticChats.delete(oldest);
+  }
   automaticChats.add(selectionKey);
   return true;
 }
 export function retryAutomaticChat(selectionKey: string): void {
   automaticChats.delete(selectionKey);
+}
+/** 停用或卸载 Bots 时清理路由级临时缓存。 */
+export function clearScreenNavigationState(): void {
+  automaticChats.clear();
+  startedChats.clear();
 }
 export function startedChat(hostId: string, draftId: string | undefined): string | null {
   return draftId ? (startedChats.get(`${hostId}:${draftId}`) ?? null) : null;

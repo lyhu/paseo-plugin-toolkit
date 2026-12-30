@@ -104,14 +104,12 @@ export function LegacySidebar({
     renderProjectSidebar(container, {
       snapshot: { ...projected, organizationError: displayError || projected.organizationError },
       theme: props.theme,
-      readOnly: true,
       scope: {
         active: sidebarScope,
         allCount: nonSystemProjects.length,
         select: (next) => setSidebarScope(next),
       },
       collapsed: effectiveCollapsed,
-      viewName: tr("工作台视图"),
       projectSourceId: (id) => projected.projectSources.get(id) ?? id,
       groupDisplay(id) {
         const groupId = projected.groupIds.get(id);

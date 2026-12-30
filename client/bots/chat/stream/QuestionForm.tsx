@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import type { PaseoAgentPermissionResponse } from "../../paseo";
+import type { PaseoAgentPermissionResponse } from "../../../platform/paseo/types";
 import { Icon, TextInput } from "@getpaseo/plugin/client/ui";
 import { useMemo, useState } from "react";
 import { Pressable, Text, View, type TextStyle } from "react-native";

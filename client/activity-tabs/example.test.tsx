@@ -8,7 +8,7 @@ import type {
 } from "@getpaseo/plugin/client";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { expect, it, vi } from "vitest";
-import contribute from "./example";
+import contribute from "../../examples/activity-tabs/example";
 import { subscribeActivityTabs } from "./registry";
 import type { ActivityContribution, ActivityViewProps } from "./sdk";
 

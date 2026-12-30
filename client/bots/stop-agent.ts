@@ -1,4 +1,4 @@
-import type { PaseoApi } from "./paseo";
+import type { PaseoApi } from "../platform/paseo/types";
 import { translate } from "./i18n";
 
 /** Public 0.16 stop paths: deny an outstanding permission, otherwise interrupt by reopening the session. */

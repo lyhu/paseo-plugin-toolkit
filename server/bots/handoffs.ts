@@ -18,7 +18,7 @@ import { chatHasAccess, inspectBotChat, readChatReply } from "./chat-inspection"
 import { startChat } from "./chats";
 import { Delegations, delegationKey, followupMessageId } from "./delegations";
 import type { BotsHost } from "./host";
-import type { PaseoApi } from "./paseo";
+import type { PaseoApi } from "../platform/paseo/types";
 import type { Relay } from "./relay";
 import { HandoffNotifications } from "./handoff-notifications";
 

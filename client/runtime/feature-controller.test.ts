@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { chatViewSettings } from "../../shared/settings/plugin";
+import { toolkitSettings } from "../../shared/settings/plugin";
 import { createFeatureController, createSerialQueue } from "./feature-controller";
 
 const compactState = vi.hoisted(() => ({
@@ -36,7 +36,7 @@ vi.mock("../chat-view/readonly", () => ({
   }),
 }));
 
-const defaults = chatViewSettings.schema.parse({});
+const defaults = toolkitSettings.schema.parse({});
 const ready = (values = defaults) => ({ status: "ready", revision: "1", values });
 
 beforeEach(() => {

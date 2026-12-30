@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Platform } from "react-native";
 import type { Element } from "../platform/web/dom-types";
-import { ensureRunningBorderStyle, RUNNING_BORDER_ATTR } from "../ui/running-border";
+import { mountRunningBorderStyle, RUNNING_BORDER_ATTR } from "../ui/running-border";
 import { isPageHidden, scheduleVisiblePoll } from "../platform/web/visibility";
 import { computedBorderProbe, findComposerCard, type BorderProbe } from "./dom";
 
@@ -27,7 +27,7 @@ export function useHostComposerRunningBorder(
 
   useEffect(() => {
     if (!running || Platform.OS !== "web") return;
-    ensureRunningBorderStyle();
+    const unmountStyle = mountRunningBorderStyle();
     const probe: BorderProbe = computedBorderProbe((node) => window.getComputedStyle(node));
     let card: Element | null = null;
     let stopped = false;
@@ -63,6 +63,7 @@ export function useHostComposerRunningBorder(
       cancelPoll?.();
       card?.removeAttribute(RUNNING_BORDER_ATTR);
       card = null;
+      unmountStyle();
     };
   }, [running]);
 }

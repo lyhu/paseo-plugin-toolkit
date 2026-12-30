@@ -24,7 +24,8 @@ import {
   upsertSkills,
   type LibraryKind,
 } from "../../../shared/bots/library";
-import { appsConnectRpc, skillDeleteRpc } from "../../../shared/bots/rpc";
+import { appsConnectRpc } from "../../../shared/bots/rpc/apps";
+import { skillDeleteRpc } from "../../../shared/bots/rpc/library";
 import type { LibraryTarget } from "../navigation";
 import { translate, useI18n, useT } from "../i18n";
 import { errorText, nativeTokens } from "../../ui/native";

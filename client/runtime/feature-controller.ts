@@ -44,6 +44,7 @@ export function createFeatureController(
   const compact = createCompactActivity(client);
   const enhance = createEnhanceDomain(client);
   const domains: FeatureDomain<SwitchKey>[] = [createStickyDomain(client), createReadonlyDomain()];
+  const registeredAgents = new Set<string>();
   let cancelPoll: (() => void) | undefined;
   let stopped = false;
   let generation = 0;
@@ -92,17 +93,29 @@ export function createFeatureController(
     apply,
     registerAgent(agent: PaseoAgent) {
       if (stopped) return;
+      registeredAgents.add(agent.id);
       for (const domain of domains) domain.registerAgent?.(agent);
       enhance.registerAgent?.(agent);
     },
     unregisterAgent(agentId: string) {
       if (stopped) return;
+      registeredAgents.delete(agentId);
       for (const domain of domains) domain.unregisterAgent?.(agentId);
       enhance.unregisterAgent?.(agentId);
+    },
+    resetAgents() {
+      if (stopped || registeredAgents.size === 0) return;
+      const staleIds = Array.from(registeredAgents);
+      registeredAgents.clear();
+      for (const agentId of staleIds) {
+        for (const domain of domains) domain.unregisterAgent?.(agentId);
+        enhance.unregisterAgent?.(agentId);
+      }
     },
     cleanup() {
       if (stopped) return;
       stopped = true;
+      registeredAgents.clear();
       compact.dispose();
       cancelPoll?.();
       cancelPoll = undefined;

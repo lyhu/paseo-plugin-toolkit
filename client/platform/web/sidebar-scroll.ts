@@ -22,47 +22,60 @@ interface SidebarNode extends SurfaceElement {
 }
 type SidebarAnchor = { y: number; row: string | null; inset: number };
 
-const sidebarPositions = new Map<string, SidebarAnchor>();
-let sidebarPositionsLoaded = false;
-
 declare const sessionStorage:
   | { getItem(key: string): string | null; setItem(key: string, value: string): void }
   | undefined;
-const SIDEBAR_POSITION_STORAGE = "paseo-bots:sidebar-positions:v1";
 
-function loadSidebarPositions() {
-  if (sidebarPositionsLoaded) return;
-  sidebarPositionsLoaded = true;
+export interface SidebarPositionOptions {
+  /** sessionStorage 持久化键名，按业务域隔离。 */
+  storageKey?: string;
+  /** 可作为滚动定位锚点的行元素选择器。 */
+  rowSelector?: string;
+  /** 列表仍在加载占位骨架时的检测选择器。 */
+  loadingSelector?: string;
+}
+
+const DEFAULT_STORAGE_KEY = "paseo-bots:sidebar-positions:v1";
+const DEFAULT_ROW_SELECTOR = '[data-testid^="bot-group-"], [data-testid^="bot-chat-"]';
+const DEFAULT_LOADING_SELECTOR = '[aria-label="Loading chats"]';
+
+const sidebarPositionBuckets = new Map<string, Map<string, SidebarAnchor>>();
+
+function getBucket(storageKey: string): Map<string, SidebarAnchor> {
+  let bucket = sidebarPositionBuckets.get(storageKey);
+  if (bucket) return bucket;
+  bucket = new Map<string, SidebarAnchor>();
+  sidebarPositionBuckets.set(storageKey, bucket);
   try {
     const entries: unknown = JSON.parse(
-      typeof sessionStorage === "undefined"
-        ? "[]"
-        : (sessionStorage.getItem(SIDEBAR_POSITION_STORAGE) ?? "[]"),
+      typeof sessionStorage === "undefined" ? "[]" : (sessionStorage.getItem(storageKey) ?? "[]"),
     );
-    if (!Array.isArray(entries)) return;
-    for (const entry of entries.slice(-80)) {
-      if (!Array.isArray(entry) || entry.length !== 2) continue;
-      const [scope, anchor] = entry;
-      if (
-        typeof scope === "string" &&
-        anchor &&
-        Number.isFinite(anchor.y) &&
-        anchor.y >= 0 &&
-        (anchor.row === null || typeof anchor.row === "string") &&
-        Number.isFinite(anchor.inset)
-      ) {
-        sidebarPositions.set(scope, anchor);
+    if (Array.isArray(entries)) {
+      for (const entry of entries.slice(-80)) {
+        if (!Array.isArray(entry) || entry.length !== 2) continue;
+        const [scope, anchor] = entry;
+        if (
+          typeof scope === "string" &&
+          anchor &&
+          Number.isFinite(anchor.y) &&
+          anchor.y >= 0 &&
+          (anchor.row === null || typeof anchor.row === "string") &&
+          Number.isFinite(anchor.inset)
+        ) {
+          bucket.set(scope, anchor);
+        }
       }
     }
   } catch {
     /* Restricted storage still permits in-memory route restoration. */
   }
+  return bucket;
 }
 
-function saveSidebarPositions() {
+function saveSidebarPositions(storageKey: string, bucket: Map<string, SidebarAnchor>) {
   try {
     if (typeof sessionStorage !== "undefined")
-      sessionStorage.setItem(SIDEBAR_POSITION_STORAGE, JSON.stringify([...sidebarPositions]));
+      sessionStorage.setItem(storageKey, JSON.stringify([...bucket]));
   } catch {
     /* Private/restricted windows can keep using in-memory anchors. */
   }
@@ -74,17 +87,20 @@ function saveSidebarPositions() {
 export function trackSidebarPosition(
   list: WebList,
   scope: string,
+  options: SidebarPositionOptions = {},
 ): { capture(): void; dispose(): void } {
   const noop = { capture() {}, dispose() {} };
   if (!isWeb || !list) return noop;
   const node = list.getScrollableNode() as SidebarNode | null;
   if (!node) return noop;
-  loadSidebarPositions();
+  const storageKey = options.storageKey ?? DEFAULT_STORAGE_KEY;
+  const rowSelector = options.rowSelector ?? DEFAULT_ROW_SELECTOR;
+  const loadingSelector = options.loadingSelector ?? DEFAULT_LOADING_SELECTOR;
+  const sidebarPositions = getBucket(storageKey);
   let pending = sidebarPositions.get(scope);
   let visible = false;
   let disposed = false;
-  const rows = () =>
-    Array.from(node.querySelectorAll('[data-testid^="bot-group-"], [data-testid^="bot-chat-"]'));
+  const rows = () => Array.from(node.querySelectorAll(rowSelector));
   const capture = () => {
     if (disposed || pending || !surfaceIsVisible(node)) return;
     const top = node.getBoundingClientRect().top;
@@ -100,7 +116,7 @@ export function trackSidebarPosition(
       inset: row ? row.getBoundingClientRect().top - top : 0,
     });
     if (sidebarPositions.size > 80) sidebarPositions.delete(sidebarPositions.keys().next().value!);
-    saveSidebarPositions();
+    saveSidebarPositions(storageKey, sidebarPositions);
   };
   const sync = () => {
     if (disposed) return;
@@ -113,9 +129,9 @@ export function trackSidebarPosition(
       visible = true;
     }
     if (pending) {
-      // Other Bot groups can still change the anchor's absolute position while
+      // Other groups can still change the anchor's absolute position while
       // their initial queries replace skeletons. Never record those clamped offsets.
-      if (node.querySelector('[aria-label="Loading chats"]')) return;
+      if (node.querySelector(loadingSelector)) return;
       const row = rows().find((row) => row.getAttribute?.("data-testid") === pending!.row);
       const y = row
         ? node.scrollTop +

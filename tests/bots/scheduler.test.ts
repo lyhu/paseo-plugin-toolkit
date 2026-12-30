@@ -1,5 +1,4 @@
-import { mkdtemp, rm, mkdir, readFile, writeFile } from "node:fs/promises";
-import * as fs from "node:fs";
+import { mkdtemp, rm, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -7,9 +6,9 @@ import type { Routine } from "../../shared/bots/bot";
 import { upcomingRuns } from "../../shared/bots/routines";
 import { fakeHost, makeBot } from "./helpers";
 
-vi.mock("node:fs", async (original) => {
-  const actual = await original<typeof import("node:fs")>();
-  return { ...actual, renameSync: vi.fn(actual.renameSync) };
+vi.mock("node:fs/promises", async (original) => {
+  const actual = await original<typeof import("node:fs/promises")>();
+  return { ...actual, rename: vi.fn(actual.rename) };
 });
 
 const local = (day: number, hour: number, minute = 0) => new Date(2026, 8, day, hour, minute);
@@ -623,9 +622,7 @@ describe("the routine scheduler", () => {
       async (_bot: unknown, _routine: unknown, _prompt: string, agentId: string) => agentId,
     );
     f.launch.newChat = launch;
-    vi.mocked(fs.renameSync).mockImplementationOnce(() => {
-      throw new Error("Disk unavailable");
-    });
+    vi.mocked(rename).mockRejectedValueOnce(new Error("Disk unavailable"));
     try {
       await expect(f.scheduler.runNow("bot-r", "rt-write-failure")).rejects.toThrow(
         "Disk unavailable",

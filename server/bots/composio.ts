@@ -418,6 +418,7 @@ export async function session(
 
 // ---------------------------------------------------------------- catalog and accounts
 
+const MAX_TOOLS_CACHE = 64;
 let catalogCache: { key: string; at: number; apps: AppCard[] } | null = null;
 let connectedCache: { key: string; at: number; accounts: AppAccount[] } | null = null;
 const toolsCache = new Map<string, { key: string; at: number; tools: AppTool[] }>();
@@ -543,7 +544,13 @@ export async function appTools({ slug }: { slug: string }): Promise<{ tools: App
     cursor = next;
   }
   tools.sort((a, b) => a.name.localeCompare(b.name));
+  toolsCache.delete(app);
   toolsCache.set(app, { key, at: Date.now(), tools });
+  while (toolsCache.size > MAX_TOOLS_CACHE) {
+    const oldest = toolsCache.keys().next().value;
+    if (oldest === undefined) break;
+    toolsCache.delete(oldest);
+  }
   return { tools };
 }
 

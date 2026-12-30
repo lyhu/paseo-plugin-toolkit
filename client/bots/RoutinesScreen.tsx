@@ -15,7 +15,7 @@ import { useEffect, useRef, useState } from "react";
 import { EMPTY_LIBRARY, pushHistory, type Bot } from "../../shared/bots/bot";
 import { mergeRoutineEdits } from "../../shared/bots/routine-edit";
 import { routineAttention } from "../../shared/bots/routines";
-import { routineStatusRpc } from "../../shared/bots/rpc";
+import { routineStatusRpc } from "../../shared/bots/rpc/routines";
 import { AvatarTheme } from "./Avatar";
 import { errorText, nativeTokens } from "../ui/native";
 import { translate, useI18n, useT } from "./i18n";

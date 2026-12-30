@@ -295,7 +295,11 @@ export function useWorkbenchModel(
   const storeSnapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const catalogRef = useRef(catalog);
   catalogRef.current = catalog;
-  store.setCatalog(catalog);
+
+  // 在 effect 中同步外部 store 引用，避免 render 阶段产生副作用导致并发渲染撕裂。
+  useEffect(() => {
+    store.setCatalog(catalog);
+  }, [store, catalog]);
 
   useEffect(() => {
     return store.acquire(mode);

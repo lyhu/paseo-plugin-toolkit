@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComposerAttachment } from "../../shared/bots/attachments";
-import type { PaseoApi } from "../../client/bots/paseo";
+import type { PaseoApi } from "../../client/platform/paseo/types";
 import { ChatTimeline, emptyWindow, type ChatEntry } from "../../client/bots/chat/session/timeline";
 import {
   clearQueues,

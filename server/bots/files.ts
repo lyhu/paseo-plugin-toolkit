@@ -1,7 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
-import { writePrivateFile } from "../platform/storage/revisioned-json";
+import { chmod, lstat, mkdir, open, rename, rm } from "node:fs/promises";
+import { dirname, join, relative, sep } from "node:path";
 
 export function missingFile(error: unknown): boolean {
   return (error as NodeJS.ErrnoException | null)?.code === "ENOENT";
@@ -37,9 +37,36 @@ export async function readRegularText(path: string, limit: number): Promise<stri
   }
 }
 
-/** 原子写入：复用统一私有写入原语（目录 0o700、临时文件 0o600、O_NOFOLLOW、先 chmod 后 rename）。 */
+/** 真异步原子写入（目录 0o700、临时文件 0o600、O_NOFOLLOW、先 chmod 后 rename），不阻塞主事件循环。 */
 export async function atomicWrite(path: string, text: string): Promise<void> {
-  writePrivateFile(path, text, { mode: 0o600 });
+  const mode = 0o600;
+  const noFollow = constants.O_NOFOLLOW ?? 0;
+  const dir = dirname(path);
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  await chmod(dir, 0o700).catch(() => {
+    // Windows 等平台可能不支持 chmod。
+  });
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    const file = await open(
+      temporary,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollow,
+      mode,
+    );
+    try {
+      await file.writeFile(text, "utf8");
+    } finally {
+      await file.close();
+    }
+    await chmod(temporary, mode).catch(() => {
+      // Windows 等平台可能不支持 chmod。
+    });
+    await rename(temporary, path);
+  } finally {
+    await rm(temporary, { force: true }).catch(() => {
+      // 清理临时文件失败时不覆盖原始写入异常。
+    });
+  }
 }
 
 /** Ensure imported paths cannot traverse a symlink already on the host. */

@@ -14,7 +14,7 @@ import { SessionRow, type NamingStatus, type SessionRowContext } from "../../ses
 import { startVisibleInterval } from "../../platform/web/visibility";
 import { botSessionListQuery, useStoredChatLister, type BotHost } from "../data";
 import { errorText } from "../../ui/native";
-import type { PaseoAgent } from "../paseo";
+import type { PaseoAgent } from "../../platform/paseo/types";
 import type { SessionChat } from "../chat-directory";
 import { useT } from "../i18n";
 import { ResizeHandle } from "../ui/Columns";

@@ -7,9 +7,9 @@ import {
   type Library,
 } from "../../shared/bots/bot";
 import { BotChatIndex, type BotChatInfo } from "./host/bot-chat-index";
-import type { PaseoApi } from "./paseo";
+import type { PaseoApi } from "../platform/paseo/types";
 import { PaseoConnection, type PaseoListener } from "./host/paseo-connection";
-import type { RoutineRecord, RoutineRun } from "../../shared/bots/rpc";
+import type { RoutineRecord, RoutineRun } from "../../shared/bots/rpc/routines";
 import type { RemoteServices } from "./remote";
 import { HandoffService } from "./handoffs";
 

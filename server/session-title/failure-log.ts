@@ -20,6 +20,7 @@ import type {
 import { titleLength } from "../../shared/session-title/contracts";
 import { ProviderFailure } from "../../shared/models/failure";
 import { TOOLKIT_VERSION } from "../../shared/core/version";
+import { redactSecrets as redactCoreSecrets } from "../../shared/core/redact";
 import { paseoHome } from "../platform/storage/paths";
 import {
   InvalidTitleError,
@@ -147,15 +148,12 @@ export function titleFailureReasons(error: unknown): TitleFailureReason[] {
   return reasons;
 }
 
-/** Provider 正文可能回显凭据；所有写入日志的文本统一经过这里。 */
+/** Provider 正文可能回显凭据；所有写入日志的文本统一经过这里（复用全量脱敏规则，覆盖 JWT/PEM/云密钥/URL 凭据）。 */
 export function redactSecrets(value: string): string {
-  return value
-    .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, "$1[redacted]")
-    .replace(/\b(sk-[A-Za-z0-9_-]{8,})\b/gi, "[redacted]")
-    .replace(
-      /(["']?(?:x-api-key|api[-_]?key|authorization|access[-_]?token|refresh[-_]?token|token|secret)["']?\s*[:=]\s*["']?)[^\s,;"'}\]]+/gi,
-      "$1[redacted]",
-    );
+  return redactCoreSecrets(value, "[redacted]").replace(
+    /(["']?(?:x-api-key|api[-_]?key|authorization|access[-_]?token|refresh[-_]?token|token|secret)["']?\s*[:=]\s*["']?)[^\s,;"'}\]]+/gi,
+    "$1[redacted]",
+  );
 }
 
 function text(value: string, max = MAX_MESSAGE) {

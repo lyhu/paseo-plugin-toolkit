@@ -8,7 +8,7 @@ import * as Plugin from "@getpaseo/plugin";
 import * as ReactNative from "react-native-web";
 import { expect, it, vi } from "vitest";
 import { join, resolve } from "node:path";
-import { chatViewSettings } from "../../shared/settings/plugin";
+import { toolkitSettings } from "../../shared/settings/plugin";
 import { projectTreeSettings } from "../../shared/project-tree/contracts";
 import { sessionTitleSettings } from "../../shared/session-title/contracts";
 import { TOOLKIT_VERSION } from "../../shared/core/version";
@@ -31,7 +31,7 @@ it("loads sticky questions and sent-message protection while preserving native u
   // 本用例验证显式关闭后的开关切换，固定关闭紧凑活动与提示词增强以隔离默认值变化；
   // 机器人默认关闭，这里显式开启以覆盖其注册与卸载。
   const savedValues = {
-    ...chatViewSettings.schema.parse({}),
+    ...toolkitSettings.schema.parse({}),
     compactEnabled: false,
     enhanceEnabled: false,
     botsEnabled: true,
@@ -287,7 +287,7 @@ it("loads sticky questions and sent-message protection while preserving native u
     ]);
   }
 
-  const defaults = chatViewSettings.schema.parse({});
+  const defaults = toolkitSettings.schema.parse({});
   expect(defaults.language).toBe("zh-CN");
   expect(defaults.compactEnabled).toBe(true);
   expect(defaults.enhanceEnabled).toBe(true);

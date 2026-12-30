@@ -4,5 +4,5 @@
     "react-hooks/rules-of-hooks": "error",
     "react-hooks/exhaustive-deps": "off"
   },
-  "ignorePatterns": ["prototypes/**", "server/editor-highlight/payload.generated.ts"]
+  "ignorePatterns": ["prototypes/**"]
 }

@@ -1,5 +1,5 @@
 import type { Routine } from "../../../shared/bots/bot";
-import type { RoutineRecord, RoutineRun } from "../../../shared/bots/rpc";
+import type { RoutineRecord, RoutineRun } from "../../../shared/bots/rpc/routines";
 import type { Translate } from "../../../shared/bots/translate";
 
 /** 默认输出：英文原文不变，仅在传入值时替换 {{name}} 占位符。 */

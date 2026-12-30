@@ -1,5 +1,5 @@
 import type { StoredChatMessage } from "../../../shared/bots/chat-records";
-import type { PaseoApi } from "../paseo";
+import type { PaseoApi } from "../../platform/paseo/types";
 
 // 从 Paseo 读取会话：整段时间线、单个回合与按 id 探测。所有函数失败时返回 null / error，
 // 不抛出，调用方据此保留已有存档。

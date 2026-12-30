@@ -10,7 +10,7 @@ import {
 } from "../../../shared/bots/chat-records";
 import { listBotAgents } from "../../../shared/bots/sdk";
 import { readRegularText } from "../files";
-import type { PaseoApi } from "../paseo";
+import type { PaseoApi } from "../../platform/paseo/types";
 import {
   fetchFullTranscript,
   fetchTurn,

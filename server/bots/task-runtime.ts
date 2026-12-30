@@ -1,5 +1,5 @@
 import type { BotsHost } from "./host";
-import type { PaseoApi } from "./paseo";
+import type { PaseoApi } from "../platform/paseo/types";
 import { taskStore, tasksEnabled } from "./tasks";
 
 // Fallback settlement: when a dispatched worker chat ends without calling
@@ -27,12 +27,27 @@ function terminalState(agent: NonNullable<AgentUpdateLike["agent"]>): Terminal |
   return null;
 }
 
-async function settleFromUpdate(update: AgentUpdateLike): Promise<void> {
+async function settleFromUpdate(
+  update: AgentUpdateLike,
+  activeAgents: Set<string> | null,
+  syncActiveAgents: (agents: Set<string>) => void,
+): Promise<void> {
   if (update.kind !== "upsert" || !update.agent?.id) return;
   const state = terminalState(update.agent);
   if (!state) return;
   const agentId = update.agent.id;
+  // 内存索引已知无该 agentId 对应的在途任务时直接 O(1) 跳过，避免宿主任意普通会话更新触发读盘。
+  if (activeAgents !== null && !activeAgents.has(agentId)) return;
   const tasks = await taskStore().list({ statuses: ["dispatched"] });
+  const nextActive = new Set<string>();
+  for (const task of tasks) {
+    const dispatchId = task.activeDispatchId;
+    if (!dispatchId) continue;
+    const attempt = task.attempts.find((candidate) => candidate.dispatchId === dispatchId);
+    if (attempt?.agentId) nextActive.add(attempt.agentId);
+  }
+  syncActiveAgents(nextActive);
+  if (!nextActive.has(agentId)) return;
   for (const task of tasks) {
     const dispatchId = task.activeDispatchId;
     if (!dispatchId) continue;
@@ -60,9 +75,28 @@ export function startTaskRuntime(host: BotsHost): () => void {
   if (!tasksEnabled()) return () => {};
   let stopped = false;
   let unsubscribe = (): void => {};
+  let activeAgents: Set<string> | null = null;
+  let activeStore = taskStore();
+  let unsubscribeStore = activeStore.subscribe(() => {
+    activeAgents = null;
+  });
+  const ensureStoreSubscription = () => {
+    const current = taskStore();
+    if (current !== activeStore) {
+      unsubscribeStore();
+      activeStore = current;
+      activeAgents = null;
+      unsubscribeStore = activeStore.subscribe(() => {
+        activeAgents = null;
+      });
+    }
+  };
   const handler = (update: AgentUpdateLike): Promise<void> => {
     if (stopped) return Promise.resolve();
-    return settleFromUpdate(update).catch(() => {
+    ensureStoreSubscription();
+    return settleFromUpdate(update, activeAgents, (next) => {
+      activeAgents = next;
+    }).catch(() => {
       // A transient store or agent error must not stop the watcher; the next
       // update, or a real report, settles the task.
     });
@@ -76,6 +110,7 @@ export function startTaskRuntime(host: BotsHost): () => void {
   return () => {
     stopped = true;
     unsubscribe();
+    unsubscribeStore();
     stopAttach();
   };
 }

@@ -1,4 +1,4 @@
-import type { PaseoAgent } from "../paseo";
+import type { PaseoAgent } from "../../platform/paseo/types";
 
 // A bounded, in-memory tail snapshot per chat, so returning to a chat shows
 // its last good window before the network answers. It is a display cache, not

@@ -55,8 +55,16 @@ export function DshPlanModeDefaultOff() {
   const handled = useRef<string | null>(null);
   const action = dshPlanModeDefaultAction(composer);
   const provider = composer.agent.provider;
+  const marker = composer.agent.metadata[DSH_PLAN_MODE_DEFAULT_APPLIED];
   useEffect(() => {
-    if (action === "none" || !provider || handled.current === provider) return;
+    // 宿主复用同一组件实例切换到新草稿或非 DSH 上下文时，复位去重标记以免跳过新草稿的默认关闭。
+    if (action === "none") {
+      if (handled.current !== null && marker !== handled.current && marker !== true) {
+        handled.current = null;
+      }
+      return;
+    }
+    if (!provider || handled.current === provider) return;
     handled.current = provider;
     void (async () => {
       try {
@@ -68,7 +76,7 @@ export function DshPlanModeDefaultOff() {
         console.warn("[toolkit] 关闭 DSH Plan mode 默认值失败", error);
       }
     })();
-  }, [action, composer, provider]);
+  }, [action, composer, marker, provider]);
   return null;
 }
 

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { RoutineScheduleSchema } from "./bot";
 import { botToolName } from "./bot-tools";
-import { ChangeSchema } from "./changes";
+import { ChangeSchema } from "./changes-schema";
 
 // What a bot proposes in a chat (a skill it learned, a routine, changes to the
 // setup) waits as a card in that chat and is saved only when the user accepts it.

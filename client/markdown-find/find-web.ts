@@ -124,7 +124,18 @@ function ensureHighlightStyle(
   ].join("\n");
 }
 
+interface CachedFindResult {
+  root: ElementLike;
+  query: string;
+  text: string;
+  matchRanges: RangeLike[][];
+}
+
+const findCache = new Map<string, CachedFindResult>();
+
+/** 清理高亮、样式与该查找实例的 Range 缓存。 */
 export function clearMarkdownFind(highlightId: string): void {
+  findCache.delete(highlightId);
   const doc = getDocument();
   if (!doc) return;
   const api = getHighlightApi();
@@ -159,23 +170,36 @@ function textEntries(root: ElementLike): TextEntry[] {
   return entries;
 }
 
-function rangeForMatch(
+/** O(M + N) 双指针为有序匹配列表批量构造 Range，避免每个匹配线性全表扫描所有文本节点。 */
+function rangesForMatches(
   doc: DocumentLike,
   entries: readonly TextEntry[],
-  start: number,
-  end: number,
-): RangeLike[] {
-  const ranges: RangeLike[] = [];
-  for (const entry of entries) {
-    const from = Math.max(start, entry.start);
-    const to = Math.min(end, entry.end);
-    if (from >= to) continue;
-    const range = doc.createRange();
-    range.setStart(entry.node, from - entry.start);
-    range.setEnd(entry.node, to - entry.start);
-    ranges.push(range);
+  matches: readonly { start: number; end: number }[],
+): { allRanges: RangeLike[]; matchRanges: RangeLike[][] } {
+  const allRanges: RangeLike[] = [];
+  const matchRanges: RangeLike[][] = [];
+  let entryIdx = 0;
+  for (let i = 0; i < matches.length; i++) {
+    const match = matches[i]!;
+    while (entryIdx < entries.length && entries[entryIdx]!.end <= match.start) {
+      entryIdx++;
+    }
+    const ranges: RangeLike[] = [];
+    for (let j = entryIdx; j < entries.length; j++) {
+      const entry = entries[j]!;
+      if (entry.start >= match.end) break;
+      const from = Math.max(match.start, entry.start);
+      const to = Math.min(match.end, entry.end);
+      if (from >= to) continue;
+      const range = doc.createRange();
+      range.setStart(entry.node, from - entry.start);
+      range.setEnd(entry.node, to - entry.start);
+      ranges.push(range);
+      allRanges.push(range);
+    }
+    matchRanges.push(ranges);
   }
-  return ranges;
+  return { allRanges, matchRanges };
 }
 
 function scrollMatchIntoView(range: RangeLike | undefined): void {
@@ -187,6 +211,7 @@ function scrollMatchIntoView(range: RangeLike | undefined): void {
 /**
  * 在 Markdown 的已渲染文本上标记全部匹配与当前匹配，返回匹配总数。
  * 使用 CSS Custom Highlight API 只改高亮绘制，不改 Markdown 自己的 DOM。
+ * 当仅切换 activeIndex（同一文档节点与查询词未变）时复用缓存 Range，只更新 current 高亮。
  */
 export function applyMarkdownFind(
   contentRef: unknown,
@@ -203,6 +228,7 @@ export function applyMarkdownFind(
   const allName = `${highlightId}${ALL_SUFFIX}`;
   const currentName = `${highlightId}${CURRENT_SUFFIX}`;
   if (!query.trim()) {
+    findCache.delete(highlightId);
     api?.highlights.delete(allName);
     api?.highlights.delete(currentName);
     return 0;
@@ -212,21 +238,32 @@ export function applyMarkdownFind(
   const text = entries
     .map((entry) => (entry.node.nodeValue ?? "").slice(0, entry.end - entry.start))
     .join("");
+
+  const cached = findCache.get(highlightId);
+  if (cached && cached.root === root && cached.query === query && cached.text === text) {
+    const count = cached.matchRanges.length;
+    const current = activeIndex >= 0 && activeIndex < count ? activeIndex : 0;
+    const currentRanges = cached.matchRanges[current] ?? [];
+    if (api) {
+      ensureHighlightStyle(doc, highlightId, colors);
+      api.highlights.set(currentName, new api.Highlight(...currentRanges));
+    }
+    scrollMatchIntoView(currentRanges[0]);
+    return count;
+  }
+
   const matches = findTextMatches(text, query);
   if (!matches.length) {
+    findCache.delete(highlightId);
     api?.highlights.delete(allName);
     api?.highlights.delete(currentName);
     return 0;
   }
 
-  const allRanges: RangeLike[] = [];
-  let currentRanges: RangeLike[] = [];
+  const { allRanges, matchRanges } = rangesForMatches(doc, entries, matches);
+  findCache.set(highlightId, { root, query, text, matchRanges });
   const current = activeIndex >= 0 && activeIndex < matches.length ? activeIndex : 0;
-  for (let i = 0; i < matches.length; i++) {
-    const range = rangeForMatch(doc, entries, matches[i]!.start, matches[i]!.end);
-    allRanges.push(...range);
-    if (i === current) currentRanges = range;
-  }
+  const currentRanges = matchRanges[current] ?? [];
 
   if (api) {
     ensureHighlightStyle(doc, highlightId, colors);

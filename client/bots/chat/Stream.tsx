@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import type { PaseoApi } from "../paseo";
+import type { PaseoApi } from "../../platform/paseo/types";
 import { FlatList, Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -24,7 +24,7 @@ import { translate, useI18n, useT } from "../i18n";
 import { sentAttachments } from "./session/outbox";
 import { canSpeak, speak, stopSpeaking } from "../speech";
 import { ui } from "../../ui/typography";
-import type { ChatState } from "../useChat";
+import type { ChatState } from "./session/useChat";
 import { PermissionCard } from "./Permission";
 import { FindBar } from "./FindBar";
 import {
@@ -423,6 +423,8 @@ export function ChatStream({
 
   // ---------------------------------------------------------------- rows
 
+  const activeHighlightKey = findOpen ? found : bookmarkHighlight;
+
   const context = useMemo<RowContext>(
     () => ({
       colors,
@@ -437,7 +439,6 @@ export function ChatStream({
       agentId,
       botId: botId ?? null,
       voice: canSpeak && voice ? voice.name : undefined,
-      highlightKey: findOpen ? found : bookmarkHighlight,
       useDraft: onUseDraft,
       quoteMessage: onQuote,
       bookmarkMessage: onBookmark,
@@ -447,18 +448,16 @@ export function ChatStream({
       colors,
       compact,
       cwd,
+      sessionKey,
       onOpenChat,
       onOpenBotChat,
       agentId,
       botId,
       voice,
-      findOpen,
-      found,
       onUseDraft,
       onQuote,
       onBookmark,
       bookmarkedRows,
-      bookmarkHighlight,
     ],
   );
 
@@ -472,11 +471,21 @@ export function ChatStream({
   }, [running, voice, latestCopy]);
   useEffect(() => () => stopSpeaking(), []);
 
+  const listExtraData = useMemo(
+    () => ({ typeVersion, activeHighlightKey }),
+    [typeVersion, activeHighlightKey],
+  );
+
   const renderItem = useCallback(
     ({ item }: ListRenderItemInfo<StreamLayoutItem>) => (
-      <StreamItem item={item} context={context} typeVersion={typeVersion} />
+      <StreamItem
+        item={item}
+        context={context}
+        typeVersion={typeVersion}
+        highlighted={activeHighlightKey === item.row.key}
+      />
     ),
-    [context, typeVersion],
+    [context, typeVersion, activeHighlightKey],
   );
 
   const auxiliary = (
@@ -616,7 +625,7 @@ export function ChatStream({
         <FlatList
           ref={list}
           data={data}
-          extraData={typeVersion}
+          extraData={listExtraData}
           inverted={inverted}
           keyExtractor={(item) => item.row.key}
           renderItem={renderItem}
@@ -684,15 +693,17 @@ export function ChatStream({
   );
 }
 
-/** A row renders again only when its layout item (or the type scale) changes. */
+/** A row renders again only when its layout item, highlight state, or type scale changes. */
 const StreamItem = memo(function StreamItem({
   item,
   context,
   typeVersion,
+  highlighted,
 }: {
   item: StreamLayoutItem;
   context: RowContext;
   typeVersion: number;
+  highlighted: boolean;
 }) {
   return (
     <>
@@ -700,9 +711,14 @@ const StreamItem = memo(function StreamItem({
       <RowFrame
         key={typeVersion}
         gapBelow={item.gapBelow}
-        highlight={context.highlightKey === item.row.key ? context.colors.surface2 : undefined}
+        highlight={highlighted ? context.colors.surface2 : undefined}
       >
-        <RowContent row={item.row} context={context} compactBottom={item.compactBottom} />
+        <RowContent
+          row={item.row}
+          context={context}
+          compactBottom={item.compactBottom}
+          highlighted={highlighted}
+        />
       </RowFrame>
       {item.footer ? (
         <CompletedTurnFooter colors={context.colors} footer={item.footer} voice={context.voice} />

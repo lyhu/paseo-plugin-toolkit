@@ -6,7 +6,7 @@ import { useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import type { Bot } from "../../shared/bots/bot";
 import { PENDING_KINDS, type PendingItem, type PendingKind } from "../../shared/bots/pending";
-import { pendingListRpc } from "../../shared/bots/rpc";
+import { pendingListRpc } from "../../shared/bots/rpc/pending";
 import { CONTENT_MAX_WIDTH, errorText, nativeTokens, useHover } from "../ui/native";
 import { translate, useI18n, useT } from "./i18n";
 import { formatRelativeTime } from "./i18n/format";

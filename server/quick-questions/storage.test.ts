@@ -128,7 +128,7 @@ it("拒绝 200 条各 7500 字的超限词库并保留旧库", () => {
   expect(() => createStorage(root).read("w")).toThrow();
   const output = join(root, "export");
   const recover = () =>
-    execFileSync(process.execPath, ["server/quick-questions/recover.mjs", filename, output], {
+    execFileSync(process.execPath, ["scripts/recover-quick-questions.mjs", filename, output], {
       stdio: "pipe",
     });
   recover();

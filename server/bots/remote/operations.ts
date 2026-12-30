@@ -21,7 +21,8 @@ import {
 } from "./discovery";
 import { resolveLink, startDispatch, type DispatchTarget, type Requester } from "./dispatch";
 import { RemoteError } from "./hosts";
-import { guardDefaults, type RemoteServices } from "./index";
+import { guardDefaults } from "./guards";
+import type { RemoteServices } from "./index";
 import { capWorkspaces } from "./observer";
 import { sha } from "./states";
 

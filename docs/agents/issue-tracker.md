@@ -44,3 +44,19 @@ GitHub 的 issue 与 PR 共用编号空间，裸写 `#42` 可能是两者之一�
 - **前沿查询（frontier）**：列出地图下所有处于 open 状态的子工单，剔除存在未关闭阻塞（`issue_dependencies_summary.blocked_by > 0`，或 `Blocked by` 行中有 open issue）或已有 assignee 的条目；按地图中的顺序取第一个。
 - **认领**：`gh issue edit <n> --add-assignee @me`，作为本会话的第一次写操作。
 - **解决**：`gh issue comment <n> --body "<答案>"`，然后 `gh issue close <n>`，最后在地图的 Decisions-so-far 中追加一条上下文指针（gist 与链接）。
+
+## Triage 标签
+
+各 skill 以五个规范化的 triage 角色沟通。本节把这些角色映射到本仓库 issue tracker 中实际使用的标签字符串。
+
+| mattpocock/skills 中的标签 | 本仓库标签        | 含义                            |
+| -------------------------- | ----------------- | ------------------------------- |
+| `needs-triage`             | `needs-triage`    | 维护者需要评估该 issue          |
+| `needs-info`               | `needs-info`      | 等待报告者补充信息              |
+| `ready-for-agent`          | `ready-for-agent` | 规格完整，可交给 AFK agent 执行 |
+| `ready-for-human`          | `ready-for-human` | 需要人工实现                    |
+| `wontfix`                  | `wontfix`         | 不予处理                        |
+
+分类角色沿用 GitHub 默认标签：`bug` 与 `enhancement`。
+
+当某个 skill 提到某个角色（例如“打上 AFK-ready 的 triage 标签”）时，使用上表中的对应标签字符串。如需调整词汇，直接修改“本仓库标签”一列。

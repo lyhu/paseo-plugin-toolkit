@@ -26,16 +26,12 @@ import {
 import { saveTeam, tabOf, teamTabs } from "../../shared/bots/groups";
 import { addImportedBots } from "../../shared/bots/library";
 import { syncBotWorkspaceTitle } from "../../shared/bots/chat";
-import {
-  botChatRecordRpc,
-  ensureBotHomeRpc,
-  exportBotRpc,
-  importBotRpc,
-  importTeamRpc,
-} from "../../shared/bots/rpc";
+import { botChatRecordRpc } from "../../shared/bots/rpc/chat-records";
+import { ensureBotHomeRpc } from "../../shared/bots/rpc/core";
+import { exportBotRpc, importBotRpc, importTeamRpc } from "../../shared/bots/rpc/share";
 import { renameTitle, startTitle, readTitle, working } from "../../shared/session-title/contracts";
 import { validManualTitle } from "../../shared/session-title/title";
-import type { PaseoAgent } from "./paseo";
+import type { PaseoAgent } from "../platform/paseo/types";
 import { botFromPreset, newBot } from "../../shared/bots/templates";
 import { AvatarTheme } from "./Avatar";
 import { ExportDialog, NewBotDialog, RenameDialog } from "./BotDialogs";
@@ -79,7 +75,7 @@ import { homeIndicatorInset, useKeyboardHeight } from "./keyboard";
 import { newMessageId } from "./chat/session/outbox";
 import { BotPanel, botSectionTitle, type SectionId } from "./panel/BotPanel";
 import { useBotSettings } from "./useBotSettings";
-import { useChat } from "./useChat";
+import { useChat } from "./chat/session/useChat";
 import { useChatStarter } from "./chat/start-hook";
 import { ui, useTypeScale } from "../ui/typography";
 import { mergeBotEdit } from "../../shared/bots/bot-edits";
@@ -153,6 +149,15 @@ function BotsSurfaceContent({
   const readChatTitle = useRpc(readTitle);
   const renameChatTitle = useRpc(renameTitle);
   const [chatRename, setChatRename] = useState<{ bot: Bot; chat: PaseoAgent } | null>(null);
+  const titlePollAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    titlePollAbortRef.current = controller;
+    return () => {
+      controller.abort();
+      if (titlePollAbortRef.current === controller) titlePollAbortRef.current = null;
+    };
+  }, []);
 
   const activity = useBotSidebar(host.id);
   const routed = sidebarOnly || (layout.compact && !!openScreen);
@@ -479,16 +484,19 @@ function BotsSurfaceContent({
     });
 
   const generateChatTitle = async (bot: Bot, chat: PaseoAgent) => {
+    const signal = titlePollAbortRef.current?.signal;
+    const MAX_POLL_ATTEMPTS = 90;
     try {
       const { id } = await startChatTitle({
         agentId: chat.id,
         workspaceId: chat.workspaceId ?? null,
         expectedTitle: chat.title ?? null,
       });
-      // startTitle 只排队，等任务完成后再刷新目录和显示结果。
-      for (;;) {
+      // startTitle 只排队，等任务完成后再刷新目录和显示结果；加最大轮询上限与卸载中断防死循环。
+      for (let attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt++) {
+        if (signal?.aborted) return;
         const { job } = await readChatTitle({ agentId: chat.id });
-        if (!job || job.id !== id || job.phase === "canceled") return;
+        if (signal?.aborted || !job || job.id !== id || job.phase === "canceled") return;
         if (!working(job)) {
           if (job.phase === "error")
             throw new Error(job.error ?? tr("Couldn't generate chat title"));
@@ -496,9 +504,20 @@ function BotsSurfaceContent({
           toast.show(job.result?.applied ? tr("Chat title updated") : tr("Chat title unchanged"));
           return;
         }
-        await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(() => {
+            signal?.removeEventListener("abort", onAbort);
+            resolve();
+          }, 1000);
+          const onAbort = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          signal?.addEventListener("abort", onAbort, { once: true });
+        });
       }
     } catch (error) {
+      if (signal?.aborted) return;
       toast.error(translate(locale, errorText(error)));
     }
   };

@@ -1,4 +1,4 @@
-import { ensureStyle } from "../platform/web/dom";
+import { ensureStyle, mountStyle } from "../platform/web/dom";
 import { isPageHidden } from "../platform/web/visibility";
 
 /**
@@ -75,30 +75,67 @@ const RUNNING_BORDER_CSS = `
   }
 }`;
 
-let visibilitySyncBound = false;
+let visibilitySyncCount = 0;
+let visibilitySyncDispose: (() => void) | null = null;
 
-/** 同步页面可见性到根节点属性，避免隐藏页面/后台窗口继续驱动 CSS 动画消耗 GPU 能耗。 */
-export function ensureAnimationVisibilitySync(): void {
-  if (visibilitySyncBound) return;
+/** 引用计数安全地同步页面可见性到根节点属性，全部卸载时注销监听器并清理属性，避免插件重载永久泄漏。 */
+export function mountAnimationVisibilitySync(): () => void {
   const doc = (
     globalThis as {
       document?: {
         documentElement?: {
           setAttribute(name: string, value: string): void;
-          removeAttribute(name: string): void;
+          removeAttribute(name: string, value?: string): void;
         };
         addEventListener?(type: "visibilitychange", listener: () => void): void;
+        removeEventListener?(type: "visibilitychange", listener: () => void): void;
       };
     }
   ).document;
-  if (!doc?.documentElement || typeof doc.addEventListener !== "function") return;
-  visibilitySyncBound = true;
-  const apply = () => {
-    if (isPageHidden()) doc.documentElement?.setAttribute(PAGE_HIDDEN_ANIMATION_ATTR, "");
-    else doc.documentElement?.removeAttribute(PAGE_HIDDEN_ANIMATION_ATTR);
+  if (!doc?.documentElement || typeof doc.addEventListener !== "function") return () => {};
+  if (visibilitySyncCount === 0) {
+    const apply = () => {
+      if (isPageHidden()) doc.documentElement?.setAttribute(PAGE_HIDDEN_ANIMATION_ATTR, "");
+      else doc.documentElement?.removeAttribute(PAGE_HIDDEN_ANIMATION_ATTR);
+    };
+    apply();
+    doc.addEventListener("visibilitychange", apply);
+    visibilitySyncDispose = () => {
+      doc.removeEventListener?.("visibilitychange", apply);
+      doc.documentElement?.removeAttribute(PAGE_HIDDEN_ANIMATION_ATTR);
+    };
+  }
+  visibilitySyncCount += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    visibilitySyncCount -= 1;
+    if (visibilitySyncCount <= 0) {
+      visibilitySyncCount = 0;
+      visibilitySyncDispose?.();
+      visibilitySyncDispose = null;
+    }
   };
-  apply();
-  doc.addEventListener("visibilitychange", apply);
+}
+
+/** 同步页面可见性到根节点属性（兼容保留；新代码优先使用可释放的 {@link mountAnimationVisibilitySync}）。 */
+export function ensureAnimationVisibilitySync(): void {
+  if (visibilitySyncCount > 0) return;
+  mountAnimationVisibilitySync();
+}
+
+/** 引用计数安全地注入运行中边框样式与页面可见性同步，全部卸载后彻底移除样式和监听。 */
+export function mountRunningBorderStyle(): () => void {
+  const stopVisibility = mountAnimationVisibilitySync();
+  const stopStyle = mountStyle("pbot-running-border", RUNNING_BORDER_CSS);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    stopStyle();
+    stopVisibility();
+  };
 }
 
 /** 注入一次运行中边框样式；原生端为空操作。 */

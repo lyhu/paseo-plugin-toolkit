@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { chatViewSettings } from "../../shared/settings/plugin";
-import { commandListRpc } from "../../shared/bots/rpc";
+import { toolkitSettings } from "../../shared/settings/plugin";
+import { commandListRpc } from "../../shared/bots/rpc/commands";
 import registerBots from "./register";
 
 it("停用时拒绝 Bots RPC 并移除钩子，重新启用后恢复", async () => {
@@ -12,7 +12,7 @@ it("停用时拒绝 Bots RPC 并移除钩子，重新启用后恢复", async () 
   const state = (botsEnabled: boolean) => ({
     status: "ready" as const,
     revision: "test",
-    values: chatViewSettings.schema.parse({ botsEnabled }),
+    values: toolkitSettings.schema.parse({ botsEnabled }),
   });
   let update!: (next: ReturnType<typeof state>) => Promise<void>;
   const handlers = new Map<string, (input: unknown, context: unknown) => unknown>();
@@ -25,7 +25,7 @@ it("停用时拒绝 Bots RPC 并移除钩子，重新启用后恢复", async () 
   const dispose = registerBots(
     {
       handle: (contract: { name: string }, handler: never) => handlers.set(contract.name, handler),
-      registerSettings: ({ schema }: typeof chatViewSettings) => ({
+      registerSettings: ({ schema }: typeof toolkitSettings) => ({
         read: async () => ({ status: "ready", values: schema.parse({}) }),
         subscribe: () => () => {},
       }),

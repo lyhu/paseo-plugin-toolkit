@@ -1,10 +1,11 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import type { PaseoAgent } from "./paseo";
+import type { PaseoAgent } from "../platform/paseo/types";
 import { Icon, ProviderIcon, ScrollView } from "@getpaseo/plugin/client/ui";
 import {
   memo,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -148,24 +149,46 @@ export function BotSidebar(props: BotSidebarProps) {
   const tokens = nativeTokens(colors);
   const [query, setQuery] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
+  // 搜索词 150ms 防抖（清空立即生效），避免连续键入每字并发触发全 Bot 会话查询与滚动重绑。
+  const [deferredQuery, setDeferredQuery] = useState(query);
+  useEffect(() => {
+    if (!query.trim()) {
+      setDeferredQuery(query);
+      return;
+    }
+    const timer = setTimeout(() => setDeferredQuery(query), 150);
+    return () => clearTimeout(timer);
+  }, [query]);
   const listRef = useRef<NativeScrollView>(null);
   const capturePosition = useRef(() => {});
   // A Chat route gets a fresh list. Only lists with the same host, team and
   // filtering/order preferences share an anchor; Chat identity is deliberately absent.
-  const positionKey = JSON.stringify([
-    props.localHost.id,
-    openTab?.id ?? null,
-    query,
-    unreadOnly,
-    listUi.chatSort,
-    listUi.showArchived,
-    listUi.collapsed,
-    listUi.pinnedCollapsed,
-    listUi.pinnedChats,
-    listUi.chatOrder,
-  ]);
+  // 排除高频变动的折叠/置顶/顺序数组，避免每次折叠或重排都销毁重建滚动监听。
+  const positionKey = useMemo(
+    () =>
+      JSON.stringify([
+        props.localHost.id,
+        openTab?.id ?? null,
+        deferredQuery,
+        unreadOnly,
+        listUi.chatSort,
+        listUi.showArchived,
+      ]),
+    [
+      props.localHost.id,
+      openTab?.id,
+      deferredQuery,
+      unreadOnly,
+      listUi.chatSort,
+      listUi.showArchived,
+    ],
+  );
   useLayoutEffect(() => {
-    const tracking = trackSidebarPosition(listRef.current, positionKey);
+    const tracking = trackSidebarPosition(listRef.current, positionKey, {
+      storageKey: "paseo-bots:sidebar-positions:v1",
+      rowSelector: '[data-testid^="bot-group-"], [data-testid^="bot-chat-"]',
+      loadingSelector: '[aria-label="Loading chats"]',
+    });
     capturePosition.current = tracking.capture;
     return () => {
       capturePosition.current = () => {};
@@ -179,7 +202,10 @@ export function BotSidebar(props: BotSidebarProps) {
       props.onSelect(next);
     },
   };
-  const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const terms = useMemo(
+    () => deferredQuery.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean),
+    [deferredQuery],
+  );
   const available = openTab?.bots ?? bots;
   const resolveHost = useHostResolver(props.localHost);
   const needsChats = terms.length > 0 || unreadOnly;
@@ -188,37 +214,48 @@ export function BotSidebar(props: BotSidebarProps) {
       ? available.map((bot) => botChatQuery(resolveHost(bot.hostId), bot.id))
       : [],
   });
-  const matches = (text: string) => terms.every((term) => text.toLocaleLowerCase().includes(term));
-  const matchingChats = new Map<string, Set<string>>();
   const unreadLoading = unreadOnly && results.some((result) => result.isLoading);
-  const shown = available.filter((bot, index) => {
-    const botMatches = matches(`${bot.name} ${bot.title} ${bot.description}`);
-    const chats = results[index]?.data ?? [];
-    if (unreadOnly) {
+  const { shown, matchingChats, pins, pinnedIds, listedBots, shownIdsKey } = useMemo(() => {
+    const matches = (text: string) =>
+      terms.every((term) => text.toLocaleLowerCase().includes(term));
+    const matched = new Map<string, Set<string>>();
+    const filtered = available.filter((bot, index) => {
+      const botMatches = matches(`${bot.name} ${bot.title} ${bot.description}`);
+      const chats = results[index]?.data ?? [];
+      if (unreadOnly) {
+        const ids = new Set(
+          chats
+            .filter(
+              (chat) =>
+                projectSessionState(chat) === "finished" &&
+                (botMatches || matches(displayTitle(chat.title))),
+            )
+            .map((chat) => chat.id),
+        );
+        matched.set(bot.id, ids);
+        return ids.size > 0;
+      }
+      if (botMatches) return true;
       const ids = new Set(
-        chats
-          .filter(
-            (chat) =>
-              projectSessionState(chat) === "finished" &&
-              (botMatches || matches(displayTitle(chat.title))),
-          )
-          .map((chat) => chat.id),
+        chats.filter((chat) => matches(displayTitle(chat.title))).map((chat) => chat.id),
       );
-      matchingChats.set(bot.id, ids);
+      matched.set(bot.id, ids);
       return ids.size > 0;
-    }
-    if (botMatches) return true;
-    const ids = new Set(
-      chats.filter((chat) => matches(displayTitle(chat.title))).map((chat) => chat.id),
+    });
+    const nextPinnedIds = new Set(listUi.pinnedChats.map((pin) => pin.chatId));
+    const nextListedBots = new Map(filtered.map((bot) => [bot.id, bot]));
+    const nextPins = listUi.pinnedChats.filter(
+      (pin) => nextListedBots.has(pin.botId) && (matched.get(pin.botId)?.has(pin.chatId) ?? true),
     );
-    matchingChats.set(bot.id, ids);
-    return ids.size > 0;
-  });
-  const pinnedIds = new Set(listUi.pinnedChats.map((pin) => pin.chatId));
-  const listedBots = new Map(shown.map((bot) => [bot.id, bot]));
-  const pins = listUi.pinnedChats.filter(
-    (pin) => listedBots.has(pin.botId) && (matchingChats.get(pin.botId)?.has(pin.chatId) ?? true),
-  );
+    return {
+      shown: filtered,
+      matchingChats: matched,
+      pins: nextPins,
+      pinnedIds: nextPinnedIds,
+      listedBots: nextListedBots,
+      shownIdsKey: filtered.map((bot) => bot.id).join("|"),
+    };
+  }, [available, listUi.pinnedChats, results, terms, unreadOnly]);
   const reorder = useRef(props.onReorderBot);
   reorder.current = props.onReorderBot;
   const canReorder = !!props.onReorderBot && Platform.OS === "web";
@@ -232,7 +269,7 @@ export function BotSidebar(props: BotSidebarProps) {
       onMove: (source, target, after) => reorder.current?.(source, target, after),
     });
     // 行集合变化时重新挂载以刷新 draggable 属性。
-  }, [canReorder, colors.accent, shown.map((bot) => bot.id).join("|")]);
+  }, [canReorder, colors.accent, shownIdsKey]);
   const leadId = openTab?.group?.leadId ?? null;
   if (
     props.splash &&

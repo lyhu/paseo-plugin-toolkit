@@ -1,6 +1,6 @@
 import { isBotPlugin } from "../../shared/bots/version";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, readdir, rm } from "node:fs/promises";
+import { lstat, mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { BOT_LABEL, isBotActive } from "../../shared/bots/bot";
@@ -23,10 +23,10 @@ import {
   type InteractionSpec,
 } from "../../shared/bots/interaction";
 import { pluginDataPath } from "./bot-home";
-import { isOutcomeUnknownError } from "./chat-delivery";
+import { isOutcomeUnknownError } from "../../shared/bots/sdk";
 import { inspectBotChat } from "./chat-inspection";
 import type { BotsHost } from "./host";
-import type { PaseoApi } from "./paseo";
+import type { PaseoApi } from "../platform/paseo/types";
 import { taskStore, tasksEnabled } from "./tasks";
 import { atomicWrite, ensureRealDirectory, readRegularText } from "./files";
 import { TimelineWalkError, walkTimelineBackwards } from "../platform/paseo/timeline";
@@ -34,10 +34,49 @@ import { TimelineWalkError, walkTimelineBackwards } from "../platform/paseo/time
 /** Durable card state is separate from the timeline, which is a projection that can be republished. */
 export class InteractionStore {
   private readonly locks = new Map<string, Promise<unknown>>();
+  /**
+   * 轻量目录指纹 + 关联 agentId 索引：
+   * 绝大多数常规会话从未产生过交互卡片，turn.before / turn.after 只需一次目录 lstat 即可 O(1) 跳过全目录扫描。
+   */
+  private agentIndex: { dir: string; stamp: string; agents: Set<string> } | null = null;
 
   constructor(
     private readonly directory: () => string = () => join(pluginDataPath(), "interactions"),
   ) {}
+
+  private invalidateIndex(): void {
+    this.agentIndex = null;
+  }
+
+  private async dirStamp(dir: string): Promise<string | null> {
+    try {
+      const info = await lstat(dir, { bigint: true });
+      if (!info.isDirectory() || info.isSymbolicLink()) return null;
+      return `${info.ino}:${info.mtimeNs}:${info.ctimeNs}`;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return "ENOENT";
+      return null;
+    }
+  }
+
+  private async agentMayHaveCards(agentId: string): Promise<boolean> {
+    const dir = this.directory();
+    const stamp = await this.dirStamp(dir);
+    if (stamp === "ENOENT") {
+      this.agentIndex = { dir, stamp, agents: new Set() };
+      return false;
+    }
+    if (stamp !== null && this.agentIndex?.dir === dir && this.agentIndex.stamp === stamp) {
+      return this.agentIndex.agents.has(agentId);
+    }
+    const records = await this.records();
+    const agents = new Set(records.map((card) => card.agentId));
+    const afterStamp = await this.dirStamp(dir);
+    if (afterStamp !== null) {
+      this.agentIndex = { dir, stamp: afterStamp, agents };
+    }
+    return agents.has(agentId);
+  }
 
   private path(id: string): string {
     return join(this.directory(), `${InteractionIdSchema.parse(id)}.json`);
@@ -72,6 +111,7 @@ export class InteractionStore {
     InteractionSchema.parse(card);
     await this.ensureDirectory();
     await atomicWrite(this.path(card.id), JSON.stringify(card));
+    this.invalidateIndex();
   }
 
   /** A damaged record must not prevent unrelated chats from presenting new cards. */
@@ -124,6 +164,7 @@ export class InteractionStore {
             }),
           ),
       );
+      this.invalidateIndex();
     });
   }
 
@@ -220,6 +261,7 @@ export class InteractionStore {
 
   /** Provider reopen/replacement can discard native rows. Restore from durable state without delivering an answer. */
   async restore(agentId: string, host: BotsHost, id?: string): Promise<number> {
+    if (!id && !(await this.agentMayHaveCards(agentId))) return 0;
     return this.exclusive(`restore:${agentId}`, async () => {
       const paseo = host.requirePaseo();
       const snapshot = await paseo.agents.ref(agentId).refresh();

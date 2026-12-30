@@ -19,7 +19,7 @@ import {
   ROUTINE_RUN_CARD,
   RoutineRunCardSchema,
   type RoutineRunCard,
-} from "../../../../shared/bots/rpc";
+} from "../../../../shared/bots/rpc/routines";
 import { isBotPlugin } from "../../../../shared/bots/version";
 import {
   INTERACTION_CARD,

@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import type { PaseoAgent } from "../paseo";
+import type { PaseoAgent } from "../../platform/paseo/types";
 import { useRpc } from "@getpaseo/plugin/client";
 import {
   Icon,
@@ -27,7 +27,7 @@ import {
   type ComposerAttachment,
 } from "../../../shared/bots/attachments";
 import type { Bot } from "../../../shared/bots/bot";
-import { uploadRpc } from "../../../shared/bots/rpc";
+import { uploadRpc } from "../../../shared/bots/rpc/share";
 import { LEARN_COMMAND } from "../../../shared/bots/skills";
 import { AttachmentPill, PendingAttachmentPill } from "../AttachmentPill";
 import type { BotHost } from "../data";
@@ -133,7 +133,13 @@ export function Composer(props: ComposerProps) {
 const PLUGIN_COMMANDS: SlashCommand[] = [{ ...LEARN_COMMAND, kind: "command" }];
 
 // Commands are listed per live session; cache them per agent for the session.
+const MAX_COMMAND_CACHE = 64;
 const commandCache = new Map<string, Promise<{ commands: SlashCommand[]; error: string | null }>>();
+
+/** 停用或卸载 Bots 时清空斜杠命令缓存。 */
+export function clearCommandCache(): void {
+  commandCache.clear();
+}
 
 // 草稿输入框沿用 Paseo 的输入卡片、附件托盘和工具栏布局。
 function ChatComposer({
@@ -610,6 +616,10 @@ function ChatComposer({
         .commands()
         .then((result) => ({ commands: result.commands as SlashCommand[], error: result.error }))
         .catch((error: unknown) => ({ commands: [], error: errorText(error) }));
+      if (commandCache.size >= MAX_COMMAND_CACHE) {
+        const oldest = commandCache.keys().next().value;
+        if (oldest !== undefined) commandCache.delete(oldest);
+      }
       commandCache.set(agentId, promise);
       // Don't cache failures: the next chat visit asks again.
       void promise.then((result) => result.error && commandCache.delete(agentId));

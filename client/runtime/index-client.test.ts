@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { chatViewSettings } from "../../shared/settings/plugin";
+import { toolkitSettings } from "../../shared/settings/plugin";
 
 const mocks = vi.hoisted(() => {
   const events: string[] = [];
@@ -202,7 +202,7 @@ it("全局安装 Tooltip，即使 botsEnabled 为 false 也保持生效直至总
     paseo: {},
     addSettingsScreen: mocks.addSettingsScreen,
   } as never);
-  const defaults = chatViewSettings.schema.parse({});
+  const defaults = toolkitSettings.schema.parse({});
   mocks.getSettingsCallback()?.({ ...defaults, botsEnabled: false });
 
   expect(mocks.installTooltips).toHaveBeenCalledOnce();
@@ -224,7 +224,7 @@ it("串行化异步 botsEnabled 切换与语言变更重建设置页，并在 di
     paseo: {},
     addSettingsScreen: mocks.addSettingsScreen,
   } as never);
-  const defaults = chatViewSettings.schema.parse({});
+  const defaults = toolkitSettings.schema.parse({});
 
   // 启动 Bots
   mocks.getSettingsCallback()?.({ ...defaults, botsEnabled: true });
@@ -313,7 +313,7 @@ it("按 Toolkit 开关挂载 / 卸载 Markdown 查找预览、运行中边框、
   expect(registerRunningBorder).not.toHaveBeenCalled();
   expect(registerHostSeal).not.toHaveBeenCalled();
 
-  const defaults = chatViewSettings.schema.parse({});
+  const defaults = toolkitSettings.schema.parse({});
   mocks.getSettingsCallback()?.(defaults);
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(registerMarkdownFindPanel).toHaveBeenCalledOnce();

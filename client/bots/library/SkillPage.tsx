@@ -11,7 +11,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import { skillNeedsReview, type Bot, type LibrarySkill } from "../../../shared/bots/bot";
-import { skillImportRpc, skillReadRpc } from "../../../shared/bots/rpc";
+import { skillImportRpc, skillReadRpc } from "../../../shared/bots/rpc/library";
 import { errorText, MONO_FONT, MONO_PROPS } from "../../ui/native";
 import { translate, useI18n, useT } from "../i18n";
 import { Alert, Button, CardNote, SectionLink } from "../panel/controls";

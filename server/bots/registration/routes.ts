@@ -5,28 +5,34 @@ import {
   botChatRecordRpc,
   botChatRecordsRpc,
   botChatTranscriptsPurgeRpc,
-  exportBotRpc,
-  exportTeamRpc,
-  fleetApplyRpc,
-  fleetPlanRpc,
-  importBotRpc,
-  importTeamRpc,
-  pendingListRpc,
-  botDiagnosticsRpc,
-  proposalAcceptRpc,
-  proposalDismissRpc,
-  proposalGetRpc,
-  proposalPrepareRpc,
-  routineCancelRunRpc,
-  routineRunNowRpc,
-  routineStatusRpc,
-  routineWebhookRpc,
+} from "../../../shared/bots/rpc/chat-records";
+import { fleetApplyRpc, fleetPlanRpc } from "../../../shared/bots/rpc/fleet";
+import {
   skillDeleteRpc,
   skillImportRpc,
   skillReadRpc,
   skillWriteRpc,
+} from "../../../shared/bots/rpc/library";
+import { botDiagnosticsRpc, pendingListRpc } from "../../../shared/bots/rpc/pending";
+import {
+  proposalAcceptRpc,
+  proposalDismissRpc,
+  proposalGetRpc,
+  proposalPrepareRpc,
+} from "../../../shared/bots/rpc/proposals";
+import {
+  routineCancelRunRpc,
+  routineRunNowRpc,
+  routineStatusRpc,
+  routineWebhookRpc,
+} from "../../../shared/bots/rpc/routines";
+import {
+  exportBotRpc,
+  exportTeamRpc,
+  importBotRpc,
+  importTeamRpc,
   uploadRpc,
-} from "../../../shared/bots/rpc";
+} from "../../../shared/bots/rpc/share";
 import { applyFleetRequest, planFleetRequest } from "../fleet/service";
 import type { BotChatArchive } from "../chat-archive/service";
 import type { BotsHost } from "../host";
