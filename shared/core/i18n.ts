@@ -1052,6 +1052,11 @@ const english: Record<string, string> = {
   "创建分支对话失败，请重试": "Could not create the branched chat. Please try again.",
   "分支对话已创建，但无法自动打开，请在会话列表中查看":
     "The branched chat was created but could not be opened. Find it in the chat list.",
+  "{0}（原因：{1}）": "{0} (Reason: {1})",
+  "Provider 启动时没有返回可用模型，通常是账号或网络暂时不可用":
+    "The provider returned no models at startup, usually a temporary account or network problem",
+  "正在创建分支对话…": "Creating the branched chat…",
+  "正在创建分支对话… {0} 秒": "Creating the branched chat… {0}s",
   // Fork对话（过渡方案 A2）
   "Fork对话（过渡）": "Fork chat (interim)",
   "会话结束后，在每条 AI 回复的原生「分叉消息」旁加入「Fork对话」，可分叉到新标签页或新工作区，只继承到该回复为止并平铺显示。过渡功能，Paseo 提供回复操作接口后将移除。":

@@ -9,8 +9,9 @@ import type { Document, Element, MutationObserverApi, Window } from "../../platf
  * 只依赖原生网页端的稳定标记：`agent-chat-scroll`（会话视口）、`turn-footer`（已完成轮次的
  * 底栏）、`turn-working-indicator`（运行中轮次）、`assistant-fork-menu-trigger`（原生分叉按钮）、
  * `data-history-row-id`（时间线行）与 `assistant-message`（AI 回复）。任何标记缺失时静默跳过，
- * 不影响原生界面。回答仍在输出时不显示任何按钮，结束后与复制按钮同一帧出现；运行中底栏里的原生
- * 分叉按钮（部分 Paseo 版本才有）也先隐藏，见 {@link IN_FLIGHT_FORK_STYLE}。
+ * 不影响原生界面。回答仍在输出时，只有正在输出的这一轮不显示按钮（结束后与复制按钮同一帧出现），
+ * 前面已完成轮次的按钮保持可见；运行中底栏里的原生分叉按钮（部分 Paseo 版本才有）也先隐藏，
+ * 见 {@link IN_FLIGHT_FORK_STYLE}。
  * 注入的节点（含挂在 body 上的菜单）都带 {@link MARK}，卸载时据此全部移除，界面回到未启用 A2 的状态。
  */
 
@@ -45,7 +46,10 @@ const IN_FLIGHT_FORK_STYLE = [
 ].join("\n");
 const STYLE_MARK_VALUE = "in-flight-fork-style";
 const MAX_ANCHOR_TEXT = 2_000;
-const ERROR_VISIBLE_MS = 6_000;
+/** 失败提示可能附带原因，停留得久一些，便于读完。 */
+const ERROR_VISIBLE_MS = 10_000;
+/** 创建中菜单项进度文字的刷新间隔。 */
+const PROGRESS_TICK_MS = 1_000;
 const MENU_GAP = 4;
 const MENU_MARGIN = 8;
 /** `Node.DOCUMENT_POSITION_FOLLOWING`。 */
@@ -85,7 +89,8 @@ export interface ReplyBranchOptions {
   fontSize: number;
   /**
    * 会话目录认为该会话仍在运行。时间线底部已出现完成的最新一轮底栏时以 DOM 为准，
-   * 保证与复制按钮同时出现；否则（如滚动到上方、最新一轮未挂载）据此隐藏。
+   * 保证与复制按钮同时出现；否则（如滚动到上方、最新一轮未挂载）据此隐藏底部辅助区的底栏，
+   * 历史行内已完成轮次的按钮不受影响。
    */
   sessionBusy?: boolean;
   /** 无法在 DOM 中定位回复时的提示。 */
@@ -93,6 +98,11 @@ export interface ReplyBranchOptions {
   errorColor: string;
   onBranch(anchor: ReplyAnchor, target: ReplyBranchTarget): Promise<void>;
   describeError(error: unknown): string;
+  /**
+   * 创建期间选中菜单项显示的进度文字，参数为已等待的整秒数。新会话的 Provider 启动常需数秒到
+   * 十几秒，显示进度让用户知道请求仍在进行；未提供时保持菜单项原文字。
+   */
+  progress?(seconds: number): string;
 }
 
 function isWeb(): boolean {
@@ -317,7 +327,7 @@ export function installReplyBranchButtons(
         void select(target);
       });
       root.appendChild(item);
-      return { target, item };
+      return { target, item, text };
     });
 
     const state: OpenMenu = {
@@ -347,6 +357,15 @@ export function installReplyBranchButtons(
         }
       }
       setTriggerBusy(button, true);
+      const selected = items.find((entry) => entry.target === target);
+      const startedAt = Date.now();
+      const showProgress = () => {
+        const progress = installation.options.progress;
+        if (!selected || !progress) return;
+        selected.text.textContent = progress(Math.floor((Date.now() - startedAt) / 1_000));
+      };
+      showProgress();
+      const ticker = setInterval(showProgress, PROGRESS_TICK_MS);
       try {
         await installation.options.onBranch(anchor, target);
         closeMenu(true);
@@ -354,6 +373,7 @@ export function installReplyBranchButtons(
         closeMenu(true);
         showError(wrapper, installation.options.describeError(error));
       } finally {
+        clearInterval(ticker);
         setTriggerBusy(button, false);
         // 请求期间因 pending 跳过的运行态隐藏在此补做。
         if (installations.get(viewport) === installation) scan();
@@ -485,6 +505,17 @@ export function installReplyBranchButtons(
     for (const node of Array.from(viewport.querySelectorAll(`[${MARK}]`))) node.remove();
   };
 
+  /** 移除某个底栏里的注入（含失败提示）；正在创建分支的按钮保留，由请求结束后的扫描收尾。 */
+  const strip = (footer: Element) => {
+    const injected = footer.querySelectorAll(`[${MARK}]`);
+    if (injected.length === 0) return;
+    if (menu && footer.contains(menu.button)) {
+      if (menu.pending) return;
+      closeMenu();
+    }
+    for (const node of Array.from(injected)) node.remove();
+  };
+
   const isOwnNode = (node: unknown): boolean => {
     const el = node as Element | null;
     return Boolean(el && typeof el.getAttribute === "function" && el.getAttribute(MARK) !== null);
@@ -505,6 +536,10 @@ export function installReplyBranchButtons(
     return typeof node.querySelector === "function" ? Boolean(node.querySelector(selector)) : false;
   };
 
+  /**
+   * 只有底栏、原生分叉按钮或运行标记的增减会改变注入结果；流式输出的文本与普通元素变动一律忽略，
+   * 避免每个流式块都全视口扫描 FOOTER_SELECTOR。
+   */
   const shouldScanForMutations = (
     records?: ArrayLike<{
       addedNodes?: ArrayLike<unknown>;
@@ -512,8 +547,6 @@ export function installReplyBranchButtons(
     }>,
   ): boolean => {
     if (!records || records.length === 0) return true;
-    const busy = installation.options.sessionBusy === true;
-    let sawForeignElement = false;
     for (let i = 0; i < records.length; i += 1) {
       const record = records[i];
       if (!record) continue;
@@ -521,36 +554,36 @@ export function installReplyBranchButtons(
         for (let j = 0; j < record.addedNodes.length; j += 1) {
           const node = record.addedNodes[j] as { nodeType?: number } | null;
           if (!node || node.nodeType !== 1 || isOwnNode(node)) continue;
-          sawForeignElement = true;
-          if (!busy || hasInjected) return true;
-          if (nodeContainsSelector(node as unknown as Element, FOOTER_SELECTOR)) return true;
-          if (nodeContainsSelector(node as unknown as Element, FORK_TRIGGER_SELECTOR)) return true;
+          const el = node as unknown as Element;
+          if (nodeContainsSelector(el, FOOTER_SELECTOR)) return true;
+          if (nodeContainsSelector(el, FORK_TRIGGER_SELECTOR)) return true;
+          if (nodeContainsSelector(el, WORKING_SELECTOR)) return true;
         }
       }
       if (record.removedNodes) {
         for (let j = 0; j < record.removedNodes.length; j += 1) {
           const node = record.removedNodes[j] as { nodeType?: number } | null;
           if (!node || node.nodeType !== 1 || isOwnNode(node)) continue;
-          sawForeignElement = true;
-          if (!busy || hasInjected) return true;
           if (nodeContainsSelector(node as unknown as Element, WORKING_SELECTOR)) return true;
         }
       }
     }
-    return busy && !hasInjected ? false : sawForeignElement;
+    return false;
   };
 
   const scan = () => {
-    // 会话仍在运行时整体隐藏，结束后再补上；进行中的分支请求不受影响，由其自行收尾。
-    if (isRunning(viewport, installation.options.sessionBusy === true)) {
-      if (!menu?.pending) removeInjected();
-      return;
+    // 逐个底栏判断：运行中的底栏不放按钮；最新一轮仍在输出时，底部辅助区（不属于任何历史行）的
+    // 底栏也不放，避免定位到正在输出的回复。历史行内已完成轮次的按钮始终保留。
+    // 进行中的分支请求不受影响，由其自行收尾。
+    const running = isRunning(viewport, installation.options.sessionBusy === true);
+    for (const footer of Array.from(viewport.querySelectorAll(FOOTER_SELECTOR))) {
+      if (footer.querySelector(WORKING_SELECTOR) || (running && !footer.closest(ROW_SELECTOR)))
+        strip(footer);
+      else decorate(footer);
     }
-    for (const footer of Array.from(viewport.querySelectorAll(FOOTER_SELECTOR))) decorate(footer);
   };
   // 在 MutationObserver 回调（微任务，浏览器绘制之前）里同步补齐：完成轮次的底栏与复制按钮
-  // 同一次提交挂载，按钮因此与复制按钮在同一帧出现。流式输出期间过滤掉纯文本与非底栏变动，
-  // 避免每个流式块都全视口扫描 FOOTER_SELECTOR。
+  // 同一次提交挂载，按钮因此与复制按钮在同一帧出现。
   const observer = new MutationObserver((...args: unknown[]) => {
     const records = args[0] as
       | ArrayLike<{ addedNodes?: ArrayLike<unknown>; removedNodes?: ArrayLike<unknown> }>
@@ -626,7 +659,7 @@ export function removeAllReplyBranchButtons() {
 }
 
 /**
- * 是否仍在输出回答：时间线里有运行中的底栏就是在运行；底部辅助区（不属于任何历史行）已经
+ * 最新一轮是否仍在输出：时间线里有运行中的底栏就是在运行；底部辅助区（不属于任何历史行）已经
  * 是带原生分叉按钮的完成底栏时，原生已判定最新一轮结束（复制按钮同时出现），以此为准；
  * 两者都看不到时参考会话目录的状态。
  */

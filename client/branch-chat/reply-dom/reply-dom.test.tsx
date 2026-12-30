@@ -8,7 +8,7 @@ import {
   resolveReplyAnchor,
   updateReplyBranchOptions,
 } from "./dom";
-import { createReplyBranch } from ".";
+import { createReplyBranch, describeError } from ".";
 import { encodeWorkspaceSegment, workspaceAgentRoute } from "./navigate";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" }, View: () => null }));
@@ -162,21 +162,61 @@ describe("A2 按钮注入", () => {
     expect(note?.textContent).toBe("找不到这条回复");
   });
 
-  it("会话运行中不显示任何按钮，结束后再补上", async () => {
+  it("创建期间选中项显示已等待的秒数，结束后停止计时", async () => {
+    vi.useFakeTimers();
+    try {
+      const viewport = mountChat();
+      let finish!: () => void;
+      const onBranch = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+      const progress = vi.fn((seconds: number) => `创建中 ${seconds}`);
+      installReplyBranchButtons(viewport as never, { ...options(onBranch), progress });
+      (triggers()[0] as HTMLElement).click();
+      item("new-tab").click();
+      expect(item("new-tab").textContent).toBe("创建中 0");
+      expect(item("new-workspace").textContent).toBe("分叉到新工作区");
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(item("new-tab").textContent).toBe("创建中 2");
+      finish();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(menu()).toBeNull();
+      const calls = progress.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(progress).toHaveBeenCalledTimes(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("会话运行中只隐藏正在输出的一轮，前面已完成轮次保持可见，结束后再补上", async () => {
     const viewport = mountChat({ running: true });
     installReplyBranchButtons(viewport as never, options());
-    expect(triggers()).toHaveLength(0);
+    // 历史行内的两个完成底栏保留；底部辅助区与运行中的底栏不放。
+    expect(triggers()).toHaveLength(2);
+    expect(document.querySelector(`#aux [${MARK}]`)).toBeNull();
+    expect(document.querySelector(`#running [${MARK}]`)).toBeNull();
     document.getElementById("running")!.remove();
     await flush();
     expect(triggers()).toHaveLength(3);
-    (triggers()[0] as HTMLElement).click();
+    (triggers()[2] as HTMLElement).click();
     viewport.insertAdjacentHTML(
       "beforeend",
       `<div id="running">${FOOTER('<div data-testid="turn-working-indicator"></div>')}</div>`,
     );
     await flush();
-    expect(triggers()).toHaveLength(0);
+    expect(triggers()).toHaveLength(2);
     expect(menu()).toBeNull();
+  });
+
+  it("已注入的底栏转为运行中时移除其按钮，其他轮次不受影响", async () => {
+    const viewport = mountChat();
+    installReplyBranchButtons(viewport as never, options());
+    expect(triggers()).toHaveLength(3);
+    document
+      .querySelector("#aux .actions")!
+      .insertAdjacentHTML("beforeend", '<div data-testid="turn-working-indicator"></div>');
+    await flush();
+    expect(triggers()).toHaveLength(2);
+    expect(document.querySelector(`#aux [${MARK}]`)).toBeNull();
   });
 
   it("回答结束、完成底栏挂载时在绘制前同步补上（与复制按钮同一帧）", async () => {
@@ -188,7 +228,7 @@ describe("A2 按钮注入", () => {
     expect(triggers()).toHaveLength(3);
   });
 
-  it("会话目录仍报告运行时：最新一轮的完成底栏已出现则以 DOM 为准，否则隐藏", () => {
+  it("会话目录仍报告运行时：最新一轮的完成底栏已出现则以 DOM 为准，否则只保留历史行内的按钮", () => {
     const viewport = mountChat();
     const release = installReplyBranchButtons(viewport as never, {
       ...options(),
@@ -198,7 +238,7 @@ describe("A2 按钮注入", () => {
     release();
     document.getElementById("aux")!.remove();
     installReplyBranchButtons(viewport as never, { ...options(), sessionBusy: true });
-    expect(triggers()).toHaveLength(0);
+    expect(triggers()).toHaveLength(2);
   });
 
   it("启用期间隐藏运行中底栏里的原生分叉按钮，全部卸载后恢复", () => {
@@ -219,11 +259,14 @@ describe("A2 按钮注入", () => {
     let finish!: () => void;
     const onBranch = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
     installReplyBranchButtons(viewport as never, options(onBranch));
-    (triggers()[0] as HTMLElement).click();
+    (triggers()[2] as HTMLElement).click();
     item("new-tab").click();
     expect(onBranch).toHaveBeenCalledOnce();
-    // 会话目录报告运行、语言切换：都不得打断进行中的请求。
-    document.getElementById("aux")!.remove();
+    // 新一轮开始运行、语言切换：都不得打断进行中的请求。
+    viewport.insertAdjacentHTML(
+      "beforeend",
+      `<div id="running">${FOOTER('<div data-testid="turn-working-indicator"></div>')}</div>`,
+    );
     updateReplyBranchOptions(viewport as never, {
       ...options(onBranch),
       label: "Fork chat",
@@ -235,11 +278,12 @@ describe("A2 按钮注入", () => {
     finish();
     await flush();
     expect(menu()).toBeNull();
-    // 请求结束后补做运行态隐藏；目录转为空闲后再补上，并使用新文案。
-    expect(triggers()).toHaveLength(0);
+    // 请求结束后补做底部辅助区的运行态隐藏，历史行内的按钮保留；结束后再补上，并使用新文案。
+    expect(triggers()).toHaveLength(2);
+    document.getElementById("running")!.remove();
     updateReplyBranchOptions(viewport as never, { ...options(onBranch), label: "Fork chat" });
     await flush();
-    expect(triggers()).toHaveLength(2);
+    expect(triggers()).toHaveLength(3);
     expect((triggers()[0] as HTMLElement).getAttribute("aria-label")).toBe("Fork chat");
   });
 
@@ -323,5 +367,24 @@ describe("createReplyBranch 开关", () => {
   it("宿主不支持 composer pill item 时什么也不做", () => {
     const domain = createReplyBranch({} as never);
     expect(() => domain.setEnabled(true)).not.toThrow();
+  });
+});
+
+describe("describeError", () => {
+  it("去掉 Paseo 的 RPC 包装，附上原因；Provider 没返回模型时给出可读解释", () => {
+    const wrap = (message: string) =>
+      new Error(`Request failed: ${message} requestType=plugin.rpc code=plugin_rpc_failed`);
+    expect(describeError(wrap("创建分支对话失败，请重试"))).toBe("创建分支对话失败，请重试");
+    expect(describeError(wrap("创建分支对话失败，请重试\nUnknown provider"))).toBe(
+      "创建分支对话失败，请重试（原因：Unknown provider）",
+    );
+    expect(
+      describeError(
+        wrap("创建分支对话失败，请重试\nACP session does not expose model configuration"),
+      ),
+    ).toBe(
+      "创建分支对话失败，请重试（原因：Provider 启动时没有返回可用模型，通常是账号或网络暂时不可用）",
+    );
+    expect(describeError("boom")).toBe("创建分支对话失败，请重试");
   });
 });

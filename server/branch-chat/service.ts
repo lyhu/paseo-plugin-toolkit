@@ -17,6 +17,7 @@ import {
   type BranchMetadata,
 } from "../../shared/branch-chat/timeline";
 import { isAgentBusy } from "../../shared/core/paseo-helpers";
+import { encodeBranchError, isTransientAgentStartError } from "../../shared/branch-chat/errors";
 import type { BranchTarget, DomReplyAnchor } from "../../shared/branch-chat/contracts";
 import type { PaseoApi } from "../platform/paseo/types";
 import { TimelineWalkError, walkTimelineBackwards } from "../platform/paseo/timeline";
@@ -39,10 +40,23 @@ export const BRANCH_ERRORS = {
 } as const;
 
 export class BranchChatError extends Error {
-  constructor(message: string, options?: { cause?: unknown }) {
-    super(message, options);
+  /**
+   * @param message `BRANCH_ERRORS` 中的提示。
+   * @param options.detail 为 true 时把 `cause` 的原始错误附在提示后（见 {@link encodeBranchError}），
+   *   让用户看到宿主或 Provider 返回的具体原因，而不只是「请重试」。
+   */
+  constructor(message: string, options?: { cause?: unknown; detail?: boolean }) {
+    super(
+      options?.detail ? encodeBranchError(message, errorMessage(options.cause)) : message,
+      options?.cause === undefined ? undefined : { cause: options.cause },
+    );
     this.name = "BranchChatError";
   }
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return error === undefined || error === null ? "" : String(error);
 }
 
 export interface BranchChatResult {
@@ -53,6 +67,31 @@ export interface BranchChatResult {
 
 /** 单次分支读取来源时间线的最大分页数，防止异常时间线无限拉取耗尽内存。 */
 const MAX_SOURCE_TIMELINE_PAGES = 500;
+/**
+ * 创建分支会话的最多尝试次数。Provider 启动阶段偶发瞬时失败（如 Agent 进程没能拿到模型列表），
+ * 换一个新会话重试一次通常即可成功；每次启动都要数秒到十几秒，因此只重试一次。
+ */
+const MAX_CREATE_ATTEMPTS = 2;
+/** 重试前的等待，给 Provider 的账号 / 网络抖动留出恢复时间。 */
+const CREATE_RETRY_DELAY_MS = 1_500;
+/**
+ * 重试的时间预算：Paseo 客户端等待插件 RPC 的默认上限是 60 秒，超时后即使服务端稍后创建成功，
+ * 客户端也已报错、不会打开新会话。按上一次尝试的耗时估算，预计会超出预算时不再重试。
+ */
+const CREATE_RETRY_BUDGET_MS = 50_000;
+
+function delay(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    }
+    signal.addEventListener("abort", done, { once: true });
+  });
+}
 
 function projectSourceEntry(raw: {
   seqStart: number;
@@ -125,7 +164,7 @@ async function readSourceEntries(
     );
   } catch (error) {
     if (error instanceof TimelineWalkError)
-      throw new BranchChatError(BRANCH_ERRORS.history, { cause: error });
+      throw new BranchChatError(BRANCH_ERRORS.history, { cause: error, detail: true });
     throw error;
   }
   return entries;
@@ -138,13 +177,17 @@ async function readSourceEntries(
  * 2. 继承的历史写入新会话的系统提示，让模型据此继续；
  * 3. 继承的消息逐条写成 Toolkit 时间线条目，由客户端渲染器平铺显示，末尾放「从聊天中继续」分隔线。
  * 不发送任何附件，也不自动发起一轮对话。
+ *
+ * 耗时几乎全在第 2 步新会话的 Provider 启动上（与原生分叉相同）。启动阶段的瞬时失败自动重试一次，
+ * 最终失败时把宿主或 Provider 的原始错误附在提示后（见 {@link encodeBranchError}）。
  */
 export async function createBranchChat(
   paseo: PaseoApi,
   input: { sourceAgentId: string; domReplyAnchor?: DomReplyAnchor; target?: BranchTarget },
-  options: { signal?: AbortSignal; now?: () => Date } = {},
+  options: { signal?: AbortSignal; now?: () => Date; retryDelayMs?: number } = {},
 ): Promise<BranchChatResult> {
   const signal = options.signal ?? new AbortController().signal;
+  const startedAt = Date.now();
   const source = paseo.agents.ref(input.sourceAgentId);
   const refreshed = await source.refresh().catch((error: unknown) => {
     throw new BranchChatError(BRANCH_ERRORS.missing, { cause: error });
@@ -199,7 +242,7 @@ export async function createBranchChat(
         source,
       });
     } catch (error) {
-      throw new BranchChatError(BRANCH_ERRORS.newWorkspace, { cause: error });
+      throw new BranchChatError(BRANCH_ERRORS.newWorkspace, { cause: error, detail: true });
     }
     createdWorkspace = true;
   }
@@ -209,23 +252,44 @@ export async function createBranchChat(
       await paseo.workspaces.archive(workspace, { force: true }).catch(() => {});
   };
 
+  const config = {
+    provider: `${snapshot.provider}/${model}`,
+    ...(modeId ? { modeId } : {}),
+    ...(thinkingOptionId ? { thinkingOptionId } : {}),
+    ...(snapshot.options ? { options: { ...snapshot.options } } : {}),
+    systemPrompt: buildBranchContext({ messages, sourceTitle, cwd: snapshot.cwd }),
+  };
   let agent;
-  try {
-    agent = await workspace.agents.create({
-      agentId: randomUUID(),
-      idempotencyKey: branchId,
-      config: {
-        provider: `${snapshot.provider}/${model}`,
-        ...(modeId ? { modeId } : {}),
-        ...(thinkingOptionId ? { thinkingOptionId } : {}),
-        ...(snapshot.options ? { options: { ...snapshot.options } } : {}),
-        systemPrompt: buildBranchContext({ messages, sourceTitle, cwd: snapshot.cwd }),
-      },
-      metadata: { [BRANCH_METADATA_KEY]: metadata },
-    });
-  } catch (error) {
-    await discardWorkspace();
-    throw new BranchChatError(BRANCH_ERRORS.create, { cause: error });
+  const retryDelayMs = options.retryDelayMs ?? CREATE_RETRY_DELAY_MS;
+  for (let attempt = 1; ; attempt++) {
+    const attemptStartedAt = Date.now();
+    try {
+      // 宿主按幂等键记住失败结果，重试必须换新的会话 id 与幂等键；失败的创建不会留下会话记录。
+      agent = await workspace.agents.create({
+        agentId: randomUUID(),
+        idempotencyKey: attempt === 1 ? branchId : `${branchId}:retry-${attempt - 1}`,
+        config,
+        metadata: { [BRANCH_METADATA_KEY]: metadata },
+      });
+      break;
+    } catch (error) {
+      const now = Date.now();
+      const retry =
+        attempt < MAX_CREATE_ATTEMPTS &&
+        !signal.aborted &&
+        isTransientAgentStartError(errorMessage(error)) &&
+        now - startedAt + (now - attemptStartedAt) + retryDelayMs <= CREATE_RETRY_BUDGET_MS;
+      console.warn(
+        `[Toolkit] Branch chat: creating the agent failed (attempt ${attempt}/${MAX_CREATE_ATTEMPTS}${retry ? ", retrying" : ""})`,
+        error,
+      );
+      if (retry) {
+        await delay(retryDelayMs, signal);
+        if (!signal.aborted) continue;
+      }
+      await discardWorkspace();
+      throw new BranchChatError(BRANCH_ERRORS.create, { cause: error, detail: true });
+    }
   }
 
   try {
@@ -273,10 +337,11 @@ export async function createBranchChat(
       data: marker("continue"),
     });
   } catch (error) {
+    console.warn("[Toolkit] Branch chat: writing the inherited messages failed", error);
     // 半成品分支会误导用户，尽力归档后再报告失败。
     await agent.archive().catch(() => {});
     await discardWorkspace();
-    throw new BranchChatError(BRANCH_ERRORS.create, { cause: error });
+    throw new BranchChatError(BRANCH_ERRORS.create, { cause: error, detail: true });
   }
 
   return {

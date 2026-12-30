@@ -22,6 +22,7 @@ import {
   type LiveAgentTracker,
   type MenuEventLike,
   type Palette,
+  Pill,
   SessionLine,
   TerminalSessionLine,
   WorkspaceLine,
@@ -29,7 +30,7 @@ import {
 
 /** 工作区、会话与终端节点渲染所需的上下文集合。 */
 export interface WorkspaceRenderContext {
-  colors: { foreground: string; foregroundMuted: string };
+  colors: { foreground: string; foregroundMuted: string; surface2: string };
   palette: Palette;
   statusColors: StatusColors;
   snapshot: CatalogSnapshot;
@@ -461,6 +462,15 @@ export function renderWorkspaceNode(
             >
               {tr("离线")}
             </Text>
+          ) : null}
+          {/* 「项目」视图下项目跨多台 Host 时，在工作区行尾标注所在 Host，便于区分同名工作区。 */}
+          {mode === "project" && options.showHost && !options.projectName ? (
+            <View
+              testID="workspace-host-label"
+              style={{ marginLeft: "auto", flexShrink: 2, maxWidth: "40%" }}
+            >
+              <Pill colors={colors} label={hostLabel} maxWidth="100%" />
+            </View>
           ) : null}
           {options.projectName ? (
             <Text

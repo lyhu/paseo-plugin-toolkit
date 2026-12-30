@@ -104,7 +104,8 @@ vi.mock("react-native", async () => {
       ),
   );
   const ScrollView = ({ children }: any) => React.createElement("div", null, children);
-  const Text = ({ children }: any) => React.createElement("span", null, children);
+  const Text = ({ children, testID }: any) =>
+    React.createElement("span", { "data-testid": testID }, children);
   const Modal = ({ visible, children }: any) =>
     visible ? React.createElement("div", { "data-modal": "true" }, children) : null;
   const TextInput = React.forwardRef(({ value, onChangeText, accessibilityLabel }: any, ref: any) =>
@@ -604,7 +605,15 @@ describe("NavigationView", () => {
     );
     expect(container.querySelector('[data-project-icon="blank"]')).not.toBeNull();
     expect(branch.textContent).toContain("2 台");
-    // 工作区行：分支与 Host 移入悬停摘要卡片，行上不再显示；不显示 diffStat 行数；会话默认展开。
+    // 工作区行：分支移入悬停摘要卡片，行上不再显示；不显示 diffStat 行数；会话默认展开。
+    // 项目跨多台 Host 时，工作区行尾标注所在 Host。
+    const hostLabels = [...branch.querySelectorAll('[data-testid="workspace-host-label"]')].map(
+      (el) => el.textContent,
+    );
+    expect(hostLabels.length).toBeGreaterThan(0);
+    expect(
+      hostLabels.every((label) => ["170", "mini", "pro", "dev-02", "lab"].includes(label!)),
+    ).toBe(true);
     expect(branch.textContent).toContain("release");
     expect(branch.textContent).not.toContain("release/2.1");
     expect(branch.textContent).not.toContain("+12");

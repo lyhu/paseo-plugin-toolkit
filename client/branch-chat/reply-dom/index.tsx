@@ -2,6 +2,7 @@ import type { PluginClientContext, PluginComposerPillItemProps } from "@getpaseo
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { Platform, View } from "react-native";
 import { createBranchChat } from "../../../shared/branch-chat/contracts";
+import { decodeBranchError, isMissingProviderConfig } from "../../../shared/branch-chat/errors";
 import { isAgentBusy } from "../../../shared/core/paseo-helpers";
 import { observeAgents } from "../../platform/paseo/agent-directory";
 import type { Element as DomElement } from "../../platform/web/dom-types";
@@ -27,16 +28,31 @@ const NEW_WORKSPACE_WAIT_MS = 5_000;
 const NEW_WORKSPACE_POLL_MS = 100;
 const DEFAULT_MENU_FONT_SIZE = 13;
 
-function describeError(error: unknown): string {
-  const message = error instanceof Error ? error.message : "";
-  return message ? tr(message) : tr("创建分支对话失败，请重试");
+/**
+ * 把创建失败的错误转成按钮旁的提示：去掉 Paseo 的 `Request failed: …` 包装，本地化服务端提示，
+ * 并附上原因（见 {@link decodeBranchError}）。Provider 没返回模型配置时换成可读的解释。
+ */
+export function describeError(error: unknown): string {
+  const { message, detail } = decodeBranchError(error instanceof Error ? error.message : "");
+  const base = message ? tr(message) : tr("创建分支对话失败，请重试");
+  if (!detail) return base;
+  const reason = isMissingProviderConfig(detail)
+    ? tr("Provider 启动时没有返回可用模型，通常是账号或网络暂时不可用")
+    : detail;
+  return tr("{0}（原因：{1}）", { "0": base, "1": reason });
+}
+
+function describeProgress(seconds: number): string {
+  return seconds < 1
+    ? tr("正在创建分支对话…")
+    : tr("正在创建分支对话… {0} 秒", { "0": String(seconds) });
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * 各会话是否仍在运行（来自共享的会话目录）。只有确认空闲的会话才显示「Fork对话」；
- * 目录里还没有的会话只按时间线中的运行标记判断。
+ * 各会话是否仍在运行（来自共享的会话目录）。会话运行且时间线里看不到最新一轮的状态时，
+ * 底部辅助区的底栏不显示「Fork对话」；目录里还没有的会话只按时间线中的运行标记判断。
  */
 function createBusyStore(paseo: PluginClientContext["paseo"] | undefined) {
   const busy = new Map<string, boolean>();
@@ -145,8 +161,8 @@ function ReplyBranchAnchor({
   const { statusDanger: errorColor, surface1, surface2, border, foreground } = theme.colors;
   const fontSize = theme.fontSize?.sm ?? DEFAULT_MENU_FONT_SIZE;
   const serverId = host.id;
-  // 只有回答结束后才出现「Fork对话」：是否结束以时间线底栏为准（与复制按钮同时），
-  // 看不到最新一轮时参考会话目录的状态（sessionBusy）。
+  // 正在输出的一轮在回答结束后才出现「Fork对话」：是否结束以时间线底栏为准（与复制按钮同时），
+  // 看不到最新一轮时参考会话目录的状态（sessionBusy）。前面已完成的轮次始终可见。
   const options = useMemo<ReplyBranchOptions>(
     () => ({
       label: tr("Fork对话"),
@@ -158,6 +174,7 @@ function ReplyBranchAnchor({
       errorColor,
       onBranch: (reply, target) => branchFromReply(client, serverId, agentId, reply, target),
       describeError,
+      progress: describeProgress,
     }),
     // locale 未直接引用，但 tr() 的结果随语言变化。
     [

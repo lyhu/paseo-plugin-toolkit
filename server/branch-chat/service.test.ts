@@ -10,6 +10,8 @@ interface Options {
   workspace?: unknown;
   appendFails?: number;
   createFails?: boolean;
+  /** 第 n 次创建会话时抛出的错误消息（下标从 0 开始），未列出的尝试成功。 */
+  createErrors?: string[];
   workspaceCreateFails?: boolean;
 }
 
@@ -45,8 +47,11 @@ function setup(options: Options = {}) {
     return { seq: appendCount, epoch: "e" };
   });
   const archive = vi.fn(async () => ({ archivedAt: "now" }));
+  let createCount = 0;
   const create = vi.fn(async (input: { agentId: string }) => {
     if (options.createFails) throw new Error("create failed");
+    const failure = options.createErrors?.[createCount++];
+    if (failure) throw new Error(failure);
     return { id: input.agentId, timeline: { append }, archive };
   });
   const refetch = vi.fn(async () => ({
@@ -168,6 +173,57 @@ describe("createBranchChat", () => {
       BRANCH_ERRORS.create,
     );
     expect(archive).toHaveBeenCalledOnce();
+  });
+
+  describe("Provider 启动失败", () => {
+    const transient = "ACP session does not expose model configuration";
+
+    it("瞬时失败时换新的会话 id 与幂等键重试一次", async () => {
+      const { paseo, create, appended } = setup({ createErrors: [transient] });
+      const result = await createBranchChat(
+        paseo,
+        { sourceAgentId: "source" },
+        { retryDelayMs: 0 },
+      );
+      expect(create).toHaveBeenCalledTimes(2);
+      const [first, second] = create.mock.calls.map(([input]) => input as any);
+      expect(second.agentId).not.toBe(first.agentId);
+      expect(second.idempotencyKey).toBe(`${first.idempotencyKey}:retry-1`);
+      expect(second.config).toEqual(first.config);
+      expect(result.agentId).toBe(second.agentId);
+      expect(appended).toHaveLength(3);
+    });
+
+    it("只重试一次，最终失败时把原因附在提示后", async () => {
+      const { paseo, create } = setup({ createErrors: [transient, `${transient}\n  again`] });
+      await expect(
+        createBranchChat(paseo, { sourceAgentId: "source" }, { retryDelayMs: 0 }),
+      ).rejects.toThrow(`${BRANCH_ERRORS.create}\n${transient} again`);
+      expect(create).toHaveBeenCalledTimes(2);
+    });
+
+    it("非瞬时失败或已取消时不重试", async () => {
+      const plain = setup({ createErrors: ["Unknown provider"] });
+      await expect(
+        createBranchChat(plain.paseo, { sourceAgentId: "source" }, { retryDelayMs: 0 }),
+      ).rejects.toThrow(`${BRANCH_ERRORS.create}\nUnknown provider`);
+      expect(plain.create).toHaveBeenCalledOnce();
+
+      const controller = new AbortController();
+      const aborted = setup({ createErrors: [transient] });
+      aborted.create.mockImplementationOnce(async () => {
+        controller.abort();
+        throw new Error(transient);
+      });
+      await expect(
+        createBranchChat(
+          aborted.paseo,
+          { sourceAgentId: "source" },
+          { retryDelayMs: 0, signal: controller.signal },
+        ),
+      ).rejects.toThrow(BRANCH_ERRORS.create);
+      expect(aborted.create).toHaveBeenCalledOnce();
+    });
   });
 
   it("超出平铺上限时先写入「更早消息未显示」标记", async () => {
