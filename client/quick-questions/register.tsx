@@ -12,6 +12,7 @@ import { BOT_LABEL } from "../../shared/bots/bot";
 import { observeAgents } from "../platform/paseo/agent-directory";
 import { NativeBotChatScope } from "../chat-view/native-chat-context";
 import { createAgentPills } from "../platform/feature/agent-pills";
+import { addOrderedComposerPill } from "../platform/feature/composer-pill-order";
 import { createComposerOwnerLookup, useComposerOwner } from "../prompt-enhancement/owner";
 import { createDraftPill } from "./draft-pill";
 import { QuickQuestionsPanel } from "./panel";
@@ -136,7 +137,7 @@ export function registerQuickQuestions(client: PluginClientContext) {
     return remove?.();
   };
   const pills = createAgentPills((agent) =>
-    client.addComposerPill({
+    addOrderedComposerPill(client, "quick-questions", {
       id: `quick-questions-${agent.id}`,
       workspaceId: agent.workspaceId!,
       agentId: agent.id,

@@ -124,23 +124,26 @@ describe("Bots surface menus", () => {
       width: 220,
       align: "end",
     });
+    // 打开 → 编辑 → 复用与导出 → 归档 → 删除，各组以分隔线隔开。
     expect(labels(spec.entries)).toEqual([
       "Open bot settings",
+      "---",
       "Pin to top",
-      "Rename bot",
-      "Duplicate",
+      "Rename…",
+      "---",
+      "Make a copy",
       "Save as preset",
-      "Export",
+      "Export…",
       "Copy bot ID",
       "---",
       "Archive bot",
       "---",
-      "Delete bot",
+      "Delete bot…",
     ]);
     // 没有可移动邻居时不显示 Move up / Move down。
     expect(item(spec.entries, "Move up")).toBeUndefined();
-    expect(item(spec.entries, "Duplicate")?.pendingLabel).toBe("Duplicating...");
-    expect(item(spec.entries, "Delete bot")?.destructive).toBe(true);
+    expect(item(spec.entries, "Make a copy")?.pendingLabel).toBe("Duplicating...");
+    expect(item(spec.entries, "Delete bot…")?.destructive).toBe(true);
 
     item(spec.entries, "Pin to top")!.onSelect();
     expect(deps.updateBot).toHaveBeenCalledWith("bot-1", { pinned: true });
@@ -188,12 +191,12 @@ describe("Bots surface menus", () => {
 
     const spec = opened[0]!;
     expect(spec).toMatchObject({ title: "Team actions", width: 200, align: "end" });
-    expect(labels(spec.entries)).toEqual(["Edit team", "Team map", "---", "Delete team"]);
-    expect(item(spec.entries, "Delete team")?.destructive).toBe(true);
+    expect(labels(spec.entries)).toEqual(["Edit team…", "Open team map", "---", "Delete team…"]);
+    expect(item(spec.entries, "Delete team…")?.destructive).toBe(true);
 
-    item(spec.entries, "Team map")!.onSelect();
+    item(spec.entries, "Open team map")!.onSelect();
     expect(dispatch).toHaveBeenCalledWith({ type: "OPEN_TEAM_MAP" });
-    item(spec.entries, "Delete team")!.onSelect();
+    item(spec.entries, "Delete team…")!.onSelect();
     expect(deps.deleteTeam).toHaveBeenCalledWith(group);
   });
 
@@ -205,20 +208,39 @@ describe("Bots surface menus", () => {
     const { menus, opened, deps } = setup();
     menus.openChatMenu(bot, chat, anchor, "kebab", context);
     const entries = opened[0]!.entries;
-    await item(entries, "Generate chat title")!.onSelect();
-    item(entries, "Rename chat title")!.onSelect();
+    await item(entries, "Generate title")!.onSelect();
+    item(entries, "Rename…")!.onSelect();
     expect(deps.onGenerateChatTitle).toHaveBeenCalledWith(bot, chat);
     expect(deps.onRenameChat).toHaveBeenCalledWith(bot, chat);
 
+    // 聊天头部的 Bot 菜单里，标题操作作用于会话而非 Bot：写明「会话」并单独成组。
     menus.openBotMenu(bot, anchor, "kebab", chat);
-    expect(labels(opened[1]!.entries)).toContain("Open bot settings");
-    item(opened[1]!.entries, "Rename chat title")!.onSelect();
+    expect(labels(opened[1]!.entries).slice(0, 4)).toEqual([
+      "Generate chat title",
+      "Rename chat…",
+      "---",
+      "Open bot settings",
+    ]);
+    item(opened[1]!.entries, "Rename chat…")!.onSelect();
     expect(deps.onRenameChat).toHaveBeenCalledTimes(2);
 
     const remote = setup({ canEditChatTitle: () => false });
     remote.menus.openChatMenu(bot, chat, anchor, "context", context);
-    expect(item(remote.opened[0]!.entries, "Generate chat title")?.disabled).toBe(true);
-    expect(item(remote.opened[0]!.entries, "Rename chat title")?.disabled).toBe(true);
+    expect(item(remote.opened[0]!.entries, "Generate title")?.disabled).toBe(true);
+    expect(item(remote.opened[0]!.entries, "Rename…")?.disabled).toBe(true);
+  });
+
+  it("puts Open in Paseo in its own group at the top of the chat menu", () => {
+    const openAgent = vi.fn();
+    const chat = { id: "chat-1", cwd: "/work" } as unknown as PaseoAgent;
+    const { menus, opened } = setup({ navigation: { openAgent } as never });
+    menus.openChatMenu(makeBot(), chat, { x: 0, y: 0, width: 0, height: 0 }, "kebab", {
+      siblings: [chat.id],
+      pinned: true,
+    });
+    expect(labels(opened[0]!.entries).slice(0, 3)).toEqual(["Open in Paseo", "---", "Unpin"]);
+    item(opened[0]!.entries, "Open in Paseo")!.onSelect();
+    expect(openAgent).toHaveBeenCalledWith({ agentId: "chat-1", serverId: "host-1" });
   });
 
   it("hides chat move entries for pinned chats or activity order", () => {
@@ -249,7 +271,20 @@ describe("Bots surface menus", () => {
     });
     const entries = opened[0]!.entries;
     expect(opened[0]).toMatchObject({ heading: "设计方案", width: 220 });
-    expect(labels(entries).slice(-2)).toEqual(["---", "Archive"]);
+    // 编辑（置顶、标题、上下移）→ 复制 → 归档。
+    expect(labels(entries)).toEqual([
+      "Pin to top",
+      "Generate title",
+      "Rename…",
+      "Move up",
+      "Move down",
+      "---",
+      "Copy chat transcript",
+      "Copy path",
+      "Copy Agent ID",
+      "---",
+      "Archive chat",
+    ]);
     expect(item(entries, "Move up")?.disabled).toBe(true);
     expect(item(entries, "Move down")?.disabled).toBe(false);
 

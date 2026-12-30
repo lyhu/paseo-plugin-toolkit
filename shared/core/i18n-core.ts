@@ -169,6 +169,9 @@ export const messages = {
       "模型已连接，但未返回要求的 JSON 测试结果。请检查模型是否支持 JSON 输出。",
     "models.error.baseUrl": "请使用不含凭据的 HTTP(S) API 地址。",
     "settings.error.unavailable": "Toolkit 功能设置无法读取。",
+    // 导航快捷菜单：「置顶」与经典侧栏排序的「置顶」(Move to top) 同字异义，用独立键区分。
+    "navigation.pin": "置顶",
+    "navigation.unpin": "取消置顶",
   },
   "en-US": {
     "settings.quickQuestionsLabel": "Quick questions",
@@ -358,6 +361,8 @@ export const messages = {
       "The model connected but did not return the required JSON test result. Check JSON output support.",
     "models.error.baseUrl": "Use an HTTP(S) API URL without embedded credentials.",
     "settings.error.unavailable": "Could not load Toolkit feature settings.",
+    "navigation.pin": "Pin",
+    "navigation.unpin": "Unpin",
   },
 } as const;
 

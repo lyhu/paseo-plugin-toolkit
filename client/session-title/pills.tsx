@@ -4,6 +4,7 @@ import { Icon } from "@getpaseo/plugin/client/react-native";
 import { View } from "react-native";
 import { observeAgents } from "../platform/paseo/agent-directory";
 import { createAgentPills } from "../platform/feature/agent-pills";
+import { addOrderedComposerPill } from "../platform/feature/composer-pill-order";
 import { tr } from "../platform/i18n";
 import { prepareClear } from "./prepare-clear";
 
@@ -40,7 +41,7 @@ export function registerTitlePills(client: PluginClientContext) {
         busy: isAgentBusy(agent),
       };
       states.set(agent.id, state);
-      const registration = client.addComposerPill({
+      const registration = addOrderedComposerPill(client, "archive-new", {
         id: `session-archive-${agent.id}`,
         workspaceId: agent.workspaceId!,
         agentId: agent.id,

@@ -537,10 +537,10 @@ describe("NavigationView", () => {
     const { button, clickButton, client, model, dispose } = await renderView();
     expect(button("管理分组")?.nextElementSibling).toBe(button("定位当前"));
     await clickButton("管理分组");
-    expect(button("新建分组")).not.toBeNull();
-    expect(button("排序分组")).not.toBeNull();
+    expect(button("新建分组…")).not.toBeNull();
+    expect(button("排序分组…")).not.toBeNull();
     expect(client.openScreen).not.toHaveBeenCalled();
-    await clickButton("排序分组");
+    await clickButton("排序分组…");
     expect(button("完成")).not.toBeNull();
     await clickButton("取消");
     expect(model.savePreferences).not.toHaveBeenCalled();
@@ -554,7 +554,7 @@ describe("NavigationView", () => {
     ];
     const { clickButton, model, dispose } = await renderView([], { tabs });
     await clickButton("管理分组");
-    await clickButton("排序分组");
+    await clickButton("排序分组…");
     await clickButton("上移 · 第二组");
     expect(model.savePreferences).not.toHaveBeenCalled();
     await clickButton("完成");
@@ -648,10 +648,10 @@ describe("NavigationView", () => {
     expect(button("置顶项目")).toBeNull();
     await rightClick("tom-product");
     const modal = container.querySelector("[data-modal]")!;
-    expect(modal.textContent).toContain("置顶项目");
-    expect(modal.textContent).toContain("重命名项目");
-    expect(modal.textContent).toContain("管理所属分组");
-    expect(modal.textContent).toContain("移除项目");
+    expect(modal.textContent).toContain("置顶");
+    expect(modal.textContent).toContain("重命名…");
+    expect(modal.textContent).toContain("设置所属分组…");
+    expect(modal.textContent).toContain("移除项目…");
     expect(modal.textContent).not.toContain("归档");
     await dispose();
   });
@@ -717,7 +717,7 @@ describe("NavigationView", () => {
     await selectMode("Host");
     expect(button("更多操作：toolkit")).toBeNull();
     await clickButton("toolkit");
-    expect(button("重命名项目")).toBeNull();
+    expect(button("重命名…")).toBeNull();
     expect(button("侧栏回归 · 异常")).toBeNull();
     expect(button("toolkit")?.getAttribute("aria-expanded")).toBe("false");
     await clickButton("toolkit");
@@ -725,7 +725,7 @@ describe("NavigationView", () => {
     expect(button("toolkit")?.getAttribute("aria-expanded")).toBe("true");
     await hover("toolkit");
     await clickButton("更多操作：toolkit");
-    expect(button("重命名项目")).not.toBeNull();
+    expect(button("重命名…")).not.toBeNull();
     expect(button("置顶项目")).not.toBeNull();
     await dispose();
   });
@@ -948,7 +948,7 @@ describe("NavigationView", () => {
     expect(contextEvent.defaultPrevented).toBe(true);
 
     await act(async () => {
-      button("重命名会话")!.click();
+      button("重命名…")!.click();
     });
     const input = container.querySelector(
       'input[aria-label="会话标题"]',
@@ -974,7 +974,7 @@ describe("NavigationView", () => {
       previousTitle: "接口文档",
       title: "接口文档 v2",
     });
-    expect(button("重命名会话")).toBeNull();
+    expect(button("重命名…")).toBeNull();
     await dispose();
   });
 
@@ -992,11 +992,11 @@ describe("NavigationView", () => {
         }),
       );
     });
-    expect(button("重命名会话")?.disabled).toBe(true);
+    expect(button("重命名…")?.disabled).toBe(true);
     expect(button("生成标题")?.disabled).toBe(true);
-    expect(button("删除会话")?.disabled).toBe(true);
+    expect(button("删除会话…")?.disabled).toBe(true);
     expect(button("归档会话")?.disabled).toBe(false);
-    expect(button("复制 agentId")?.disabled).toBe(false);
+    expect(button("复制 Agent ID")?.disabled).toBe(false);
     expect(container.textContent).toContain("仅配置 Host 支持此会话操作");
     expect(client.rpc).not.toHaveBeenCalled();
     await dispose();
@@ -1022,30 +1022,30 @@ describe("NavigationView", () => {
     await dispose();
   });
 
-  it("会话悬停同时显示归档图标与「…」，菜单中可复制 agentId", async () => {
+  it("会话悬停同时显示归档图标与「…」，菜单中可复制 Agent ID", async () => {
     mocks.copyText.mockClear();
     mocks.toast.show.mockClear();
     const { button, hover, clickButton, dispose } = await renderView();
     expect(button("归档会话：验证发布包")).toBeNull();
     expect(button("更多：验证发布包")).toBeNull();
-    expect(button("复制 agentId")).toBeNull();
+    expect(button("复制 Agent ID")).toBeNull();
     await hover("验证发布包 · 运行中");
     expect(button("归档会话：验证发布包")).not.toBeNull();
     expect(button("更多：验证发布包")?.previousElementSibling?.getAttribute("aria-label")).toBe(
       "归档会话：验证发布包",
     );
-    expect(button("复制 agentId")).toBeNull();
+    expect(button("复制 Agent ID")).toBeNull();
     await clickButton("更多：验证发布包");
-    expect(button("重命名会话")).not.toBeNull();
+    expect(button("重命名…")).not.toBeNull();
     expect(button("生成标题")).not.toBeNull();
     expect(button("归档会话")).not.toBeNull();
-    expect(button("删除会话")).not.toBeNull();
-    // 运行中的会话也可复制 agentId。
-    expect(button("复制 agentId")?.disabled).toBe(false);
-    await clickButton("复制 agentId");
+    expect(button("删除会话…")).not.toBeNull();
+    // 运行中的会话也可复制 Agent ID。
+    expect(button("复制 Agent ID")?.disabled).toBe(false);
+    await clickButton("复制 Agent ID");
     expect(mocks.copyText).toHaveBeenCalledWith("1");
-    expect(mocks.toast.show).toHaveBeenCalledWith("已复制 agentId", { variant: "success" });
-    expect(button("复制 agentId")).toBeNull();
+    expect(mocks.toast.show).toHaveBeenCalledWith("已复制 Agent ID", { variant: "success" });
+    expect(button("复制 Agent ID")).toBeNull();
     await hover("验证发布包 · 运行中", false);
     expect(button("归档会话：验证发布包")).toBeNull();
     expect(button("更多：验证发布包")).toBeNull();
@@ -1150,7 +1150,7 @@ describe("NavigationView", () => {
     expect(navigation.openWorkspace).not.toHaveBeenCalled();
     await clickButton("取消");
     await clickButton("更多：main");
-    expect(button("重命名 workspace")).not.toBeNull();
+    expect(button("重命名…")).not.toBeNull();
     await clickButton("复制路径");
     expect(mocks.copyText).toHaveBeenCalledWith("/a/tom/api/main");
     expect(navigation.openWorkspace).not.toHaveBeenCalled();
@@ -1324,16 +1324,16 @@ describe("NavigationView", () => {
     const { button, clickButton, selectMode, rightClick, dispose } = await renderView();
     await selectMode("分组");
     await rightClick("产品开发");
-    expect(button("重命名分组")).not.toBeNull();
-    expect(button("删除分组")).not.toBeNull();
+    expect(button("重命名…")).not.toBeNull();
+    expect(button("删除分组…")).not.toBeNull();
     expect(button("复制坐标")).toBeNull();
     await clickButton("关闭导航操作菜单");
 
     await selectMode("项目");
     await rightClick("main (api/main) · 170");
-    expect(button("置顶工作区")).not.toBeNull();
-    expect(button("重命名 workspace")).not.toBeNull();
-    expect(button("归档 workspace")).not.toBeNull();
+    expect(button("置顶")).not.toBeNull();
+    expect(button("重命名…")).not.toBeNull();
+    expect(button("归档工作区…")).not.toBeNull();
     await dispose();
   });
 
@@ -1378,7 +1378,7 @@ describe("NavigationView", () => {
     await selectMode("分组");
     await hover("产品开发");
     await clickButton("更多操作：产品开发");
-    await clickButton("添加项目");
+    await clickButton("添加项目…");
     await clickButton("选择项目 blank");
     const save = [...container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
       (button) => button.textContent === "保存",
@@ -1403,7 +1403,7 @@ describe("NavigationView", () => {
         new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }),
       );
     });
-    await clickButton("移出当前分组");
+    await clickButton("将项目移出当前分组");
     const { tabs } = model.savePreferences.mock.lastCall[0];
     expect(tabs.find((tab: { id: string }) => tab.id === "dev").projectIds).toEqual(['["b","p"]']);
     expect(tabs.find((tab: { id: string }) => tab.id === "fav").projectIds).toEqual(['["a","p"]']);
@@ -1414,7 +1414,7 @@ describe("NavigationView", () => {
     const { button, clickButton, rightClick, dispose } = await renderView();
     expect(button("更多：main")).toBeNull();
     await rightClick("main (api/main) · 170");
-    expect(button("重命名 workspace")).not.toBeNull();
+    expect(button("重命名…")).not.toBeNull();
     // 未悬停也显示「更多」与归档按钮，表明菜单作用于这一行；其他工作区行不受影响。
     expect(button("更多：main")).not.toBeNull();
     expect(button("归档 workspace")).not.toBeNull();
@@ -1436,10 +1436,10 @@ describe("NavigationView", () => {
     const emptyLabel = "blank · mini · 暂无工作区";
     await hover(emptyLabel);
     await clickButton("更多操作：blank · mini");
-    expect(button("置顶项目")).not.toBeNull();
-    expect(button("重命名项目")).not.toBeNull();
-    expect(button("管理所属分组")).not.toBeNull();
-    await clickButton("移除项目");
+    expect(button("置顶")).not.toBeNull();
+    expect(button("重命名…")).not.toBeNull();
+    expect(button("设置所属分组…")).not.toBeNull();
+    await clickButton("移除项目…");
     expect(model.savePreferences).not.toHaveBeenCalled();
     await clickButton("移除项目");
     expect(mocks.removeProject).toHaveBeenCalledWith("b", "empty", undefined);
@@ -1458,7 +1458,7 @@ describe("NavigationView", () => {
       'button[aria-label="更多操作：tom-product"]',
     )!;
     await act(async () => more.click());
-    await clickButton("移除项目");
+    await clickButton("移除项目…");
     await clickButton("移除项目");
     expect(mocks.removeProject).toHaveBeenCalledWith("a", "p", undefined);
     expect(mocks.removeProject).toHaveBeenCalledWith("b", "p", undefined);

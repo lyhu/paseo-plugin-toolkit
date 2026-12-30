@@ -6,6 +6,7 @@ import {
 import { isAgentBusy } from "../../shared/core/paseo-helpers";
 import { observeAgents } from "../platform/paseo/agent-directory";
 import { createAgentPills } from "../platform/feature/agent-pills";
+import { addOrderedComposerPill } from "../platform/feature/composer-pill-order";
 import { tr } from "../platform/i18n";
 import { feedbackText, FEEDBACK_MS } from "./feedback";
 
@@ -50,7 +51,7 @@ export function registerPredictionRequestPills(client: PluginClientContext): () 
       stopState(agent.id);
       const state: PillState = { busy: isAgentBusy(agent), inFlight: false, stopped: false };
       states.set(agent.id, state);
-      state.registration = client.addComposerPill({
+      state.registration = addOrderedComposerPill(client, "prediction-request", {
         id: `composer-prediction-request-${agent.id}`,
         workspaceId: agent.workspaceId!,
         agentId: agent.id,

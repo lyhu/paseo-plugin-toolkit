@@ -91,18 +91,18 @@ function localizeEntries(entries: MenuEntry[], tr: Translate): MenuEntry[] {
     "Pin to top": tr("Pin to top"),
     "Move up": tr("Move up"),
     "Move down": tr("Move down"),
-    "Rename bot": tr("Rename bot"),
-    Duplicate: tr("Duplicate"),
+    "Rename…": tr("Rename…"),
+    "Make a copy": tr("Make a copy"),
     "Save as preset": tr("Save as preset"),
-    Export: tr("Export"),
+    "Export…": tr("Export…"),
     "Copy bot ID": tr("Copy bot ID"),
     "Unarchive bot": tr("Unarchive bot"),
     "Archive bot": tr("Archive bot"),
-    "Delete bot": tr("Delete bot"),
+    "Delete bot…": tr("Delete bot…"),
     "Copy path": tr("Copy path"),
-    "Copy chat ID": tr("Copy chat ID"),
-    "Copy transcript": tr("Copy transcript"),
-    Archive: tr("Archive"),
+    "Copy Agent ID": tr("Copy Agent ID"),
+    "Copy chat transcript": tr("Copy chat transcript"),
+    "Archive chat": tr("Archive chat"),
     "Duplicating...": tr("Duplicating..."),
     "Deleting...": tr("Deleting..."),
     "Copying...": tr("Copying..."),
@@ -167,24 +167,28 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
     tr = identity,
   } = deps;
 
-  const chatTitleEntries = (bot: Bot, chat: PaseoAgent): MenuEntry[] => {
+  /**
+   * 「生成标题 / 重命名…」两项。会话菜单里标题就是会话，省略宾语；
+   * 从聊天头部打开的 Bot 菜单里它们作用于当前会话而非 Bot，写明「会话」并单独成组。
+   */
+  const chatTitleEntries = (bot: Bot, chat: PaseoAgent, inBotMenu: boolean): MenuEntry[] => {
     const titleActionsDisabled = !resolveHost(bot.hostId).online || !deps.canEditChatTitle(bot);
-    return [
+    const entries: MenuEntry[] = [
       {
-        label: tr("Generate chat title"),
+        label: inBotMenu ? tr("Generate chat title") : tr("Generate title"),
         icon: "Sparkles",
         disabled: titleActionsDisabled,
         pendingLabel: tr("Generating chat title..."),
         onSelect: () => deps.onGenerateChatTitle(bot, chat),
       },
       {
-        label: tr("Rename chat title"),
+        label: inBotMenu ? tr("Rename chat…") : tr("Rename…"),
         icon: "Pencil",
         disabled: titleActionsDisabled || !chat.workspaceId,
         onSelect: () => deps.onRenameChat(bot, chat),
       },
-      { kind: "separator" },
     ];
+    return inBotMenu ? [...entries, { kind: "separator" }] : entries;
   };
 
   const openBotMenu = (
@@ -207,7 +211,7 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
       entries: localizeEntries(
         botMenuEntries({
           bot,
-          titleActions: chat ? chatTitleEntries(bot, chat) : undefined,
+          titleActions: chat ? chatTitleEntries(bot, chat, true) : undefined,
           onOpenInPaseo:
             openWorkspace && workspaceId && botHost.online
               ? () => openWorkspace({ workspaceId, serverId: botHost.key })
@@ -270,18 +274,18 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
       title: tr("Team actions"),
       entries: [
         {
-          label: tr("Edit team"),
+          label: tr("Edit team…"),
           icon: "Pencil",
           onSelect: () => dispatch({ type: "EDIT_TEAM", team: group }),
         },
         {
-          label: tr("Team map"),
+          label: tr("Open team map"),
           icon: "Network",
           onSelect: () => dispatch({ type: "OPEN_TEAM_MAP" }),
         },
         { kind: "separator" },
         {
-          label: tr("Delete team"),
+          label: tr("Delete team…"),
           icon: "Trash2",
           destructive: true,
           onSelect: () => void deleteTeam(group),
@@ -379,7 +383,7 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
       heading: displayTitle(chat.title),
       entries: localizeEntries(
         chatMenuEntries({
-          titleActions: chatTitleEntries(bot, chat),
+          titleActions: chatTitleEntries(bot, chat, false),
           pinned: context.pinned,
           onCopyPath: () =>
             chat.cwd

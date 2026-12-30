@@ -1226,7 +1226,7 @@ export function NavigationView({
     listRef.current?.scrollTo({ y: 0, animated: false });
   };
   const sortGroupsItem = {
-    label: "排序分组",
+    label: "排序分组…",
     icon: "ArrowUpDown",
     run: () => startSort({ kind: "groups" }),
   };
@@ -1262,7 +1262,13 @@ export function NavigationView({
       }
     }
   }
-  const shiftItems = (ids: string[], id: string, save: (order: string[]) => Promise<void>) => {
+  /** 上移 / 下移菜单项；`labels` 用于跨范围场景（如工作区菜单里移动所属项目）写明对象。 */
+  const shiftItems = (
+    ids: string[],
+    id: string,
+    save: (order: string[]) => Promise<void>,
+    labels: readonly [string, string] = ["上移", "下移"],
+  ) => {
     const index = ids.indexOf(id);
     if (index === -1) return [];
     return ([-1, 1] as const).flatMap((direction) => {
@@ -1270,17 +1276,17 @@ export function NavigationView({
       if (!neighbor) return [];
       return [
         {
-          label: direction === -1 ? "上移" : "下移",
+          label: direction === -1 ? labels[0] : labels[1],
           icon: direction === -1 ? "ArrowUp" : "ArrowDown",
           run: () => save(reorderIds(ids, id, neighbor, direction === 1)),
         },
       ];
     });
   };
-  const shiftProjectItems = (scope: string, id: string) => {
+  const shiftProjectItems = (scope: string, id: string, labels?: readonly [string, string]) => {
     const tab = groupInScope(scope);
     return tab
-      ? shiftItems(groupBranches.get(scope) ?? [], id, (ids) => saveProjectOrder(tab, ids))
+      ? shiftItems(groupBranches.get(scope) ?? [], id, (ids) => saveProjectOrder(tab, ids), labels)
       : [];
   };
   function saveProjectOrder(tab: WorkbenchModel["preferences"]["tabs"][number], ids: string[]) {
@@ -1456,15 +1462,17 @@ export function NavigationView({
       ),
     );
     const hosts = [...hostIds].map(hostName).join("、");
-    const path = ids
+    const hostPaths = ids
       .flatMap((id) => projectLookup.get(id)?.instances ?? [])
-      .map((instance) => instance.path)
-      .find((value) => value.length > 0);
+      .filter((instance) => instance.path.length > 0)
+      .map((instance) => ({ hostId: instance.serverId, path: instance.path }));
+    const path = hostPaths[0]?.path;
     return {
       kind: "project",
       coordinate: formatProjectCoordinate(hosts, displayName),
       name: project.label,
       path,
+      hostPaths,
       originalName: (project.ids[0] && nativeNames.get(project.ids[0])) || project.label,
       pinKey: project.key,
       aliases: project.aliases ?? [project.key],
@@ -2022,7 +2030,7 @@ export function NavigationView({
       anchor: { x: 0, y: 0 },
       createItems: workspaceCreateItems(ref),
       projectIds: projectLookup.has(projectId) ? [projectId] : [],
-      groupItems: shiftProjectItems(options.foldKey, projectId),
+      groupItems: shiftProjectItems(options.foldKey, projectId, ["上移项目", "下移项目"]),
       fromGroup: groupInScope(options.foldKey)?.id,
     };
     const rowKey = JSON.stringify([options.foldKey, wsKey]);
@@ -2356,18 +2364,19 @@ export function NavigationView({
             kind: "group",
             groupId: branchGroup.id,
             name: groupLabel(branchGroup),
-            groupItems: [
-              ...(branchGroup.kind === "manual"
+            createItems:
+              branchGroup.kind === "manual"
                 ? [
                     {
-                      label: "添加项目",
+                      label: "添加项目…",
                       icon: "FolderPlus",
                       run: () => setPickerGroup(branchGroup.id),
                     },
                   ]
-                : []),
+                : [],
+            groupItems: [
               {
-                label: "排序组内项目",
+                label: "排序组内项目…",
                 icon: "ListOrdered",
                 run: () => startSort({ kind: "group-projects", id: branchGroup.id }),
               },

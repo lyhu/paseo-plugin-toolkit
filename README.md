@@ -128,12 +128,13 @@ Once enabled, browse projects, hosts, names, or groups from the sidebar. Opening
 - **Three-level tree**: project → workspace → session (including standalone workspace terminals), with thin guide lines between levels. Project rows show the project icon, a host pill ("N hosts" when linked across hosts) and a hover **+** (hands off to Paseo's native project entry to create a workspace); in Host and Groups views, clicking a project row or its leading chevron collapses or expands its workspaces (saved per device; a collapsed project shows its workspace count and top-priority status), and its context menu opens from the trailing "…" button shown on hover/focus or via right-click/long-press. Workspace rows stay compact with the name and last activity time (branch, host and PR details live in the hover summary card); clicking the row or its leading chevron collapses or expands its sessions and terminals (empty workspaces open on click), and a collapsed workspace shows its count and top-priority status. Session rows start with the provider's official icon and are ordered by the latest user input.
 - **Live agent state**: read (idle) sessions show their relative last-activity time at the row end; active or attention states replace it with a status dot — a blue spinner while running, a haloed green dot for unread finished turns, yellow for needs input and red for errors (the status text lives in the accessibility label). The live status strip under the search bar is hidden by default and can be shown or hidden with the activity icon button in the **All projects** header (saved per device); when shown, it lists sessions that need input, errored, are running, starting or finished unread, and tapping one opens it and reveals it in the tree.
 - **Pins**: both projects and workspaces can be pinned (sessions cannot) into a **Pinned** area shared by all four modes, mixed and reorderable by drag. A pinned item appears only once: it is no longer repeated under its host, project or group. A pinned project shows as a project node containing all its workspaces (linked instances across hosts are pinned together); workspaces that are also pinned individually appear only inside that node with their pin kept, and return as separate rows once the project is unpinned. Pinned workspaces expand their sessions too and show their project and host inline. Pin changes show immediately, are saved in order to the configuration Host, and retry once on concurrent edits from another device.
-- **New session and terminal**: hovering or focusing a workspace row on desktop/web reveals a **+** button between pin and archive to start a new Agent session (hidden when not hovered); the top of each workspace's "…" / right-click (long-press on mobile) menu also offers **New Agent session** (web/desktop: opens the workspace and triggers Paseo's native `Cmd/Ctrl+Shift+A` shortcut) and **New terminal**, while mobile offers **Open workspace**. A separator divides them from pin, rename, copy path and archive.
+- **New session and terminal**: hovering or focusing a workspace row on desktop/web reveals a **+** button between pin and archive to start a new Agent session (hidden when not hovered); the top of each workspace's "…" / right-click (long-press on mobile) menu also offers **New Agent session** (web/desktop: opens the workspace and triggers Paseo's native `Cmd/Ctrl+Shift+A` shortcut) and **New terminal**, while mobile offers **Open workspace**. A separator divides them from the workspace actions.
 - **Context menus**: right-click, long-press, or use the **More** button shown on hover or keyboard focus (the keyboard menu key or Shift+F10 also work) on project, empty-project, group, workspace and session rows:
-  - Project: **Pin project**, **Rename project**, **Copy path**, **Manage group membership**;
-  - Group: rename, delete (deletes only the group, never projects, workspaces or sessions);
-  - Workspace: pin, rename, copy path, archive (confirmed; unpins on success);
-  - Session (hover or keyboard focus shows an archive icon to the left of "…"): the archive icon and the menu item archive directly without confirmation, then open the right-side **Sessions** panel with an **Undo archive** prompt at its top for about 8 seconds; rename, generate title, **Copy agentId** (with a toast), permanently delete (confirmed). Running or initializing sessions block rename, generate title, archive and delete; Copy agentId is always available.
+  - Every menu follows the same groups, separated by dividers: new / open → edit → groups and order → copy and reveal → archive → delete. The menu heading names the item, so entries omit it; entries that need more input or a confirmation end with "…".
+  - Project: **Pin**, **Rename…** | **Set groups…** (plus **Remove from this group** and **Move up / down** inside a manual group) | **Copy path**, **Copy coordinates**, Reveal in Finder | **Remove project…**;
+  - Group: **New group…**, **Add projects…** (manual groups) | **Rename…**, **Reorder projects…**, **Reorder groups…**, move up / down | **Delete group…** (deletes only the group, never projects, workspaces or sessions);
+  - Workspace: New Agent session, New terminal | **Pin**, **Rename…** | **Set project groups…** (acts on the parent project; plus **Remove project from this group** and **Move project up / down** inside a manual group) | **Copy name**, **Copy path**, **Copy coordinates**, Reveal in Finder | **Archive workspace…** (confirmed; unpins on success);
+  - Session (hover or keyboard focus shows an archive icon to the left of "…"): **Generate title**, **Rename…** | **Copy coordinates**, **Copy Agent ID** (with a toast) | **Archive session** | **Delete session…** (permanent, confirmed). The archive icon and the menu item archive directly without confirmation, then open the right-side **Sessions** panel with an **Undo archive** prompt at its top for about 8 seconds. Running or initializing sessions block rename, generate title, archive and delete; Copy Agent ID is always available.
 - **Rename project** changes the display name in plugin navigation. Clear it to restore the original.
 - **Copy path** copies the project's absolute folder path; linked multi-host projects use the first instance with a path.
 - **Archived**: the **Archived** section at the bottom of the sidebar starts collapsed. Expanded, it lists archived sessions from online hosts by project → workspace (the latest 5 per workspace, with **Show more**); each session's "…" menu offers **Restore session**, **Copy agentId** and **Delete permanently** (confirmed). Turn on **Include archived in search** under **Sort & view** to match archived session titles while searching. Archived workspaces cannot yet be listed or restored through the public SDK; use Paseo's native UI for them.
@@ -188,30 +189,31 @@ Click the **Quick questions** button above the chat composer to open the popover
 - Sending is allowed only when the conversation is idle.
 - While composing a new agent, the same button appears beside **Import session** above the draft composer. On web and desktop, click the text to send or the pencil to edit. Replacing a draft requires a second click.
 
-Click the **settings icon** in the top-right corner of the popover (or use the Command Center item for maintaining quick questions) to open the workspace maintenance panel:
+Click the **settings icon** in the top-right corner of the popover (or use the Command Center item for maintaining quick questions) to open the workspace maintenance panel. It has two tabs, **Library** and **Smart summary**; the **Composer shortcut** switch next to the title takes effect immediately.
 
-- **Add Questions**: Create frequently used prompts or templates (up to 8,000 characters per item).
-- **Edit & Reorder**: Edit content with the pencil icon and reorder with arrow controls.
-- **Accidental Deletion Protection**: Clicking delete triggers a confirmation prompt with a 2-second countdown.
-- **Explicit Persistence**: Additions, edits, reordering, and deletions are saved to disk only when clicking **Save changes**.
+- **Always-on add field**: Type at the top of the library and press Enter to add (Shift+Enter for a new line, up to 8,000 characters). Duplicates are not added twice.
+- **Inline edit & reorder**: Use the pencil to edit in place (⌘/Ctrl+Enter to finish, Esc to undo that edit) and the arrows beside each number to reorder. Libraries with more than 10 questions can be filtered.
+- **Change markers**: Chips show each question's source (manual / summary · about N times) and whether it is new or edited.
+- **Accidental Deletion Protection**: Clicking delete highlights the row and shows an in-place confirmation with a 2-second countdown.
+- **Explicit Persistence**: When there are changes, a save bar appears at the bottom with a count of additions, edits, deletions and reordering. Click **Save** to write them, or **Discard changes**.
 
-> Quick questions access is governed by two independent switches: a global host-level switch (**Toolkit Settings → Conversation & input → Quick questions**) and a workspace-level switch in the maintenance panel.
+> Quick questions access is governed by two independent switches: a global host-level switch (**Toolkit Settings → Conversation & input → Quick questions**) and a workspace-level switch next to the maintenance panel title.
 
 ### Intelligent Workspace History Summaries
 
-Expand **Summarize workspace history** in the maintenance panel:
+Switch to the **Smart summary** tab in the maintenance panel. Sample size, summary model and summary prompt live in one settings form; click **Save settings**, or **Start summary**, which saves pending settings first.
 
 1. **Conversation Scan**: Reads accessible conversation history in the current workspace (including archived sessions).
 2. **Sample Extraction**: Extracts the most recent **user question samples** in reverse chronological order (default: 50 messages, configurable per workspace).
 3. **AI Clustering & Synthesis**: Sends batched questions with relevant context to the configured AI model, grouping them into up to **20 high-frequency candidate questions** with repeated intents prioritized.
-4. **Review & Adoption**: Inspect up to 3 original source references per candidate with direct navigation; refine individual items, adopt candidates in bulk, or discard unwanted rows.
-5. **Merge into Library**: Click save to merge accepted candidates into the question library, automatically skipping exact duplicates.
+4. **Review & Adoption**: A step indicator shows Reading history → Summarizing batches → Merging candidates while the summary runs. Afterwards, inspect up to 3 original source references per candidate with direct navigation; edit candidates in place, select all or "frequency ≥ 3" and add them in bulk, or remove unwanted rows. Candidates already in the library are dimmed.
+5. **Merge into Library**: Return to the library and click **Save** to merge accepted candidates, automatically skipping exact duplicates.
 
-Users can also customize the **Summary prompt** per workspace in the collapsible prompt section to steer model synthesis priorities.
+Users can also expand the **Summary prompt** in the settings form to customize it per workspace, or restore the default.
 
 ## Shared AI Models
 
-Navigate to **Settings → Plugins → toolkit (··· menu) → Toolkit Settings → AI model**, or expand **Model settings** in the quick questions panel.
+Navigate to **Settings → Plugins → toolkit (··· menu) → Toolkit Settings → AI model**, or click **Change** beside the summary model in the quick questions panel's Smart summary settings.
 
 - **Multi-level Hierarchy**: Configure a host-wide default model shared by history summaries, prompt enhancement and smart session titles. Individual workspaces can override the host default when needed.
 - **OpenAI-Compatible Protocol**: Connect any standard OpenAI Chat Completions endpoint. Supports automatic model list fetching and connectivity validation.
@@ -276,7 +278,7 @@ The main feature switches and global preferences share one settings screen (**Se
 > Interface screenshot: the English settings overview in Toolkit v0.8.0, listing feature switches, scopes and sync state. Switch values come from the author's host configuration; the host name is shown as Local, and no keys, model endpoints, sessions or bot content are included.
 
 - **Overview**: every feature grouped as Conversation display / Composer tools / File preview / Sessions / Workbench / Bots, with its status (enabled, disabled, needs setup, not supported on this platform, requires parent feature, failed to load). Search names and descriptions, toggle a switch in place or jump to its tab; the **Needs attention** filter shows only features that need setup or failed to load.
-- **Conversation & input**: compact activity (with layout and palette), sticky questions, read-only message protection, running border; prompt enhancement, composer prediction (with local stats and reset), quick questions, Archive & new, Fork conversation (transitional), DSH Plan mode default off; Markdown find preview.
+- **Conversation & input**: compact activity (with layout and palette), sticky questions, read-only message protection, running border, host seal; prompt enhancement, composer prediction (with local stats and reset), quick questions, Archive & new, Fork conversation (transitional), DSH Plan mode default off; Markdown find preview.
 - **Sessions**: smart session titles (auto-naming switch, turns 1–20, max title length 1–100), the always-available `/session-title` command, and the session list panel switch.
 - **Workbench**: the workbench switch and view name (Host); this device's sidebar: new sidebar, hover summary card, a summary of the current navigation preferences and **Reset to defaults** (device).
 - **Bots**: the Bots switch (off by default). When on, it shows a summary (bots / routines / teams), an **Open Bots** entry and new-bot defaults. Turning it off asks for confirmation.
@@ -343,6 +345,7 @@ client/
   prompt-enhancement/  Prompt enhancement composer item, /enhance command, and session
   quick-questions/     Quick questions UI, candidate management, and progress views
   running-border/      Animated running border around active composers
+  host-seal/           Floating host-name seal in the chat's top-left corner
   session-title/       Sessions panel, /session-title, and Archive & new
   settings/            Unified Toolkit settings console and feature registry
   workbench/           Workbench data layer (catalog, groups, host order), project selection, and themes

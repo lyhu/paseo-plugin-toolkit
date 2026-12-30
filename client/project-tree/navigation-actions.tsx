@@ -11,6 +11,7 @@ import {
 import type { PluginClientContext, PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { tr } from "../platform/i18n";
+import { useLocalFileManager } from "../platform/web/file-manager";
 import { sidebarMenuIconSize, sidebarMenuStyles } from "../ui/sidebar/menu";
 import { groupLabel, manualGroupsOf, updateGroupMembershipTabs } from "../workbench/groups";
 import type { WorkbenchModel } from "../workbench/types";
@@ -89,6 +90,8 @@ export function NavigationActionMenu({
   const [measured, setMeasured] = useState<{ step: MenuStep; height: number } | null>(null);
   const pendingRef = useRef(false);
   const aliveRef = useRef(true);
+  /** 本机文件管理器（Finder / 资源管理器 / 文件管理器）；仅桌面端且路径位于本机 daemon 时可用。 */
+  const fileManager = useLocalFileManager(target !== null);
 
   useEffect(() => {
     aliveRef.current = true;
@@ -230,7 +233,7 @@ export function NavigationActionMenu({
     await runGuarded(
       async () => {
         await copyText(target.agentId);
-        if (aliveRef.current) toast.show(tr("已复制 agentId"), { variant: "success" });
+        if (aliveRef.current) toast.show(tr("已复制 Agent ID"), { variant: "success" });
       },
       { onError: () => tr("复制失败") },
     );
@@ -285,9 +288,9 @@ export function NavigationActionMenu({
       };
     if (step === "archive-workspace")
       return {
-        title: tr("归档 workspace？"),
+        title: tr("归档工作区？"),
         message: tr("归档后会从导航中移除，可在归档列表中恢复；不会删除磁盘文件。"),
-        confirm: tr("归档 workspace"),
+        confirm: tr("归档工作区"),
         danger: false,
       };
     if (step === "delete-session")
@@ -304,17 +307,11 @@ export function NavigationActionMenu({
     labelText: string,
     icon: string,
     onPress: () => void,
-    options: { danger?: boolean; separatorBefore?: boolean; disabled?: boolean } = {},
+    options: { danger?: boolean; disabled?: boolean } = {},
   ) => {
     const itemDisabled = options.disabled ?? blocked;
     return (
       <View key={labelText}>
-        {options.separatorBefore ? (
-          <View
-            role="separator"
-            style={[sidebarMenuStyles.separator, { backgroundColor: colors.border }]}
-          />
-        ) : null}
         <Pressable
           accessibilityRole="menuitem"
           accessibilityLabel={tr(labelText)}
@@ -392,6 +389,27 @@ export function NavigationActionMenu({
     </Pressable>
   );
 
+  /**
+   * 把菜单项按组渲染：空组跳过，相邻非空组之间插入分隔线。
+   * 分组骨架自上而下：新建 / 打开 → 编辑 → 分组与排序 → 复制与定位 → 归档 → 删除。
+   */
+  const sections = (groups: ReadonlyArray<ReadonlyArray<ReactNode>>) =>
+    groups
+      .map((group) => group.filter(Boolean))
+      .filter((group) => group.length > 0)
+      .flatMap((group, index) =>
+        index === 0
+          ? group
+          : [
+              <View
+                key={`separator-${index}`}
+                role="separator"
+                style={[sidebarMenuStyles.separator, { backgroundColor: colors.border }]}
+              />,
+              ...group,
+            ],
+      );
+
   const manualGroups = manualGroupsOf(model.preferences.tabs);
   const projectIds = target.projectIds ?? [];
   const updateMembership = async (changes: Record<string, boolean>) => {
@@ -399,31 +417,40 @@ export function NavigationActionMenu({
       tabs: updateGroupMembershipTabs(model.preferences.tabs, projectIds, changes),
     });
   };
-  const groupItems = target.groupItems?.map((item) =>
-    menuItem(item.label, item.icon, () => void runCreate(item.run, groupBlocked), {
-      disabled: groupBlocked,
-    }),
-  );
-  const membershipItems = projectIds.length > 0 && (
-    <>
-      {menuItem("管理所属分组", "Layers", () => setStep("membership"), { disabled: groupBlocked })}
-      {target.fromGroup && manualGroups.some((tab) => tab.id === target.fromGroup)
-        ? menuItem(
-            "移出当前分组",
-            "FolderMinus",
-            () => {
-              const fromGroup = target.fromGroup;
-              if (!fromGroup) return;
-              void runCreate(() => updateMembership({ [fromGroup]: false }), groupBlocked);
-            },
+  const groupItems =
+    target.groupItems?.map((item) =>
+      menuItem(item.label, item.icon, () => void runCreate(item.run, groupBlocked), {
+        disabled: groupBlocked,
+      }),
+    ) ?? [];
+  /** 工作区菜单里的分组操作作用于所属项目，文案写明「项目」。 */
+  const projectScoped = target.kind === "workspace";
+  const membershipItems: ReactNode[] =
+    projectIds.length > 0
+      ? [
+          menuItem(
+            projectScoped ? "设置项目所属分组…" : "设置所属分组…",
+            "Layers",
+            () => setStep("membership"),
             { disabled: groupBlocked },
-          )
-        : null}
-      {groupItems}
-    </>
-  );
+          ),
+          target.fromGroup && manualGroups.some((tab) => tab.id === target.fromGroup)
+            ? menuItem(
+                projectScoped ? "将项目移出当前分组" : "移出当前分组",
+                "FolderMinus",
+                () => {
+                  const fromGroup = target.fromGroup;
+                  if (!fromGroup) return;
+                  void runCreate(() => updateMembership({ [fromGroup]: false }), groupBlocked);
+                },
+                { disabled: groupBlocked },
+              )
+            : null,
+          ...groupItems,
+        ]
+      : [];
   const newGroupItem = menuItem(
-    "新建分组",
+    "新建分组…",
     "Plus",
     () => {
       setDraft("");
@@ -445,7 +472,7 @@ export function NavigationActionMenu({
                 : target.kind === "group"
                   ? "重命名分组"
                   : target.kind === "workspace"
-                    ? "重命名 workspace"
+                    ? "重命名工作区"
                     : "重命名会话",
           )}
         </Text>
@@ -500,7 +527,9 @@ export function NavigationActionMenu({
   } else if (step === "membership") {
     content = (
       <View style={{ gap: 9 }}>
-        <Text style={{ color: colors.foreground, fontWeight: "600" }}>{tr("加入分组")}</Text>
+        <Text style={{ color: colors.foreground, fontWeight: "600" }}>
+          {tr(projectScoped ? "设置项目所属分组" : "设置所属分组")}
+        </Text>
         <ScrollView style={{ maxHeight: Math.max(60, Math.min(280, height - 145)) }}>
           {manualGroups.map((tab) => {
             const checked =
@@ -574,6 +603,42 @@ export function NavigationActionMenu({
       menuItem("复制坐标", "Copy", () => void copyMenuText(target.coordinate), {
         disabled: pending,
       });
+    const localPath = !fileManager
+      ? undefined
+      : target.kind === "project"
+        ? target.hostPaths?.find((entry) => entry.hostId === fileManager.localServerId)?.path
+        : target.kind === "workspace" && target.hostId === fileManager.localServerId
+          ? target.cwd
+          : undefined;
+    /** 只读操作：Host 离线或配置 Host 不可编辑时仍可使用，与复制路径一致。 */
+    const revealItem =
+      fileManager && localPath
+        ? menuItem(
+            fileManager.label,
+            "FolderOpen",
+            () =>
+              void runGuarded(() => fileManager.reveal(localPath), {
+                onError: (cause) =>
+                  tr("操作失败：{0}", {
+                    "0": cause instanceof Error ? cause.message : String(cause),
+                  }),
+              }),
+            { disabled: pending },
+          )
+        : null;
+    /** 菜单标题已写明对象，置顶项省略宾语；用独立键避开经典侧栏排序的「置顶」(Move to top)。 */
+    const pinItem = (pinAliases?: typeof aliases) =>
+      menuItem(
+        pinned ? "navigation.unpin" : "navigation.pin",
+        "Pin",
+        () => {
+          if (pinAliases) setPinned(key, !pinned, pinAliases);
+          else setPinned(key, !pinned);
+          close();
+        },
+        { disabled: pending || !model.editable },
+      );
+    const renameItem = menuItem("重命名…", "Pencil", openRename);
     content = (
       <View style={sidebarMenuStyles.list}>
         <Text
@@ -583,116 +648,114 @@ export function NavigationActionMenu({
           {label}
         </Text>
         <View style={[sidebarMenuStyles.headingSeparator, { backgroundColor: colors.border }]} />
-        {target.kind === "project" ? (
-          <>
-            {menuItem(
-              pinned ? "取消置顶项目" : "置顶项目",
-              "Pin",
-              () => {
-                setPinned(key, !pinned, aliases);
-                close();
-              },
-              { disabled: pending || !model.editable },
-            )}
-            {menuItem("重命名项目", "Pencil", openRename)}
-            {target.path
-              ? menuItem("复制路径", "Copy", () => void copyMenuText(target.path!), {
-                  disabled: pending,
-                })
-              : null}
-            {copyCoordinateItem}
-            {membershipItems}
-            {projectIds.length > 0 &&
-              menuItem(
-                "移除项目",
-                "Trash2",
-                () => {
-                  setError("");
-                  setStep("remove-project");
-                },
-                { separatorBefore: true, danger: true },
-              )}
-          </>
-        ) : target.kind === "group-tools" ? (
-          newGroupItem
-        ) : target.kind === "group" ? (
-          <>
-            {newGroupItem}
-            {menuItem("重命名分组", "Pencil", openRename)}
-            {groupItems}
-            {menuItem(
-              "删除分组",
-              "Trash2",
-              () => {
-                setError("");
-                setStep("delete-group");
-              },
-              { danger: true, separatorBefore: true },
-            )}
-          </>
-        ) : target.kind === "workspace" ? (
-          <>
-            {target.createItems?.map((item) =>
-              menuItem(item.label, item.icon, () => void runCreate(item.run)),
-            )}
-            {menuItem(
-              pinned ? "取消置顶工作区" : "置顶工作区",
-              "Pin",
-              () => {
-                setPinned(key, !pinned);
-                close();
-              },
-              {
-                disabled: pending || !model.editable,
-                separatorBefore: Boolean(target.createItems?.length),
-              },
-            )}
-            {membershipItems}
-            {menuItem("重命名 workspace", "Pencil", openRename)}
-            {menuItem("复制 workspace", "Copy", () => void copyMenuText(target.name), {
-              disabled: pending,
-            })}
-            {target.cwd
-              ? menuItem("复制路径", "Copy", () => void copyMenuText(target.cwd!), {
-                  disabled: pending,
-                })
-              : null}
-            {copyCoordinateItem}
-            {menuItem(
-              "归档 workspace",
-              "Archive",
-              () => {
-                setError("");
-                setStep("archive-workspace");
-              },
-              { separatorBefore: true },
-            )}
-          </>
-        ) : (
-          <>
-            {menuItem("重命名会话", "Pencil", openRename, { disabled: pluginActionDisabled })}
-            {menuItem("生成标题", "Sparkles", () => void submitGenerateTitle(), {
-              disabled: pluginActionDisabled,
-            })}
-            {menuItem("复制 agentId", "Copy", () => void copyAgentId(), {
-              disabled: pending,
-            })}
-            {copyCoordinateItem}
-            {menuItem("归档会话", "Archive", () => void submitArchiveSession(), {
-              separatorBefore: true,
-            })}
-            {menuItem(
-              "删除会话",
-              "Trash2",
-              () => {
-                setError("");
-                setStep("delete-session");
-              },
-              { danger: true, separatorBefore: true, disabled: pluginActionDisabled },
-            )}
-          </>
-        )}
-        {target.kind === "group-tools" && groupItems}
+        {target.kind === "project"
+          ? sections([
+              [pinItem(aliases), renameItem],
+              membershipItems,
+              [
+                target.path
+                  ? menuItem("复制路径", "Copy", () => void copyMenuText(target.path!), {
+                      disabled: pending,
+                    })
+                  : null,
+                copyCoordinateItem,
+                revealItem,
+              ],
+              [
+                projectIds.length > 0 &&
+                  menuItem(
+                    "移除项目…",
+                    "Trash2",
+                    () => {
+                      setError("");
+                      setStep("remove-project");
+                    },
+                    { danger: true },
+                  ),
+              ],
+            ])
+          : target.kind === "group-tools"
+            ? sections([[newGroupItem], groupItems])
+            : target.kind === "group"
+              ? sections([
+                  [
+                    newGroupItem,
+                    ...(target.createItems?.map((item) =>
+                      menuItem(
+                        item.label,
+                        item.icon,
+                        () => void runCreate(item.run, groupBlocked),
+                        {
+                          disabled: groupBlocked,
+                        },
+                      ),
+                    ) ?? []),
+                  ],
+                  [renameItem, ...groupItems],
+                  [
+                    menuItem(
+                      "删除分组…",
+                      "Trash2",
+                      () => {
+                        setError("");
+                        setStep("delete-group");
+                      },
+                      { danger: true },
+                    ),
+                  ],
+                ])
+              : target.kind === "workspace"
+                ? sections([
+                    target.createItems?.map((item) =>
+                      menuItem(item.label, item.icon, () => void runCreate(item.run)),
+                    ) ?? [],
+                    [pinItem(), renameItem],
+                    membershipItems,
+                    [
+                      menuItem("复制名称", "Copy", () => void copyMenuText(target.name), {
+                        disabled: pending,
+                      }),
+                      target.cwd
+                        ? menuItem("复制路径", "Copy", () => void copyMenuText(target.cwd!), {
+                            disabled: pending,
+                          })
+                        : null,
+                      copyCoordinateItem,
+                      revealItem,
+                    ],
+                    [
+                      menuItem("归档工作区…", "Archive", () => {
+                        setError("");
+                        setStep("archive-workspace");
+                      }),
+                    ],
+                  ])
+                : sections([
+                    [
+                      menuItem("生成标题", "Sparkles", () => void submitGenerateTitle(), {
+                        disabled: pluginActionDisabled,
+                      }),
+                      menuItem("重命名…", "Pencil", openRename, { disabled: pluginActionDisabled }),
+                    ],
+                    [
+                      copyCoordinateItem,
+                      menuItem("复制 Agent ID", "Copy", () => void copyAgentId(), {
+                        disabled: pending,
+                      }),
+                    ],
+                    [menuItem("归档会话", "Archive", () => void submitArchiveSession())],
+                    [
+                      menuItem(
+                        "删除会话…",
+                        "Trash2",
+                        () => {
+                          setError("");
+                          setStep("delete-session");
+                        },
+                        { danger: true, disabled: pluginActionDisabled },
+                      ),
+                    ],
+                  ])}
         {error ? (
           <Text
             style={{

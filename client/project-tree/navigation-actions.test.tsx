@@ -10,6 +10,7 @@ import {
   renameValidationMessage,
 } from "./navigation-action-runner";
 import { NavigationActionMenu, type NavigationMenuTarget } from "./navigation-actions";
+import { resetLocalFileManagerCache } from "../platform/web/file-manager";
 import {
   dismissSessionArchiveUndo,
   readSessionArchiveUndo,
@@ -98,7 +99,28 @@ afterEach(() => {
   document.body.innerHTML = "";
   api.getPaseoClient.mockReset();
   dismissSessionArchiveUndo();
+  delete (globalThis as { paseoDesktop?: unknown }).paseoDesktop;
+  resetLocalFileManagerCache();
 });
+
+/** 模拟 Paseo 桌面端桥接：本机 daemon 为 host-a。 */
+function installDesktop(platform: string, serverId = "host-a") {
+  const openTarget = vi.fn(async (_input: unknown) => undefined);
+  (globalThis as { paseoDesktop?: unknown }).paseoDesktop = {
+    platform,
+    invoke: vi.fn(async (command: string) =>
+      command === "desktop_daemon_status" ? { serverId, status: "running" } : null,
+    ),
+    editor: { openTarget },
+  };
+  return openTarget;
+}
+
+async function flushAsync() {
+  await act(async () => {
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+  });
+}
 
 function renderMenu(
   target: NavigationMenuTarget,
@@ -220,7 +242,7 @@ const sessionTarget: NavigationMenuTarget = {
 describe("NavigationActionMenu", () => {
   it("renames a project in plugin preferences with a scope notice", async () => {
     const view = renderMenu(projectTarget);
-    await view.click("重命名项目");
+    await view.click("重命名…");
     expect(view.container.textContent).toContain("仅影响当前插件视图，不影响 Paseo 原生项目。");
     await view.change(" 新项目名 ");
     expect(view.button("保存")?.disabled).toBe(false);
@@ -242,12 +264,12 @@ describe("NavigationActionMenu", () => {
       el.getAttribute("aria-label"),
     );
     expect(labels).toEqual([
-      "置顶项目",
-      "重命名项目",
+      "置顶",
+      "重命名…",
+      "设置所属分组…",
       "复制路径",
       "复制坐标",
-      "管理所属分组",
-      "移除项目",
+      "移除项目…",
     ]);
     await view.click("复制路径");
     expect(api.copyText).toHaveBeenCalledExactlyOnceWith("/repos/idol-bot");
@@ -260,6 +282,58 @@ describe("NavigationActionMenu", () => {
     expect(failedView.onClose).not.toHaveBeenCalled();
   });
 
+  it("工作区菜单中作用于所属项目的分组操作写明「项目」，并单独成组", async () => {
+    const moveUp = vi.fn();
+    renderMenu({
+      ...workspaceTarget,
+      cwd: "/a/release",
+      projectIds: ["p"],
+      fromGroup: "g",
+      groupItems: [{ label: "上移项目", icon: "ArrowUp", run: moveUp }],
+    });
+    const order = [...document.body.querySelectorAll('[role="menuitem"], [role="separator"]')].map(
+      (node) => node.getAttribute("aria-label") ?? "---",
+    );
+    expect(order).toEqual([
+      "置顶",
+      "重命名…",
+      "---",
+      "设置项目所属分组…",
+      "将项目移出当前分组",
+      "上移项目",
+      "---",
+      "复制名称",
+      "复制路径",
+      "复制坐标",
+      "---",
+      "归档工作区…",
+    ]);
+  });
+
+  it("分组菜单：新建组、编辑与排序组、删除组依次以分隔线隔开", () => {
+    renderMenu({
+      ...groupTarget,
+      createItems: [{ label: "添加项目…", icon: "FolderPlus", run: vi.fn() }],
+      groupItems: [
+        { label: "排序组内项目…", icon: "ListOrdered", run: vi.fn() },
+        { label: "排序分组…", icon: "ArrowUpDown", run: vi.fn() },
+      ],
+    });
+    const order = [...document.body.querySelectorAll('[role="menuitem"], [role="separator"]')].map(
+      (node) => node.getAttribute("aria-label") ?? "---",
+    );
+    expect(order).toEqual([
+      "新建分组…",
+      "添加项目…",
+      "---",
+      "重命名…",
+      "排序组内项目…",
+      "排序分组…",
+      "---",
+      "删除分组…",
+    ]);
+  });
+
   it("项目缺少路径时不显示复制路径菜单项", () => {
     const view = renderMenu(projectTarget);
     expect(view.button("复制路径")).toBeNull();
@@ -269,7 +343,7 @@ describe("NavigationActionMenu", () => {
     const view = renderMenu({ ...projectTarget, projectIds: ["p"], fromGroup: "g" });
     view.model.preferences.tabs[1].projectIds = ["p", "keep"];
     view.model.preferences.tabs[1].projectOrder = ["p", "keep"];
-    await view.click("管理所属分组");
+    await view.click("设置所属分组…");
     await view.click("Other");
     await view.click("旧分组");
     await view.click("保存");
@@ -288,7 +362,7 @@ describe("NavigationActionMenu", () => {
       enabled: true,
       anchor: { x: 0, y: 0 },
     });
-    await view.click("新建分组");
+    await view.click("新建分组…");
     await view.change("  新分组  ");
     await view.click("保存");
     expect(view.model.savePreferences).toHaveBeenCalledWith({
@@ -301,14 +375,14 @@ describe("NavigationActionMenu", () => {
 
   it("配置 Host 只读时禁用项目分组菜单", () => {
     const view = renderMenu({ ...projectTarget, enabled: false, projectIds: ["p"] }, false);
-    expect(view.button("重命名项目")?.disabled).toBe(true);
-    expect(view.button("管理所属分组")?.disabled).toBe(true);
+    expect(view.button("重命名…")?.disabled).toBe(true);
+    expect(view.button("设置所属分组…")?.disabled).toBe(true);
     expect(view.container.textContent).toContain("配置 Host 当前不可编辑");
   });
 
   it("renames a custom group and keeps its order", async () => {
     const view = renderMenu(groupTarget);
-    await view.click("重命名分组");
+    await view.click("重命名…");
     await view.change(" 新分组 ");
     expect(view.button("保存")?.disabled).toBe(false);
     await view.click("保存");
@@ -323,7 +397,7 @@ describe("NavigationActionMenu", () => {
 
   it("confirms and deletes a custom group without touching projects", async () => {
     const view = renderMenu(groupTarget);
-    await view.click("删除分组");
+    await view.click("删除分组…");
     expect(view.container.textContent).toContain(
       "仅删除这个分组，不会删除项目、workspace 或会话。",
     );
@@ -348,11 +422,94 @@ describe("NavigationActionMenu", () => {
     expect(failedView.onClose).not.toHaveBeenCalled();
   });
 
+  it("macOS 桌面端在工作区菜单的复制坐标后显示「在 Finder 中显示」并选中目录", async () => {
+    const openTarget = installDesktop("darwin");
+    const view = renderMenu({ ...workspaceTarget, cwd: "/repo/release", enabled: false });
+    await flushAsync();
+    const labels = [...view.container.querySelectorAll('[role="menuitem"]')].map((el) =>
+      el.getAttribute("aria-label"),
+    );
+    expect(labels.slice(labels.indexOf("复制坐标"), labels.indexOf("复制坐标") + 3)).toEqual([
+      "复制坐标",
+      "在 Finder 中显示",
+      "归档工作区…",
+    ]);
+    expect(view.button("在 Finder 中显示")?.disabled).toBe(false);
+    await view.click("在 Finder 中显示");
+    expect(openTarget).toHaveBeenCalledExactlyOnceWith({
+      editorId: "finder",
+      workspacePath: "/repo/release",
+      filePath: "/repo/release",
+    });
+    expect(view.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("打开文件管理器失败时保留菜单并显示原因", async () => {
+    const openTarget = installDesktop("darwin");
+    openTarget.mockRejectedValueOnce(new Error("Path does not exist: /repo/release"));
+    const view = renderMenu({ ...workspaceTarget, cwd: "/repo/release" });
+    await flushAsync();
+    await view.click("在 Finder 中显示");
+    expect(view.container.textContent).toContain("Path does not exist: /repo/release");
+    expect(view.onClose).not.toHaveBeenCalled();
+  });
+
+  it("远程 Host、缺少路径或非桌面端时不显示文件管理器菜单项", async () => {
+    installDesktop("darwin", "host-local");
+    const remote = renderMenu({ ...workspaceTarget, cwd: "/repo/release" });
+    await flushAsync();
+    expect(remote.button("在 Finder 中显示")).toBeNull();
+
+    resetLocalFileManagerCache();
+    installDesktop("darwin");
+    const noPath = renderMenu(workspaceTarget);
+    await flushAsync();
+    expect(noPath.button("在 Finder 中显示")).toBeNull();
+
+    delete (globalThis as { paseoDesktop?: unknown }).paseoDesktop;
+    resetLocalFileManagerCache();
+    const web = renderMenu({ ...workspaceTarget, cwd: "/repo/release" });
+    await flushAsync();
+    expect(web.button("在 Finder 中显示")).toBeNull();
+  });
+
+  it("项目菜单按平台显示文件管理器，并只使用本机 Host 的项目路径", async () => {
+    const openTarget = installDesktop("win32");
+    const view = renderMenu({
+      ...projectTarget,
+      path: "/remote/idol-bot",
+      hostPaths: [
+        { hostId: "host-remote", path: "/remote/idol-bot" },
+        { hostId: "host-a", path: "C:\\repos\\idol-bot" },
+      ],
+    });
+    await flushAsync();
+    const labels = [...view.container.querySelectorAll('[role="menuitem"]')].map((el) =>
+      el.getAttribute("aria-label"),
+    );
+    expect(labels).toEqual(["置顶", "重命名…", "复制路径", "复制坐标", "在资源管理器中显示"]);
+    await view.click("在资源管理器中显示");
+    expect(openTarget).toHaveBeenCalledExactlyOnceWith({
+      editorId: "explorer",
+      workspacePath: "C:\\repos\\idol-bot",
+      filePath: "C:\\repos\\idol-bot",
+    });
+
+    resetLocalFileManagerCache();
+    installDesktop("linux");
+    const linux = renderMenu({
+      ...projectTarget,
+      hostPaths: [{ hostId: "host-a", path: "/repos/idol-bot" }],
+    });
+    await flushAsync();
+    expect(linux.button("在文件管理器中显示")).not.toBeNull();
+  });
+
   it("Host 离线时仍可复制工作区名称", async () => {
     api.copyText.mockClear();
     const view = renderMenu({ ...workspaceTarget, name: "发布验证", enabled: false });
-    expect(view.button("复制 workspace")?.disabled).toBe(false);
-    await view.click("复制 workspace");
+    expect(view.button("复制名称")?.disabled).toBe(false);
+    await view.click("复制名称");
     expect(api.copyText).toHaveBeenCalledExactlyOnceWith("发布验证");
     expect(view.onClose).toHaveBeenCalledTimes(1);
   });
@@ -363,7 +520,7 @@ describe("NavigationActionMenu", () => {
     api.getPaseoClient.mockReturnValue({ workspaces: { ref } });
     const view = renderMenu(workspaceTarget);
 
-    await view.click("重命名 workspace");
+    await view.click("重命名…");
     await view.change("nightly");
     await view.click("保存");
     expect(api.getPaseoClient).toHaveBeenCalledWith("host-a");
@@ -374,7 +531,7 @@ describe("NavigationActionMenu", () => {
 
   it.each([true, false])("toggles the workspace pin from the menu (pinned=%s)", async (pinned) => {
     const view = renderMenu(workspaceTarget, true, pinned);
-    await view.click(pinned ? "取消置顶工作区" : "置顶工作区");
+    await view.click(pinned ? "取消置顶" : "置顶");
     expect(view.setPinned).toHaveBeenCalledWith(JSON.stringify(["host-a", "ws-1"]), !pinned);
     expect(view.onClose).toHaveBeenCalledOnce();
   });
@@ -383,17 +540,17 @@ describe("NavigationActionMenu", () => {
     const archive = vi.fn().mockRejectedValue(new Error("offline"));
     api.getPaseoClient.mockReturnValue({ workspaces: { ref: () => ({ archive }) } });
     const view = renderMenu(workspaceTarget, true, true);
-    await view.click("归档 workspace");
-    await view.click("归档 workspace");
+    await view.click("归档工作区…");
+    await view.click("归档工作区");
     expect(view.setPinned).not.toHaveBeenCalled();
     expect(view.onClose).not.toHaveBeenCalled();
   });
 
   it("配置只读时阻止归档已置顶的工作区", async () => {
     const view = renderMenu(workspaceTarget, false, true);
-    await view.click("归档 workspace");
+    await view.click("归档工作区…");
     expect(view.container.textContent).toContain("配置 Host 当前不可编辑");
-    expect(view.button("归档 workspace")?.disabled).toBe(true);
+    expect(view.button("归档工作区")?.disabled).toBe(true);
   });
 
   it("confirms and archives a workspace", async () => {
@@ -401,9 +558,9 @@ describe("NavigationActionMenu", () => {
     const ref = vi.fn(() => ({ setTitle: vi.fn(), archive }));
     api.getPaseoClient.mockReturnValue({ workspaces: { ref } });
     const view = renderMenu(workspaceTarget, true, true);
-    await view.click("归档 workspace");
+    await view.click("归档工作区…");
     expect(view.container.textContent).toContain("可在归档列表中恢复");
-    await view.click("归档 workspace");
+    await view.click("归档工作区");
     expect(archive).toHaveBeenCalledTimes(1);
     expect(view.setPinned).toHaveBeenCalledWith(JSON.stringify(["host-a", "ws-1"]), false);
     expect(view.model.refresh).toHaveBeenCalled();
@@ -412,7 +569,7 @@ describe("NavigationActionMenu", () => {
   it("renames a session through the title service", async () => {
     const view = renderMenu(sessionTarget);
 
-    await view.click("重命名会话");
+    await view.click("重命名…");
     await view.change("新标题");
     await view.click("保存");
     expect(view.client.rpc.mock.calls[0]![0]).toMatchObject({ name: "session-title.rename" });
@@ -486,7 +643,7 @@ describe("NavigationActionMenu", () => {
 
   it("confirms and permanently deletes a session through the title service", async () => {
     const view = renderMenu(sessionTarget);
-    await view.click("删除会话");
+    await view.click("删除会话…");
     expect(view.container.textContent).toContain("无法撤销");
     await view.click("确认永久删除");
     expect(view.client.rpc.mock.calls[0]![0]).toMatchObject({ name: "session-title.delete" });
@@ -506,22 +663,22 @@ describe("NavigationActionMenu", () => {
       el.getAttribute("aria-label"),
     );
     expect(labels).toEqual([
-      "重命名会话",
       "生成标题",
-      "复制 agentId",
+      "重命名…",
       "复制坐标",
+      "复制 Agent ID",
       "归档会话",
-      "删除会话",
+      "删除会话…",
     ]);
-    expect(view.button("复制 agentId")?.disabled).toBe(false);
-    await view.click("复制 agentId");
+    expect(view.button("复制 Agent ID")?.disabled).toBe(false);
+    await view.click("复制 Agent ID");
     expect(api.copyText).toHaveBeenCalledWith("agent-1");
-    expect(api.toast.show).toHaveBeenCalledWith("已复制 agentId", { variant: "success" });
+    expect(api.toast.show).toHaveBeenCalledWith("已复制 Agent ID", { variant: "success" });
     expect(view.onClose).toHaveBeenCalledTimes(1);
 
     api.copyText.mockRejectedValueOnce(new Error("denied"));
     const failed = renderMenu(sessionTarget);
-    await failed.click("复制 agentId");
+    await failed.click("复制 Agent ID");
     expect(failed.container.textContent).toContain("复制失败");
     expect(failed.onClose).not.toHaveBeenCalled();
   });
@@ -547,13 +704,14 @@ describe("NavigationActionMenu", () => {
       "新建 Agent 会话",
       "新建终端",
       "---",
-      "置顶工作区",
-      "重命名 workspace",
-      "复制 workspace",
+      "置顶",
+      "重命名…",
+      "---",
+      "复制名称",
       "复制路径",
       "复制坐标",
       "---",
-      "归档 workspace",
+      "归档工作区…",
     ]);
     await view.click("新建 Agent 会话");
     expect(createAgent).toHaveBeenCalledTimes(1);
@@ -569,15 +727,15 @@ describe("NavigationActionMenu", () => {
   it("没有新建项时工作区菜单不在顶部画分隔线", () => {
     renderMenu(workspaceTarget);
     const first = document.body.querySelector('[role="menuitem"], [role="separator"]');
-    expect(first?.getAttribute("aria-label")).toBe("置顶工作区");
+    expect(first?.getAttribute("aria-label")).toBe("置顶");
   });
 
   it("disables editing while a session is busy", () => {
     const view = renderMenu({ ...sessionTarget, busy: true });
-    expect(view.button("重命名会话")?.disabled).toBe(true);
+    expect(view.button("重命名…")?.disabled).toBe(true);
     expect(view.button("生成标题")?.disabled).toBe(true);
     expect(view.button("归档会话")?.disabled).toBe(true);
-    expect(view.button("删除会话")?.disabled).toBe(true);
+    expect(view.button("删除会话…")?.disabled).toBe(true);
     expect(view.container.textContent).toContain("请等待会话执行完成后再操作");
   });
 
@@ -591,7 +749,7 @@ describe("NavigationActionMenu", () => {
     for (const draft of ["", " tom-product "]) {
       const view = renderMenu(target);
       view.model.preferences.projectNames = { [single]: "旧项目名", other: "保留" };
-      await view.click("重命名项目");
+      await view.click("重命名…");
       expect(view.container.textContent).toContain("留空可恢复原名");
       await view.change(draft);
       expect(view.button("保存")?.disabled).toBe(false);
@@ -603,21 +761,21 @@ describe("NavigationActionMenu", () => {
 
   it("配置只读时工作区菜单仍显示置顶项但不可用", () => {
     const view = renderMenu(workspaceTarget, false);
-    expect(view.button("置顶工作区")?.disabled).toBe(true);
-    expect(renderMenu(workspaceTarget).button("置顶工作区")?.disabled).toBe(false);
+    expect(view.button("置顶")?.disabled).toBe(true);
+    expect(renderMenu(workspaceTarget).button("置顶")?.disabled).toBe(false);
   });
 
   it("出错的会话仍可重命名、归档和删除", () => {
     const view = renderMenu({ ...sessionTarget, state: "error", busy: false });
-    expect(view.button("重命名会话")?.disabled).toBe(false);
+    expect(view.button("重命名…")?.disabled).toBe(false);
     expect(view.button("归档会话")?.disabled).toBe(false);
-    expect(view.button("删除会话")?.disabled).toBe(false);
+    expect(view.button("删除会话…")?.disabled).toBe(false);
   });
 
   it("surfaces save errors and keeps the dialog open", async () => {
     const view = renderMenu(groupTarget);
     view.model.savePreferences.mockRejectedValueOnce(new Error("保存失败"));
-    await view.click("重命名分组");
+    await view.click("重命名…");
     await view.change("新分组");
     await view.click("保存");
     expect(view.container.textContent).toContain("保存失败");
@@ -638,9 +796,9 @@ describe("NavigationActionMenu", () => {
       "config-a",
       openSessionList,
     );
-    expect(view.button("重命名会话")?.disabled).toBe(true);
+    expect(view.button("重命名…")?.disabled).toBe(true);
     expect(view.button("生成标题")?.disabled).toBe(true);
-    expect(view.button("删除会话")?.disabled).toBe(true);
+    expect(view.button("删除会话…")?.disabled).toBe(true);
     await view.click("归档会话");
     expect(api.getPaseoClient).toHaveBeenCalledWith("remote-b");
     expect(ref).toHaveBeenCalledWith("remote-agent");
@@ -671,8 +829,8 @@ describe("NavigationActionMenu", () => {
       "a",
     );
     view.model.preferences.tabs = [];
-    await view.click("管理所属分组");
-    await view.click("新建分组");
+    await view.click("设置所属分组…");
+    await view.click("新建分组…");
     expect(view.button("保存")?.disabled).toBe(true);
     const inputEl = view.container.querySelector('input[aria-label="分组名称"]')!;
     await act(async () => {
@@ -705,7 +863,7 @@ describe("NavigationActionMenu", () => {
       [wsKey, otherKey],
       "a",
     );
-    await view.click("移除项目");
+    await view.click("移除项目…");
     await view.click("移除项目");
     expect(api.getPaseoClient).toHaveBeenCalledWith("a");
     expect(removeProject).toHaveBeenCalledWith("p", undefined);
@@ -741,7 +899,7 @@ describe("NavigationActionMenu", () => {
       [],
       "a",
     );
-    await view.click("移除项目");
+    await view.click("移除项目…");
     await view.click("移除项目");
     expect(removeProject).toHaveBeenCalledTimes(1);
     expect(removeProject).toHaveBeenCalledWith("p", undefined);
@@ -781,7 +939,7 @@ describe("NavigationActionMenu", () => {
       [wsKey],
       "a",
     );
-    await view.click("移除项目");
+    await view.click("移除项目…");
     await view.click("移除项目");
     expect(removeA).toHaveBeenCalledTimes(1);
     expect(removeB).toHaveBeenCalledWith("q", undefined);
@@ -820,7 +978,7 @@ describe("NavigationActionMenu", () => {
       [],
       "a",
     );
-    await view.click("移除项目");
+    await view.click("移除项目…");
     await view.click("移除项目");
     expect(view.container.textContent).toContain("连接已断开");
     expect(view.button("强制移除")).toBeNull();
@@ -844,7 +1002,7 @@ it("会话标题与提交校验共用 UTF-16 上限", () => {
 
 it("粘贴超长标题保留原文并显示限制，修正后允许提交", async () => {
   const view = renderMenu(sessionTarget);
-  await view.click("重命名会话");
+  await view.click("重命名…");
   const title = "a".repeat(199) + "🙂";
   await view.change(title);
   expect(view.container.querySelector("input")?.value).toBe(title);

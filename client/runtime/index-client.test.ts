@@ -153,6 +153,9 @@ vi.mock("../branch-chat/register", () => ({
 vi.mock("../running-border/register", () => ({
   registerRunningBorder: vi.fn(() => vi.fn()),
 }));
+vi.mock("../host-seal/register", () => ({
+  registerHostSeal: vi.fn(() => vi.fn()),
+}));
 vi.mock("../dsh-plan-mode", () => ({
   registerDshPlanModeDefaultOff: vi.fn(() => vi.fn()),
 }));
@@ -294,9 +297,10 @@ it("串行化异步 botsEnabled 切换与语言变更重建设置页，并在 di
   expect(mocks.addSettingsScreen).toHaveBeenCalledTimes(2);
 });
 
-it("按 Toolkit 开关挂载 / 卸载 Markdown 查找预览、运行中边框与会话标题贡献点", async () => {
+it("按 Toolkit 开关挂载 / 卸载 Markdown 查找预览、运行中边框、主机印章与会话标题贡献点", async () => {
   const { registerMarkdownFindPanel } = await import("../markdown-find/register");
   const { registerRunningBorder } = await import("../running-border/register");
+  const { registerHostSeal } = await import("../host-seal/register");
   const { registerSessionTitle } = await import("../session-title/register");
   const { registerBranchChat } = await import("../branch-chat/register");
   const { createReplyBranch } = await import("../branch-chat/reply-dom");
@@ -307,12 +311,14 @@ it("按 Toolkit 开关挂载 / 卸载 Markdown 查找预览、运行中边框与
   // 设置下发前不挂载任何受开关控制的贡献点。
   expect(registerMarkdownFindPanel).not.toHaveBeenCalled();
   expect(registerRunningBorder).not.toHaveBeenCalled();
+  expect(registerHostSeal).not.toHaveBeenCalled();
 
   const defaults = chatViewSettings.schema.parse({});
   mocks.getSettingsCallback()?.(defaults);
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(registerMarkdownFindPanel).toHaveBeenCalledOnce();
   expect(registerRunningBorder).toHaveBeenCalledOnce();
+  expect(registerHostSeal).toHaveBeenCalledOnce();
   const titles = vi.mocked(registerSessionTitle).mock.results[0]!.value as {
     setEnabled: ReturnType<typeof vi.fn>;
   };
@@ -327,10 +333,12 @@ it("按 Toolkit 开关挂载 / 卸载 Markdown 查找预览、运行中边框与
 
   const removeMarkdown = vi.mocked(registerMarkdownFindPanel).mock.results[0]!.value as () => void;
   const removeBorder = vi.mocked(registerRunningBorder).mock.results[0]!.value as () => void;
+  const removeSeal = vi.mocked(registerHostSeal).mock.results[0]!.value as () => void;
   mocks.getSettingsCallback()?.({
     ...defaults,
     markdownFindEnabled: false,
     runningBorderEnabled: false,
+    hostSealEnabled: false,
     sessionListEnabled: false,
     archiveNewEnabled: false,
     branchFromReplyEnabled: false,
@@ -338,6 +346,7 @@ it("按 Toolkit 开关挂载 / 卸载 Markdown 查找预览、运行中边框与
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(removeMarkdown).toHaveBeenCalledOnce();
   expect(removeBorder).toHaveBeenCalledOnce();
+  expect(removeSeal).toHaveBeenCalledOnce();
   expect(titles.setEnabled).toHaveBeenLastCalledWith({ sessionList: false, archiveNew: false });
   // 关闭 A2 只移除回复旁按钮，平铺渲染器保持注册。
   expect(replyBranch.setEnabled).toHaveBeenLastCalledWith(false);

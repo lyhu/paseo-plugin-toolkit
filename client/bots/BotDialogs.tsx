@@ -446,7 +446,11 @@ export interface BotMenuActions {
   onDelete(): Promise<void>;
 }
 
-/** The bot menu, after Paseo's project menu (sidebar-workspace-list.tsx ProjectMenuItems). */
+/**
+ * The bot menu, after Paseo's project menu (sidebar-workspace-list.tsx ProjectMenuItems).
+ * Bot 菜单。分组自上而下：打开 → 编辑（置顶、重命名、上下移）→ 复用与导出 → 归档 → 删除；
+ * 按条件出现的项排在组尾，需要继续输入或确认的项以「…」结尾。
+ */
 export function botMenuEntries(actions: BotMenuActions): MenuEntry[] {
   const { bot } = actions;
   const entries: MenuEntry[] = [
@@ -455,11 +459,15 @@ export function botMenuEntries(actions: BotMenuActions): MenuEntry[] {
   ];
   if (actions.onOpenInPaseo)
     entries.push({ label: "Open in Paseo", icon: "ExternalLink", onSelect: actions.onOpenInPaseo });
-  entries.push({
-    label: bot.pinned ? "Unpin" : "Pin to top",
-    icon: bot.pinned ? "PinOff" : "Pin",
-    onSelect: actions.onTogglePin,
-  });
+  entries.push(
+    { kind: "separator" },
+    {
+      label: bot.pinned ? "Unpin" : "Pin to top",
+      icon: bot.pinned ? "PinOff" : "Pin",
+      onSelect: actions.onTogglePin,
+    },
+    { label: "Rename…", icon: "Pencil", onSelect: actions.onRename },
+  );
   if (actions.onMoveUp || actions.onMoveDown) {
     entries.push({
       label: "Move up",
@@ -475,15 +483,15 @@ export function botMenuEntries(actions: BotMenuActions): MenuEntry[] {
     });
   }
   entries.push(
-    { label: "Rename bot", icon: "Pencil", onSelect: actions.onRename },
+    { kind: "separator" },
     {
-      label: "Duplicate",
+      label: "Make a copy",
       icon: "CopyPlus",
       pendingLabel: "Duplicating...",
       onSelect: actions.onDuplicate,
     },
     { label: "Save as preset", icon: "BookmarkPlus", onSelect: actions.onSaveAsPreset },
-    { label: "Export", icon: "Share", onSelect: actions.onExport },
+    { label: "Export…", icon: "Share", onSelect: actions.onExport },
     { label: "Copy bot ID", icon: "Copy", onSelect: actions.onCopyId },
     { kind: "separator" },
     {
@@ -493,7 +501,7 @@ export function botMenuEntries(actions: BotMenuActions): MenuEntry[] {
     },
     { kind: "separator" },
     {
-      label: "Delete bot",
+      label: "Delete bot…",
       icon: "Trash2",
       destructive: true,
       pendingLabel: "Deleting...",
@@ -516,24 +524,26 @@ export interface ChatMenuActions {
   onArchive(): Promise<void>;
 }
 
-/** The chat menu, after Paseo's workspace menu (sidebar/sidebar-workspace-menu.tsx). */
+/**
+ * The chat menu, after Paseo's workspace menu (sidebar/sidebar-workspace-menu.tsx).
+ * 会话菜单，分组与项目页签的会话菜单一致：打开 → 编辑（置顶、生成标题、重命名、上下移）→ 复制 → 归档。
+ * `titleActions` 是「生成标题 / 重命名…」两项，排在置顶之后。
+ */
 export function chatMenuEntries(actions: ChatMenuActions): MenuEntry[] {
-  const entries: MenuEntry[] = [
-    ...actions.titleActions,
-    { label: "Copy path", icon: "Copy", onSelect: actions.onCopyPath },
-    { label: "Copy chat ID", icon: "Copy", onSelect: actions.onCopyId },
-    {
-      label: "Copy transcript",
-      icon: "FileText",
-      pendingLabel: "Copying...",
-      onSelect: actions.onCopyTranscript,
-    },
+  const entries: MenuEntry[] = [];
+  if (actions.onOpenInPaseo)
+    entries.push(
+      { label: "Open in Paseo", icon: "ExternalLink", onSelect: actions.onOpenInPaseo },
+      { kind: "separator" },
+    );
+  entries.push(
     {
       label: actions.pinned ? "Unpin" : "Pin to top",
       icon: actions.pinned ? "PinOff" : "Pin",
       onSelect: actions.onTogglePin,
     },
-  ];
+    ...actions.titleActions,
+  );
   if (actions.move) {
     entries.push({
       label: "Move up",
@@ -548,12 +558,19 @@ export function chatMenuEntries(actions: ChatMenuActions): MenuEntry[] {
       onSelect: () => actions.move?.down?.(),
     });
   }
-  if (actions.onOpenInPaseo)
-    entries.push({ label: "Open in Paseo", icon: "ExternalLink", onSelect: actions.onOpenInPaseo });
   entries.push(
     { kind: "separator" },
     {
-      label: "Archive",
+      label: "Copy chat transcript",
+      icon: "FileText",
+      pendingLabel: "Copying...",
+      onSelect: actions.onCopyTranscript,
+    },
+    { label: "Copy path", icon: "Copy", onSelect: actions.onCopyPath },
+    { label: "Copy Agent ID", icon: "Copy", onSelect: actions.onCopyId },
+    { kind: "separator" },
+    {
+      label: "Archive chat",
       icon: "Archive",
       pendingLabel: "Archiving...",
       onSelect: actions.onArchive,

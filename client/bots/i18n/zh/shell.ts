@@ -8,7 +8,7 @@ export const shell: Record<string, string> = {
   "Bot list options": "Bot 列表选项",
   "Bot actions": "Bot 操作",
   "Chat actions": "聊天操作",
-  "Archive chat": "归档聊天",
+  "Archive chat": "归档会话",
   "Archive chat?": "归档此聊天？",
   "Last activity: {{age}}": "最后操作：{{age}}",
   "New chat": "新建聊天",
@@ -19,7 +19,7 @@ export const shell: Record<string, string> = {
   "Find bots and chats…": "搜索机器人或对话…",
   "Only show unread chats": "仅显示未读会话",
   "Show all chats": "显示全部会话",
-  Pinned: "已固定",
+  Pinned: "已置顶",
 
   // 空态
   "No unread chats": "没有未读会话",

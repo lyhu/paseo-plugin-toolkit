@@ -39,6 +39,8 @@ export type NavigationMenuTarget = {
       name: string;
       /** 项目根目录的绝对路径；多 Host 关联项目取首个有路径的实例。 */
       path?: string;
+      /** 各 Host 实例的项目根目录；「在 Finder 中显示」只取本机 daemon 上的路径。 */
+      hostPaths?: ReadonlyArray<{ hostId: string; path: string }>;
       /** Paseo 原生项目名；自定义名称清空或与它相同时移除覆盖记录。 */
       originalName?: string;
       removalScope?: string;
@@ -57,6 +59,8 @@ export type NavigationMenuTarget = {
       name: string;
       enabled: boolean;
       anchor: NavigationMenuAnchor;
+      /** 菜单顶部与「新建分组」同组的新建项（手动分组的「添加项目…」）。 */
+      createItems?: ReadonlyArray<GroupMenuItem>;
     }
   | {
       kind: "workspace";

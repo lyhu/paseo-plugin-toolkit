@@ -256,6 +256,7 @@ it("loads sticky questions and sent-message protection while preserving native u
   expect(chatMarkup).toContain("吸顶提问");
   expect(chatMarkup).toContain("只读消息保护");
   expect(chatMarkup).toContain("运行中边框");
+  expect(chatMarkup).toContain("主机印章");
   expect(chatMarkup).toContain("Markdown 查找预览");
   expect(chatMarkup).not.toContain("紧凑活动总开关");
   expect(chatMarkup).not.toContain("Mermaid 交互图表");
@@ -279,6 +280,7 @@ it("loads sticky questions and sent-message protection while preserving native u
       "吸顶提问",
       "只读消息保护",
       "运行中边框",
+      "主机印章",
       "输入框预测",
       "归档新建",
       "Fork对话（过渡）",
@@ -295,15 +297,18 @@ it("loads sticky questions and sent-message protection while preserving native u
   expect(removeBotQuestions).toHaveBeenCalledOnce();
   page.props.onSettingsChange(enabledValues);
   expect(quickPills).toHaveBeenCalledTimes(2);
-  page.props.onSettingsChange({ ...enabledValues, stickyEnabled: false });
+  // 快捷提问固定排在吸顶提问之前：重新启用时吸顶 pill 撤下后按顺序重新挂回。
   expect(remove).toHaveBeenCalledOnce();
-  page.props.onSettingsChange({ ...enabledValues, stickyEnabled: false });
-  expect(remove).toHaveBeenCalledOnce();
-  page.props.onSettingsChange(enabledValues);
   expect(addComposerPill).toHaveBeenCalledTimes(2);
+  page.props.onSettingsChange({ ...enabledValues, stickyEnabled: false });
+  expect(remove).toHaveBeenCalledTimes(2);
+  page.props.onSettingsChange({ ...enabledValues, stickyEnabled: false });
+  expect(remove).toHaveBeenCalledTimes(2);
+  page.props.onSettingsChange(enabledValues);
+  expect(addComposerPill).toHaveBeenCalledTimes(3);
   page.props.onSettingsChange({ ...enabledValues, enhanceEnabled: true });
   await flushAsync();
-  expect(addComposerPill).toHaveBeenCalledTimes(2);
+  expect(addComposerPill).toHaveBeenCalledTimes(3);
   expect(addComposerItem).toHaveBeenCalledWith({
     id: "enhance-prompt",
     Component: expect.any(Function),
@@ -322,7 +327,7 @@ it("loads sticky questions and sent-message protection while preserving native u
   // 提示词增强的输入框项常驻，开关只切换其内部可见性，不重复注册或卸载。
   expect(removeComposerItem).toHaveBeenCalledTimes(removedItemsBefore);
   expect(addComposerItem).toHaveBeenCalledTimes(addedItemsBefore);
-  expect(addComposerPill).toHaveBeenCalledTimes(2);
+  expect(addComposerPill).toHaveBeenCalledTimes(3);
   // Everything registered in the old language is registered again in the new one: the settings
   // screen's title, the composer pill and the slash command.
   const pillsBefore = addComposerPill.mock.calls.length;
@@ -371,9 +376,10 @@ it("loads sticky questions and sent-message protection while preserving native u
     expect(kind.startsWith("branch-")).toBe(true);
     expect(addTimelineRenderer.mock.results[index]!.value).toHaveBeenCalledOnce();
   }
-  // sticky removed on disable, sticky removed again for the new language, then removed once
-  // more on cleanup. The composer item was already released when enhancement was disabled.
-  expect(remove).toHaveBeenCalledTimes(3);
+  // sticky remounted behind re-enabled quick questions, removed on disable, removed again for the
+  // new language, then removed once more on cleanup. The composer item was already released when
+  // enhancement was disabled.
+  expect(remove).toHaveBeenCalledTimes(4);
   expect(removeSettings).toHaveBeenCalledTimes(2);
   expect(unsubscribe).not.toHaveBeenCalled();
   expect(release).toHaveBeenCalledOnce();

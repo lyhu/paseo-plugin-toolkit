@@ -87,6 +87,7 @@ export function ConversationTab({
           {toggle("sticky")}
           {toggle("readonly")}
           {toggle("runningBorder")}
+          {toggle("hostSeal")}
         </SettingsCard>
       </Section>
 

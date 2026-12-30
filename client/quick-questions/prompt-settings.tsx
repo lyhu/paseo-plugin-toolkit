@@ -1,98 +1,70 @@
 import { tr } from "../platform/i18n";
-import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
-import { Icon } from "@getpaseo/plugin/client/react-native";
+import { View } from "react-native";
 import { summaryPromptSchema } from "../../shared/quick-questions/contracts";
 import { DEFAULT_SUMMARY_PROMPT } from "../../shared/quick-questions/summary-prompt";
-import { Button, Card, Field, Label, Row, useColors } from "../ui/primitives";
+import { Button, Chip, Field, Label } from "../ui/primitives";
+import { Hint } from "./parts";
 
+export function isDefaultPrompt(value: string) {
+  return value.trim() === DEFAULT_SUMMARY_PROMPT.trim();
+}
+
+/** 总结配置中的「总结提示词」一项：状态摘要、还原默认与可折叠的编辑框。 */
 export function PromptSettings({
   value,
   savedValue,
+  open,
+  disabled,
+  onToggle,
   onChange,
-  onSave,
-  onClose,
-  busy,
-  saving,
-  error,
 }: {
   value: string;
   savedValue: string;
+  open: boolean;
+  disabled: boolean;
+  onToggle(): void;
   onChange(value: string): void;
-  onSave(): void;
-  onClose(): void;
-  busy: boolean;
-  saving: boolean;
-  error: string | null;
 }) {
-  const colors = useColors();
-  const [resetHovered, setResetHovered] = useState(false);
   const valid = summaryPromptSchema.safeParse(value).success;
+  const dirty = value.trim() !== savedValue.trim();
   return (
-    <Card>
-      <Row>
-        <View style={{ flex: 1 }}>
-          <Label strong>{tr("总结提示词")}</Label>
-        </View>
-        <Button onPress={onClose}>{tr("收起提示词")}</Button>
-      </Row>
-      <Field
-        value={value}
-        onChangeText={onChange}
-        placeholder={tr("总结提示词内容")}
-        multiline
-        minHeight={220}
-        disabled={busy}
-      />
-      {!valid && <Label error>{tr("总结提示词不能为空，且不超过 8000 字符。")}</Label>}
-      {error && <Label error>{tr(error)}</Label>}
-      <Label muted>{tr("保存后用于下一次总结；JSON 格式和来源校验由插件固定。")}</Label>
-      <Row>
-        <Button disabled={busy || !valid || value.trim() === savedValue} onPress={onSave}>
-          {saving ? tr("正在保存…") : tr("保存提示词")}
-        </Button>
-        <View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={tr("还原默认")}
-            accessibilityState={{ disabled: busy || value === DEFAULT_SUMMARY_PROMPT }}
-            disabled={busy || value === DEFAULT_SUMMARY_PROMPT}
+    <View style={{ gap: 8 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+        <Label>{isDefaultPrompt(value) ? tr("默认提示词") : tr("已自定义")}</Label>
+        {dirty && <Chip tone="warning">{tr("未保存")}</Chip>}
+        <View style={{ flex: 1 }} />
+        {!isDefaultPrompt(value) && (
+          <Button
+            compact
+            ghost
+            disabled={disabled}
             onPress={() => onChange(DEFAULT_SUMMARY_PROMPT)}
-            onHoverIn={() => setResetHovered(true)}
-            onHoverOut={() => setResetHovered(false)}
-            style={{
-              width: 36,
-              height: 40,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 6,
-              backgroundColor: resetHovered ? colors.surface2 : "transparent",
-              opacity: busy || value === DEFAULT_SUMMARY_PROMPT ? 0.4 : 1,
-            }}
           >
-            <Icon name="RotateCcw" size={16} color={colors.foregroundMuted} />
-          </Pressable>
-          {resetHovered && (
-            <View
-              pointerEvents="none"
-              style={{
-                position: "absolute",
-                bottom: 42,
-                left: 0,
-                minWidth: 80,
-                paddingHorizontal: 8,
-                paddingVertical: 5,
-                borderRadius: 5,
-                backgroundColor: colors.surface2,
-                borderWidth: 1,
-                borderColor: colors.border,
-              }}
-            >
-              <Text style={{ color: colors.foreground, fontSize: 12 }}>{tr("还原默认")}</Text>
-            </View>
-          )}
-        </View>
-      </Row>
-    </Card>
+            {tr("↺ 还原默认")}
+          </Button>
+        )}
+        <Button compact ghost onPress={onToggle}>
+          {open ? tr("收起 ▴") : tr("编辑 ▾")}
+        </Button>
+      </View>
+      {open && (
+        <>
+          <Field
+            value={value}
+            onChangeText={onChange}
+            placeholder={tr("总结提示词内容")}
+            multiline
+            minHeight={180}
+            disabled={disabled}
+            error={!valid}
+          />
+          <Hint tone={valid ? undefined : "danger"}>
+            {valid
+              ? tr("JSON 输出格式与来源校验由插件固定，无需写在提示词中。")
+              : tr("总结提示词不能为空，且不超过 8000 字符。")}
+          </Hint>
+        </>
+      )}
+    </View>
   );
 }

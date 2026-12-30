@@ -12,6 +12,7 @@ import { Toggle } from "@getpaseo/plugin/client/ui";
 import { NativeBotChatScope } from "../native-chat-context";
 import { tr, useLocale } from "../../platform/i18n";
 import { useStickyMessage } from "./StickyBar";
+import { addOrderedComposerPill } from "../../platform/feature/composer-pill-order";
 
 const disabled = new Set<string>();
 const listeners = new Set<() => void>();
@@ -51,7 +52,7 @@ export function createStickyPill(
   agent: PaseoAgent,
 ): PluginButtonRegistration {
   const pillTitle = tr("sticky.pill");
-  return client.addComposerPill({
+  return addOrderedComposerPill(client, "sticky", {
     id: `sticky-${agent.id}`,
     workspaceId: agent.workspaceId ?? "",
     agentId: agent.id,

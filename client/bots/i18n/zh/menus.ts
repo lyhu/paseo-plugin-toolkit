@@ -5,6 +5,9 @@ export const menus: Record<string, string> = {
   "Generate chat title": "生成会话标题",
   "Generating chat title...": "正在生成会话标题…",
   "Rename chat title": "修改会话标题",
+  "Generate title": "生成标题",
+  "Rename…": "重命名…",
+  "Rename chat…": "重命名会话…",
   "Couldn't generate chat title": "无法生成会话标题",
   "Chat title updated": "会话标题已更新",
   "Chat title unchanged": "会话标题无需更新",
@@ -16,27 +19,32 @@ export const menus: Record<string, string> = {
 
   // Bot 菜单
   "Open bot settings": "打开 Bot 设置",
-  Unpin: "取消固定",
+  Unpin: "取消置顶",
   "Move up": "上移",
   "Move down": "下移",
   "Save as preset": "保存为预设",
-  Export: "导出",
+  "Make a copy": "创建副本",
+  "Export…": "导出…",
   "Copy bot ID": "复制 Bot ID",
   "Unarchive bot": "取消归档 Bot",
   "Archive bot": "归档 Bot",
-  "Delete bot": "删除 Bot",
+  "Delete bot…": "删除 Bot…",
   "Duplicating...": "正在复制…",
   "Deleting...": "正在删除…",
 
   // Chat 菜单
   "Copy path": "复制路径",
-  "Copy chat ID": "复制聊天 ID",
+  "Copy Agent ID": "复制 Agent ID",
+  "Copy chat transcript": "复制会话记录",
   "Copy transcript": "复制记录",
   "Copying...": "正在复制…",
   "Archiving...": "正在归档…",
 
   // Team 菜单
+  "Edit team…": "编辑团队…",
+  "Open team map": "打开团队地图",
   "Delete team": "删除团队",
+  "Delete team…": "删除团队…",
 
   // 展示菜单
   "Archived bots": "已归档 Bot",

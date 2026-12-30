@@ -11,6 +11,7 @@ export type FeatureId =
   | "sticky"
   | "readonly"
   | "runningBorder"
+  | "hostSeal"
   | "enhance"
   | "composerPrediction"
   | "quickQuestions"
@@ -105,6 +106,16 @@ export const FEATURES: readonly FeatureMeta[] = [
     description: "任务运行时输入框显示流动彩色边框。",
     scope: "host",
     source: { doc: "toolkit", key: "runningBorderEnabled" },
+    webOnly: true,
+  },
+  {
+    id: "hostSeal",
+    group: "display",
+    tab: "conversation",
+    title: "主机印章",
+    description: "会话区左上角浮动显示当前主机名，与吸顶提问重叠时位于其下方。",
+    scope: "host",
+    source: { doc: "toolkit", key: "hostSealEnabled" },
     webOnly: true,
   },
   {

@@ -11,6 +11,7 @@ import { registerMarkdownFindPanel } from "./client/markdown-find/register";
 import { registerProjectTree } from "./client/project-tree/register";
 import { registerQuickQuestions } from "./client/quick-questions/register";
 import { registerRunningBorder } from "./client/running-border/register";
+import { registerHostSeal } from "./client/host-seal/register";
 import { createFeatureController, createSerialQueue } from "./client/runtime/feature-controller";
 import { createToggleRegistration } from "./client/runtime/toggle-registration";
 import { registerSessionTitle } from "./client/session-title/register";
@@ -24,6 +25,7 @@ export default function contribute(client: PluginClientContext) {
   // 以下贡献点均由 Toolkit 设置中的开关控制，初始未挂载，等待设置下发。
   const markdownFind = createToggleRegistration(() => registerMarkdownFindPanel(client));
   const runningBorder = createToggleRegistration(() => registerRunningBorder(client));
+  const hostSeal = createToggleRegistration(() => registerHostSeal(client));
   const composerPrediction = createToggleRegistration(() => registerComposerPrediction(client));
   const questions = registerQuickQuestions(client);
   const titles = registerSessionTitle(client);
@@ -43,6 +45,7 @@ export default function contribute(client: PluginClientContext) {
     questions.setEnabled(values.quickQuestionsEnabled);
     markdownFind.setEnabled(values.markdownFindEnabled);
     runningBorder.setEnabled(values.runningBorderEnabled);
+    hostSeal.setEnabled(values.hostSealEnabled);
     composerPrediction.setEnabled(values.composerPredictionEnabled);
     titles.setEnabled({
       sessionList: values.sessionListEnabled,
@@ -96,6 +99,7 @@ export default function contribute(client: PluginClientContext) {
     // 注册期文案（文件面板标题等）随语言重建。
     markdownFind.refresh();
     runningBorder.refresh();
+    hostSeal.refresh();
     composerPrediction.refresh();
     lifecycleQueue.enqueue(async () => {
       if (disposed) return;
@@ -127,6 +131,7 @@ export default function contribute(client: PluginClientContext) {
       () => projectTree.dispose(),
       () => markdownFind.dispose(),
       () => runningBorder.dispose(),
+      () => hostSeal.dispose(),
       () => composerPrediction.dispose(),
       () => questions.dispose(),
       removeTooltips,
