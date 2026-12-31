@@ -306,7 +306,7 @@ it.each([
   "renders all workspace sessions sorted by activity in compact=%s dark=%s",
   async (compact, dark) => {
     const { node } = await mount(compact, dark);
-    expect(node.textContent).toContain("会话列表（2）");
+    expect(node.querySelector('[data-testid="toolkit-session-list-count"]')?.textContent).toBe("2");
     expect(node.textContent).not.toContain("其他空间");
     expect(node.textContent).toContain("12 轮");
     expect(node.textContent).toContain("— 轮");
@@ -423,18 +423,36 @@ it("searches session titles", async () => {
   expect(node.textContent).toContain("订单退款");
   expect(node.textContent).not.toContain("会员续费");
 });
-it("places filters immediately before refresh and removes the instructional line", async () => {
+it("uses a compact toolbar: filter tabs with the count on the active tab, then an icon refresh", async () => {
   const { node } = await mount();
-  const refresh = [...node.querySelectorAll("button")].find(
-    (button) => button.textContent === "刷新",
-  )!;
+  const toolbar = node.querySelector<HTMLElement>('[data-testid="toolkit-session-list-toolbar"]')!;
+  expect(toolbar.style.flexDirection).toBe("row");
+  expect(toolbar.style.height).toBe("36px");
   expect(
-    [...refresh.parentElement!.querySelectorAll("button")].map((button) => button.textContent),
+    [...toolbar.querySelectorAll("button")].map((button) => button.getAttribute("aria-label")),
   ).toEqual(["全部", "进行中", "已归档", "刷新"]);
-  expect(refresh.parentElement!.style.marginLeft).toBe("auto");
-  expect(refresh.parentElement!.parentElement!.style.flexDirection).toBe("row");
-  expect(refresh.parentElement!.parentElement!.textContent).toContain("会话列表（2）");
+  const refresh = toolbar.querySelector<HTMLButtonElement>('button[aria-label="刷新"]')!;
+  expect(refresh.querySelector('[data-icon="RefreshCw"]')).not.toBeNull();
+  expect(toolbar.querySelector('button[aria-label="全部"]')!.textContent).toBe("全部2");
+  expect(node.textContent).not.toContain("会话列表（");
   expect(node.textContent).not.toContain("双击打开会话 · 轮次按用户提问统计");
+  const before = api.list.mock.calls.length;
+  await act(async () => refresh.click());
+  expect(api.list.mock.calls.length).toBeGreaterThan(before);
+});
+it("clears the search from the inline clear button", async () => {
+  const { node } = await mount();
+  await act(async () => {
+    const input = node.querySelector("input")!;
+    input.value = "退款";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(node.textContent).not.toContain("会员续费");
+  await act(async () =>
+    node.querySelector<HTMLButtonElement>('button[aria-label="清除搜索"]')!.click(),
+  );
+  expect(node.textContent).toContain("会员续费");
+  expect(node.querySelector('button[aria-label="清除搜索"]')).toBeNull();
 });
 async function updatePhase(phase: string) {
   api.statuses = api.statuses.map((entry) => ({ ...entry, phase }));

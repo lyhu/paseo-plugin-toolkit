@@ -161,7 +161,6 @@ const english: Record<string, string> = {
   轮次触发: "Turn completed",
   手动命名: "Manual naming",
   暂无记录: "No records yet",
-  "会话列表（{0}）": "Sessions ({0})",
   搜索会话: "Search sessions",
   会话中: "Active",
   重新命名: "Rename",
