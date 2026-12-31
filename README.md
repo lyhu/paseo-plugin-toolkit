@@ -207,7 +207,7 @@ Click the **Quick questions** button above the chat composer to open the popover
 
 - Real-time search across the workspace question library.
 - Click the question to send it immediately. Use the pencil to edit it first.
-- Sending is allowed only when the conversation is idle.
+- Sending is allowed when the conversation is idle, closed, or ended with an error; running and initializing conversations still wait until idle.
 - While composing a new agent, the same button appears beside **Import session** above the draft composer. On web and desktop, click the text to send or the pencil to edit. Replacing a draft requires a second click.
 
 Click the **settings icon** in the top-right corner of the popover (or use the Command Center item for maintaining quick questions) to open the workspace maintenance panel. It has two tabs, **Library** and **Smart summary**; the **Composer shortcut** switch next to the title takes effect immediately.

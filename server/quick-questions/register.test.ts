@@ -11,6 +11,7 @@ import {
   removeCandidate,
   saveQuestions,
   saveSummarySettings,
+  sendQuestion,
   startSummary,
   workspaceVersion,
 } from "../../shared/quick-questions/contracts";
@@ -105,6 +106,63 @@ it("returns no unchanged payload and still detects remote question and feature c
       unchanged: true,
       job: null,
     });
+  } finally {
+    dispose();
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+it("允许向空闲、已关闭或出错结束的会话直接发送快捷提问，运行中与已归档的会话仍需等待", async () => {
+  const home = mkdtempSync(join(tmpdir(), "toolkit-quick-questions-send-"));
+  vi.stubEnv("PASEO_HOME", home);
+  const handlers = new Map<unknown, (input: any, context?: any) => any>();
+  const send = vi.fn(async () => {});
+  const agent = {
+    workspaceId: "w",
+    status: "idle",
+    archivedAt: null as string | null,
+  };
+  const reload = vi.fn(async () => ({ agent }));
+  const paseo = {
+    agents: { ref: () => ({ refresh: async () => ({ agent }), reload, send }) },
+  };
+  const dispose = registerQuickQuestions(
+    { handle: (contract: unknown, handler: any) => handlers.set(contract, handler) } as never,
+    createModelStore(home),
+    async () => ({ quickQuestionsEnabled: true }),
+  );
+  const sendHandler = handlers.get(sendQuestion)!;
+  const input = { workspaceId: "w", agentId: "a", text: "我想看下今天的 AI编程资讯" };
+  try {
+    await handlers.get(saveQuestions)!({
+      workspaceId: "w",
+      revision: 0,
+      enabled: true,
+      questions: [],
+    });
+    for (const status of ["idle", "closed", "error"] as const) {
+      agent.status = status;
+      send.mockClear();
+      reload.mockClear();
+      await expect(sendHandler(input, { paseo })).resolves.toEqual({ sent: true });
+      expect(send).toHaveBeenCalledWith(input.text);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(reload).not.toHaveBeenCalled();
+    }
+    const sentCount = send.mock.calls.length;
+    for (const status of ["running", "initializing"]) {
+      agent.status = status;
+      await expect(sendHandler(input, { paseo })).rejects.toMatchObject({
+        key: "quickQuestions.error.waitIdle",
+      });
+    }
+    agent.status = "idle";
+    agent.archivedAt = "2026-12-31T00:00:00.000Z";
+    await expect(sendHandler(input, { paseo })).rejects.toMatchObject({
+      key: "quickQuestions.error.conversationArchived",
+    });
+    expect(send).toHaveBeenCalledTimes(sentCount);
   } finally {
     dispose();
     vi.unstubAllEnvs();

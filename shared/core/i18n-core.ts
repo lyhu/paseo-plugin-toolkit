@@ -118,6 +118,7 @@ export const messages = {
       "其他设备已更新此工作空间。请重新加载后再保存；当前编辑内容仍保留。",
     "quickQuestions.error.featureDisabled": "快捷提问已停用，请先在功能设置或当前工作区启用。",
     "quickQuestions.error.conversationUnavailable": "当前对话已不可用，请重新打开。",
+    "quickQuestions.error.conversationArchived": "当前对话已归档，请先恢复后再发送。",
     "quickQuestions.error.waitIdle": "请等待对话空闲后发送。",
     "quickQuestions.error.workspaceUnavailable": "工作空间不存在或已不可用。",
     "quickQuestions.error.summaryRunning": "此工作空间正在总结，请等待或取消当前任务。",
@@ -297,6 +298,8 @@ export const messages = {
       "Quick questions are disabled. Enable them in feature settings or this workspace.",
     "quickQuestions.error.conversationUnavailable":
       "This conversation is unavailable. Open it again.",
+    "quickQuestions.error.conversationArchived":
+      "This conversation is archived. Restore it before sending.",
     "quickQuestions.error.waitIdle": "Wait until the conversation is idle before sending.",
     "quickQuestions.error.workspaceUnavailable":
       "The workspace no longer exists or is unavailable.",

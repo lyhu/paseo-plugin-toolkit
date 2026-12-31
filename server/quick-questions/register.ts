@@ -1,5 +1,6 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import {
+  canSendQuestionToStatus,
   cancelSummary,
   claimWorkspace,
   readSummary,
@@ -98,8 +99,11 @@ export function registerQuickQuestions(
     const result = await agent.refresh();
     if (!result || result.agent.workspaceId !== workspaceId)
       throw new LocalizedError("quickQuestions.error.conversationUnavailable");
-    if (result.agent.status !== "idle" || result.agent.archivedAt)
+    if (result.agent.archivedAt)
+      throw new LocalizedError("quickQuestions.error.conversationArchived");
+    if (!canSendQuestionToStatus(result.agent.status))
       throw new LocalizedError("quickQuestions.error.waitIdle");
+    // 发送接口会按需恢复已关闭或出错结束的会话，无需提前 reload。
     await agent.send(text);
     return { sent: true };
   });

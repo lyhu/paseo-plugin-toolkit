@@ -4,7 +4,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 
 import { useMutation } from "@tanstack/react-query";
 import { useAgent, useRpc, type PluginButtonContentProps } from "@getpaseo/plugin/client";
 import { copyText, Icon, useToast } from "@getpaseo/plugin/client/react-native";
-import { sendQuestion } from "../../shared/quick-questions/contracts";
+import { canSendQuestionToStatus, sendQuestion } from "../../shared/quick-questions/contracts";
 import {
   getDraftComposerAccess,
   resolveEditTarget,
@@ -63,7 +63,7 @@ function Content(props: QuickQuestionsProps) {
     onSuccess: () => props.close(),
   });
   const available = query.data?.enabled === true && query.data.featureEnabled;
-  const canSend = available && !mutation.isPending && (isDraft || status === "idle");
+  const canSend = available && !mutation.isPending && (isDraft || canSendQuestionToStatus(status));
   const canEdit = available && !mutation.isPending;
 
   function copyFallback(text: string) {
@@ -192,25 +192,11 @@ function Content(props: QuickQuestionsProps) {
         <>
           {!embedded && <SearchField value={filter} onChange={setFilter} />}
           {allQuestions.length > 0 && (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>
-                {keyword
-                  ? tr("{0} / {1} 条", { "0": questions.length, "1": allQuestions.length })
-                  : tr("共 {0} 条", { "0": allQuestions.length })}
-              </Text>
-              <Text
-                numberOfLines={1}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  textAlign: "right",
-                  color: colors.foregroundMuted,
-                  fontSize: 12,
-                }}
-              >
-                {tr("点击发送 · 铅笔可先编辑")}
-              </Text>
-            </View>
+            <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>
+              {keyword
+                ? tr("{0} / {1} 条", { "0": questions.length, "1": allQuestions.length })
+                : tr("共 {0} 条", { "0": allQuestions.length })}
+            </Text>
           )}
           <ScrollView
             style={{ maxHeight: embedded ? 420 : 280 }}

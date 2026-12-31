@@ -513,7 +513,6 @@ const english: Record<string, string> = {
   清除搜索: "Clear search",
   "共 {0} 条": "{0} questions",
   "{0} / {1} 条": "{0} of {1}",
-  "点击发送 · 铅笔可先编辑": "Click to send · pencil to edit first",
   正在读取问题: "Loading questions",
   "正在读取快捷提问…": "Loading quick questions…",
   重试读取: "Retry loading",

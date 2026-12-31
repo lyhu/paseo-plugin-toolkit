@@ -1,4 +1,5 @@
 import { defineRpc } from "@getpaseo/plugin";
+import type { AgentLifecycleStatus } from "@getpaseo/protocol/agent-lifecycle";
 import { z } from "zod";
 import { publicModelSchema } from "../models/contracts";
 import { localizedMessageSchema } from "../core/i18n-core";
@@ -135,3 +136,11 @@ export const sendQuestion = defineRpc({
   input: scope.extend({ agentId: z.string(), text: z.string().trim().min(1).max(8000) }),
   output: z.object({ sent: z.boolean() }),
 });
+
+/**
+ * 可接收快捷提问的会话状态：空闲、已关闭或出错结束的会话都可以发送；
+ * 已关闭或失败的会话由宿主在发送时按需重新打开，运行中与初始化中仍需等待。
+ */
+export function canSendQuestionToStatus(status: AgentLifecycleStatus | null | undefined): boolean {
+  return status === "idle" || status === "closed" || status === "error";
+}
