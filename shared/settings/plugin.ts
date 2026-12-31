@@ -16,11 +16,12 @@ export type LanguageMode = z.output<typeof languageModeSchema>;
  * - v10：新增「DSH 计划模式默认关闭」开关（默认开启）。
  * - v11：新增「输入框预测」开关（默认开启，依赖共享 AI 模型，仅桌面与浏览器）。
  * - v12：新增「主机印章」开关（默认开启，仅桌面与浏览器）。
+ * - v13：新增「右侧活动栏」开关（默认开启，仅桌面与浏览器）。
  */
 export const toolkitSettings = defineSettings({
   id: "chat-view-display",
   scope: "host",
-  version: 12,
+  version: 13,
   schema: z.object({
     botsEnabled: z.boolean().default(false),
     quickQuestionsEnabled: z.boolean().default(true),
@@ -33,6 +34,7 @@ export const toolkitSettings = defineSettings({
     enhanceEnabled: z.boolean().default(true),
     runningBorderEnabled: z.boolean().default(true),
     hostSealEnabled: z.boolean().default(true),
+    explorerRailEnabled: z.boolean().default(true),
     markdownFindEnabled: z.boolean().default(true),
     sessionListEnabled: z.boolean().default(true),
     archiveNewEnabled: z.boolean().default(true),

@@ -303,7 +303,7 @@ The main feature switches and global preferences share one settings screen (**Se
 - **Overview**: every feature grouped as Conversation display / Composer tools / File preview / Sessions / Workbench / Bots, with its status (enabled, disabled, needs setup, not supported on this platform, requires parent feature, failed to load). Search names and descriptions, toggle a switch in place or jump to its tab; the **Needs attention** filter shows only features that need setup or failed to load.
 - **Conversation & input**: compact activity (with layout and palette), sticky questions, read-only message protection, running border, host seal; prompt enhancement, composer prediction (with local stats and reset), quick questions, Archive & new, Fork conversation (transitional), DSH Plan mode default off; Markdown find preview.
 - **Sessions**: smart session titles (auto-naming switch, turns 1–20, max title length 1–100), the always-available `/session-title` command, and the session list panel switch.
-- **Workbench**: the workbench switch and view name (Host); this device's sidebar: new sidebar, hover summary card, a summary of the current navigation preferences and **Reset to defaults** (device).
+- **Workbench**: the workbench switch and view name (Host); Explorer rail (Host, on by default, web and desktop wide screens only); this device's sidebar: new sidebar, hover summary card, a summary of the current navigation preferences and **Reset to defaults** (device).
 - **Bots**: the Bots switch (off by default). When on, it shows a summary (bots / routines / teams), an **Open Bots** entry and new-bot defaults. Turning it off asks for confirmation.
 - **AI model**: lists the features that use the shared model and their status, followed by the host default model. Configure workspace overrides in the workspace’s Quick Questions panel.
 - **General**: language (Simplified Chinese / English / Follow client), the state of each settings document with **Reload / Reset to defaults…**, and **Copy diagnostics** (no credentials included).
@@ -367,6 +367,7 @@ client/
   quick-questions/     Quick questions UI, candidate management, and progress views
   running-border/      Animated running border around active composers
   host-seal/           Floating host-name seal in the chat's top-left corner
+  explorer-rail/       Vertical Explorer rail on the workspace's right edge (Files / Changes / Sessions / GitFlux)
   session-title/       Sessions panel, /session-title, and Archive & new
   settings/            Unified Toolkit settings console and feature registry
   workbench/           Workbench data layer (catalog, groups, host order), project selection, and themes

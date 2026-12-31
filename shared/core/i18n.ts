@@ -1080,6 +1080,20 @@ const english: Record<string, string> = {
   上一个匹配: "Previous match",
   下一个匹配: "Next match",
   关闭查找: "Close find",
+  // 右侧活动栏 (Explorer rail)
+  右侧活动栏: "Explorer rail",
+  启用右侧活动栏: "Enable the Explorer rail",
+  "把右侧面板顶部的「文件 / 更改 / 会话」页签改为最右侧的竖向图标栏，并接入 GitFlux；用右上角的显示 / 隐藏按钮收起时图标栏一并隐藏，不占宽度。":
+    "Turns the Files / Changes / Sessions tabs at the top of the right panel into a vertical icon bar on the far right, with GitFlux added. Hiding the panel with the show / hide button at the top right hides the bar too, so it takes no width.",
+  隐藏侧边栏: "Hide sidebar",
+  文件: "Files",
+  更改: "Changes",
+  面板: "Panel",
+  "{0}（未安装或已停用）": "{0} (not installed or disabled)",
+  有未提交的更改: "Uncommitted changes",
+  "没有找到 GitFlux 插件": "GitFlux plugin not found",
+  "GitFlux 未安装或已停用。请在「设置 → 插件」中安装并启用，之后点击此图标即可打开。":
+    "GitFlux is not installed or is disabled. Install and enable it in Settings → Plugins, then click this icon to open it.",
 };
 export type TranslationValues = Record<string, string | number>;
 function render(template: string, values: TranslationValues) {

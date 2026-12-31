@@ -12,6 +12,7 @@ import { registerProjectTree } from "./client/project-tree/register";
 import { registerQuickQuestions } from "./client/quick-questions/register";
 import { registerRunningBorder } from "./client/running-border/register";
 import { registerHostSeal } from "./client/host-seal/register";
+import { registerExplorerRail } from "./client/explorer-rail/register";
 import { createFeatureController, createSerialQueue } from "./client/runtime/feature-controller";
 import { createToggleRegistration } from "./client/runtime/toggle-registration";
 import { registerSessionTitle } from "./client/session-title/register";
@@ -27,6 +28,11 @@ export default function contribute(client: PluginClientContext) {
   const runningBorder = createToggleRegistration(() => registerRunningBorder(client));
   const hostSeal = createToggleRegistration(() => registerHostSeal(client));
   const composerPrediction = createToggleRegistration(() => registerComposerPrediction(client));
+  // 右侧活动栏读取「会话列表面板」开关决定是否显示「会话」入口。
+  let sessionListEnabled = true;
+  const explorerRail = createToggleRegistration(() =>
+    registerExplorerRail(client, { sessionList: () => sessionListEnabled }),
+  );
   const questions = registerQuickQuestions(client);
   const titles = registerSessionTitle(client);
   // 分支对话的时间线渲染器始终注册，保证已有分支始终平铺显示。
@@ -47,6 +53,10 @@ export default function contribute(client: PluginClientContext) {
     runningBorder.setEnabled(values.runningBorderEnabled);
     hostSeal.setEnabled(values.hostSealEnabled);
     composerPrediction.setEnabled(values.composerPredictionEnabled);
+    const sessionListChanged = sessionListEnabled !== values.sessionListEnabled;
+    sessionListEnabled = values.sessionListEnabled;
+    explorerRail.setEnabled(values.explorerRailEnabled);
+    if (sessionListChanged) explorerRail.refresh();
     titles.setEnabled({
       sessionList: values.sessionListEnabled,
       archiveNew: values.archiveNewEnabled,
@@ -134,6 +144,7 @@ export default function contribute(client: PluginClientContext) {
       () => runningBorder.dispose(),
       () => hostSeal.dispose(),
       () => composerPrediction.dispose(),
+      () => explorerRail.dispose(),
       () => questions.dispose(),
       removeTooltips,
     );

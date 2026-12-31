@@ -25,6 +25,7 @@ export type FeatureId =
   | "sidebar"
   | "hoverCard"
   | "activitySync"
+  | "explorerRail"
   | "bots";
 
 export type FeatureGroupId = "display" | "composer" | "files" | "sessions" | "workbench" | "bots";
@@ -250,6 +251,17 @@ export const FEATURES: readonly FeatureMeta[] = [
     webOnly: true,
   },
   {
+    id: "explorerRail",
+    group: "workbench",
+    tab: "workbench",
+    title: "右侧活动栏",
+    description:
+      "把右侧面板顶部的「文件 / 更改 / 会话」页签改为最右侧的竖向图标栏，并接入 GitFlux；用右上角的显示 / 隐藏按钮收起时图标栏一并隐藏，不占宽度。",
+    scope: "host",
+    source: { doc: "toolkit", key: "explorerRailEnabled" },
+    webOnly: true,
+  },
+  {
     id: "bots",
     group: "bots",
     tab: "bots",
@@ -419,6 +431,8 @@ export function featureSection(meta: FeatureMeta): string {
     case "hoverCard":
     case "activitySync":
       return "device-sidebar";
+    case "explorerRail":
+      return "explorer-rail";
     default:
       return meta.group;
   }

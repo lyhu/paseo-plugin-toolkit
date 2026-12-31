@@ -91,6 +91,7 @@ export function WorkbenchTab({
   const sidebar = featureMeta("sidebar");
   const hoverCard = featureMeta("hoverCard");
   const activitySync = featureMeta("activitySync");
+  const explorerRail = featureMeta("explorerRail");
 
   const commit = () => {
     const next = projectTreeViewName(draft);
@@ -178,6 +179,16 @@ export function WorkbenchTab({
             actionLabel={tr("恢复默认")}
             disabled={!enabled}
             onPress={() => void reset()}
+          />
+        </SettingsCard>
+      </Section>
+
+      <Section id="explorer-rail" title={tr(explorerRail.title)} scope="host" theme={theme}>
+        <SettingsCard>
+          <SettingsSwitch
+            testID="switch-explorerRail"
+            label={tr("启用右侧活动栏")}
+            {...switchProps("explorerRail")}
           />
         </SettingsCard>
       </Section>
