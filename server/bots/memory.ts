@@ -55,7 +55,15 @@ function trimForPrompt(text: string): string {
 }
 
 export async function injectedMemory(botId: string): Promise<string> {
-  return trimForPrompt(await readText(memoryFilePath(botId, MAIN_MEMORY)));
+  return (await memoryForPrompt(botId)).text;
+}
+
+/** 注入会话的 MEMORY.md，以及因超出预算而没有放进去的非空行数。 */
+export async function memoryForPrompt(botId: string): Promise<{ text: string; leftOut: number }> {
+  const full = await readText(memoryFilePath(botId, MAIN_MEMORY));
+  const text = trimForPrompt(full);
+  const nonBlank = (value: string) => value.split("\n").filter((line) => line.trim()).length;
+  return { text, leftOut: nonBlank(full) - nonBlank(text) };
 }
 
 export async function listMemory(botId: string) {

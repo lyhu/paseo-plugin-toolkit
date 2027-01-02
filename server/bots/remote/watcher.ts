@@ -12,6 +12,7 @@ import type { BotsHost } from "../host";
 import type { PaseoApi } from "../../platform/paseo/types";
 import {
   classifyRemoteError,
+  countsTowardHostBreaker,
   isTransientRemoteError,
   withHostTimeout,
   type RemoteHosts,
@@ -495,8 +496,14 @@ export class RemoteWatcher {
       const entries = await this.deps.hosts.list();
       const self = await this.deps.hosts.selfServerId();
       const servers = new Map<string, Dispatch[]>();
-      for (const row of watched)
+      const activeCounts = new Map<string, number>();
+      for (const row of watched) {
         servers.set(row.serverId, [...(servers.get(row.serverId) ?? []), row]);
+        if (isActiveDispatch(row.state)) {
+          activeCounts.set(row.serverId, (activeCounts.get(row.serverId) ?? 0) + 1);
+        }
+      }
+      this.deps.hosts.updateActiveRemoteAgents(activeCounts);
       for (const [serverId, group] of servers) {
         const entry = entries.find((candidate) => candidate.serverId === serverId);
         if (!entry || entry.status !== "online") {
@@ -506,17 +513,52 @@ export class RemoteWatcher {
           for (const row of group) await this.offline(row.id, reason);
           continue;
         }
+        const breaker = this.deps.hosts.canScan(serverId);
+        if (!breaker.allowed) {
+          const reason = `Host ${entry.label} circuit breaker is open until ${breaker.nextScanAfter ?? "later"}${breaker.lastError ? ` (${breaker.lastError})` : ""}.`;
+          for (const row of group) await this.offline(row.id, reason);
+          continue;
+        }
+        const started = Date.now();
         try {
-          await withHostTimeout(
+          const sample = await withHostTimeout(
             this.reconcileHost(serverId, self, group),
             20_000,
             `Host ${entry.label} timed out while reconciling dispatches.`,
           );
+          // 整组巡检只作为一个采样：可计类错误记一次失败，全部成功记一次成功。
+          if (sample.failure) {
+            this.deps.hosts.recordHostFailure(
+              serverId,
+              sample.failure.error,
+              sample.failure.offline,
+            );
+          } else if (sample.scanned > 0) {
+            this.deps.hosts.recordHostSuccess(serverId, Date.now() - started);
+          }
         } catch (error) {
-          const reason = error instanceof Error ? error.message : String(error);
-          for (const row of group) await this.offline(row.id, reason);
+          const kind = classifyRemoteError(error);
+          const offline = kind === "host_offline";
+          // hosts.use 已记录的失败不再重复计数；超时等未被记录的可计类失败补记一次。
+          // 本机断开与应用/本机错误不计入熔断，只记录日志。
+          if (countsTowardHostBreaker(kind)) {
+            if (!this.deps.hosts.hasRecordedFailure(error)) {
+              this.deps.hosts.recordHostFailure(serverId, error, offline);
+            }
+          } else if (kind !== "local_disconnected") {
+            console.error(
+              `toolkit-bots: reconciling dispatches on host ${entry.label} failed`,
+              error,
+            );
+          }
+          if (offline) {
+            const reason = error instanceof Error ? error.message : String(error);
+            for (const row of group) await this.offline(row.id, reason);
+          }
         }
       }
+    } else {
+      this.deps.hosts.updateActiveRemoteAgents(new Map());
     }
     // Reports that couldn't be delivered earlier; reuse already-read rows when nothing was watched.
     const latest = watched.length > 0 ? await this.deps.dispatches.all() : rows;
@@ -551,7 +593,17 @@ export class RemoteWatcher {
     if (saved) await this.deliver(saved);
   }
 
-  private async reconcileHost(serverId: string, self: string, group: Dispatch[]): Promise<void> {
+  /**
+   * 巡检一台主机上的所有派发。逐行调用 `hosts.use` 时关闭 presence 记录，
+   * 由整组结果汇总为一个采样返回给调用方统一记成功/失败。
+   */
+  private async reconcileHost(
+    serverId: string,
+    self: string,
+    group: Dispatch[],
+  ): Promise<{ scanned: number; failure: { error: unknown; offline: boolean } | null }> {
+    let scanned = 0;
+    let failure: { error: unknown; offline: boolean } | null = null;
     for (const row of group) {
       // A dispatch still being created belongs to its tool call (in this process, however slow the
       // host is; after a restart, for a minute), and a watched one to its loop: a snapshot read
@@ -559,6 +611,7 @@ export class RemoteWatcher {
       if (this.creating.has(row.id)) continue;
       if (row.state === "pending" && Date.now() - Date.parse(row.createdAt) < 60_000) continue;
       if (this.loops.get(row.id)?.active) continue;
+      scanned += 1;
       try {
         await this.deps.hosts.use(
           serverId,
@@ -601,12 +654,23 @@ export class RemoteWatcher {
               { followUps: row.followUps },
             );
           },
-          { checkOnline: false },
+          { checkOnline: false, recordPresence: false },
         );
       } catch (error) {
-        if (classifyRemoteError(error) === "host_offline")
-          await this.offline(row.id, message(error));
+        const kind = classifyRemoteError(error);
+        if (kind === "host_offline") await this.offline(row.id, message(error));
+        if (countsTowardHostBreaker(kind)) {
+          const offline = kind === "host_offline";
+          if (!failure) failure = { error, offline };
+          else if (offline) failure = { error: failure.error, offline: true };
+        } else if (kind !== "local_disconnected") {
+          console.error(
+            `toolkit-bots: reconciling dispatch ${row.id} on host ${serverId} failed`,
+            error,
+          );
+        }
       }
     }
+    return { scanned, failure };
   }
 }

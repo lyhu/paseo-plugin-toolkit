@@ -81,6 +81,7 @@ export function routineStopNotice(
       };
     case "skipped-busy":
     case "skipped-missed":
+    case "skipped-paused":
       return { message: localize("This run was skipped; there is no active turn to stop.") };
     case "running":
       return {

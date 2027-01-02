@@ -16,6 +16,7 @@ import { tr } from "../../platform/i18n";
 import type { NavigationMenuAnchor, NavigationMenuTarget } from "../navigation-actions";
 import { topLiveState, type StatusColors } from "../../ui/sidebar/tree-status";
 import { sessionContent, workspaceContent, type HoverCard } from "../hover-card";
+import { sessionEntryMarkKey, workspaceEntryMarkKey } from "../../../shared/entry-marks/contracts";
 import {
   CHEVRON,
   guideStyle,
@@ -156,6 +157,7 @@ export function renderSessionNode(
       state={agent.state}
       statusColors={statusColors}
       menuOpen={menuRow === row}
+      markKeys={[sessionEntryMarkKey(agent.hostId, agent.id)]}
       archiveBusy={archivingSessions.has(JSON.stringify([agent.hostId, agent.id]))}
       onArchive={() => void archiveSessionFromRow(sessionTarget)}
       onOpenMenu={(anchor: NavigationMenuAnchor) => openMenu({ ...sessionTarget, anchor }, row)}
@@ -360,6 +362,7 @@ export function renderWorkspaceNode(
             : undefined
         }
         menuOpen={menuRow === rowKey}
+        markKeys={[workspaceEntryMarkKey(ws.serverId, ws.id)]}
         onArchive={(anchor) =>
           openMenu({ ...workspaceTarget, anchor, confirmArchive: true }, rowKey)
         }

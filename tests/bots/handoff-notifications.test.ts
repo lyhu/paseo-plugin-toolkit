@@ -4,7 +4,11 @@ import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { HandoffNotifications } from "../../server/bots/handoff-notifications";
+import {
+  HandoffNotifications,
+  createHandoffWaitingProbe,
+  type HandoffWait,
+} from "../../server/bots/handoff-notifications";
 import { BOT_LABEL } from "../../shared/bots/bot";
 import {
   ASKED_BY_LABEL,
@@ -13,6 +17,8 @@ import {
   HANDOFF_REQUEST_METADATA,
 } from "../../shared/bots/handoff";
 import { fakeHost, makeBot } from "./helpers";
+
+const notWaiting = async (_paseo: unknown, _agentId: string): Promise<HandoffWait | null> => null;
 
 let temporary: string;
 beforeAll(async () => {
@@ -75,13 +81,26 @@ function fixture(directory: string) {
     },
   } as never;
   host.attach(paseo);
-  const notifications = new HandoffNotifications(host, directory);
+  const waiting = vi.fn(notWaiting);
+  const notifications = new HandoffNotifications(host, directory, waiting);
   const event = {
     agent: { id: "working" },
     turnId: "turn-1",
     outcome: { kind: "completed" as const },
   };
-  return { bots, host, agents, refresh, send, timeline, paseo, notifications, event };
+  return {
+    bots,
+    host,
+    agents,
+    refresh,
+    send,
+    timeline,
+    paseo,
+    notifications,
+    event,
+    waiting,
+    directory,
+  };
 }
 
 describe("delegation completion notifications", () => {
@@ -104,7 +123,7 @@ describe("delegation completion notifications", () => {
     expect(f.send.mock.calls[0]![1]).toContain("The worker finished its task.");
     expect(f.send.mock.calls[0]![1]).not.toContain("Old answer");
     await f.notifications.stop();
-    const restarted = new HandoffNotifications(f.host, join(temporary, "completed"));
+    const restarted = new HandoffNotifications(f.host, join(temporary, "completed"), notWaiting);
     await restarted.retry();
     await restarted.finished(f.event, f.paseo);
     expect(f.send).toHaveBeenCalledOnce();
@@ -127,7 +146,7 @@ describe("delegation completion notifications", () => {
         },
       ],
     });
-    const restarted = new HandoffNotifications(f.host, directory);
+    const restarted = new HandoffNotifications(f.host, directory, notWaiting);
     await restarted.retry();
     expect(f.send).toHaveBeenCalledTimes(2);
     expect(f.send.mock.calls[1]).toEqual(original);
@@ -183,6 +202,22 @@ describe("delegation completion notifications", () => {
     expect(f.send.mock.calls[1]![1]).toContain("was stopped before completing the request");
     for (const [, text] of f.send.mock.calls)
       expect(text).not.toContain("The worker finished its task.");
+    await f.notifications.stop();
+  });
+
+  it("says a usage limit is not a failure of the request", async () => {
+    const f = fixture(join(temporary, "usage-limit"));
+    await f.notifications.finished(
+      {
+        ...f.event,
+        outcome: { kind: "failed", error: { message: "Claude usage limit reached, resets 5pm" } },
+      },
+      f.paseo,
+    );
+    const text = f.send.mock.calls[0]![1];
+    expect(text).toContain("hit a provider usage or rate limit, not a problem with the request");
+    expect(text).toContain("resets 5pm");
+    expect(text).not.toContain("stopped with an error");
     await f.notifications.stop();
   });
 
@@ -255,6 +290,17 @@ describe("delegation completion notifications", () => {
     await f.notifications.stop();
   });
 
+  it("holds updates for a paused requester bot until it's resumed", async () => {
+    const f = fixture(join(temporary, "paused-requester"));
+    f.bots[0]!.paused = true;
+    await f.notifications.finished(f.event, f.paseo);
+    expect(f.send).not.toHaveBeenCalled();
+    f.bots[0]!.paused = false;
+    await f.notifications.retry();
+    expect(f.send).toHaveBeenCalledOnce();
+    await f.notifications.stop();
+  });
+
   it.each(["running", "initializing", "permission"])(
     "waits for an idle requester without interrupting %s",
     async (status) => {
@@ -283,7 +329,7 @@ describe("delegation completion notifications", () => {
       expect((await readdir(directory)).some((name) => name.startsWith("capture-"))).toBe(true);
       await f.notifications.stop();
       read.mockRestore();
-      const restarted = new HandoffNotifications(f.host, directory);
+      const restarted = new HandoffNotifications(f.host, directory, notWaiting);
       await restarted.retry();
       expect(f.send).toHaveBeenCalledOnce();
       expect((await readdir(directory)).some((name) => name.startsWith("capture-"))).toBe(false);
@@ -298,6 +344,75 @@ describe("delegation completion notifications", () => {
     await f.notifications.finished(f.event, f.paseo);
     expect(f.send).toHaveBeenCalledTimes(2);
     expect(f.send.mock.calls[0]![2]).not.toEqual(f.send.mock.calls[1]![2]);
+    await f.notifications.stop();
+  });
+
+  it.each(["card", "delegation"] as const)(
+    "defers the update while the delegated chat still waits on a %s, then sends the final answer",
+    async (reason) => {
+      const f = fixture(join(temporary, `waiting-${reason}`));
+      f.waiting.mockResolvedValueOnce(reason);
+      await f.notifications.finished(f.event, f.paseo);
+      expect(f.send).not.toHaveBeenCalled();
+      expect(f.waiting).toHaveBeenCalledWith(f.paseo, "working");
+      // 用户回答卡片（或下游委派完成）后，被委派方的下一回合带来最终答复。
+      f.timeline.mockResolvedValue({
+        entries: [
+          {
+            seqEnd: 3,
+            turnId: "turn-2",
+            item: { type: "assistant_message", text: "Final answer after waiting." },
+          },
+        ],
+      });
+      await f.notifications.finished({ ...f.event, turnId: "turn-2" }, f.paseo);
+      expect(f.send).toHaveBeenCalledOnce();
+      expect(f.send.mock.calls[0]![1]).toContain("Final answer after waiting.");
+      await f.notifications.stop();
+    },
+  );
+
+  it("reports failures at once even while the chat is still waiting", async () => {
+    const f = fixture(join(temporary, "waiting-failed"));
+    f.waiting.mockResolvedValue("card");
+    await f.notifications.finished(
+      { ...f.event, outcome: { kind: "failed", error: { message: "Provider disconnected" } } },
+      f.paseo,
+    );
+    expect(f.send).toHaveBeenCalledOnce();
+    expect(f.waiting).not.toHaveBeenCalled();
+    await f.notifications.stop();
+  });
+
+  it("falls back to settling when the waiting check itself fails", async () => {
+    const f = fixture(join(temporary, "waiting-probe-error"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    f.waiting.mockRejectedValueOnce(new Error("host unavailable"));
+    await f.notifications.finished(f.event, f.paseo);
+    expect(f.send).toHaveBeenCalledOnce();
+    error.mockRestore();
+    await f.notifications.stop();
+  });
+
+  it("defers while a downstream completion update to the delegated chat is still owed", async () => {
+    const f = fixture(join(temporary, "waiting-owed"));
+    await mkdir(f.directory, { recursive: true });
+    const id = createHash("sha256").update("owed-to-working").digest("hex");
+    await writeFile(
+      join(f.directory, `${id}.json`),
+      JSON.stringify({
+        id,
+        targetId: "sub",
+        targetBotId: "lead",
+        requesterId: "working",
+        requesterBotId: "worker",
+        text: "owed",
+        createdAt: Date.now(),
+        settled: false,
+      }),
+    );
+    await f.notifications.finished(f.event, f.paseo);
+    expect(f.send).not.toHaveBeenCalled();
     await f.notifications.stop();
   });
 
@@ -383,7 +498,7 @@ describe("delegation completion notifications", () => {
       ),
     ).rejects.toThrow("offline");
     await f.notifications.stop();
-    const restarted = new HandoffNotifications(f.host, directory);
+    const restarted = new HandoffNotifications(f.host, directory, notWaiting);
     await restarted.retry();
     expect(f.send).toHaveBeenCalledWith("second", expect.any(String), expect.anything());
     await restarted.stop();
@@ -411,7 +526,7 @@ describe("delegation completion notifications", () => {
       await f.notifications.stop();
 
       // 模拟重启后首次 retry：扫描磁盘并读取一次，将已送达回执记入 knownSettled
-      const restarted = new HandoffNotifications(f.host, directory);
+      const restarted = new HandoffNotifications(f.host, directory, notWaiting);
       readSpy.mockClear();
       await restarted.retry();
       expect(readSpy).toHaveBeenCalledTimes(1);
@@ -523,7 +638,7 @@ function createCaptureFixture() {
     })),
   };
 
-  return { dir, host, notifications: new HandoffNotifications(host as never, dir) };
+  return { dir, host, notifications: new HandoffNotifications(host as never, dir, notWaiting) };
 }
 
 it("notice 落盘前停止时保留 capture 文件以便下次恢复", async () => {
@@ -550,4 +665,60 @@ it("notice 落盘后在 deliver 期间停止时仍删除 capture 文件", async 
   await f.notifications.retry();
   expect(readdirSync(f.dir).some((name) => name.startsWith("capture-"))).toBe(false);
   expect(readdirSync(f.dir).some((name) => /^[a-f0-9]{64}\.json$/.test(name))).toBe(true);
+});
+
+describe("委派等待探测", () => {
+  const listOf = (
+    entries: { labels: Record<string, string>; status: string; archivedAt?: string }[],
+  ) => vi.fn(async () => ({ entries: entries.map((agent) => ({ agent })) }));
+
+  it("有待回答的普通互动卡时视为等待，不再查询下游", async () => {
+    const list = listOf([]);
+    const probe = createHandoffWaitingProbe({ hasOpenChatCard: async () => true });
+    expect(await probe({ agents: { list } } as never, "working")).toBe("card");
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it("翻页查找下游运行中的委派，不依赖第一页大小", async () => {
+    const downstream = { [ASKED_IN_LABEL]: "working", [ASK_NOTIFY_LABEL]: "true" };
+    const list = vi.fn(async ({ page }: { page: { limit: number; cursor?: string } }) => {
+      if (!page.cursor) {
+        return {
+          entries: Array.from({ length: 50 }, () => ({
+            agent: { labels: downstream, status: "idle" },
+          })),
+          pageInfo: { hasMore: true, nextCursor: "page-2" },
+        };
+      }
+      return {
+        entries: [{ agent: { labels: downstream, status: "running" } }],
+        pageInfo: { hasMore: false, nextCursor: null },
+      };
+    });
+    const probe = createHandoffWaitingProbe({ hasOpenChatCard: async () => false });
+    expect(await probe({ agents: { list } } as never, "working")).toBe("delegation");
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(list.mock.calls[1]![0].page.cursor).toBe("page-2");
+  });
+
+  it("只把开启通知且仍在运行的下游委派视为等待", async () => {
+    const downstream = { [ASKED_IN_LABEL]: "working", [ASK_NOTIFY_LABEL]: "true" };
+    const probe = createHandoffWaitingProbe({ hasOpenChatCard: async () => false });
+    const running = listOf([{ labels: downstream, status: "running" }]);
+    expect(await probe({ agents: { list: running } } as never, "working")).toBe("delegation");
+    expect(running).toHaveBeenCalledWith(
+      expect.objectContaining({
+        filter: expect.objectContaining({
+          labels: { [ASKED_IN_LABEL]: "working", [ASK_NOTIFY_LABEL]: "true" },
+        }),
+      }),
+    );
+    for (const entries of [
+      [{ labels: downstream, status: "idle" }],
+      [{ labels: { ...downstream, [ASK_NOTIFY_LABEL]: "false" }, status: "running" }],
+      [{ labels: { ...downstream, [ASKED_IN_LABEL]: "other" }, status: "running" }],
+      [{ labels: downstream, status: "running", archivedAt: "2026-01-01" }],
+    ])
+      expect(await probe({ agents: { list: listOf(entries) } } as never, "working")).toBeNull();
+  });
 });

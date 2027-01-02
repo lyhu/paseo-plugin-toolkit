@@ -7,6 +7,7 @@ import {
   linkLabel,
   projectGroup,
   type Activity,
+  type Dispatch,
   type LinkAction,
   type LinkDefaults,
   type ProjectLink,
@@ -57,6 +58,8 @@ import {
 } from "./dispatch";
 import { ActivityStore, DispatchStore, LinkStore } from "./stores";
 import { RemoteWatcher, type WatcherOptions } from "./watcher";
+import type { HostPresenceService } from "../control-plane/presence";
+import type { PolicyEngine } from "../policy";
 
 // The project-fleet feature behind one object: hosts, links, the dispatch
 // ledger with its watcher, the activity observer, and the memory they feed.
@@ -80,6 +83,12 @@ export interface RemoteServicesOptions {
   watcher?: WatcherOptions;
   observerMs?: number;
   stores?: { links?: LinkStore; dispatches?: DispatchStore; activity?: ActivityStore };
+  /** Optional distributed policy engine (`prod` write approval gate & audit log). */
+  policy?: PolicyEngine | null;
+  /** Optional host presence cache & circuit breaker service. */
+  presence?: HostPresenceService | null;
+  /** Optional real-time projection hook called whenever dispatches are durably persisted. */
+  onDispatchSaved?: (rows: readonly Dispatch[]) => void;
 }
 
 export class RemoteServices {
@@ -89,8 +98,10 @@ export class RemoteServices {
   readonly activity: ActivityStore;
   readonly watcher: RemoteWatcher;
   readonly observer: ActivityObserver;
+  readonly policy: PolicyEngine | null;
   private readonly memoryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly branchWrites = new Map<string, BranchWrite>();
+  private readonly prunings = new Set<Promise<void>>();
   private started = false;
   private unsubscribe?: () => void;
   private first?: ReturnType<typeof setTimeout>;
@@ -99,10 +110,13 @@ export class RemoteServices {
     private readonly host: BotsHost,
     options: RemoteServicesOptions = {},
   ) {
-    this.hosts = new RemoteHosts(host);
+    this.hosts = new RemoteHosts(host, options.presence ?? undefined);
     this.links = options.stores?.links ?? new LinkStore();
-    this.dispatches = options.stores?.dispatches ?? new DispatchStore();
+    this.dispatches =
+      options.stores?.dispatches ??
+      new DispatchStore(undefined, undefined, options.onDispatchSaved);
     this.activity = options.stores?.activity ?? new ActivityStore();
+    this.policy = options.policy ?? null;
     const record = (entries: Omit<Activity, "id">[]) => this.record(entries);
     this.watcher = new RemoteWatcher(
       { host, hosts: this.hosts, dispatches: this.dispatches, record },
@@ -129,9 +143,15 @@ export class RemoteServices {
     let observed = false;
     const prune = (state: Awaited<ReturnType<BotsHost["settings"]["read"]>>) => {
       if (this.started && state.status === "ready") {
-        void this.prune(state.values.bots).catch((error) =>
-          console.error("toolkit-bots: couldn't prune project links", error),
-        );
+        // 跟踪后台清理任务，确保 stop 返回前所有写盘已完成，避免关闭后仍写数据目录。
+        const task: Promise<void> = this.prune(state.values.bots)
+          .catch((error: unknown) =>
+            console.error("toolkit-bots: couldn't prune project links", error),
+          )
+          .finally(() => {
+            this.prunings.delete(task);
+          });
+        this.prunings.add(task);
       }
     };
     this.unsubscribe = this.host.settings.subscribe((state) => {
@@ -167,6 +187,7 @@ export class RemoteServices {
     await this.watcher.stop();
     for (const timer of this.memoryTimers.values()) clearTimeout(timer);
     this.memoryTimers.clear();
+    await Promise.allSettled(this.prunings);
     this.hosts.dispose();
   }
 

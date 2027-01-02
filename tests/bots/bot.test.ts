@@ -193,6 +193,23 @@ describe("promptSections", () => {
     expect(sections[2]!.text).toContain("likes tea");
     expect(sections[2]!.text).toContain("memory/projects.md");
     expect(sections[4]!.text).toContain('- pdf: PDFs. Read "/m/skills/pdf/SKILL.md"');
+    expect(sections[2]!.text).not.toContain("over the budget");
+  });
+
+  it("tells the bot when its memory is over the budget", () => {
+    const memory = promptSections(bot(), {
+      memory: "likes tea",
+      memoryLeftOut: 12,
+      memoryPath: "/m/MEMORY.md",
+      recentWork: [],
+      playbooks: [],
+      skills: [],
+      paseoTools: false,
+      botTools: false,
+      apps: [],
+    }).find((section) => section.title === "Memory")!;
+    expect(memory.text).toContain("its last 12 lines are left out below");
+    expect(memory.text.indexOf("over the budget")).toBeLessThan(memory.text.indexOf("likes tea"));
   });
 
   it("leaves out memory and skills when the bot has no local folder", () => {

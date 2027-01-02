@@ -12,6 +12,7 @@ import { tr } from "../../platform/i18n";
 import { eventMenuAnchor } from "../menu-anchor";
 import type { NavigationMenuTarget } from "../navigation-actions";
 import { sortWorkspaces, type NavigationOptions } from "../navigation-sort";
+import { projectEntryMarkKeys } from "../../../shared/entry-marks/contracts";
 import {
   CHEVRON,
   guideStyle,
@@ -109,6 +110,7 @@ function renderProjectLabel(
     <ProjectLine
       palette={palette}
       menuOpen={menuRow === row}
+      markKeys={projectEntryMarkKeys(branch.key, branch.aliases)}
       trailing={(rowActive) => (
         <>
           {collapsed ? (
@@ -244,11 +246,16 @@ function renderEmptyProject(
       }
     : undefined;
   const emptyRow = JSON.stringify(["empty", branchKey, project.id]);
+  // 空项目占位优先复用项目分支键（与 projectTarget.pinKey 一致），缺失时回退到单项目键。
+  const emptyMarkKeys = emptyBranch
+    ? projectEntryMarkKeys(emptyBranch.key, emptyBranch.aliases)
+    : projectEntryMarkKeys(JSON.stringify(["project", "single", project.id]));
   return (
     <ProjectLine
       key={JSON.stringify([branchKey, project.id])}
       palette={palette}
       menuOpen={menuRow === emptyRow}
+      markKeys={emptyMarkKeys}
       trailing={(rowActive) =>
         emptyTarget && (rowActive || !HOVER_ONLY_ACTIONS) ? (
           <NavButton
@@ -468,6 +475,7 @@ export function renderBranchNode(
       <ProjectLine
         palette={palette}
         menuOpen={menuRow === headerRow}
+        markKeys={projectEntryMarkKeys(branch.key, branch.aliases)}
         trailing={(rowActive) => (
           <>
             {isCollapsed ? collapsedDot(branchAgents(visibleIds, pinnedNode)) : null}

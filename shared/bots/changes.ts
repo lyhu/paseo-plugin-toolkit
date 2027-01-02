@@ -144,6 +144,23 @@ const findBot = (values: BotSettingsValues, ref: string) =>
     (bot) => bot.name,
     "bot",
   );
+/**
+ * 一组变更会删除哪些 Bot，按应用前的设置解析引用。
+ * 解析不到的引用直接跳过（例如同一提案里新建又删除的 Bot），应用时会由 applyChanges 报错。
+ */
+export function botsDeletedBy(values: BotSettingsValues, changes: readonly Change[]): Bot[] {
+  const found = new Map<string, Bot>();
+  for (const change of changes) {
+    if (change.type !== "delete_bot") continue;
+    try {
+      const bot = findBot(values, change.bot);
+      found.set(bot.id, bot);
+    } catch {
+      // 引用无效时不提供清理，交给应用阶段报告。
+    }
+  }
+  return [...found.values()];
+}
 const findTeam = (values: BotSettingsValues, ref: string) =>
   byRef(
     values.groups ?? [],

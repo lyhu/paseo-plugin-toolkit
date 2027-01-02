@@ -2,13 +2,14 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { redactSecrets } from "../../../../shared/bots/activity";
 import type { Bot } from "../../../../shared/bots/bot";
 import { changeWarnings, describeChange } from "../../../../shared/bots/changes-describe";
 import type { Proposal, ProposalDecision } from "../../../../shared/bots/proposals";
 import { describeSchedule, upcomingRuns } from "../../../../shared/bots/routines";
+import { controlPlaneHostsListRpc } from "../../../../shared/bots/rpc/control-plane";
 import {
   proposalAcceptRpc,
   proposalDismissRpc,
@@ -17,7 +18,10 @@ import {
 } from "../../../../shared/bots/rpc/proposals";
 import { scanSkillText, skillBody } from "../../../../shared/bots/skills";
 import { skillQueryKey } from "../../library/SkillPage";
-import { errorText } from "../../../ui/native";
+import { confirmDialog, errorText } from "../../../ui/native";
+import { botsDeletedBy } from "../../../../shared/bots/changes";
+import { botDataCleanupRpc, botDataSummaryRpc } from "../../../../shared/bots/rpc/core";
+import { offerCleanup } from "../../surface/delete-bot";
 import { translate, useI18n, useT } from "../../i18n";
 import { Alert } from "../../panel/controls";
 import { ui } from "../../../ui/typography";
@@ -32,21 +36,31 @@ const proposalQueryKey = (id: string) => ["paseo-bots", "proposal", id];
 
 const OUTCOME = { pending: "pending", accepted: "approved", dismissed: "rejected" } as const;
 
+interface CachedDeletedBots {
+  proposalId: string;
+  bots: Bot[];
+  localHostId: string | null;
+}
+
+/** 与 BotsSurface 的 `resolveHost(hostId).key === host.id` 保持一致的本机 Bot 判定。 */
+function isLocalBotHost(entryHostId: string | null, localHostId: string | null): boolean {
+  return !entryHostId || (localHostId !== null && entryHostId === localHostId);
+}
+
 /**
- * Something a bot proposed with propose_skill (usually after /learn),
- * propose_routine or propose_changes, laid out like Paseo's plan card with the
- * actions under it. Skills are saved to Skills & Tools as reviewed and turned on
- * for the bot; routines are added to the bot and report back to this chat;
- * setup changes are applied together.
+ * Bot 通过 propose_skill、propose_routine 或 propose_changes 提交的提案卡片，
+ * 布局沿用 Paseo 计划卡片样式并在底部提供操作按钮。
  */
 export function ProposalCard({
   colors,
   compact,
   proposalId,
+  hostId,
 }: {
   colors: Colors;
   compact: boolean;
   proposalId: string;
+  hostId?: string;
 }) {
   const tr = useT();
   const { locale } = useI18n();
@@ -54,10 +68,16 @@ export function ProposalCard({
   const accept = useRpc(proposalAcceptRpc);
   const prepare = useRpc(proposalPrepareRpc);
   const dismiss = useRpc(proposalDismissRpc);
+  const loadBotData = useRpc(botDataSummaryRpc);
+  const cleanupBotData = useRpc(botDataCleanupRpc);
+  const loadHosts = useRpc(controlPlaneHostsListRpc);
   const queryClient = useQueryClient();
   const toast = useToast();
   const { settings, latest, commit } = useBotSettings();
   const decisionLock = useRef(false);
+  // 暂存首次点击保存时即将被删除的本机 Bot：若 commit 成功但 proposalAcceptRpc 失败，
+  // 用户点「Finish saving」重试时 settings 里已无这些 Bot，需依赖该缓存恢复清理询问。
+  const pendingDeletedRef = useRef<CachedDeletedBots | null>(null);
   const [busy, setBusy] = useState<"save" | "dismiss" | null>(null);
   const query = useQuery({
     queryKey: proposalQueryKey(proposalId),
@@ -78,6 +98,22 @@ export function ProposalCard({
     refetchIntervalInBackground: false,
   });
   const proposal = query.data?.proposal;
+
+  useEffect(() => {
+    if (pendingDeletedRef.current && pendingDeletedRef.current.proposalId !== proposalId) {
+      pendingDeletedRef.current = null;
+    }
+  }, [proposalId]);
+
+  useEffect(() => {
+    if (
+      proposal &&
+      proposal.status !== "pending" &&
+      pendingDeletedRef.current?.proposalId === proposal.id
+    ) {
+      pendingDeletedRef.current = null;
+    }
+  }, [proposal]);
 
   if (query.isPending) return null;
   if (!proposal) {
@@ -106,10 +142,54 @@ export function ProposalCard({
         ? routineView(proposal, bot, locale)
         : changesView(proposal, locale);
 
+  const resolveLocalHostId = async (): Promise<string | null> => {
+    if (hostId) return hostId;
+    const cached = queryClient
+      .getQueriesData<{ hosts?: readonly { serverId: string; isSelf?: boolean }[] }>({
+        queryKey: ["paseo-bots", "control-plane", "hosts"],
+      })
+      .flatMap(([, data]) => data?.hosts ?? [])
+      .find((item) => item.isSelf);
+    if (cached?.serverId) return cached.serverId;
+    try {
+      const result = await loadHosts({});
+      return result?.hosts?.find((item) => item.isSelf)?.serverId ?? null;
+    } catch {
+      return null;
+    }
+  };
+
   const decide = async (status: ProposalDecision) => {
     if (decisionLock.current) return;
     decisionLock.current = true;
     setBusy(status === "accepted" ? "save" : "dismiss");
+    if (status === "dismissed") {
+      pendingDeletedRef.current = null;
+    }
+    // 应用前记下会被删除的本机 Bot，应用后它们已不在设置里；若处于重试阶段则沿用首次缓存。
+    let deleted: Bot[] = [];
+    let resolvedLocalHostId: string | null = hostId ?? null;
+    if (status === "accepted" && proposal.kind === "changes") {
+      const cached =
+        pendingDeletedRef.current?.proposalId === proposal.id ? pendingDeletedRef.current : null;
+      if (cached) {
+        resolvedLocalHostId = cached.localHostId;
+      } else {
+        const before = latest.current.status === "ready" ? latest.current.values : null;
+        const candidates = before ? botsDeletedBy(before, proposal.data.changes) : [];
+        if (candidates.some((entry) => entry.hostId !== null)) {
+          resolvedLocalHostId = await resolveLocalHostId();
+        }
+        const deleting = candidates.filter((entry) =>
+          isLocalBotHost(entry.hostId, resolvedLocalHostId),
+        );
+        pendingDeletedRef.current = {
+          proposalId: proposal.id,
+          bots: deleting,
+          localHostId: resolvedLocalHostId,
+        };
+      }
+    }
     try {
       const saved = await decideProposal(proposal, status, {
         values: () => (latest.current.status === "ready" ? latest.current.values : null),
@@ -118,8 +198,17 @@ export function ProposalCard({
         complete: async (id, decision) =>
           (await (decision === "accepted" ? accept({ id }) : dismiss({ id }))).proposal,
       });
-      if (!saved) return;
+      if (!saved) {
+        // commit 未写入（或被取消）时清除本次缓存，下次重新基于最新设置计算。
+        pendingDeletedRef.current = null;
+        return;
+      }
       queryClient.setQueryData(proposalQueryKey(proposal.id), { proposal: saved });
+      if (saved.status === "accepted" && pendingDeletedRef.current?.proposalId === proposal.id) {
+        deleted = pendingDeletedRef.current.bots;
+        resolvedLocalHostId = pendingDeletedRef.current.localHostId;
+      }
+      pendingDeletedRef.current = null;
       if (saved.kind === "skill" && saved.status === "accepted")
         void queryClient.invalidateQueries({ queryKey: skillQueryKey(saved.data.name) });
     } catch (error) {
@@ -130,6 +219,22 @@ export function ProposalCard({
     } finally {
       decisionLock.current = false;
       setBusy(null);
+    }
+    // 与菜单删除一致：删除后再问是否把本机数据移进回收站，不会自动清理。
+    for (const entry of deleted) {
+      await offerCleanup(entry, {
+        botData: {
+          summary: (botId, entryHostId) =>
+            isLocalBotHost(entryHostId, resolvedLocalHostId)
+              ? loadBotData({ botId })
+              : Promise.resolve(null),
+          cleanup: (botId) => cleanupBotData({ botId }),
+        },
+        confirm: confirmDialog,
+        toast,
+        errorText,
+        tr,
+      });
     }
   };
   const receipt = values?.proposalDecisions?.find((entry) => entry.id === proposal.id);

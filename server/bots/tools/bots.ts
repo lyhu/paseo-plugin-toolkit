@@ -2,8 +2,8 @@ import { z } from "zod";
 import { BOT_LABEL, isBotActive, isBotLocal, type Bot } from "../../../shared/bots/bot";
 import { ASKED_BY_LABEL } from "../../../shared/bots/handoff";
 import { TASK_ID_PATTERN, TASK_WORKER_LABEL } from "../../../shared/bots/tasks";
+import { listMatchingAgents } from "../../platform/paseo/agents";
 import { askPrompt, describeHandoffChat, HANDOFF_WAIT_MS, readHandoffChat } from "../handoffs";
-import { allEntries } from "../remote/discovery";
 import { dispatchTask } from "../task-dispatch";
 import { taskStore, tasksEnabled } from "../tasks";
 import { defineTool, type ToolCaller } from "./mcp";
@@ -16,24 +16,13 @@ export { askPrompt };
 /** 按状态一次分页查询所有候选，不读取时间线或返回对话明细。 */
 async function activeChatCounts({ host }: ToolCaller) {
   const paseo = host.requirePaseo();
-  const entries = await allEntries((page) =>
-    paseo.agents.list({
-      filter: {
-        includeArchived: false,
-        includeBackground: true,
-        statuses: ["initializing", "running"],
-      },
-      page,
-    }),
-  );
-  const latest = new Map<string, (typeof entries)[number]["agent"]>();
-  for (const { agent } of entries) {
-    const previous = latest.get(agent.id);
-    if (previous && previous.updatedAt > agent.updatedAt) continue;
-    latest.set(agent.id, agent);
-  }
+  const agents = await listMatchingAgents(paseo, {
+    filter: { statuses: ["initializing", "running"] },
+    includeArchived: false,
+    includeBackground: true,
+  });
   const counts = new Map<string, number>();
-  for (const agent of latest.values()) {
+  for (const agent of agents) {
     if (agent.archivedAt || (agent.status !== "running" && agent.status !== "initializing"))
       continue;
     const id = agent.labels?.[BOT_LABEL];
@@ -63,8 +52,9 @@ export const listBots = defineTool({
     return others
       .map((entry) => {
         const about = [entry.title, entry.description].filter((part) => part.trim()).join(" — ");
-        const line = `- ${entry.name} (id: ${entry.id})${about ? `: ${about}` : ""}`;
+        const line = `- ${entry.name} (id: ${entry.id})${about ? `: ${about}` : ""}${entry.paused ? " · paused by the user" : ""}`;
         if (!include_workload) return line;
+        if (entry.paused) return `${line} · ask_bot: unavailable (paused)`;
         if (entry.hostId || !canAsk)
           return `${line} · ask_bot: unavailable (${entry.hostId ? "another host" : "this chat"}) · active chats: unknown`;
         return `${line} · ask_bot: available · active chats: ${counts ? (counts.get(entry.id) ?? 0) : "unknown"}`;
@@ -113,6 +103,11 @@ export async function resolveTarget(
       kind === "task"
         ? "This bot runs on another host. Task orchestration is available only on this Paseo host."
         : "This bot runs on another host. Bot handoffs are available only on this Paseo host.",
+    );
+  // 用户暂停的 Bot 不接受新请求；说明原因，让发起方告诉用户而不是反复重试。
+  if (target.paused)
+    throw new Error(
+      `${target.name} is paused by the user and isn't taking requests. Tell the user, or ask again after they resume it.`,
     );
   return target;
 }

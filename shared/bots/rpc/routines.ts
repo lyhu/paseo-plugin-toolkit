@@ -25,13 +25,24 @@ export const RoutineRunSchema = z.object({
   scheduledFor: z.string(),
   startedAt: z.string(),
   endedAt: z.string().nullable(),
-  status: z.enum(["running", "succeeded", "failed", "canceled", "skipped-busy", "skipped-missed"]),
+  status: z.enum([
+    "running",
+    "succeeded",
+    "failed",
+    "canceled",
+    "skipped-busy",
+    "skipped-missed",
+    /** Bot 被用户暂停时，定时和 Webhook 触发记为跳过。 */
+    "skipped-paused",
+  ]),
   agentId: z.string().nullable(),
   /** The start of the bot's reply once the run finished. */
   output: z.string().nullable(),
   /** The run finished, but its reply couldn't be read back yet: the status is real, the summary is owed. */
   outputPending: z.boolean().optional(),
   error: z.string().nullable(),
+  /** 失败原因是提供方额度或限流，而非任务本身；不计入「连续失败」。旧记录没有此字段。 */
+  limited: z.boolean().optional(),
   /** The results-chat card's delivery state; absent for runs without a results chat. */
   delivery: RoutineRunDeliverySchema.optional(),
 });
@@ -55,6 +66,7 @@ export const RoutineRunCardSchema = RoutineRunSchema.pick({
   output: true,
   outputPending: true,
   error: true,
+  limited: true,
 }).extend({ routineName: z.string() });
 export type RoutineRunCard = z.infer<typeof RoutineRunCardSchema>;
 export const ROUTINE_RUN_CARD = { kind: "routine-run", version: 1 } as const;

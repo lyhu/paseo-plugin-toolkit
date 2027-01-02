@@ -23,7 +23,8 @@ import { dispatchTaskToBot } from "./task-dispatch";
 // The RPC surface over the task store: queries, mutations and the coordinator's
 // watch. The handlers stay thin; the store owns the state machine and the queue.
 
-export const TASKS_DISABLED = "Task orchestration is disabled. Set PASEO_BOTS_TASKS=1.";
+export const TASKS_DISABLED =
+  "Task orchestration is disabled (PASEO_BOTS_TASKS=0). Unset PASEO_BOTS_TASKS or set PASEO_BOTS_TASKS=1 to enable.";
 
 export interface WatchTasksFilter {
   taskIds?: string[];
@@ -112,6 +113,23 @@ function requireStore(): Tasks {
 }
 
 /**
+ * 把任务存储的统一落盘回调接到控制面投影，覆盖 RPC、MCP 工具、自动结算与
+ * Gate 交互等全部写入路径。控制面可能在任务存储创建之后才就绪，因此每次
+ * 写入时动态读取 `host.controlPlane`；投影异常只记录日志，不影响任务写入。
+ */
+export function attachTaskControlPlaneProjection(host: BotsHost): () => void {
+  return taskStore().onTaskSaved((task, receipts) => {
+    const controlPlane = host.controlPlane;
+    if (!controlPlane) return;
+    try {
+      controlPlane.syncLocalTask(task, receipts);
+    } catch (error) {
+      console.error("toolkit-bots: couldn't project local task to control plane", error);
+    }
+  });
+}
+
+/**
  * Registers every task and inbox RPC. `attach` gives a handler the plugin's
  * Paseo API, as the pending handler does before it needs a chat.
  */
@@ -159,27 +177,30 @@ export function registerTaskRpc(
   server.handle(taskDispatchRpc, async ({ taskId, retryOf }, context) => {
     attach(context);
     requireStore();
-    return dispatchTaskToBot(host, relay, taskId, retryOf);
+    return await dispatchTaskToBot(host, relay, taskId, retryOf);
   });
 
   server.handle(taskCancelRpc, async ({ taskId }, context) => {
     attach(context);
-    return { task: await requireStore().cancel(taskId) };
+    const task = await requireStore().cancel(taskId);
+    return { task };
   });
 
   server.handle(taskBlockRpc, async ({ taskId, reason }, context) => {
     attach(context);
-    return { task: await requireStore().block(taskId, reason) };
+    const task = await requireStore().block(taskId, reason);
+    return { task };
   });
 
   server.handle(taskUnblockRpc, async ({ taskId }, context) => {
     attach(context);
-    return { task: await requireStore().unblock(taskId) };
+    const task = await requireStore().unblock(taskId);
+    return { task };
   });
 
   server.handle(taskAcceptRpc, async (input, context) => {
     attach(context);
-    return requireStore().accept(input.taskId, {
+    return await requireStore().accept(input.taskId, {
       by: input.by ?? "user",
       evidence: input.evidence,
       note: input.note,
@@ -188,7 +209,7 @@ export function registerTaskRpc(
 
   server.handle(taskReportRpc, async (input, context) => {
     attach(context);
-    return requireStore().report({
+    return await requireStore().report({
       taskId: input.taskId,
       dispatchId: input.dispatchId,
       outcome: input.outcome,
@@ -214,7 +235,7 @@ export function registerTaskRpc(
 
   server.handle(gateResolveRpc, async ({ gateId, value, note, by }, context) => {
     attach(context);
-    return requireStore().resolveGate({ gateId, value, note: note ?? null, by });
+    return await requireStore().resolveGate({ gateId, value, note: note ?? null, by });
   });
 
   server.handle(inboxListRpc, async ({ unackedOnly, kinds }, context) => {

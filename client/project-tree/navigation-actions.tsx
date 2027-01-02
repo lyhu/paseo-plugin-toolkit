@@ -10,11 +10,17 @@ import {
 } from "react-native";
 import type { PluginClientContext, PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
+import { EntryColorPalette } from "../entry-color/EntryColorPalette";
 import { tr } from "../platform/i18n";
 import { useLocalFileManager } from "../platform/web/file-manager";
 import { sidebarMenuIconSize, sidebarMenuStyles } from "../ui/sidebar/menu";
 import { groupLabel, manualGroupsOf, updateGroupMembershipTabs } from "../workbench/groups";
 import type { WorkbenchModel } from "../workbench/types";
+import {
+  projectEntryMarkKeys,
+  sessionEntryMarkKey,
+  workspaceEntryMarkKey,
+} from "../../shared/entry-marks/contracts";
 import {
   archiveSession,
   executeConfirmation,
@@ -52,6 +58,21 @@ export interface NavigationActionMenuProps {
   setPinned(key: string, pinned: boolean, aliases?: readonly string[]): void;
   onClose(): void;
   onGroupDeleted(groupId: string): void;
+}
+
+/** 当前菜单对象的颜色标记键：项目包含历史别名，其他目标只有单个稳定键；无标记目标为空。 */
+export function navigationMarkKeys(target: NavigationMenuTarget | null): readonly string[] {
+  if (!target) return [];
+  switch (target.kind) {
+    case "project":
+      return projectEntryMarkKeys(target.pinKey, target.aliases);
+    case "workspace":
+      return [workspaceEntryMarkKey(target.hostId, target.workspaceId)];
+    case "session":
+      return [sessionEntryMarkKey(target.hostId, target.agentId)];
+    default:
+      return [];
+  }
 }
 
 export function WorkspacePin({ color }: { color: string }) {
@@ -92,6 +113,8 @@ export function NavigationActionMenu({
   const aliveRef = useRef(true);
   /** 本机文件管理器（Finder / 资源管理器 / 文件管理器）；仅桌面端且路径位于本机 daemon 时可用。 */
   const fileManager = useLocalFileManager(target !== null);
+  /** 当前菜单对象的颜色标记键；颜色订阅由 EntryColorPalette 自身完成，菜单无需额外订阅。 */
+  const markKeys = navigationMarkKeys(target);
 
   useEffect(() => {
     aliveRef.current = true;
@@ -113,22 +136,20 @@ export function NavigationActionMenu({
 
   if (!target) return null;
 
-  const popupWidth = Math.min(
-    step === "rename" || step === "new-group" || step === "membership"
-      ? 300
-      : step === "menu"
-        ? 220
-        : 248,
-    width - 16,
-  );
-  const estimatedHeight =
-    step === "membership"
-      ? 320
-      : step === "rename" || step === "new-group"
-        ? 220
-        : step === "menu"
-          ? 250
-          : 190;
+  // 菜单步宽 220 可容纳底部颜色标记色板（201px + 面板内边距）；更窄窗口下由色板换行兜底。
+  const basePopupWidth = (() => {
+    if (step === "rename" || step === "new-group" || step === "membership") return 300;
+    if (step === "menu") return 220;
+    return 248;
+  })();
+  const popupWidth = Math.min(basePopupWidth, width - 16);
+  // 带色板的菜单高度多预留约 60px；首次布局后仍由 measured 精确校正。
+  const estimatedHeight = (() => {
+    if (step === "membership") return 320;
+    if (step === "rename" || step === "new-group") return 220;
+    if (step === "menu") return markKeys.length > 0 ? 340 : 250;
+    return 190;
+  })();
   const popupHeight = Math.min(
     measured?.step === step ? measured.height : estimatedHeight,
     height - 16,
@@ -783,6 +804,9 @@ export function NavigationActionMenu({
           >
             {reason || pluginSessionReason}
           </Text>
+        ) : null}
+        {step === "menu" && markKeys.length > 0 ? (
+          <EntryColorPalette colors={colors} keys={markKeys} onSelected={() => close()} />
         ) : null}
       </View>
     );

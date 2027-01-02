@@ -9,7 +9,12 @@ import {
 } from "../../../shared/bots/projects";
 import type { BotsHost } from "../host";
 import { allEntries, readHostProjects, workspaceName } from "./discovery";
-import { classifyRemoteError, withHostTimeout, type RemoteHosts } from "./hosts";
+import {
+  classifyRemoteError,
+  countsTowardHostBreaker,
+  withHostTimeout,
+  type RemoteHosts,
+} from "./hosts";
 import type { ActivityStore, LinkStore } from "./stores";
 import { lastReply } from "./watcher";
 
@@ -103,6 +108,13 @@ export class ActivityObserver {
           if (await this.setStatus(link, "offline", reason)) touched.add(link.botId);
         continue;
       }
+      const breaker = this.deps.hosts.canScan(serverId);
+      if (!breaker.allowed) {
+        const reason = `host circuit breaker open until ${breaker.nextScanAfter ?? "later"}${breaker.lastError ? ` (${breaker.lastError})` : ""}`;
+        for (const link of group)
+          if (await this.setStatus(link, "offline", reason)) touched.add(link.botId);
+        continue;
+      }
       let data: HostData;
       let agents: RawAgent[];
       try {
@@ -112,7 +124,20 @@ export class ActivityObserver {
           `Host ${entry.label} timed out while reading project activity.`,
         );
       } catch (error) {
-        const offline = classifyRemoteError(error) === "host_offline";
+        const kind = classifyRemoteError(error);
+        const offline = kind === "host_offline";
+        // 只有主机不可达、传输中断或结果未知才计入熔断；本机断开与应用/本机错误只记录日志、
+        // 更新链接展示状态。hosts.use 已记录的失败不再重复计数；超时等未被记录的按分类补记一次。
+        if (countsTowardHostBreaker(kind)) {
+          if (!this.deps.hosts.hasRecordedFailure(error)) {
+            this.deps.hosts.recordHostFailure(serverId, error, offline);
+          }
+        } else if (kind !== "local_disconnected") {
+          console.error(
+            `toolkit-bots: reading host ${entry.label} for project activity failed`,
+            error,
+          );
+        }
         for (const link of group)
           if (
             await this.setStatus(

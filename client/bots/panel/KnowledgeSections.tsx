@@ -36,6 +36,7 @@ import {
   TextAreaField,
 } from "./controls";
 import { ChangesSheet, LogSheet, useDailyLog, useMemoryJournal } from "./MemoryActivity";
+import { memoryOverBudget, tidyMemoryPrompt } from "./memory-tidy";
 import { translate, useI18n, useT } from "../i18n";
 
 type Colors = PanelProps["colors"];
@@ -207,7 +208,47 @@ const TOPIC_NAME = /^[A-Za-z0-9 ._-]+$/;
 const MEMORY_LINES = 200;
 const MEMORY_BYTES = 24_000;
 
-export function MemorySection({ colors, bot, localHost }: PanelProps) {
+/** 超预算提示与「整理记忆」入口：给 Bot 开新会话，由它自己整理，改动经修改记录可撤销。 */
+function TidyMemoryAlert({
+  colors,
+  size,
+  local,
+  onStartChat,
+}: {
+  colors: PanelProps["colors"];
+  /** 超预算时传入 MEMORY.md 的大小，否则不显示。 */
+  size: { lines: number; bytes: number } | undefined;
+  /** 记忆只在本机；远程 Bot 不显示。 */
+  local: boolean;
+  onStartChat: PanelProps["onStartChat"];
+}) {
+  const tr = useT();
+  if (!size || !local || !onStartChat) return null;
+  return (
+    <Alert
+      colors={colors}
+      variant="warning"
+      title={tr("MEMORY.md is over the budget")}
+      description={tr(
+        "New chats only get the first part of it. Ask the bot to tidy it: merge duplicates and move details into topic files. Every edit shows under Changes and can be undone.",
+      )}
+      actionLabel={tr("Tidy memory")}
+      onAction={() =>
+        onStartChat(
+          tidyMemoryPrompt({
+            lines: size.lines,
+            bytes: size.bytes,
+            maxLines: MEMORY_LINES,
+            maxBytes: MEMORY_BYTES,
+          }),
+          tr("Tidy memory"),
+        )
+      }
+    />
+  );
+}
+
+export function MemorySection({ colors, bot, localHost, onStartChat }: PanelProps) {
   const tr = useT();
   const { locale } = useI18n();
   const host = useBotHost(bot.hostId, localHost);
@@ -232,7 +273,14 @@ export function MemorySection({ colors, bot, localHost }: PanelProps) {
 
   const data = files.data;
   const mainMemory = data?.files.find((file) => !file.topic);
-  const over = !!mainMemory && (mainMemory.lines > MEMORY_LINES || mainMemory.bytes > MEMORY_BYTES);
+  const over =
+    !!mainMemory &&
+    memoryOverBudget({
+      lines: mainMemory.lines,
+      bytes: mainMemory.bytes,
+      maxLines: MEMORY_LINES,
+      maxBytes: MEMORY_BYTES,
+    });
   const changes = journal.data?.entries.length ?? 0;
   const days = log.data?.days.length ?? 0;
 
@@ -249,6 +297,12 @@ export function MemorySection({ colors, bot, localHost }: PanelProps) {
           onAction={() => void files.refetch()}
         />
       ) : null}
+      <TidyMemoryAlert
+        colors={colors}
+        size={over ? mainMemory : undefined}
+        local={host.isLocal}
+        onStartChat={onStartChat}
+      />
       <SettingsSection
         title={tr("Files")}
         info={tr(

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { foldText, parseSince, redactSecrets } from "../../../shared/bots/activity";
 import { isBotActive, isBotLocal, type Bot } from "../../../shared/bots/bot";
+import { normalizeEnvTier } from "../../../shared/bots/policy";
 import {
   LINK_ACTIONS,
   countedNames,
@@ -11,9 +12,10 @@ import {
   type ProjectLink,
 } from "../../../shared/bots/projects";
 import { bestGroup, byIdOrName, candidateRef, groupCandidates } from "../remote/discovery";
-import { describeDispatch, type DispatchTarget } from "../remote/dispatch";
+import { describeDispatch, myDispatch, type DispatchTarget } from "../remote/dispatch";
 import { RemoteError } from "../remote/hosts";
 import type { RemoteServices } from "../remote/index";
+import type { PolicyCheckRequest } from "../policy";
 import { defineTool, type ToolCaller } from "./mcp";
 
 // Project tools: a bot leads a project whose copies live on several Paseo hosts.
@@ -96,6 +98,109 @@ function clipReply(reply: string | null | undefined): string {
   return text.length > REPLY_MAX
     ? `${text.slice(0, REPLY_MAX)}\n[cut at ${REPLY_MAX} characters]`
     : text;
+}
+
+const APPROVAL_GATE_ID = z
+  .string()
+  .regex(/^pg_[a-z0-9]{12}$/)
+  .optional()
+  .describe("Approved policy gate id (pg_…) returned after user approval for this exact action.");
+
+const INTENT_INPUT = z
+  .enum(["read_only", "write"])
+  .optional()
+  .describe(
+    'Declared operation intent ("read_only" for pure inspection, "write" for changes). Defaults to "write"; mutating prompts are escalated to "write" automatically.',
+  );
+
+/**
+ * 在远端工具执行前执行分布式策略校验。
+ * 若策略开启，则按 `PolicyCheckRequest` 返回 `[APPROVAL_REQUIRED]` 审批提示或抛出 `NOT_ALLOWED`；
+ * 策略未开启或判定通过时返回 `null`。
+ */
+function enforceRemotePolicy(remote: RemoteServices, request: PolicyCheckRequest): string | null {
+  if (!remote.policy) return null;
+  const outcome = remote.policy.checkAndGate(request);
+  if (outcome.verdict === "allow") return null;
+  if (outcome.verdict === "deny") {
+    throw new RemoteError("NOT_ALLOWED", outcome.decision.reason);
+  }
+  return (
+    `[APPROVAL_REQUIRED] ${outcome.decision.reason}\n` +
+    "Wait for the user to approve this policy gate before retrying with the exact same parameters and `approval_gate_id`.\n" +
+    "```json\n" +
+    JSON.stringify(
+      {
+        gateId: outcome.gate.gateId,
+        orderId: outcome.order.id,
+        ruleId: outcome.decision.ruleId,
+        envTier: outcome.decision.envTier,
+        intent: outcome.decision.effectiveIntent,
+        reused: outcome.reused,
+        auditId: outcome.auditId,
+      },
+      null,
+      2,
+    ) +
+    "\n```"
+  );
+}
+
+interface ToolPolicySpec {
+  action: PolicyCheckRequest["action"];
+  targetBotId?: string;
+  link?: ProjectLink | null;
+  dispatch?: Dispatch | null;
+  target?: DispatchTarget | null;
+  linkAllow?: PolicyCheckRequest["linkAllow"];
+  hostLabel?: string;
+  env?: string;
+  rootPath?: string | null;
+  workspaceId?: string | null;
+  workspaceName?: string;
+  requestedIntent?: PolicyCheckRequest["requestedIntent"];
+  title?: string;
+  taskText: string;
+  extraBinding?: PolicyCheckRequest["extraBinding"];
+  approvalGateId?: string | null;
+}
+
+/** 从项目链接、派发目标或已有派发记录组装统一的 `PolicyCheckRequest` 并执行策略检查。 */
+function enforceToolPolicy(
+  remote: RemoteServices,
+  caller: ToolCaller,
+  spec: ToolPolicySpec,
+): string | null {
+  if (!remote.policy) return null;
+  const { link, dispatch, target } = spec;
+  return enforceRemotePolicy(remote, {
+    action: spec.action,
+    requester: { kind: "bot", botId: caller.bot.id, agentId: caller.agentId },
+    targetKind: "remote_agent",
+    targetBotId: spec.targetBotId ?? caller.bot.id,
+    orderKind: "dispatch",
+    serverId: target?.serverId ?? dispatch?.serverId ?? link?.serverId ?? null,
+    hostLabel: spec.hostLabel ?? target?.hostLabel ?? dispatch?.hostLabel ?? link?.hostLabel ?? "",
+    linkId: target ? (target.link?.id ?? null) : (dispatch?.linkId ?? link?.id ?? null),
+    linkAllow:
+      spec.linkAllow !== undefined ? spec.linkAllow : (target?.link?.allow ?? link?.allow ?? null),
+    linkPolicy: target?.link?.policy ?? link?.policy ?? null,
+    projectName: target?.projectName ?? dispatch?.projectName ?? link?.projectName ?? "",
+    env: spec.env ?? target?.env ?? dispatch?.env ?? link?.env ?? "",
+    rootPath: spec.rootPath ?? target?.link?.rootPath ?? link?.rootPath ?? null,
+    workspaceId:
+      spec.workspaceId !== undefined
+        ? spec.workspaceId
+        : (target?.workspaceId ?? dispatch?.workspaceId ?? link?.defaultWorkspaceId ?? null),
+    workspaceName: spec.workspaceName ?? target?.workspace?.name ?? dispatch?.workspaceName ?? "",
+    modeId: link?.defaults.modeId ?? target?.link?.defaults.modeId ?? null,
+    requestedIntent: spec.requestedIntent,
+    title: spec.title,
+    taskText: spec.taskText,
+    extraBinding: spec.extraBinding,
+    approvalGateId: spec.approvalGateId ?? null,
+    chatId: caller.agentId,
+  });
 }
 
 // ---------------------------------------------------------------- read
@@ -448,6 +553,8 @@ export const delegateTask = defineTool({
       .boolean()
       .optional()
       .describe("Wait up to about 50 seconds for the first result (default false)."),
+    intent: INTENT_INPUT,
+    approval_gate_id: APPROVAL_GATE_ID,
   }),
   available: local,
   async run(args, caller) {
@@ -468,6 +575,25 @@ export const delegateTask = defineTool({
         maxConcurrent: link.maxConcurrentAgents,
       };
     }
+    const gated = enforceToolPolicy(remote, caller, {
+      action: "project_dispatch",
+      target,
+      workspaceId: args.workspace ?? target.workspaceId ?? target.link?.defaultWorkspaceId ?? null,
+      workspaceName: target.workspace?.name ?? args.workspace ?? "",
+      requestedIntent: args.intent,
+      title: args.title,
+      taskText: args.task,
+      // 审批摘要绑定所有影响远端执行的参数，批准后不能换 provider/model/thinking/title/wait 复用同一门禁。
+      extraBinding: {
+        provider: args.provider,
+        model: args.model,
+        thinking: args.thinking,
+        title: args.title,
+        wait: args.wait ? "true" : "false",
+      },
+      approvalGateId: args.approval_gate_id,
+    });
+    if (gated !== null) return gated;
     if (target.link && !target.link.allow.includes("dispatch"))
       throw new RemoteError(
         "NOT_ALLOWED",
@@ -509,6 +635,38 @@ export const delegateTask = defineTool({
   },
 });
 
+/**
+ * 在进入策略审批前复刻 sendFollowUp 中不依赖远端调用的确定性校验。
+ * 对已关闭（interrupted/stopped/lost）、无确认 agentId 或链接不允许 dispatch 的 dispatch
+ * 直接抛错，避免为必然失败的 follow-up 创建或消耗审批门禁。
+ */
+function assertFollowUpAllowed(bot: Bot, row: Dispatch, link: ProjectLink | null): void {
+  if (["interrupted", "stopped", "lost"].includes(row.state))
+    throw new RemoteError(
+      "AGENT_CLOSED",
+      `That agent is ${row.state}. Start a new one with delegate_task.`,
+    );
+  if (!row.agentId)
+    throw new RemoteError(
+      "OUTCOME_UNKNOWN",
+      "That dispatch isn't confirmed on its host yet. Wait for its report.",
+    );
+  if (row.linkId) {
+    if (!link || link.botId !== bot.id || link.serverId !== row.serverId)
+      throw new RemoteError("NOT_ALLOWED", "The original project link is no longer available.");
+    if (!link.allow.includes("dispatch"))
+      throw new RemoteError(
+        "NOT_ALLOWED",
+        `${linkLabel(link)} doesn't allow starting or steering agents.`,
+      );
+  } else if (!bot.fleetAdmin) {
+    throw new RemoteError(
+      "NOT_ALLOWED",
+      "Steering agents outside linked projects requires fleet admin access.",
+    );
+  }
+}
+
 export const messageAgent = defineTool({
   name: "message_agent",
   description:
@@ -517,10 +675,30 @@ export const messageAgent = defineTool({
     agent: z.string().min(1).max(100).describe("Dispatch id (dsp_…) or the remote agent id."),
     message: z.string().min(1).max(20_000),
     request_key: z.string().trim().min(1).max(300).optional(),
+    intent: INTENT_INPUT,
+    approval_gate_id: APPROVAL_GATE_ID,
   }),
   available: local,
-  async run({ agent, message, request_key }, caller) {
-    const row = await services(caller).messageAgent(caller.bot, agent, message, request_key);
+  async run({ agent, message, request_key, intent, approval_gate_id }, caller) {
+    const remote = services(caller);
+    if (remote.policy) {
+      const existing = await myDispatch(remote, caller.bot, agent);
+      const link = existing.linkId ? await remote.links.get(existing.linkId) : null;
+      // 先复刻 sendFollowUp 的确定性前置校验：必然失败的 follow-up 直接报错，不创建也不消耗审批门禁。
+      assertFollowUpAllowed(caller.bot, existing, link);
+      const gated = enforceToolPolicy(remote, caller, {
+        action: "project_followup",
+        dispatch: existing,
+        link,
+        requestedIntent: intent,
+        title: `Follow-up: ${existing.title}`,
+        taskText: message,
+        extraBinding: { dispatchId: existing.id },
+        approvalGateId: approval_gate_id,
+      });
+      if (gated !== null) return gated;
+    }
+    const row = await remote.messageAgent(caller.bot, agent, message, request_key);
     return `Sent. Reports for ${row.projectName}@${row.env || row.hostLabel} go to ${row.chatId === caller.agentId ? "this chat" : `the original chat (${row.chatId})`}.\n${dispatchJson(row)}`;
   },
 });
@@ -582,10 +760,37 @@ export const stopAgent = defineTool({
   name: "stop_agent",
   description:
     "Stop an agent you started: denies its pending approval or interrupts its turn. With archive, also archives it on its host.",
-  input: z.object({ agent: z.string().min(1).max(100), archive: z.boolean().optional() }),
+  input: z.object({
+    agent: z.string().min(1).max(100),
+    archive: z.boolean().optional(),
+    approval_gate_id: APPROVAL_GATE_ID,
+  }),
   available: local,
-  async run({ agent, archive = false }, caller) {
-    const row = await services(caller).stopAgent(caller.bot, agent, archive);
+  async run({ agent, archive = false, approval_gate_id }, caller) {
+    const remote = services(caller);
+    if (remote.policy) {
+      const existing = await myDispatch(remote, caller.bot, agent);
+      if (!existing.agentId) {
+        throw new RemoteError(
+          "OUTCOME_UNKNOWN",
+          "No confirmed remote agent id. Nothing was stopped or archived. Check again after reconciliation.",
+        );
+      }
+      const link = existing.linkId ? await remote.links.get(existing.linkId) : null;
+      // 停止或归档已有派发不要求链接具备 manage 权限，但仍受环境审批门禁与 read_only 策略约束。
+      const gated = enforceToolPolicy(remote, caller, {
+        action: "project_manage",
+        dispatch: existing,
+        link,
+        linkAllow: null,
+        title: `${archive ? "Stop and archive" : "Stop"} agent ${existing.title || existing.id}`,
+        taskText: `${archive ? "Stop and archive" : "Stop"} remote agent ${existing.agentId}`,
+        extraBinding: { dispatchId: existing.id, archive: archive ? "true" : "false" },
+        approvalGateId: approval_gate_id,
+      });
+      if (gated !== null) return gated;
+    }
+    const row = await remote.stopAgent(caller.bot, agent, archive);
     return `Stopped ${row.id} in ${row.projectName}@${row.env || row.hostLabel}${archive ? " and archived it" : ""}. No more reports will come from it.`;
   },
 });
@@ -609,11 +814,28 @@ export const createWorkspace = defineTool({
       .max(1000)
       .optional()
       .describe("What the workspace is for; saved as its notes."),
+    approval_gate_id: APPROVAL_GATE_ID,
   }),
   available: local,
-  async run({ bot, project, title, branch, base, purpose }, caller) {
+  async run({ bot, project, title, branch, base, purpose, approval_gate_id }, caller) {
     const target = await subject(caller, bot);
-    return services(caller).createWorkspace(target, { project, title, branch, base, purpose });
+    const remote = services(caller);
+    if (remote.policy) {
+      const link = await remote.resolveBotLink(target.id, project);
+      const gated = enforceToolPolicy(remote, caller, {
+        action: "project_manage",
+        targetBotId: target.id,
+        link,
+        workspaceId: null,
+        workspaceName: branch || title || "",
+        title: `Create workspace ${branch || title || link.projectName}`,
+        taskText: purpose || `Create workspace ${branch || title || ""}`.trim(),
+        extraBinding: { branch, base, title },
+        approvalGateId: approval_gate_id,
+      });
+      if (gated !== null) return gated;
+    }
+    return remote.createWorkspace(target, { project, title, branch, base, purpose });
   },
 });
 
@@ -680,11 +902,34 @@ export const createProject = defineTool({
       .describe("Bot (name or id) to link the new project to."),
     env: z.string().max(24).optional(),
     purpose: z.string().max(1000).optional(),
+    approval_gate_id: APPROVAL_GATE_ID,
   }),
   available: fleetAdmin,
   async run(args, caller) {
     const bot = args.link_to ? await subject(caller, args.link_to) : null;
-    return services(caller).createProject(
+    const remote = services(caller);
+    // 防止通过显式传入 args.env="dev" 或偏低环境的主机名降级，只要 host 或 path 任一指向 prod 即强制为 prod。
+    const hasProdHint =
+      normalizeEnvTier("", args.host) === "prod" || normalizeEnvTier("", args.path) === "prod";
+    const safeEnv = hasProdHint && normalizeEnvTier(args.env) !== "prod" ? "prod" : args.env;
+    const gated = enforceToolPolicy(remote, caller, {
+      action: "project_create",
+      targetBotId: bot?.id ?? caller.bot.id,
+      hostLabel: args.host,
+      env: safeEnv ?? "",
+      rootPath: args.path,
+      title: `Create project at ${args.path}`,
+      taskText: args.purpose || `Create project at ${args.path}`,
+      extraBinding: {
+        host: args.host,
+        path: args.path,
+        cloneUrl: args.clone_url,
+        bootstrap: args.bootstrap ? "1" : "0",
+      },
+      approvalGateId: args.approval_gate_id,
+    });
+    if (gated !== null) return gated;
+    return remote.createProject(
       { bot: caller.bot, chatId: caller.agentId },
       bot,
       {
@@ -692,7 +937,7 @@ export const createProject = defineTool({
         path: args.path,
         cloneUrl: args.clone_url,
         bootstrap: args.bootstrap,
-        env: args.env,
+        env: safeEnv,
         purpose: args.purpose,
       },
       { canGrant: fleetAdmin(caller) },

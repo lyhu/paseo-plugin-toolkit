@@ -216,6 +216,11 @@ export const BotSchema = z.object({
   cwd: z.string().nullable().default(null),
   pinned: z.boolean().default(false),
   archived: z.boolean().default(false),
+  /**
+   * 用户暂停：定时/Webhook 例程跳过，其他 Bot 的 ask_bot 被拒绝，发给它的完成通知暂存到恢复后。
+   * 可选字段，旧文档与旧客户端保持有效。
+   */
+  paused: z.boolean().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -549,6 +554,8 @@ export function newRoutineId(): string {
 export interface PromptContext {
   /** MEMORY.md, already trimmed to the injection budget. */
   memory: string;
+  /** 因超出注入预算而没有放进来的 MEMORY.md 非空行数；缺省为 0。 */
+  memoryLeftOut?: number;
   memoryPath: string | null;
   /** Topic files under memory/, which the bot may read when a task needs them. */
   memoryTopics?: string[];
@@ -596,12 +603,18 @@ export function promptSections(bot: Bot, context: PromptContext): PromptSection[
     const body = context.memory.trim()
       ? `\n\nCurrent memory:\n${context.memory.trim()}`
       : "\n\nYour memory is empty so far.";
+    // 超出预算时明确告诉 Bot，而不是静默丢掉末尾；整理由 Bot 自己改文件，改动经 journal 可撤销。
+    const leftOut = context.memoryLeftOut ?? 0;
+    const over =
+      leftOut > 0
+        ? `\n\nMEMORY.md is over the budget loaded into each chat (200 lines or 24 KB), so its last ${leftOut} ${leftOut === 1 ? "line is" : "lines are"} left out below. Read the whole file when a task may depend on it. When you next update it, merge duplicates, drop facts that no longer hold and move detail into topic files, without losing facts, so it fits again.`
+        : "";
     const topics = context.memoryTopics?.length
       ? `\nLonger notes live in topic files (${context.memoryTopics.map((name) => `memory/${name}`).join(", ")}); read one when a task needs it.`
       : "";
     sections.push({
       title: "Memory",
-      text: `Your long-term memory lives in ${context.memoryPath}. When you learn something durable about the user or your work (preferences, recurring tasks, key facts), update that file: keep it short, factual and organised, and never store secrets. The app keeps a daily log of your chats in memory/log/ beside it.${topics}${body}`,
+      text: `Your long-term memory lives in ${context.memoryPath}. When you learn something durable about the user or your work (preferences, recurring tasks, key facts), update that file: keep it short, factual and organised, and never store secrets. The app keeps a daily log of your chats in memory/log/ beside it.${topics}${over}${body}`,
     });
   }
   if (context.recentWork.length > 0) {

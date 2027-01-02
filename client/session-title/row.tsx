@@ -26,6 +26,10 @@ import { Button, Field, Label, Surface } from "../ui/primitives";
 import { sessionActionError } from "./sessions";
 import { useRowActivity } from "../ui/sidebar/row-activity";
 import { FailureDialog } from "./failure-dialog";
+import { entryMarkColorMeta, sessionEntryMarkKey } from "../../shared/entry-marks/contracts";
+import { useEntryMarkColor } from "../entry-color/store";
+import { EntryColorPalette } from "../entry-color/EntryColorPalette";
+import { EntryColorBorder } from "../entry-color/EntryColorBorder";
 
 export type NamingStatus = {
   agentId: string;
@@ -103,6 +107,10 @@ export function SessionRow({
 }) {
   const colors = context.theme.colors;
   const workspaceId = context.workspaceId;
+  // 与项目树、机器人侧栏共用同一份颜色标记：键包含 Host 以区分多 Host 中的同名会话。
+  const markKeys = [sessionEntryMarkKey(context.hostId, agent.id)];
+  const markColor = useEntryMarkColor(markKeys);
+  const hasMarkBorder = Boolean(entryMarkColorMeta(markColor));
   // 插件 RPC 只作用于当前 Host；会话在其他 Host 或缺少工作区时，只保留置顶、打开与复制标题。
   const rpc = context.rpc !== false;
   const editable = rpc && Boolean(workspaceId);
@@ -204,17 +212,25 @@ export function SessionRow({
     setMenu(false);
     setDialog(null);
   };
-  const popupWidth = dialog === "rename" ? 576 : dialog === "delete" ? 220 : 160;
+  // 菜单宽 220：除操作项外还要容纳底部颜色标记色板（约 201px + 面板内边距），
+  // 更窄时会把圆点挤出面板；删除确认框沿用同一宽度。
+  const popupWidth = dialog === "rename" ? 576 : 220;
   return (
     <View
       {...row.props}
       testID={current ? "toolkit-session-row-current" : undefined}
       style={{
         marginBottom: 2,
+        position: "relative",
         borderWidth: 1,
         borderRadius: 8,
         overflow: "hidden",
-        borderColor: current || hovered ? colors.accent : colors.border,
+        // 已标记颜色时将外层边框设为透明（保留 1px 占位防行高跳动），只显现内层 1px 彩色边框，避免出现 2px 双边框。
+        borderColor: hasMarkBorder
+          ? "transparent"
+          : current || hovered
+            ? colors.accent
+            : colors.border,
         backgroundColor: current ? colors.surface2 : hovered ? colors.surface1 : colors.surface0,
       }}
     >
@@ -386,7 +402,8 @@ export function SessionRow({
                 8,
                 Math.min(anchor.x + anchor.width - popupWidth, window.width - popupWidth - 8),
               ),
-              top: Math.max(8, Math.min(anchor.y + anchor.height + 4, window.height - 216)),
+              // 高度预算计入四项操作、分隔线与底部色板（约 250px），避免靠近底部时被裁切。
+              top: Math.max(8, Math.min(anchor.y + anchor.height + 4, window.height - 280)),
               padding: 6,
               borderRadius: 10,
               borderWidth: 1,
@@ -532,6 +549,11 @@ export function SessionRow({
                 >
                   <Text style={{ color: colors.statusDanger, fontSize: 14 }}>{tr("永久删除")}</Text>
                 </MenuItem>
+                <EntryColorPalette
+                  colors={colors}
+                  keys={markKeys}
+                  onSelected={() => setMenu(false)}
+                />
               </>
             )}
           </View>
@@ -592,6 +614,7 @@ export function SessionRow({
           onClose={() => setReasonOpen(false)}
         />
       ) : null}
+      <EntryColorBorder color={markColor} radius={8} />
     </View>
   );
 }

@@ -137,7 +137,7 @@ export function describeChange(change: Change): string {
       return `**${change.bot}**: ${parts.join("; ") || "no changes"}`;
     }
     case "delete_bot":
-      return `**Delete bot ${change.bot}**; its chats stay in Paseo's history`;
+      return `**Delete bot ${change.bot}**; its chats stay in Paseo's history, and its folder, memory history and chat archive stay on this computer`;
     case "add_routine":
       return `**${change.bot}**: new routine "${change.name}", ${scheduleText(change.schedule)}`;
     case "update_routine": {

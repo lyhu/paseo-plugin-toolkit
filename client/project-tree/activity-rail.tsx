@@ -237,7 +237,8 @@ export function ActivityRail({
         accessibilityRole="tablist"
         showsVerticalScrollIndicator={false}
         style={{
-          width: 48,
+          // 与 Antigravity / VS Code 活动栏视觉宽度对齐。
+          width: 44,
           flexGrow: 0,
           flexShrink: 0,
           borderRightWidth: 1,
@@ -285,7 +286,7 @@ export function ActivityRail({
               {...altProps}
               onPress={() => onSelect(id, { navigate: true })}
               style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
-                height: 48,
+                height: 44,
                 alignItems: "center",
                 justifyContent: "center",
                 borderLeftWidth: 2,

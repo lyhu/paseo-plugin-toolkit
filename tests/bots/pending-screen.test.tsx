@@ -44,6 +44,8 @@ vi.mock("../../client/ui/native", () => ({
   useHover: () => ({ hovered: false, hoverProps: {} }),
 }));
 vi.mock("../../client/ui/tooltip", () => ({ tooltip: () => ({}) }));
+// 控制面策略门禁跳转只需验证切到了控制面页签，避免加载完整控制面数据。
+vi.mock("../../client/bots/ControlPlaneView", () => ({ ControlPlaneView: "ControlPlaneView" }));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
   true;
@@ -456,6 +458,34 @@ describe("pending work list", () => {
     expect(screen.onOpen).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "gate", botId: "bot-1", agentId: "chat-gate" }),
     );
+  });
+
+  it("控制面策略门禁的待办行点击切到控制面页签，而不是打开聊天", async () => {
+    const screen = await render({
+      ...work,
+      items: [
+        {
+          botId: "bot-1",
+          agentId: "chat-gate",
+          kind: "gate",
+          requestId: "pg_aaaaaaaaaaaa",
+          title: "Ship the release?",
+          createdAt: "2026-11-18T07:30:00.000Z",
+          status: "pending",
+          detail: "Fix the build · Approve in Control Plane",
+          action: "control-plane",
+        },
+      ],
+    });
+    const gateRow = screen
+      .rows()
+      .find((node) => String(node.props.accessibilityLabel).startsWith("Ship the release?,"));
+    expect(gateRow).toBeDefined();
+    await act(async () => {
+      gateRow!.props.onPress();
+    });
+    expect(screen.onOpen).not.toHaveBeenCalled();
+    expect(root!.root.findAllByType("ControlPlaneView" as never)).toHaveLength(1);
   });
 
   it("says nothing needs the user when every source is complete and empty", async () => {

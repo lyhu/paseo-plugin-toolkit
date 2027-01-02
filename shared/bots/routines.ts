@@ -24,17 +24,21 @@ export { localTimeZone, validTimeZone } from "./routine-time";
 /** A run missed by more than this is skipped instead of caught up (OpenMausBot uses 12 hours). */
 const CATCH_UP_MS = 12 * 60 * 60 * 1000;
 
-/** 从最新记录向前看。成功或主动停止结束关注，尚未得出结果的重试不清除提示。 */
+/**
+ * 从最新记录向前看。成功或主动停止结束关注，尚未得出结果的重试不清除提示。
+ * 因提供方额度或限流失败的运行既不计数也不中断计数：它说明不了例程本身是否有问题。
+ */
 export function routineAttention(
   routine: Routine,
-  runs: readonly Pick<RoutineRun, "status">[] = [],
+  runs: readonly Pick<RoutineRun, "status" | "limited">[] = [],
   localize: Translate = identity,
 ): string | null {
   if (!routine.enabled) return null;
   let count = 0;
   for (let i = runs.length - 1; i >= 0; i--) {
-    const status = runs[i]!.status;
-    if (status === "running" || status === "skipped-busy") continue;
+    const { status, limited } = runs[i]!;
+    if (status === "running" || status === "skipped-busy" || status === "skipped-paused") continue;
+    if (status === "failed" && limited) continue;
     if (status === "skipped-missed" && count < 3) return localize("Missed run");
     if (status !== "failed") break;
     count++;

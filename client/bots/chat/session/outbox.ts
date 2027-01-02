@@ -3,6 +3,7 @@ import type { PaseoAgentSendOptions, PaseoApi } from "../../../platform/paseo/ty
 import type { ComposerAttachment, WireAttachment } from "../../../../shared/bots/attachments";
 import { toWire } from "../../../../shared/bots/attachments";
 import { expandLearn } from "../../../../shared/bots/skills";
+import { withContextNote, type ContextNoteResult } from "../../../../shared/bots/context-note";
 import {
   activeTurnBehaviorFor,
   enqueue,
@@ -248,6 +249,36 @@ export interface DeliverInput {
   sendBehavior: SendBehavior;
   /** Starts a new chat when there is no agent yet (the chat's first message). */
   onStart(message: OutgoingMessage): Promise<void>;
+  /**
+   * 会话开始后人设/常驻指令或记忆被改过时，要加在消息前的上下文更新；
+   * 只对已有会话调用，超时或失败时照常发送。返回的 token 非空时，表示服务端账本尚未推进。
+   */
+  contextNote?: (agentId: string) => Promise<ContextNoteResult | null>;
+  /**
+   * 消息成功发出后确认已送达的上下文更新（按 token 推进服务端账本）；
+   * 确认失败不影响已发出的消息，账本保持未推进，下一条消息会再次附带提示。
+   */
+  contextNoteAck?: (agentId: string, token: string) => Promise<void>;
+}
+
+/** 取上下文更新最多等这么久，不能让发送卡住。 */
+const CONTEXT_NOTE_TIMEOUT_MS = 1500;
+
+async function noteFor(input: DeliverInput, agentId: string): Promise<ContextNoteResult | null> {
+  if (!input.contextNote || !input.isLocal) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      input.contextNote(agentId),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), CONTEXT_NOTE_TIMEOUT_MS);
+      }),
+    ]);
+  } catch {
+    return null;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 /**
@@ -272,7 +303,18 @@ export async function deliverOutgoing(input: DeliverInput): Promise<void> {
       ...(wire.images.length ? { images: wire.images } : {}),
       ...(wire.attachments.length ? { attachments: wire.attachments } : {}),
     } as PaseoAgentSendOptions;
-    await input.api.agents.ref(input.agentId).send(outgoing, options);
+    const context = await noteFor(input, input.agentId);
+    await input.api.agents
+      .ref(input.agentId)
+      .send(withContextNote(context?.note ?? null, outgoing), options);
+    // 只有消息确认发出后才推进账本；超时、取消失败或发送失败时账本不动，提示不会丢失。
+    if (context?.token && input.contextNoteAck) {
+      try {
+        await input.contextNoteAck(input.agentId, context.token);
+      } catch {
+        // 确认失败时账本保持未推进，下一条消息会再次附带同一段上下文更新。
+      }
+    }
   } else {
     await input.onStart({ text: outgoing, messageId, ...wire });
   }

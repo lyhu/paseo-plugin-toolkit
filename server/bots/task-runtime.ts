@@ -102,7 +102,7 @@ export function startTaskRuntime(host: BotsHost): () => void {
     });
   };
   const subscribe = (paseo: PaseoApi): void => {
-    if (stopped) return;
+    if (stopped || !paseo?.agents?.subscribe) return;
     unsubscribe();
     unsubscribe = paseo.agents.subscribe(handler);
   };

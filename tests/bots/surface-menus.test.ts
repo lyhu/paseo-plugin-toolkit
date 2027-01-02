@@ -44,6 +44,13 @@ vi.mock("@getpaseo/plugin/client", () => ({
   useTranslation: () => ({ locale: "en", t: (key: string) => key }),
 }));
 
+// 确认框由各用例决定点哪个按钮；其余原生工具保持原样。
+const confirmMock = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("../../client/ui/native", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../client/ui/native")>()),
+  confirmDialog: confirmMock,
+}));
+
 import {
   DEFAULT_BOT_LIST_UI,
   type Bot,
@@ -54,6 +61,8 @@ import type { PaseoAgent } from "../../client/platform/paseo/types";
 import type { MenuEntry, MenuSpec } from "../../client/bots/ui/Menu";
 import { createSurfaceMenus, type SurfaceMenuDeps } from "../../client/bots/surface/menus";
 import { readSessionList, runArchiveUndo } from "../../client/bots/chat/session-list-store";
+import { botEntryMarkKey, sessionEntryMarkKey } from "../../shared/entry-marks/contracts";
+import { ENTRY_COLOR_PALETTE_WIDTH } from "../../client/entry-color/EntryColorPalette";
 import { makeBot } from "./helpers";
 
 type ItemEntry = Exclude<MenuEntry, { kind: "separator" }>;
@@ -136,6 +145,7 @@ describe("Bots surface menus", () => {
       "Export…",
       "Copy bot ID",
       "---",
+      "Pause bot",
       "Archive bot",
       "---",
       "Delete bot…",
@@ -152,6 +162,37 @@ describe("Bots surface menus", () => {
     menus.openBotMenu(makeBot({ archived: true }), { x: 0, y: 0, width: 0, height: 0 }, "context");
     expect(opened[1]).toMatchObject({ align: "start" });
     expect(labels(opened[1]!.entries)).toContain("Unarchive bot");
+  });
+
+  it("attaches entry color marks keyed by the resolved host", () => {
+    const bot = makeBot();
+    const chat = { id: "chat-1", title: "会话" } as PaseoAgent;
+    const anchor = { x: 0, y: 0, width: 0, height: 0 };
+    const { menus, opened } = setup({
+      resolveHost: () => ({ key: "remote", online: true, api: null }),
+    });
+
+    menus.openBotMenu(bot, anchor, "kebab");
+    expect(opened[0]!.colorMark).toEqual({ keys: [botEntryMarkKey("remote", bot.id)] });
+    expect(opened[0]!.colorMark!.keys.join()).toContain(bot.id);
+    // 菜单内宽（宽度扣除面板左右内边距 6×2 与边框 1×2）必须能完整容纳色板一行。
+    expect(opened[0]!.width! - 6 * 2 - 2).toBeGreaterThanOrEqual(ENTRY_COLOR_PALETTE_WIDTH);
+
+    menus.openChatMenu(bot, chat, anchor, "kebab", { siblings: [chat.id], pinned: false });
+    expect(opened[1]!.colorMark).toEqual({
+      keys: [sessionEntryMarkKey("remote", chat.id)],
+    });
+    expect(opened[1]!.colorMark!.keys.join()).toContain(chat.id);
+    expect(opened[1]!.width! - 6 * 2 - 2).toBeGreaterThanOrEqual(ENTRY_COLOR_PALETTE_WIDTH);
+
+    // Team / display 菜单不带颜色标记。
+    menus.openDisplayMenu(anchor);
+    expect(opened[2]!.colorMark).toBeUndefined();
+    menus.openTeamMenu(
+      { id: "team-1", name: "Research", memberIds: [], leadId: null } as unknown as BotGroup,
+      anchor,
+    );
+    expect(opened[3]!.colorMark).toBeUndefined();
   });
 
   it("adds Open in Paseo only when navigation, a workspace and an online host are available", () => {
@@ -375,5 +416,222 @@ describe("Bots surface menus", () => {
     expect(item(withScreen.opened[0]!.entries, "Archived bots")?.trailing).toBe("Shown");
     item(withScreen.opened[0]!.entries, "Manage routines")!.onSelect();
     expect(withScreen.opened).toHaveLength(1);
+  });
+
+  describe("deleting a bot with local data", () => {
+    const summary = {
+      folder: "/Users/me/bots/alpha",
+      folderExists: true,
+      files: 3,
+      bytes: 100,
+      partial: false,
+      archivedChats: 0,
+      journal: false,
+      chats: 2,
+      running: 0,
+    };
+
+    const deleteMenu = async (overrides: Partial<SurfaceMenuDeps>) => {
+      const bot = makeBot();
+      const ctx = setup(overrides);
+      ctx.menus.openBotMenu(bot, { x: 0, y: 0, width: 0, height: 0 }, "kebab");
+      await item(ctx.opened[0]!.entries, "Delete bot…")!.onSelect();
+      return { ...ctx, bot };
+    };
+
+    it("re-reads after deletion when the pre-delete summary failed, then offers cleanup", async () => {
+      confirmMock.mockClear();
+      confirmMock.mockResolvedValue(true);
+      const summaryRead = vi
+        .fn()
+        .mockRejectedValueOnce(new Error("transient"))
+        .mockResolvedValueOnce(summary);
+      const cleanup = vi.fn(async () => ({ trash: "/Users/me/trash/bot-1" }));
+      const removeBot = vi.fn(async () => true);
+      const { toast } = await deleteMenu({
+        removeBot,
+        botData: { summary: summaryRead, cleanup },
+      });
+
+      expect(removeBot).toHaveBeenCalledOnce();
+      // 删除确认 + 清理确认：读取失败没有被当成「没有本机数据」。
+      expect(confirmMock).toHaveBeenCalledTimes(2);
+      expect(summaryRead).toHaveBeenCalledTimes(2);
+      expect(cleanup).toHaveBeenCalledWith("bot-1");
+      expect(toast.show).toHaveBeenCalledWith("Moved to ~/trash/bot-1", { variant: "success" });
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it("keeps remote bots free of cleanup prompts", async () => {
+      confirmMock.mockClear();
+      confirmMock.mockResolvedValue(true);
+      const summaryRead = vi.fn(async () => null);
+      const cleanup = vi.fn(async () => ({ trash: null }));
+      const { toast } = await deleteMenu({
+        removeBot: vi.fn(async () => true),
+        botData: { summary: summaryRead, cleanup },
+      });
+      expect(confirmMock).toHaveBeenCalledTimes(1);
+      expect(summaryRead).toHaveBeenCalledTimes(1);
+      expect(cleanup).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it("ignores duplicate Delete bot clicks while deletion is already in progress", async () => {
+      confirmMock.mockClear();
+      confirmMock.mockResolvedValue(false);
+      let releaseSummary!: () => void;
+      const summaryRead = vi
+        .fn<() => Promise<typeof summary>>()
+        .mockImplementationOnce(
+          () =>
+            new Promise<typeof summary>((resolve) => {
+              releaseSummary = () => resolve(summary);
+            }),
+        )
+        .mockResolvedValue(summary);
+      const bot = makeBot({ id: "bot-reentry" });
+      const ctx = setup({
+        removeBot: vi.fn(async () => true),
+        botData: { summary: summaryRead, cleanup: vi.fn(async () => ({ trash: null })) },
+      });
+      ctx.menus.openBotMenu(bot, { x: 0, y: 0, width: 0, height: 0 }, "kebab");
+      const entry = item(ctx.opened[0]!.entries, "Delete bot…")!;
+      const first = entry.onSelect();
+      const second = entry.onSelect();
+      releaseSummary();
+      await Promise.all([first, second]);
+      expect(summaryRead).toHaveBeenCalledTimes(1);
+      expect(confirmMock).toHaveBeenCalledTimes(1);
+
+      // 结束后防重入锁释放，再次点击可以重新触发。
+      await entry.onSelect();
+      expect(summaryRead).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("translates bot and chat menu entries directly via tr", () => {
+    const tr = (key: string) => `ZH:${key}`;
+    const chat = { id: "chat-1", workspaceId: "ws-1", title: "测试" } as PaseoAgent;
+    const { menus, opened } = setup({ tr });
+
+    menus.openBotMenu(makeBot(), { x: 0, y: 0, width: 0, height: 0 }, "kebab");
+    expect(item(opened[0]!.entries, "ZH:Open bot settings")).toBeDefined();
+    expect(item(opened[0]!.entries, "ZH:Delete bot…")?.pendingLabel).toBe("ZH:Deleting...");
+
+    menus.openChatMenu(makeBot(), chat, { x: 0, y: 0, width: 0, height: 0 }, "kebab", {
+      siblings: [chat.id],
+      pinned: false,
+    });
+    expect(item(opened[1]!.entries, "ZH:Copy chat transcript")?.pendingLabel).toBe("ZH:Copying...");
+    expect(item(opened[1]!.entries, "ZH:Archive chat")?.pendingLabel).toBe("ZH:Archiving...");
+  });
+
+  describe("pausing a bot", () => {
+    const running = [
+      { id: "chat-run", status: "running", archivedAt: null },
+      { id: "chat-idle", status: "idle", archivedAt: null },
+      { id: "chat-init", status: "initializing", archivedAt: null },
+    ] as unknown as PaseoAgent[];
+    const api = {} as never;
+
+    const pause = async (overrides: Partial<SurfaceMenuDeps>, bot = makeBot()) => {
+      const ctx = setup({
+        queryClient: queryClient(running),
+        resolveHost: () => ({ key: "host-1", online: true, api }),
+        ...overrides,
+      });
+      ctx.menus.openBotMenu(bot, { x: 0, y: 0, width: 0, height: 0 }, "kebab");
+      const entry = item(ctx.opened[0]!.entries, bot.paused ? "Resume bot" : "Pause bot")!;
+      await entry.onSelect();
+      return ctx;
+    };
+
+    it("offers to stop running chats and stops only those the user agreed to", async () => {
+      confirmMock.mockClear();
+      confirmMock.mockResolvedValueOnce(true);
+      const stopChat = vi.fn(async () => undefined);
+      const { deps, toast } = await pause({ stopChat });
+      expect(deps.updateBot).toHaveBeenCalledWith("bot-1", { paused: true });
+      expect(confirmMock).toHaveBeenCalledTimes(1);
+      expect(stopChat.mock.calls.map((call) => (call as unknown[])[1])).toEqual([
+        "chat-run",
+        "chat-init",
+      ]);
+      expect(toast.show).toHaveBeenCalledWith("Stopped 2 chats.", { variant: "success" });
+    });
+
+    it("lets running chats finish when the user declines", async () => {
+      confirmMock.mockClear();
+      confirmMock.mockResolvedValueOnce(false);
+      const stopChat = vi.fn(async () => undefined);
+      await pause({ stopChat });
+      expect(stopChat).not.toHaveBeenCalled();
+    });
+
+    it("reports chats that could not be stopped", async () => {
+      confirmMock.mockClear();
+      confirmMock.mockResolvedValueOnce(true);
+      const stopChat = vi.fn(async (_api: unknown, id: string) => {
+        if (id === "chat-init") throw new Error("gone");
+      });
+      const { toast } = await pause({ stopChat });
+      expect(toast.error).toHaveBeenCalledWith("Stopped 1 chats; 1 couldn't be stopped.");
+    });
+
+    it("does not confirm or stop chats when saving the pause fails", async () => {
+      confirmMock.mockClear();
+      const updateBot = vi.fn(async () => false);
+      const stopChat = vi.fn(async () => undefined);
+      const { toast } = await pause({ updateBot, stopChat });
+      expect(updateBot).toHaveBeenCalledWith("bot-1", { paused: true });
+      expect(confirmMock).not.toHaveBeenCalled();
+      expect(stopChat).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it("does not ask when saving the resume fails", async () => {
+      confirmMock.mockClear();
+      const updateBot = vi.fn(async () => false);
+      const stopChat = vi.fn(async () => undefined);
+      const { deps } = await pause({ updateBot, stopChat }, makeBot({ paused: true }));
+      expect(deps.updateBot).toHaveBeenCalledWith("bot-1", { paused: false });
+      expect(confirmMock).not.toHaveBeenCalled();
+      expect(stopChat).not.toHaveBeenCalled();
+    });
+
+    it("does not ask when resuming or when nothing can be stopped", async () => {
+      confirmMock.mockClear();
+      const stopChat = vi.fn(async () => undefined);
+      const resumed = await pause({ stopChat }, makeBot({ paused: true }));
+      expect(resumed.deps.updateBot).toHaveBeenCalledWith("bot-1", { paused: false });
+      await pause({ stopChat, resolveHost: () => ({ key: "host-1", online: false, api: null }) });
+      await pause({});
+      expect(confirmMock).not.toHaveBeenCalled();
+      expect(stopChat).not.toHaveBeenCalled();
+    });
+
+    it("reads latest host and running chats after updateBot succeeds", async () => {
+      confirmMock.mockClear();
+      confirmMock.mockResolvedValueOnce(true);
+      let currentChats: PaseoAgent[] = [];
+      let online = false;
+      const stopChat = vi.fn(async () => undefined);
+      const ctx = setup({
+        resolveHost: () => ({ key: "host-1", online, api }),
+        getChats: () => currentChats,
+        updateBot: vi.fn(async () => {
+          // 模拟保存耗时期间主机上线且新运行了会话。
+          online = true;
+          currentChats = [{ id: "chat-late", status: "running", archivedAt: null } as PaseoAgent];
+          return true;
+        }),
+        stopChat,
+      });
+      ctx.menus.openBotMenu(makeBot(), { x: 0, y: 0, width: 0, height: 0 }, "kebab");
+      await item(ctx.opened[0]!.entries, "Pause bot")!.onSelect();
+      expect(confirmMock).toHaveBeenCalledTimes(1);
+      expect(stopChat).toHaveBeenCalledWith(api, "chat-late");
+    });
   });
 });

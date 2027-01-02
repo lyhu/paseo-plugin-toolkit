@@ -4,6 +4,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { RefObject } from "react";
 import type { View, LayoutRectangle } from "react-native";
 import { displayTitle } from "../../../shared/bots/chat";
+import { botEntryMarkKey, sessionEntryMarkKey } from "../../../shared/entry-marks/contracts";
 import {
   presetFromBot,
   type Bot,
@@ -25,6 +26,43 @@ import type { PaseoAgent } from "../../platform/paseo/types";
 import type { SurfaceAction, SurfacePanel } from "./state";
 import { unarchiveBotChat } from "../chat-directory";
 import { showArchiveUndo } from "../chat/session-list-store";
+import {
+  deleteBotMessage,
+  offerCleanup,
+  type BotDataActions,
+  type BotDataSummary,
+} from "./delete-bot";
+
+// 暂停 Bot 时可选地停掉它正在运行的会话。
+// 暂停本身只拦新活（例程、委派、完成通知）；已经在跑的回合要用户明确同意才停，
+// 因为停止会打断进行中的工作。纯函数，便于脱离 React 单测。
+
+/** 界面已加载的会话里，哪些还在运行。 */
+export function runningChats(chats: readonly PaseoAgent[]): PaseoAgent[] {
+  return chats.filter(
+    (chat) => !chat.archivedAt && (chat.status === "running" || chat.status === "initializing"),
+  );
+}
+
+export function pauseStopMessage(name: string, count: number, tr: Translate): string {
+  return tr(
+    '"{{name}}" is paused: routines, requests from other bots and handoff notices wait until you resume it. {{count}} of its chats are still running. Stop them too?',
+    { name, count },
+  );
+}
+
+/** 逐个停止，单个失败不影响其他会话；返回成功与失败的数量。 */
+export async function stopChats(
+  chats: readonly PaseoAgent[],
+  stop: (agentId: string) => Promise<void>,
+): Promise<{ stopped: number; failed: number }> {
+  const results = await Promise.allSettled(chats.map((chat) => stop(chat.id)));
+  const failed = results.filter((result) => result.status === "rejected").length;
+  return { stopped: results.length - failed, failed };
+}
+
+/** 按 bot.id 维护删除流程防重入锁，避免慢盘读取或超时期间多次点击弹出多重确认框。 */
+const deletingBots = new Set<string>();
 
 /** 菜单只用到 host 的 key/online/api。 */
 export type SurfaceMenuHost = Pick<BotHost, "key" | "online" | "api">;
@@ -49,13 +87,21 @@ export interface SurfaceMenuDeps {
   openScreen?: (input: PluginOpenScreenInput) => void;
   toast: SurfaceToast;
   updateUi(mutate: (current: BotListUi) => BotListUi): void;
-  updateBot(botId: string, patch: Partial<Bot>): Promise<unknown>;
+  /** 返回是否写入成功；失败时由实现方自行提示错误。 */
+  updateBot(botId: string, patch: Partial<Bot>): Promise<boolean>;
   flush(): Promise<unknown>;
   commit(mutate: (values: BotSettingsValues) => BotSettingsValues): Promise<boolean>;
   select(next: Selection, panel?: SurfacePanel): void;
   openPanel(bot: Bot, section: SectionId | null): void;
   duplicate(bot: Bot): Promise<void>;
-  removeBot(bot: Bot): Promise<void>;
+  /** 返回 false 表示设置没有写入，Bot 仍在。 */
+  removeBot(bot: Bot): Promise<boolean | void>;
+  /** 删除前的影响说明与删除后的本机数据清理；缺省时只显示原来的确认框。 */
+  botData?: BotDataActions;
+  /** 停止一个会话；缺省时暂停 Bot 不提供「一并停止运行中的会话」。 */
+  stopChat?(api: NonNullable<SurfaceMenuHost["api"]>, agentId: string): Promise<void>;
+  /** 可选读取最新会话列表；缺省时从 queryClient 快照读取。 */
+  getChats?(botId: string, hostKey: string): readonly PaseoAgent[] | undefined;
   deleteTeam(group: BotGroup): Promise<boolean>;
   moveBot(bot: Bot, delta: -1 | 1): (() => void) | undefined;
   copy(text: string, done: string): void;
@@ -78,47 +124,6 @@ const identity: Translate = (source, values) =>
         values[name] === undefined ? match : String(values[name]),
       )
     : source;
-
-/**
- * BotDialogs 的菜单条目只有英文字面量。这里用固定字面量映射翻译 label/pendingLabel，
- * 避免 `tr(variable)`；未收录的字符串保持原样。
- */
-function localizeEntries(entries: MenuEntry[], tr: Translate): MenuEntry[] {
-  const text: Record<string, string> = {
-    "Open bot settings": tr("Open bot settings"),
-    "Open in Paseo": tr("Open in Paseo"),
-    Unpin: tr("Unpin"),
-    "Pin to top": tr("Pin to top"),
-    "Move up": tr("Move up"),
-    "Move down": tr("Move down"),
-    "Rename…": tr("Rename…"),
-    "Make a copy": tr("Make a copy"),
-    "Save as preset": tr("Save as preset"),
-    "Export…": tr("Export…"),
-    "Copy bot ID": tr("Copy bot ID"),
-    "Unarchive bot": tr("Unarchive bot"),
-    "Archive bot": tr("Archive bot"),
-    "Delete bot…": tr("Delete bot…"),
-    "Copy path": tr("Copy path"),
-    "Copy Agent ID": tr("Copy Agent ID"),
-    "Copy chat transcript": tr("Copy chat transcript"),
-    "Archive chat": tr("Archive chat"),
-    "Duplicating...": tr("Duplicating..."),
-    "Deleting...": tr("Deleting..."),
-    "Copying...": tr("Copying..."),
-    "Archiving...": tr("Archiving..."),
-  };
-  return entries.map((entry) => {
-    if (entry.kind === "separator") return entry;
-    return {
-      ...entry,
-      label: text[entry.label] ?? entry.label,
-      ...(entry.pendingLabel
-        ? { pendingLabel: text[entry.pendingLabel] ?? entry.pendingLabel }
-        : {}),
-    };
-  });
-}
 
 export interface SurfaceMenus {
   openBotMenu(bot: Bot, anchor: LayoutRectangle, source: MenuSource, chat?: PaseoAgent): void;
@@ -199,8 +204,10 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
   ) => {
     const botHost = resolveHost(bot.hostId);
     const chats =
-      queryClient.getQueryData<PaseoAgent[]>(["paseo-bots", "chats", botHost.key, bot.id]) ?? [];
-    const workspaceId = chats.find((chat) => chat.workspaceId)?.workspaceId;
+      deps.getChats?.(bot.id, botHost.key) ??
+      queryClient.getQueryData<PaseoAgent[]>(["paseo-bots", "chats", botHost.key, bot.id]) ??
+      [];
+    const workspaceId = chats.find((item) => item.workspaceId)?.workspaceId;
     const openWorkspace = navigation?.openWorkspace;
     menu.open({
       anchor,
@@ -208,8 +215,9 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
       width: 220,
       title: tr("Bot actions"),
       heading: bot.name,
-      entries: localizeEntries(
-        botMenuEntries({
+      colorMark: { keys: [botEntryMarkKey(botHost.key, bot.id)] },
+      entries: botMenuEntries(
+        {
           bot,
           titleActions: chat ? chatTitleEntries(bot, chat, true) : undefined,
           onOpenInPaseo:
@@ -247,20 +255,84 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
                   ),
               ),
           onToggleArchive: () => void updateBot(bot.id, { archived: !bot.archived }),
-          onDelete: async () => {
-            const confirmed = await confirmDialog({
-              title: tr("Delete bot?"),
-              message: tr(
-                'Delete "{{name}}"?\n\nIts chats stay on the host and remain in Paseo\'s history.',
-                { name: bot.name },
-              ),
-              confirmLabel: tr("Delete"),
-              cancelLabel: tr("Cancel"),
+          onTogglePause: async () => {
+            const pausing = !bot.paused;
+            // 写入失败时 commit 已自行弹出错误提示，这里必须中止，避免误弹停止会话确认。
+            const saved = await updateBot(bot.id, { paused: pausing });
+            if (!saved || !pausing) return;
+            // 在保存成功后重新读取主机与会话快照，避免使用打开菜单时的过期闭包。
+            const latestHost = resolveHost(bot.hostId);
+            const latestChats =
+              deps.getChats?.(bot.id, latestHost.key) ??
+              queryClient.getQueryData<PaseoAgent[]>([
+                "paseo-bots",
+                "chats",
+                latestHost.key,
+                bot.id,
+              ]) ??
+              [];
+            const running = runningChats(latestChats);
+            const api = latestHost.api;
+            const stopChat = deps.stopChat;
+            if (!running.length || !api || !latestHost.online || !stopChat) return;
+            const stop = await confirmDialog({
+              title: tr("Stop running chats?"),
+              message: pauseStopMessage(bot.name, running.length, tr),
+              confirmLabel: tr("Stop them"),
+              cancelLabel: tr("Let them finish"),
               destructive: true,
             });
-            if (confirmed) await removeBot(bot);
+            if (!stop) return;
+            const { stopped, failed } = await stopChats(running, (id) => stopChat(api, id));
+            if (failed)
+              toast.error(
+                tr("Stopped {{stopped}} chats; {{failed}} couldn't be stopped.", {
+                  stopped,
+                  failed,
+                }),
+              );
+            else
+              toast.show(tr("Stopped {{count}} chats.", { count: stopped }), {
+                variant: "success",
+              });
+            void queryClient.invalidateQueries({
+              queryKey: ["paseo-bots", "chats", latestHost.key, bot.id],
+            });
           },
-        }),
+          onDelete: async () => {
+            if (deletingBots.has(bot.id)) return;
+            deletingBots.add(bot.id);
+            try {
+              // 远程 Bot 的 summary 返回 null（不提供清理）；本机读取失败则记为 undefined，
+              // 删除后由 offerCleanup 重新 summarize，不能把失败当成「没有本机数据」。
+              let data: BotDataSummary | null | undefined = null;
+              if (deps.botData) {
+                try {
+                  data = await deps.botData.summary(bot.id, bot.hostId);
+                } catch {
+                  data = undefined;
+                }
+              }
+              const confirmed = await confirmDialog({
+                title: tr("Delete bot?"),
+                message: deleteBotMessage(bot.name, data ?? null, tr),
+                confirmLabel: tr("Delete"),
+                cancelLabel: tr("Cancel"),
+                destructive: true,
+              });
+              if (!confirmed) return;
+              if ((await removeBot(bot)) === false) return;
+              if (!deps.botData) return;
+              await offerCleanup(
+                bot,
+                { botData: deps.botData, confirm: confirmDialog, toast, errorText, tr },
+                data,
+              );
+            } finally {
+              deletingBots.delete(bot.id);
+            }
+          },
+        },
         tr,
       ),
     });
@@ -381,8 +453,9 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
       width: 220,
       title: tr("Chat actions"),
       heading: displayTitle(chat.title),
-      entries: localizeEntries(
-        chatMenuEntries({
+      colorMark: { keys: [sessionEntryMarkKey(botHost.key, chat.id)] },
+      entries: chatMenuEntries(
+        {
           titleActions: chatTitleEntries(bot, chat, false),
           pinned: context.pinned,
           onCopyPath: () =>
@@ -420,7 +493,7 @@ export function createSurfaceMenus(deps: SurfaceMenuDeps): SurfaceMenus {
               ? () => openAgent({ agentId: chat.id, serverId: botHost.key })
               : undefined,
           onArchive: () => archiveChat(bot, chat, context.pinned),
-        }),
+        },
         tr,
       ),
     });

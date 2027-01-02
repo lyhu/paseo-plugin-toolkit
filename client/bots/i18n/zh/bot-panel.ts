@@ -218,6 +218,10 @@ export const botPanel: Record<string, string> = {
   "{{injected}} of {{max}} lines · {{size}} of {{maxSize}} KB loaded into every chat":
     "已加载到每个会话：{{injected}} / {{max}} 行 · {{size}} / {{maxSize}} KB",
   "Over the budget, so the end is left out": "超出预算，因此末尾被截断",
+  "MEMORY.md is over the budget": "MEMORY.md 超出预算",
+  "New chats only get the first part of it. Ask the bot to tidy it: merge duplicates and move details into topic files. Every edit shows under Changes and can be undone.":
+    "新会话只会读到它的前一部分。可以让 Bot 整理：合并重复内容，把细节移到主题文件。每处修改都会出现在「更改」里，可以撤销。",
+  "Tidy memory": "整理记忆",
   "{{count}} change, with undo": "{{count}} 处更改，可撤销",
   "{{count}} changes, with undo": "{{count}} 处更改，可撤销",
   "No changes yet": "暂无更改",
@@ -351,6 +355,13 @@ export const botPanel: Record<string, string> = {
   "{{who}} added {{lines}} to {{target}}": "{{who}}向 {{target}} 添加了 {{lines}}",
   "{{who}} removed {{lines}} from {{target}}": "{{who}}从 {{target}} 中移除了 {{lines}}",
   "{{who}} rewrote {{lines}} in {{target}}": "{{who}}重写了 {{target}} 中的 {{lines}}",
+  "Put back {{lines}} in {{target}} that a parallel chat overwrote":
+    "放回了 {{target}} 中被并行会话覆盖的 {{lines}}",
+  "Kept {{lines}} out of {{target}} that a parallel chat brought back":
+    "再次移除了 {{target}} 中被并行会话带回的 {{lines}}",
+  "Fixed {{lines}} in {{target}} after a parallel chat's write":
+    "修正了并行会话写入后 {{target}} 中的 {{lines}}",
+  "merged from a parallel chat": "自并行会话合并",
   'from chat "{{title}}"': "来自聊天 “{{title}}”",
   Today: "今天",
   Yesterday: "昨天",

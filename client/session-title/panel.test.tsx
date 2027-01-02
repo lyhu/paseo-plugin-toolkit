@@ -100,15 +100,28 @@ vi.mock("react-native", () => ({
     disabled,
     onPress,
     accessibilityLabel,
+    accessibilityRole,
+    accessibilityState,
+    testID,
   }: {
     children: ReactNode;
     disabled?: boolean;
     onPress(): void;
     accessibilityLabel?: string;
+    accessibilityRole?: string;
+    accessibilityState?: { selected?: boolean; disabled?: boolean };
+    testID?: string;
   }) =>
     createElement(
       "button",
-      { disabled, onClick: onPress, "aria-label": accessibilityLabel },
+      {
+        disabled,
+        onClick: onPress,
+        "aria-label": accessibilityLabel,
+        "aria-selected": accessibilityState?.selected,
+        role: accessibilityRole,
+        "data-testid": testID,
+      },
       children,
     ),
   TextInput: ({
@@ -144,6 +157,10 @@ vi.mock("react-native", () => ({
 vi.mock("@getpaseo/plugin/client/react-native", () => ({
   Icon: ({ name }: { name: string }) => createElement("span", { "data-icon": name }),
   copyText: api.copy,
+}));
+vi.mock("@getpaseo/plugin/client/ui", () => ({
+  Icon: ({ name }: { name: string }) => createElement("span", { "data-icon": name }),
+  useToast: () => ({ show: vi.fn(), error: vi.fn() }),
 }));
 vi.mock("@getpaseo/plugin/client", () => ({
   usePaseo: () => ({ agents: { list: api.list } }),
@@ -198,11 +215,14 @@ import {
   readSessionArchiveUndo,
   showSessionArchiveUndo,
 } from "./archive-undo";
+import { getEntryMarkColor, resetEntryMarks } from "../entry-color/store";
+import { sessionEntryMarkKey } from "../../shared/entry-marks/contracts";
 let root: ReturnType<typeof createRoot> | undefined;
 let cache: QueryClient;
 afterEach(async () => {
   if (root) await act(async () => root!.unmount());
   root = undefined;
+  resetEntryMarks();
   dismissSessionArchiveUndo();
   cache?.clear();
   document.body.innerHTML = "";
@@ -677,16 +697,20 @@ it("puts all title actions in a dropdown and dismisses it by clicking outside", 
   expect(node.textContent).not.toContain("复制标题");
   await openActions(node);
   const menu = node.querySelector('[role="menu"]')!;
-  expect([...menu.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
-    "生成标题",
-    "复制标题",
-    "重新命名",
-    "永久删除",
-  ]);
-  expect(menu.parentElement!.parentElement!.parentElement!.textContent).toContain("会员续费");
-  expect((menu as HTMLElement).style.width).toBe("160px");
+  const paletteOf = (element: Element) =>
+    element.closest('[data-testid="entry-color-palette"]') !== null;
   expect(
-    [...menu.querySelectorAll("[data-icon]")].map((icon) => icon.getAttribute("data-icon")),
+    [...menu.querySelectorAll("button")]
+      .filter((button) => !paletteOf(button))
+      .map((button) => button.textContent),
+  ).toEqual(["生成标题", "复制标题", "重新命名", "永久删除"]);
+  expect(menu.parentElement!.parentElement!.parentElement!.textContent).toContain("会员续费");
+  // 菜单需容纳底部颜色标记色板（201px + 面板内边距），宽度由 160 调整为 220。
+  expect((menu as HTMLElement).style.width).toBe("220px");
+  expect(
+    [...menu.querySelectorAll("[data-icon]")]
+      .filter((icon) => !paletteOf(icon))
+      .map((icon) => icon.getAttribute("data-icon")),
   ).toEqual(["Sparkles", "Copy", "Pencil", "Trash2"]);
   await act(async () =>
     node.querySelector<HTMLButtonElement>('button[aria-label="关闭更多菜单"]')!.click(),
@@ -1081,5 +1105,77 @@ it("只在归档会话所属 Host 与工作区的会话列表中显示撤销条"
   });
   expect(node.querySelector('[data-testid="toolkit-session-archive-undo"]')?.textContent).toContain(
     "已归档「未命名会话」",
+  );
+});
+
+it("会话菜单底部提供颜色标记色板，选色后仅为该行显示颜色边框，可改色或清除", async () => {
+  const { node } = await mount();
+  expect(node.querySelector('[data-testid="entry-color-border"]')).toBeNull();
+
+  await openActions(node, "会员续费");
+  const palette = node.querySelector('[role="menu"] [data-testid="entry-color-palette"]')!;
+  expect(palette).not.toBeNull();
+  expect(palette.textContent).toContain("颜色标记");
+  expect(
+    [...palette.querySelectorAll("button")].map((button) => button.getAttribute("aria-label")),
+  ).toEqual([
+    "标记为蓝色",
+    "标记为紫色",
+    "标记为粉色",
+    "标记为珊瑚红",
+    "标记为橙色",
+    "标记为黄色",
+    "标记为绿色",
+    "标记为青色",
+    "清除颜色标记",
+  ]);
+
+  await act(async () => {
+    palette.querySelector<HTMLButtonElement>('button[aria-label="标记为蓝色"]')!.click();
+  });
+  // 选色后菜单关闭，共享存储与该行边框同步更新。
+  expect(node.querySelector('[role="menu"]')).toBeNull();
+  const key = sessionEntryMarkKey("host", "old");
+  expect(getEntryMarkColor([key])).toBe("blue");
+  const borderOf = (title: string) =>
+    rowOf(node, title).querySelector<HTMLElement>('[data-testid="entry-color-border"]');
+  const border = borderOf("会员续费")!;
+  expect(border).not.toBeNull();
+  expect(border.parentElement).toBe(rowOf(node, "会员续费"));
+  expect(border.style.borderColor).toBe("rgb(110, 168, 254)");
+  expect(border.style.borderWidth).toBe("1px");
+  expect(border.style.position).toBe("absolute");
+  expect(border.style.borderRadius).toBe("8px");
+  // 有颜色标记时外层容器边框置为透明，避免与内层彩色边框叠加成 2px 双边框。
+  expect(rowOf(node, "会员续费").style.borderColor).toBe("transparent");
+  expect(borderOf("订单退款")).toBeNull();
+  expect(rowOf(node, "订单退款").style.borderColor).toBe("rgb(119, 119, 119)");
+
+  // 重新打开菜单时色板标出当前选中色，改色后边框跟随变化。
+  await openActions(node, "会员续费");
+  expect(
+    node
+      .querySelector<HTMLButtonElement>('button[aria-label="标记为蓝色"]')!
+      .getAttribute("aria-selected"),
+  ).toBe("true");
+  await act(async () => {
+    node.querySelector<HTMLButtonElement>('button[aria-label="标记为绿色"]')!.click();
+  });
+  expect(getEntryMarkColor([key])).toBe("green");
+  expect(borderOf("会员续费")!.style.borderColor).toBe("rgb(140, 233, 154)");
+  expect(rowOf(node, "会员续费").style.borderColor).toBe("transparent");
+
+  // 清除标记后边框消失并恢复行自身边框（该行仍处于悬停态，恢复为 accent）；未标记的行清除按钮禁用。
+  await openActions(node, "会员续费");
+  const clear = node.querySelector<HTMLButtonElement>('button[aria-label="清除颜色标记"]')!;
+  expect(clear.disabled).toBe(false);
+  await act(async () => clear.click());
+  expect(getEntryMarkColor([key])).toBeUndefined();
+  expect(borderOf("会员续费")).toBeNull();
+  expect(rowOf(node, "会员续费").style.borderColor).toBe("rgb(0, 85, 204)");
+
+  await openActions(node, "订单退款");
+  expect(node.querySelector<HTMLButtonElement>('button[aria-label="清除颜色标记"]')!.disabled).toBe(
+    true,
   );
 });

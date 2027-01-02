@@ -18,10 +18,13 @@ import { createToggleRegistration } from "./client/runtime/toggle-registration";
 import { registerSessionTitle } from "./client/session-title/register";
 import { ToolkitSettingsScreen } from "./client/settings";
 import { installTooltips } from "./client/ui/tooltip";
+import { configureEntryMarks } from "./client/entry-color/store";
 
 export default function contribute(client: PluginClientContext) {
   // 全局安装 Tooltip：即使 botsEnabled === false，项目侧栏等处仍正常生效。
   const removeTooltips = installTooltips();
+  // 条目颜色标记：绑定当前客户端的设置 RPC 并读取初始标记，供三个视图共享。
+  const disposeEntryMarks = configureEntryMarks(client);
   const projectTree = registerProjectTree(client);
   // 以下贡献点均由 Toolkit 设置中的开关控制，初始未挂载，等待设置下发。
   const markdownFind = createToggleRegistration(() => registerMarkdownFindPanel(client));
@@ -146,6 +149,7 @@ export default function contribute(client: PluginClientContext) {
       () => composerPrediction.dispose(),
       () => explorerRail.dispose(),
       () => questions.dispose(),
+      () => disposeEntryMarks(),
       removeTooltips,
     );
   };

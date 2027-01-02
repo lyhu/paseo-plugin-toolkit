@@ -23,6 +23,7 @@ import { errorText, MONO_FONT, MONO_PROPS, nativeTokens, useHover } from "../ui/
 import { Button, FormTextArea, SectionLink, SheetActions } from "./panel/controls";
 import type { MenuEntry } from "./ui/Menu";
 import { code, codeLine, ui } from "../ui/typography";
+import type { Translate } from "../../shared/bots/translate";
 import { useT, useI18n, translate } from "./i18n";
 
 type Colors = PluginTheme["colors"];
@@ -443,40 +444,50 @@ export interface BotMenuActions {
   onCopyId(): void;
   onSaveAsPreset(): void;
   onToggleArchive(): void;
+  /** 暂停或恢复 Bot：例程自动触发、其他 Bot 的请求与发给它的完成通知都会暂缓。 */
+  onTogglePause?: () => void;
   onDelete(): Promise<void>;
 }
 
+const identityTranslate: Translate = (key) => key;
+
 /**
- * The bot menu, after Paseo's project menu (sidebar-workspace-list.tsx ProjectMenuItems).
  * Bot 菜单。分组自上而下：打开 → 编辑（置顶、重命名、上下移）→ 复用与导出 → 归档 → 删除；
  * 按条件出现的项排在组尾，需要继续输入或确认的项以「…」结尾。
  */
-export function botMenuEntries(actions: BotMenuActions): MenuEntry[] {
+export function botMenuEntries(
+  actions: BotMenuActions,
+  t: Translate = identityTranslate,
+): MenuEntry[] {
   const { bot } = actions;
   const entries: MenuEntry[] = [
     ...(actions.titleActions ?? []),
-    { label: "Open bot settings", icon: "Settings", onSelect: actions.onOpenSettings },
+    { label: t("Open bot settings"), icon: "Settings", onSelect: actions.onOpenSettings },
   ];
   if (actions.onOpenInPaseo)
-    entries.push({ label: "Open in Paseo", icon: "ExternalLink", onSelect: actions.onOpenInPaseo });
+    entries.push({
+      label: t("Open in Paseo"),
+      icon: "ExternalLink",
+      onSelect: actions.onOpenInPaseo,
+    });
   entries.push(
     { kind: "separator" },
     {
-      label: bot.pinned ? "Unpin" : "Pin to top",
+      label: bot.pinned ? t("Unpin") : t("Pin to top"),
       icon: bot.pinned ? "PinOff" : "Pin",
       onSelect: actions.onTogglePin,
     },
-    { label: "Rename…", icon: "Pencil", onSelect: actions.onRename },
+    { label: t("Rename…"), icon: "Pencil", onSelect: actions.onRename },
   );
   if (actions.onMoveUp || actions.onMoveDown) {
     entries.push({
-      label: "Move up",
+      label: t("Move up"),
       icon: "ArrowUp",
       disabled: !actions.onMoveUp,
       onSelect: () => actions.onMoveUp?.(),
     });
     entries.push({
-      label: "Move down",
+      label: t("Move down"),
       icon: "ArrowDown",
       disabled: !actions.onMoveDown,
       onSelect: () => actions.onMoveDown?.(),
@@ -485,26 +496,35 @@ export function botMenuEntries(actions: BotMenuActions): MenuEntry[] {
   entries.push(
     { kind: "separator" },
     {
-      label: "Make a copy",
+      label: t("Make a copy"),
       icon: "CopyPlus",
-      pendingLabel: "Duplicating...",
+      pendingLabel: t("Duplicating..."),
       onSelect: actions.onDuplicate,
     },
-    { label: "Save as preset", icon: "BookmarkPlus", onSelect: actions.onSaveAsPreset },
-    { label: "Export…", icon: "Share", onSelect: actions.onExport },
-    { label: "Copy bot ID", icon: "Copy", onSelect: actions.onCopyId },
+    { label: t("Save as preset"), icon: "BookmarkPlus", onSelect: actions.onSaveAsPreset },
+    { label: t("Export…"), icon: "Share", onSelect: actions.onExport },
+    { label: t("Copy bot ID"), icon: "Copy", onSelect: actions.onCopyId },
     { kind: "separator" },
+    ...(actions.onTogglePause && !bot.archived
+      ? [
+          {
+            label: bot.paused ? t("Resume bot") : t("Pause bot"),
+            icon: bot.paused ? "Play" : "Pause",
+            onSelect: actions.onTogglePause,
+          } as MenuEntry,
+        ]
+      : []),
     {
-      label: bot.archived ? "Unarchive bot" : "Archive bot",
+      label: bot.archived ? t("Unarchive bot") : t("Archive bot"),
       icon: bot.archived ? "ArchiveRestore" : "Archive",
       onSelect: actions.onToggleArchive,
     },
     { kind: "separator" },
     {
-      label: "Delete bot…",
+      label: t("Delete bot…"),
       icon: "Trash2",
       destructive: true,
-      pendingLabel: "Deleting...",
+      pendingLabel: t("Deleting..."),
       onSelect: actions.onDelete,
     },
   );
@@ -518,27 +538,29 @@ export interface ChatMenuActions {
   onCopyId(): void;
   onCopyTranscript(): Promise<void>;
   onTogglePin(): void;
-  /** Present in manual order; undefined at an edge. `null` hides the pair (pinned chats, activity order). */
+  /** 手动排序时提供（边界处对应方向为 undefined）；置顶会话或按活动排序时传 null 隐藏。 */
   move: { up?: () => void; down?: () => void } | null;
   onOpenInPaseo?: () => void;
   onArchive(): Promise<void>;
 }
 
 /**
- * The chat menu, after Paseo's workspace menu (sidebar/sidebar-workspace-menu.tsx).
  * 会话菜单，分组与项目页签的会话菜单一致：打开 → 编辑（置顶、生成标题、重命名、上下移）→ 复制 → 归档。
  * `titleActions` 是「生成标题 / 重命名…」两项，排在置顶之后。
  */
-export function chatMenuEntries(actions: ChatMenuActions): MenuEntry[] {
+export function chatMenuEntries(
+  actions: ChatMenuActions,
+  t: Translate = identityTranslate,
+): MenuEntry[] {
   const entries: MenuEntry[] = [];
   if (actions.onOpenInPaseo)
     entries.push(
-      { label: "Open in Paseo", icon: "ExternalLink", onSelect: actions.onOpenInPaseo },
+      { label: t("Open in Paseo"), icon: "ExternalLink", onSelect: actions.onOpenInPaseo },
       { kind: "separator" },
     );
   entries.push(
     {
-      label: actions.pinned ? "Unpin" : "Pin to top",
+      label: actions.pinned ? t("Unpin") : t("Pin to top"),
       icon: actions.pinned ? "PinOff" : "Pin",
       onSelect: actions.onTogglePin,
     },
@@ -546,13 +568,13 @@ export function chatMenuEntries(actions: ChatMenuActions): MenuEntry[] {
   );
   if (actions.move) {
     entries.push({
-      label: "Move up",
+      label: t("Move up"),
       icon: "ArrowUp",
       disabled: !actions.move.up,
       onSelect: () => actions.move?.up?.(),
     });
     entries.push({
-      label: "Move down",
+      label: t("Move down"),
       icon: "ArrowDown",
       disabled: !actions.move.down,
       onSelect: () => actions.move?.down?.(),
@@ -561,18 +583,18 @@ export function chatMenuEntries(actions: ChatMenuActions): MenuEntry[] {
   entries.push(
     { kind: "separator" },
     {
-      label: "Copy chat transcript",
+      label: t("Copy chat transcript"),
       icon: "FileText",
-      pendingLabel: "Copying...",
+      pendingLabel: t("Copying..."),
       onSelect: actions.onCopyTranscript,
     },
-    { label: "Copy path", icon: "Copy", onSelect: actions.onCopyPath },
-    { label: "Copy Agent ID", icon: "Copy", onSelect: actions.onCopyId },
+    { label: t("Copy path"), icon: "Copy", onSelect: actions.onCopyPath },
+    { label: t("Copy Agent ID"), icon: "Copy", onSelect: actions.onCopyId },
     { kind: "separator" },
     {
-      label: "Archive chat",
+      label: t("Archive chat"),
       icon: "Archive",
-      pendingLabel: "Archiving...",
+      pendingLabel: t("Archiving..."),
       onSelect: actions.onArchive,
     },
   );

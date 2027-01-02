@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  cutText,
+  journalSource,
   journalSummary,
   lastTurn,
   logLine,
@@ -57,6 +59,52 @@ describe("daily log lines", () => {
     expect(
       redactSecrets("Bearer abcdefghijklmnopqrstuvwxyz0123 and ghp_abcdefghijklmnopqrstuvwxyz"),
     ).toBe("Bearer [redacted] and [redacted]");
+  });
+
+  it("hides credentials after CJK labels and fullwidth separators", () => {
+    const cases: [string, string][] = [
+      ["- 后台登录密码：canary", "- 后台登录密码：[redacted]"],
+      ["密码为：Abc#123 请妥善保管", "密码为：[redacted] 请妥善保管"],
+      ["令牌=abc.def，明天过期", "令牌=[redacted]，明天过期"],
+      ["API 密钥: sk_live_xyz", "API 密钥: [redacted]"],
+      ["密码是 canary1", "密码是 [redacted]"],
+      ["密码是123Abc", "密码是[redacted]"],
+      ["パスワード：hunter2", "パスワード：[redacted]"],
+      ["비밀번호: qwerty9", "비밀번호: [redacted]"],
+      ["password：hunter2", "password：[redacted]"],
+      ["「口令」＝x9y8", "「口令」＝[redacted]"],
+      ['密码："my secret pass" 请妥善保管', "密码：[redacted] 请妥善保管"],
+      ["API 密钥: 'token with spaces'，勿泄露", "API 密钥: [redacted]，勿泄露"],
+      ['令牌＝"tok 123"', "令牌＝[redacted]"],
+      ["「口令」＝'pass word 9'", "「口令」＝[redacted]"],
+    ];
+    for (const [input, expected] of cases) expect(redactSecrets(input)).toBe(expected);
+  });
+
+  it("handles NaN, Infinity, and non-positive max values safely in cutText", () => {
+    expect(cutText("hello world", Number.NaN)).toBe("");
+    expect(cutText("hello world", 0)).toBe("");
+    expect(cutText("hello world", -3)).toBe("");
+    expect(cutText("hello world", Number.NEGATIVE_INFINITY)).toBe("");
+    expect(cutText("hello world", Number.POSITIVE_INFINITY)).toBe("hello world");
+    expect(cutText("hello world", 5)).toBe("hello");
+  });
+
+  it("keeps ordinary prose that merely mentions passwords or token counts", () => {
+    for (const prose of [
+      "忘记密码后要重新登录",
+      "检查登录页、密码页和设置页",
+      "修复密码错误：提示不对",
+      "密码是必填项",
+      "密码：必填",
+      "修改密码：增加确认框",
+      "密码是8位",
+      "密码是OAuth生成的",
+      "トークン: 1,234",
+      "토큰: 12k",
+      "密码：",
+    ])
+      expect(redactSecrets(prose)).toBe(prose);
   });
 
   it("briefs the newest line from each chat of the last two days", () => {
@@ -138,6 +186,7 @@ describe("search helpers", () => {
     expect(journalSummary({ ...row, added: 3, removed: 1 }, "Scout")).toBe(
       "Scout rewrote 3 lines in MEMORY.md",
     );
+    expect(journalSource({ ...row, via: "merge", chat: null })).toBe("merged from a parallel chat");
   });
 });
 

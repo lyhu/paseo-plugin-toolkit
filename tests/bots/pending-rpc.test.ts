@@ -12,6 +12,8 @@ import { DispatchSchema } from "../../shared/bots/projects";
 import { pendingListRpc } from "../../shared/bots/rpc/pending";
 import { TASK_WORKER_LABEL, TaskSchema } from "../../shared/bots/tasks";
 import { pluginDataPath } from "../../server/bots/bot-home";
+import { ControlPlaneStore } from "../../server/bots/control-plane";
+import { PolicyEngine } from "../../server/bots/policy";
 import { listPendingWork, diagnoseBots } from "../../server/bots/pending";
 import { RemoteServices } from "../../server/bots/remote";
 import { resetTaskStore } from "../../server/bots/tasks";
@@ -223,9 +225,9 @@ describe("pending list RPC data", () => {
         },
       ]),
     );
-    delete process.env.PASEO_BOTS_TASKS;
+    process.env.PASEO_BOTS_TASKS = "0";
     expect((await listPendingWork(host, undefined, true)).work?.items).toEqual([]);
-    process.env.PASEO_BOTS_TASKS = "1";
+    delete process.env.PASEO_BOTS_TASKS;
     const { work } = pendingListRpc.output.parse(await listPendingWork(host, undefined, true));
     expect(work?.dispatchesOk).toBe(false);
     expect(work?.items).toMatchObject([
@@ -480,6 +482,170 @@ describe("pending list RPC data", () => {
       ]),
     );
     expect(result.items.every((item) => item.botId === "bot-2")).toBe(true);
+  });
+
+  it("把策略审批门禁按请求方 Bot 归属，并提示到控制面审批", async () => {
+    const host = fakeHost([makeBot({ id: "builder", fleetAdmin: true }), makeBot({ id: "ops" })]);
+    host.attach(fakePaseo({ builder: [], ops: [] }));
+    const store = new ControlPlaneStore(join(home, "policy-pending.sqlite"));
+    try {
+      const engine = new PolicyEngine(store);
+      host.attachControlPlane({ policy: engine } as never);
+      const gated = engine.checkAndGate({
+        action: "project_manage",
+        requester: { kind: "bot", botId: "builder", agentId: "chat-builder" },
+        targetKind: "remote_agent",
+        targetBotId: "ops",
+        orderKind: "dispatch",
+        serverId: "srv-prod",
+        hostLabel: "prod-1",
+        projectName: "shop",
+        env: "prod",
+        taskText: "Create workspace hotfix",
+        chatId: "chat-builder-2",
+      });
+      if (gated.verdict !== "require_approval") throw new Error("expected require_approval");
+
+      const all = await listPendingWork(host);
+      const gates = all.items.filter((item) => item.kind === "gate");
+      expect(gates).toHaveLength(1);
+      // fleetAdmin 替 ops 操作时，聊天仍在请求方 builder 名下，不能挂到目标 Bot ops。
+      expect(gates[0]).toMatchObject({
+        botId: "builder",
+        agentId: "chat-builder-2",
+        requestId: gated.gate.gateId,
+      });
+      expect(gates[0]?.detail).toContain("Approve in Control Plane");
+      expect(gates[0]?.action).toBe("control-plane");
+      expect((await listPendingWork(host, "ops")).items).toHaveLength(0);
+      expect((await listPendingWork(host, "builder")).items.map((item) => item.requestId)).toEqual([
+        gated.gate.gateId,
+      ]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("策略审批门禁与普通待办按同一约定排序", async () => {
+    const host = fakeHost([makeBot({ id: "builder", fleetAdmin: true }), makeBot({ id: "ops" })]);
+    host.attach(fakePaseo({ builder: [], ops: [] }));
+    const store = new ControlPlaneStore(join(home, "policy-sort.sqlite"));
+    try {
+      const engine = new PolicyEngine(store);
+      host.attachControlPlane({ policy: engine } as never);
+      await writeProposals([
+        { ...proposalRecord("p-older00000", "builder"), createdAt: "2000-01-01T00:00:00.000Z" },
+      ]);
+      const gated = engine.checkAndGate({
+        action: "project_manage",
+        requester: { kind: "bot", botId: "builder", agentId: "chat-builder" },
+        targetKind: "remote_agent",
+        targetBotId: "ops",
+        orderKind: "dispatch",
+        serverId: "srv-prod",
+        hostLabel: "prod-1",
+        projectName: "shop",
+        env: "prod",
+        taskText: "Create workspace hotfix",
+        chatId: "chat-builder-2",
+      });
+      if (gated.verdict !== "require_approval") throw new Error("expected require_approval");
+
+      const result = await listPendingWork(host);
+      // 门禁的时间比旧提案新，必须排到前面，而不是被直接追加到列表末尾。
+      expect(result.items.map((item) => `${item.kind}:${item.requestId}`)).toEqual([
+        `gate:${gated.gate.gateId}`,
+        "proposal:p-older00000",
+      ]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("策略审批门禁与任务门禁按完整身份去重", async () => {
+    process.env.PASEO_BOTS_TASKS = "1";
+    const host = fakeHost([makeBot({ id: "builder", fleetAdmin: true }), makeBot({ id: "ops" })]);
+    host.attach(fakePaseo({ builder: [], ops: [] }));
+    const earlier = "2026-09-27T04:00:00.000Z";
+    const approval = {
+      gate: {
+        gateId: "g-aaaaaaaaaaaa",
+        kind: "policy_approval",
+        question: "Duplicate from policy",
+        status: "pending",
+        chatId: "chat-gate",
+        createdAt: earlier,
+      },
+      order: {
+        requester: { kind: "bot", botId: "builder", agentId: "chat-builder" },
+        targetBotId: "ops",
+        objective: "Ship the release",
+      },
+    };
+    const unique = {
+      gate: {
+        gateId: "pg_bbbbbbbbbbbb",
+        kind: "policy_approval",
+        question: "Policy gate only",
+        status: "pending",
+        chatId: "chat-builder-2",
+        createdAt: earlier,
+      },
+      order: {
+        requester: { kind: "bot", botId: "builder", agentId: "chat-builder" },
+        targetBotId: "ops",
+        objective: "Approve once",
+      },
+    };
+    host.attachControlPlane({
+      policy: { listPendingApprovals: () => [approval, approval, unique, unique] },
+    } as never);
+    const tasks = [
+      TaskSchema.parse({
+        taskId: "t-gate00000001",
+        objective: "Task gate already in the list",
+        targetBotId: "builder",
+        requester: { kind: "user" },
+        requestKey: null,
+        result: null,
+        status: "waiting-gate",
+        activeDispatchId: null,
+        gates: [
+          {
+            gateId: "g-aaaaaaaaaaaa",
+            taskId: "t-gate00000001",
+            question: "Ship the release?",
+            status: "pending",
+            interactionId: "i-1",
+            chatId: "chat-gate",
+            resolution: null,
+            createdAt: earlier,
+          },
+        ],
+        createdAt: earlier,
+        updatedAt: earlier,
+      }),
+    ];
+    await mkdir(pluginDataPath(), { recursive: true });
+    await writeFile(join(pluginDataPath(), "tasks.json"), JSON.stringify(tasks), "utf8");
+
+    const result = await listPendingWork(host);
+    const gates = result.items.filter((item) => item.kind === "gate");
+    expect(gates).toHaveLength(2);
+    // 已存在的任务门禁优先保留，重复出现的策略门禁都按完整身份去重，不重复追加。
+    const taskGate = gates.find((item) => item.requestId === "g-aaaaaaaaaaaa");
+    expect(taskGate).toMatchObject({
+      botId: "builder",
+      agentId: "chat-gate",
+      requestId: "g-aaaaaaaaaaaa",
+      detail: "Task gate already in the list",
+    });
+    expect(taskGate?.action).toBeUndefined();
+    expect(gates.find((item) => item.requestId === "pg_bbbbbbbbbbbb")).toMatchObject({
+      botId: "builder",
+      agentId: "chat-builder-2",
+      action: "control-plane",
+    });
   });
 
   it("aggregates attention tasks and pending gates, leaving out a deleted bot's rows", async () => {

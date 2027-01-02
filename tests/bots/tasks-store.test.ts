@@ -126,12 +126,16 @@ describe("task creation and listing", () => {
     expect(await tasks.list()).toHaveLength(2);
   });
 
-  it("reads the tasks flag from the environment", () => {
+  it("reads the tasks flag from the environment (default enabled, explicit opt-out)", () => {
     delete process.env.PASEO_BOTS_TASKS;
-    expect(tasksEnabled()).toBe(false);
+    expect(tasksEnabled()).toBe(true);
     process.env.PASEO_BOTS_TASKS = "1";
     expect(tasksEnabled()).toBe(true);
-    process.env.PASEO_BOTS_TASKS = "yes";
+    process.env.PASEO_BOTS_TASKS = "0";
+    expect(tasksEnabled()).toBe(false);
+    process.env.PASEO_BOTS_TASKS = "false";
+    expect(tasksEnabled()).toBe(false);
+    process.env.PASEO_BOTS_TASKS = "off";
     expect(tasksEnabled()).toBe(false);
   });
 });
@@ -930,5 +934,50 @@ describe("inbox, trimming and recovery", () => {
     const tasks = store();
     expect((await tasks.cancel(taskId(1))).status).toBe("cancelled");
     expect((await tasks.cancel(taskId(2))).status).toBe("cancelled");
+  });
+  it("notifies onTaskSaved after mutations with receipts and swallows listener errors", async () => {
+    const tasks = store();
+    const seen: { taskId: string; status: string; receipts: number }[] = [];
+    const unsubscribe = tasks.onTaskSaved((task, receipts) => {
+      seen.push({ taskId: task.taskId, status: task.status, receipts: receipts.length });
+    });
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    tasks.onTaskSaved(() => {
+      throw new Error("projection failed");
+    });
+    try {
+      const created = await tasks.create(input());
+      const { attempt } = await tasks.dispatch({ taskId: created.taskId, agentId: "worker" });
+      await tasks.report({
+        taskId: created.taskId,
+        dispatchId: attempt.dispatchId,
+        outcome: "succeeded",
+        summary: "Done",
+        evidence: [{ kind: "note", text: "checked" }],
+      });
+      await tasks.accept(created.taskId, { by: "boss" });
+
+      const blocked = await tasks.create(input({ objective: "Block me" }));
+      await tasks.block(blocked.taskId, "waiting on secret");
+      await tasks.unblock(blocked.taskId);
+      await tasks.cancel(blocked.taskId);
+
+      expect(seen.map((entry) => entry.status)).toEqual([
+        "ready",
+        "dispatched",
+        "completed",
+        "completed",
+        "ready",
+        "blocked",
+        "ready",
+        "cancelled",
+      ]);
+      expect(seen[2]?.receipts).toBe(1);
+      expect(seen.at(-1)?.taskId).toBe(blocked.taskId);
+      expect(errorSpy).toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+      errorSpy.mockRestore();
+    }
   });
 });

@@ -17,7 +17,10 @@ const STATUS: Record<RunCard["status"], { label: string; variant: BadgeVariant }
   canceled: { label: "Stopped", variant: "muted" },
   "skipped-busy": { label: "Skipped", variant: "muted" },
   "skipped-missed": { label: "Missed", variant: "warning" },
+  "skipped-paused": { label: "Paused", variant: "muted" },
 };
+/** 因提供方额度或限流失败：不是例程本身出错，用警示色而非错误色。 */
+const LIMITED = { label: "Usage limit", variant: "warning" as BadgeVariant };
 
 const TRIGGER: Record<RunCard["trigger"], string> = {
   schedule: "on schedule",
@@ -41,7 +44,7 @@ export function RoutineRunCard({
 }) {
   const tr = useT();
   const { locale } = useI18n();
-  const status = STATUS[card.status];
+  const status = card.status === "failed" && card.limited ? LIMITED : STATUS[card.status];
   const agentId = card.agentId;
   return (
     <View

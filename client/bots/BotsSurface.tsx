@@ -27,7 +27,7 @@ import { saveTeam, tabOf, teamTabs } from "../../shared/bots/groups";
 import { addImportedBots } from "../../shared/bots/library";
 import { syncBotWorkspaceTitle } from "../../shared/bots/chat";
 import { botChatRecordRpc } from "../../shared/bots/rpc/chat-records";
-import { ensureBotHomeRpc } from "../../shared/bots/rpc/core";
+import { botDataCleanupRpc, botDataSummaryRpc, ensureBotHomeRpc } from "../../shared/bots/rpc/core";
 import { exportBotRpc, importBotRpc, importTeamRpc } from "../../shared/bots/rpc/share";
 import { renameTitle, startTitle, readTitle, working } from "../../shared/session-title/contracts";
 import { validManualTitle } from "../../shared/session-title/title";
@@ -73,6 +73,7 @@ import { MenuProvider, useMenu } from "./ui/Menu";
 import { useTooltipTheme } from "../ui/tooltip";
 import { homeIndicatorInset, useKeyboardHeight } from "./keyboard";
 import { newMessageId } from "./chat/session/outbox";
+import { newUuid } from "../../shared/bots/uuid";
 import { BotPanel, botSectionTitle, type SectionId } from "./panel/BotPanel";
 import { useBotSettings } from "./useBotSettings";
 import { useChat } from "./chat/session/useChat";
@@ -82,6 +83,7 @@ import { mergeBotEdit } from "../../shared/bots/bot-edits";
 import { initialSurfaceState, surfaceReducer, type SurfaceState } from "./surface/state";
 import { useBotListStore } from "./surface/use-bot-list-store";
 import { createSurfaceMenus } from "./surface/menus";
+import type { BotDataActions } from "./surface/delete-bot";
 import { SurfaceLayout } from "./surface/SurfaceLayout";
 import { useSurfaceVisibility } from "./useSurfaceVisibility";
 import { useDraftStore } from "./chat/composer/drafts";
@@ -96,6 +98,7 @@ import {
   removeBotSettings,
 } from "./surface/commands";
 import { moveSentAttachments } from "./chat/session/outbox";
+import { stopAgent } from "./stop-agent";
 import { I18nProvider, useT, useI18n, translate } from "./i18n";
 
 const SETUP_PROMPT =
@@ -148,7 +151,11 @@ function BotsSurfaceContent({
   const startChatTitle = useRpc(startTitle);
   const readChatTitle = useRpc(readTitle);
   const renameChatTitle = useRpc(renameTitle);
+  const loadBotData = useRpc(botDataSummaryRpc);
+  const cleanupBotData = useRpc(botDataCleanupRpc);
   const [chatRename, setChatRename] = useState<{ bot: Bot; chat: PaseoAgent } | null>(null);
+  /** 内嵌布局下带 prompt 新会话的一次性 draft 标识，保证每个新会话只自动发送一次。 */
+  const [embeddedDraftId, setEmbeddedDraftId] = useState<string | null>(null);
   const titlePollAbortRef = useRef<AbortController | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -199,7 +206,13 @@ function BotsSurfaceContent({
     const [screenId, routeParams] = JSON.parse(claimedRoute) as [string, Record<string, string>];
     return claimActivityRoute("bots", { screenId, params: routeParams });
   }, [routedScreen, surfaceVisibility.visible, claimedRoute]);
-  const selectionKey = chatSelectionKey(host.id, selection, params.draftId);
+  // 内嵌布局没有路由 draftId：带 prompt 的新会话使用一次性标识，避免同一 Bot 的第二次 prompt
+  // 与第一次共用 selectionKey 而被 claimAutomaticChat 当成重复丢弃。
+  const embeddedDraft =
+    selection?.chatId === null && selection.prompt && !params.draftId
+      ? (embeddedDraftId ?? undefined)
+      : undefined;
+  const selectionKey = chatSelectionKey(host.id, selection, params.draftId ?? embeddedDraft);
   const selectionRef = useRef(selectionKey);
   const titleNavigation = useRef<string>(null);
   selectionRef.current = selectionKey;
@@ -385,6 +398,7 @@ function BotsSurfaceContent({
       openScreen(chatScreen(next, title, layout.compact ? undefined : nextPanel));
       return;
     }
+    setEmbeddedDraftId(next.chatId === null && next.prompt ? newUuid() : null);
     dispatch({ type: "SELECT", selection: next });
   };
 
@@ -438,9 +452,18 @@ function BotsSurfaceContent({
     const ok = await commit((values) =>
       removeBotSettings(values, bot.id, new Date().toISOString()),
     );
-    if (!ok) return;
+    if (!ok) return false;
     if (selection?.botId === bot.id) dispatch({ type: "SET_SELECTION", selection: null });
     updateUi((current) => removeBotListUi(current, bot.id));
+    return true;
+  };
+
+  // 本机数据只在本机守护进程上；远程 Bot 返回 null 不提供清理，本机读取失败会抛出，
+  // 由删除流程在删除后重读，避免读取失败被误当作没有本机数据。
+  const botData: BotDataActions = {
+    summary: (botId, hostId) =>
+      resolveHost(hostId).key === host.id ? loadBotData({ botId }) : Promise.resolve(null),
+    cleanup: (botId) => cleanupBotData({ botId }),
   };
 
   /**
@@ -549,6 +572,8 @@ function BotsSurfaceContent({
     openPanel,
     duplicate,
     removeBot: remove,
+    botData,
+    stopChat: (api, agentId) => stopAgent(api, agentId, locale),
     deleteTeam,
     moveBot,
     copy,
@@ -752,6 +777,10 @@ function BotsSurfaceContent({
         onOpenChat={(chatId) => {
           dispatch({ type: "SET_PANEL", panel: { open: false, section: panel.section } });
           select({ botId: selectedBot.id, chatId });
+        }}
+        onStartChat={(prompt, title) => {
+          dispatch({ type: "SET_PANEL", panel: { open: false, section: panel.section } });
+          select({ botId: selectedBot.id, chatId: null, prompt, title });
         }}
       />
     ) : null;

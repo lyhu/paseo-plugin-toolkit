@@ -5,7 +5,7 @@ description: 在多个 Paseo Bot 之间分派任务、等待 worker 回执、核
 
 # 用任务协调多个 Bot
 
-本 skill 管理“谁在做什么、做到哪一步、结果是否可信”。任务、尝试（attempt）、回执、Gate 和收件箱消息都记录在本机 Paseo 的插件存储中，聊天只是投影。它不是一次性的委派：完整交接用 `paseo-handoff`，跨环境建资源用 `paseo-env-bootstrap`。功能由环境变量 `PASEO_BOTS_TASKS=1` 显式开启；未开启时相关工具不注册，`ask_bot` 的旧行为不变。
+本 skill 管理“谁在做什么、做到哪一步、结果是否可信”。任务、尝试（attempt）、回执、Gate 和收件箱消息都记录在本机 Paseo 的插件存储中，并实时投影至统一的 `control-plane.sqlite` 分布式工单控制面，聊天只是投影。它不是一次性的委派：完整交接用 `paseo-handoff`，跨环境建资源用 `paseo-env-bootstrap`。任务编排默认开启，可通过环境变量 `PASEO_BOTS_TASKS=0` 显式关闭；关闭时相关工具不注册，`ask_bot` 恢复为普通委派。
 
 ## 何时使用
 
@@ -18,7 +18,7 @@ description: 在多个 Paseo Bot 之间分派任务、等待 worker 回执、核
 
 - 一次提问、取一段信息、让另一个 Bot 顺手改一处：直接 `ask_bot`；已经建好的单个任务可用 `ask_bot` 带 `task_id` 投递，不必自己跑完整协调循环。
 - 把整件事连同上下文交给另一个 Bot 后不再监督：用 `paseo-handoff`。
-- 需要跨主机、跨环境或在远端 worktree 上执行：本 skill 只编排本机 Bot，见运行手册的 fleet 章节。
+- 需要跨主机、跨环境或在远端 worktree 上执行：使用项目工具 `delegate_task` / `create_workspace` / `message_agent`；跨机派发同样投影到统一控制面（`bots.control-plane.*`），其中 `prod` 环境写操作会自动触发 `policy_approval` Gate 等待用户在控制面审批。
 
 ## 协调器循环
 
@@ -57,6 +57,7 @@ description: 在多个 Paseo Bot 之间分派任务、等待 worker 回执、核
 - 不可接受的证据：复述任务要求、“应该没问题”、只贴代码不贴运行结果、无法回查的截图描述。
 - 证据与任务目标不对应时不要 accept；补做用新任务并写清缺口，不要把整个任务重做一遍。
 - 高风险动作（删除数据、发布、改共享分支）即使自报成功，也必须以外部记录核对，不能只看回执。
+- 控制面回执区分 `runtime_verified`（由宿主运行时直接观测远端 Agent 终态/坐标生成）与 `self_reported`（由 worker 自报），验收高风险工单时优先核对 `runtime_verified` 证据。
 
 ## 状态机与恢复
 
@@ -73,8 +74,8 @@ description: 在多个 Paseo Bot 之间分派任务、等待 worker 回执、核
 
 ## 安全边界
 
-- 只编排本机 Paseo 上的 Bot。跨 host 需要目标实例自己的插件与凭据，本 skill 不转发密钥，也不假装能远程执行。
+- 只编排本机 Paseo 上的 Bot；跨主机执行需走项目派发通道（`delegate_task` 等），对 `prod` 写操作由服务端策略引擎强制拦截并生成 `policy_approval` 审批门，经用户通过 `bots.policy.decide` 或控制面审批后才放行。本 skill 不转发密钥。
 - worktree 是隔离目录，不是安全沙箱：同一用户权限下的进程仍可读写仓库外文件。派发前限定可写范围，禁止在任务里附带全局 `git reset`、强推或清理他人工作区的指令。
 - worker 和 ask_bot 委派聊天不能继续分派或再问别的 Bot，防止一次请求无限扩散；绕过标签限制不属于支持用法。
 - 不自动合并、不自动发布；这类动作走既有审批或 Gate。
-- 工具仅在 `PASEO_BOTS_TASKS=1` 时注册。关闭开关后任务工具不再注册，旧任务留在存储中但不再推进，`ask_bot` 恢复为普通委派（不再有 `task_id` 派发通道），`check_chat` 等既有能力照常可用。
+- 任务编排默认开启；设置 `PASEO_BOTS_TASKS=0` 可显式关闭。关闭后任务工具不再注册，旧任务留在存储中但不再推进，`ask_bot` 恢复为普通委派（不再有 `task_id` 派发通道），`check_chat` 等既有能力照常可用。

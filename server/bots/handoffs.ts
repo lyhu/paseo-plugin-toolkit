@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { foldText } from "../../shared/bots/activity";
+import { cutText, foldText } from "../../shared/bots/activity";
 import { BOT_LABEL, type Bot } from "../../shared/bots/bot";
 import {
   ASKED_BY_LABEL,
@@ -254,7 +254,7 @@ export class HandoffService {
       requesterAgentId: requester.agentId,
       targetBotId: target.id,
       targetAgentId: chatId,
-      targetName: target.name.slice(0, 200),
+      targetName: cutText(target.name, 200),
       request: foldText(message, 600),
       createdAt: new Date().toISOString(),
       status: { state: "running", reply: "", error: null },
@@ -277,8 +277,8 @@ export class HandoffService {
         ...handoff,
         status: {
           state: chat.state === "idle" ? "finished" : chat.state,
-          reply: chat.reply.slice(0, 6000),
-          error: chat.error?.slice(0, 1000) ?? null,
+          reply: cutText(chat.reply, 6000),
+          error: chat.error ? cutText(chat.error, 1000) : null,
         },
       });
       return (

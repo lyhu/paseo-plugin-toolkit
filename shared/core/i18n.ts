@@ -1093,6 +1093,18 @@ const english: Record<string, string> = {
   "没有找到 GitFlux 插件": "GitFlux plugin not found",
   "GitFlux 未安装或已停用。请在「设置 → 插件」中安装并启用，之后点击此图标即可打开。":
     "GitFlux is not installed or is disabled. Install and enable it in Settings → Plugins, then click this icon to open it.",
+  // 条目颜色标记 (Entry color marks)
+  颜色标记: "Color mark",
+  "标记为{0}": "Mark as {0}",
+  清除颜色标记: "Clear color mark",
+  蓝色: "Blue",
+  紫色: "Purple",
+  粉色: "Pink",
+  珊瑚红: "Coral",
+  橙色: "Orange",
+  黄色: "Yellow",
+  绿色: "Green",
+  青色: "Teal",
 };
 export type TranslationValues = Record<string, string | number>;
 function render(template: string, values: TranslationValues) {

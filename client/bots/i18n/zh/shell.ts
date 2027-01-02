@@ -45,6 +45,7 @@ export const shell: Record<string, string> = {
   // 聊天状态
   "Needs input": "需要输入",
   Failed: "失败",
+  "Usage limit": "额度受限",
   "Ready to review": "可查看",
   Working: "运行中",
 

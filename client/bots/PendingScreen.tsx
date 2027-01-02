@@ -12,6 +12,7 @@ import { translate, useI18n, useT } from "./i18n";
 import { formatRelativeTime } from "./i18n/format";
 import { ui } from "../ui/typography";
 import { tooltip } from "../ui/tooltip";
+import { ControlPlaneView } from "./ControlPlaneView";
 import { WorkItems, type WorkNavigation } from "./WorkItems";
 
 type Colors = PluginTheme["colors"];
@@ -66,7 +67,12 @@ function itemMeta(item: PendingItem, botName: string, locale: string): string {
       .join(" · ");
   }
   if (item.kind === "gate") {
-    return [botName, item.detail, formatRelativeTime(item.createdAt, locale)]
+    // 控制面策略门禁在服务端 detail 里带有英文审批引导，按界面语言本地化。
+    const detail = item.detail?.replace(
+      "Approve in Control Plane",
+      translate(locale, "Approve in Control Plane"),
+    );
+    return [botName, detail, formatRelativeTime(item.createdAt, locale)]
       .filter(Boolean)
       .join(" · ");
   }
@@ -114,10 +120,12 @@ export function PendingScreen({
   const tr = useT();
   const { locale } = useI18n();
   const load = useRpc(pendingListRpc);
-  const [showWork, setShowWork] = useState(false);
+  const [tab, setTab] = useState<"inbox" | "work" | "control-plane">("inbox");
+  const showWork = tab === "work";
+  const showControlPlane = tab === "control-plane";
   const query = useQuery({
     queryKey: ["paseo-bots", "pending", hostId, showWork],
-    enabled: visible,
+    enabled: visible && !showControlPlane,
     queryFn: () => load(showWork ? { includeWork: true } : {}),
     refetchInterval: 15_000,
     refetchIntervalInBackground: false,
@@ -128,11 +136,14 @@ export function PendingScreen({
     ? new Date(query.dataUpdatedAt).toLocaleTimeString()
     : null;
   const missing = data ? PENDING_KINDS.filter((kind) => !data.coverage[COVERAGE_KEYS[kind]]) : [];
-  const count = showWork ? data?.work?.items.length : data?.items.length;
+  const count = (() => {
+    if (showControlPlane || !data) return undefined;
+    return showWork ? data.work?.items.length : data.items.length;
+  })();
   const incomplete = missing.map((kind) => translate(locale, KIND_LABELS[kind]));
   if (showWork && data && !data.work?.dispatchesOk) incomplete.push(tr("Remote agents"));
   if (showWork && data && !data.coverage.permissions) incomplete.push(tr("Bot handoffs"));
-  const nothingPending = !showWork && count === 0 && incomplete.length === 0;
+  const nothingPending = !showWork && !showControlPlane && count === 0 && incomplete.length === 0;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface0 }}>
@@ -162,14 +173,20 @@ export function PendingScreen({
             <Icon name="ArrowLeft" size={20} color={colors.foregroundMuted} />
           </Pressable>
         ) : null}
-        {[tr("Inbox"), tr("Work items")].map((label, index) => {
-          const selected = showWork === (index === 1);
+        {(
+          [
+            ["inbox", tr("Inbox")],
+            ["work", tr("Work items")],
+            ["control-plane", tr("Control plane")],
+          ] as const
+        ).map(([key, label]) => {
+          const selected = tab === key;
           return (
             <Pressable
-              key={index}
+              key={key}
               accessibilityRole="tab"
               accessibilityState={{ selected }}
-              onPress={() => setShowWork(index === 1)}
+              onPress={() => setTab(key)}
               style={{
                 justifyContent: "center",
                 alignSelf: "stretch",
@@ -214,7 +231,19 @@ export function PendingScreen({
         }}
       >
         <View style={{ width: "100%", maxWidth: CONTENT_MAX_WIDTH, gap: 16 }}>
-          {query.isError || incomplete.length > 0 || (data?.remoteSkipped ?? 0) > 0 ? (
+          {showControlPlane ? (
+            <ControlPlaneView
+              colors={colors}
+              bots={bots}
+              compact={compact}
+              hostId={hostId}
+              visible={visible}
+              onOpen={onOpen}
+            />
+          ) : null}
+
+          {!showControlPlane &&
+          (query.isError || incomplete.length > 0 || (data?.remoteSkipped ?? 0) > 0) ? (
             <View
               style={{ padding: 12, borderRadius: 10, backgroundColor: colors.surface1, gap: 4 }}
             >
@@ -251,7 +280,7 @@ export function PendingScreen({
             </View>
           ) : null}
 
-          {!data && query.isLoading ? (
+          {!showControlPlane && !data && query.isLoading ? (
             <View style={{ padding: 24, alignItems: "center" }}>
               <ActivityIndicator
                 color={colors.foregroundMuted}
@@ -300,6 +329,7 @@ export function PendingScreen({
             />
           ) : null}
           {!showWork &&
+            !showControlPlane &&
             PENDING_KINDS.map((kind) => {
               const items = (data?.items ?? []).filter((item) => item.kind === kind);
               if (items.length === 0) return null;
@@ -326,7 +356,14 @@ export function PendingScreen({
                         botName={botName(item.botId)}
                         locale={locale}
                         divider={index > 0}
-                        onPress={() => onOpen(item)}
+                        onPress={() => {
+                          // 控制面策略门禁在原聊天里没有可操作卡片，直接切到「控制面」页签审批。
+                          if (item.action === "control-plane") {
+                            setTab("control-plane");
+                            return;
+                          }
+                          onOpen(item);
+                        }}
                       />
                     ))}
                   </View>

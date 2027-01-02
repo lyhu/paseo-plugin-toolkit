@@ -8,6 +8,10 @@ import {
 } from "@getpaseo/plugin/client";
 import { copyText, Icon, ProviderIcon, useToast } from "@getpaseo/plugin/client/ui";
 import { deleteSession } from "../../shared/session-title/contracts";
+import { sessionEntryMarkKey } from "../../shared/entry-marks/contracts";
+import { EntryColorBorder } from "../entry-color/EntryColorBorder";
+import { EntryColorPalette } from "../entry-color/EntryColorPalette";
+import { useEntryMarkColor } from "../entry-color/store";
 import { tr } from "../platform/i18n";
 import { sessionActionError } from "../session-title/sessions";
 import type { CatalogWorkspace } from "../workbench/catalog";
@@ -122,6 +126,74 @@ type Menu = {
   anchor: DropdownAnchor;
   confirm: boolean;
 };
+
+/** 单条已归档会话行：按自身会话键订阅颜色标记并渲染 1px 圆角细边框。 */
+function ArchivedSessionRow({
+  session,
+  colors,
+  palette,
+  activeMenu,
+  onOpenMenu,
+}: {
+  session: ArchivedSession;
+  colors: PluginSurfaceProps["theme"]["colors"];
+  palette: ReturnType<typeof navigationPalette>;
+  activeMenu: boolean;
+  onOpenMenu: (anchor: DropdownAnchor) => void;
+}) {
+  const markColor = useEntryMarkColor([sessionEntryMarkKey(session.hostId, session.id)]);
+  return (
+    <View
+      style={{
+        position: "relative",
+        minHeight: navMetrics.height.session,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: navMetrics.space.sm,
+        paddingLeft: navMetrics.space.sm,
+        borderRadius: navMetrics.radius.row,
+        // 菜单打开期间高亮被操作的会话行
+        backgroundColor: activeMenu ? palette.hover : "transparent",
+      }}
+    >
+      {session.provider ? (
+        <ProviderIcon
+          provider={session.provider}
+          hostId={session.hostId}
+          size={14}
+          color={colors.foregroundMuted}
+        />
+      ) : (
+        <Icon name="Bot" size={14} color={colors.foregroundMuted} />
+      )}
+      <Text
+        numberOfLines={1}
+        style={{
+          flex: 1,
+          color: colors.foregroundMuted,
+          fontSize: navMetrics.font.body,
+        }}
+      >
+        {session.title}
+      </Text>
+      <NavButton
+        palette={palette}
+        accessibilityRole="button"
+        accessibilityLabel={tr("更多：{0}", { "0": session.title })}
+        onPress={(event) => onOpenMenu(eventMenuAnchor(event, { x: 320, y: 320 }))}
+        style={{
+          width: navMetrics.height.action,
+          height: navMetrics.height.action - 4,
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Icon name="Ellipsis" size={15} color={colors.foregroundMuted} />
+      </NavButton>
+      <EntryColorBorder color={markColor} radius={6} />
+    </View>
+  );
+}
 
 export interface ArchivedSectionProps {
   theme: PluginSurfaceProps["theme"];
@@ -417,65 +489,23 @@ export function ArchivedSection({
                       {workspace.label}
                     </Text>
                     {shown.map((session) => (
-                      <View
+                      <ArchivedSessionRow
                         key={JSON.stringify([session.hostId, session.id])}
-                        style={{
-                          minHeight: navMetrics.height.session,
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: navMetrics.space.sm,
-                          paddingLeft: navMetrics.space.sm,
-                          borderRadius: navMetrics.radius.row,
-                          // 菜单打开期间高亮被操作的会话行
-                          backgroundColor:
-                            menu?.session.hostId === session.hostId &&
-                            menu.session.id === session.id
-                              ? palette.hover
-                              : "transparent",
-                        }}
-                      >
-                        {session.provider ? (
-                          <ProviderIcon
-                            provider={session.provider}
-                            hostId={session.hostId}
-                            size={14}
-                            color={colors.foregroundMuted}
-                          />
-                        ) : (
-                          <Icon name="Bot" size={14} color={colors.foregroundMuted} />
-                        )}
-                        <Text
-                          numberOfLines={1}
-                          style={{
-                            flex: 1,
-                            color: colors.foregroundMuted,
-                            fontSize: navMetrics.font.body,
-                          }}
-                        >
-                          {session.title}
-                        </Text>
-                        <NavButton
-                          palette={palette}
-                          accessibilityRole="button"
-                          accessibilityLabel={tr("更多：{0}", { "0": session.title })}
-                          onPress={(event) =>
-                            setMenu({
-                              session,
-                              coordinate: `${formatProjectCoordinate(hostName(session.hostId), group.label)}.[workspace:${workspace.label}].[session-agent-id:${session.id}]`,
-                              anchor: eventMenuAnchor(event, { x: 320, y: 320 }),
-                              confirm: false,
-                            })
-                          }
-                          style={{
-                            width: navMetrics.height.action,
-                            height: navMetrics.height.action - 4,
-                            alignItems: "center",
-                            justifyContent: "center",
-                          }}
-                        >
-                          <Icon name="Ellipsis" size={15} color={colors.foregroundMuted} />
-                        </NavButton>
-                      </View>
+                        session={session}
+                        colors={colors}
+                        palette={palette}
+                        activeMenu={
+                          menu?.session.hostId === session.hostId && menu.session.id === session.id
+                        }
+                        onOpenMenu={(anchor) =>
+                          setMenu({
+                            session,
+                            coordinate: `${formatProjectCoordinate(hostName(session.hostId), group.label)}.[workspace:${workspace.label}].[session-agent-id:${session.id}]`,
+                            anchor,
+                            confirm: false,
+                          })
+                        }
+                      />
                     ))}
                     {hidden > 0 ? (
                       <NavButton
@@ -507,6 +537,16 @@ export function ArchivedSection({
         title={menu ? tr("会话操作") : ""}
         theme={theme}
         onClose={() => setMenu(null)}
+        footer={
+          menu && !menu.confirm ? (
+            <EntryColorPalette
+              colors={colors}
+              keys={[sessionEntryMarkKey(menu.session.hostId, menu.session.id)]}
+              divider={false}
+              onSelected={() => setMenu(null)}
+            />
+          ) : undefined
+        }
         sections={
           !menu
             ? []

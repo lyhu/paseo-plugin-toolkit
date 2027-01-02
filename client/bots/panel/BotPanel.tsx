@@ -206,6 +206,8 @@ export interface PanelProps {
   flush(): Promise<void>;
   onRestore(snapshot: Bot): void;
   onSetup(): void;
+  /** 关闭设置，给这个 Bot 开一个新会话并立即发出 `prompt`；缺省时相关入口不显示。 */
+  onStartChat?(prompt: string, title: string): void;
   /** Shows one of the bot's chats (a routine run). */
   onOpenChat(chatId: string): void;
 }

@@ -23,6 +23,7 @@ import {
 } from "react-native";
 import type { Bot, BotGroup, BotListUi } from "../../shared/bots/bot";
 import { displayTitle } from "../../shared/bots/chat";
+import { botEntryMarkKey, sessionEntryMarkKey } from "../../shared/entry-marks/contracts";
 import type { TeamTab } from "../../shared/bots/groups";
 import {
   aggregateBuckets,
@@ -59,6 +60,8 @@ import { tooltip } from "../ui/tooltip";
 import { ensureAnimationVisibilitySync, PAGE_HIDDEN_ANIMATION_ATTR } from "../ui/running-border";
 import { ensureStyle, trackSidebarPosition } from "../platform/web";
 import { mountDragReorder } from "../workbench/reorder";
+import { EntryColorBorder } from "../entry-color/EntryColorBorder";
+import { useEntryMarkColor } from "../entry-color/store";
 import { useT, useI18n, translate } from "./i18n";
 
 // Paseo's sidebar, reproduced from components/left-sidebar.tsx, sidebar-workspace-list.tsx
@@ -829,6 +832,7 @@ function BotGroup(props: GroupProps) {
     >
       <BotRow
         {...props}
+        hostId={host.key}
         isOpen={isOpen}
         aggregate={aggregate}
         hostLabel={host.online ? null : host.label}
@@ -842,6 +846,7 @@ function BotRow({
   colors,
   tokens,
   bot,
+  hostId,
   lead,
   touch,
   isOpen,
@@ -850,9 +855,15 @@ function BotRow({
   onToggle,
   onSelect,
   onBotMenu,
-}: GroupProps & { isOpen: boolean; aggregate: ChatBucket | null; hostLabel: string | null }) {
+}: GroupProps & {
+  hostId: string;
+  isOpen: boolean;
+  aggregate: ChatBucket | null;
+  hostLabel: string | null;
+}) {
   const tr = useT();
   const { locale } = useI18n();
+  const markColor = useEntryMarkColor([botEntryMarkKey(hostId, bot.id)]);
   const [hovered, setHovered] = useState(false);
   const kebabRef = useRef<View>(null);
   const plus = useHover();
@@ -1003,6 +1014,7 @@ function BotRow({
           />
         </View>
       </View>
+      <EntryColorBorder color={markColor} radius={8} />
     </View>
   );
 }
@@ -1064,6 +1076,7 @@ const ChatRow = memo(function ChatRow({
 }: ChatRowProps) {
   const tr = useT();
   const row = useRowActivity();
+  const markColor = useEntryMarkColor([sessionEntryMarkKey(hostId, chat.id)]);
   const hovered = row.hovered;
   const actionsVisible = row.active;
   const kebabRef = useRef<View>(null);
@@ -1086,6 +1099,7 @@ const ChatRow = memo(function ChatRow({
       {...row.props}
       style={[
         {
+          position: "relative",
           minHeight: navMetrics.height.session,
           marginBottom: 2,
           flexDirection: "row",
@@ -1209,6 +1223,7 @@ const ChatRow = memo(function ChatRow({
           <Icon name="MoreHorizontal" size={15} color={colors.foregroundMuted} />
         </NavButton>
       ) : null}
+      <EntryColorBorder color={markColor} radius={navMetrics.radius.row} />
     </View>
   );
 });

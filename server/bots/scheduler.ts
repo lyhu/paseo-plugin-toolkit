@@ -18,6 +18,7 @@ import {
   type RoutineRunDelivery,
 } from "../../shared/bots/rpc/routines";
 import { decide, localTimeZone } from "../../shared/bots/routines";
+import { isProviderLimit } from "../../shared/bots/turn-failure";
 import { newUuid } from "../../shared/bots/uuid";
 import { missingFile } from "./files";
 import { pluginDataPath } from "./bot-home";
@@ -65,6 +66,20 @@ function retainRuns(runs: RoutineRun[]): RoutineRun[] {
       entry.delivery?.state === "pending" ||
       index >= runs.length - KEEP_RUNS,
   );
+}
+
+/** Webhook 响应码：重放由调用方优先返回 200，其余按运行状态映射。 */
+function webhookStatusCode(status: RoutineRun["status"]): number {
+  switch (status) {
+    case "running":
+      return 202;
+    case "skipped-busy":
+      return 429;
+    case "skipped-paused":
+      return 503;
+    default:
+      return 500;
+  }
 }
 
 /** A finished run's card is owed now; an attempt already queued keeps its own backoff and count. */
@@ -464,6 +479,9 @@ export class RoutineScheduler {
               : outcome.kind === "canceled"
                 ? "Stopped before it finished."
                 : null,
+          ...(outcome.kind === "failed" && isProviderLimit(outcome.error.message)
+            ? { limited: true }
+            : {}),
           // The delivery obligation is written in the same atomic replacement as the
           // terminal state: no crash window leaves a finished run without its card.
           ...(routine?.resultsChatId ? { delivery: owedDelivery(found.delivery, endedAt) } : {}),
@@ -710,7 +728,10 @@ export class RoutineScheduler {
             });
           }
         }
-        if (busy >= limit)
+        // 暂停只拦自动触发；用户手动「立即运行」视为明确要求，照常执行。
+        if (bot.paused === true && trigger !== "manual")
+          Object.assign(run, { status: "skipped-paused", endedAt: now, agentId: null });
+        else if (busy >= limit)
           Object.assign(run, { status: "skipped-busy", endedAt: now, agentId: null });
         else {
           this.launching.add(run.id);
@@ -790,7 +811,13 @@ export class RoutineScheduler {
 
   /** Puts (or updates) the run's card in the routine's results chat. */
   private async deliverCard(routine: Routine, run: RoutineRun): Promise<void> {
-    if (!routine.resultsChatId || !this.paseo || run.status === "skipped-busy") return;
+    if (
+      !routine.resultsChatId ||
+      !this.paseo ||
+      run.status === "skipped-busy" ||
+      run.status === "skipped-paused"
+    )
+      return;
     const chatId = routine.resultsChatId;
     const paseo = this.paseo;
     const key = `${chatId}\0${run.id}`;
@@ -801,7 +828,8 @@ export class RoutineScheduler {
       const current = (await this.status()).routines[routine.id]?.runs.find(
         (entry) => entry.id === run.id,
       );
-      if (!current || current.status === "skipped-busy") return;
+      if (!current || current.status === "skipped-busy" || current.status === "skipped-paused")
+        return;
       if (current.delivery?.state === "delivered") return;
       const data: RoutineRunCard = {
         routineName: routine.name,
@@ -812,6 +840,7 @@ export class RoutineScheduler {
         output: current.output,
         outputPending: current.outputPending,
         error: current.error,
+        ...(current.limited ? { limited: true } : {}),
       };
       try {
         await paseo.agents.ref(chatId).timeline.append({
@@ -1065,15 +1094,13 @@ export class RoutineScheduler {
         webhookIdempotency: idempotency ?? undefined,
       });
       // A replay answers with the run this key already started; it starts no new work.
-      reply(
-        replayed ? 200 : run.status === "running" ? 202 : run.status === "skipped-busy" ? 429 : 500,
-        {
-          status: run.status,
-          ...(replayed ? { replayed: true } : {}),
-          ...(run.agentId ? { chat: run.agentId } : {}),
-          ...(run.error ? { error: run.error } : {}),
-        },
-      );
+      const statusCode = replayed ? 200 : webhookStatusCode(run.status);
+      reply(statusCode, {
+        status: run.status,
+        ...(replayed ? { replayed: true } : {}),
+        ...(run.agentId ? { chat: run.agentId } : {}),
+        ...(run.error ? { error: run.error } : {}),
+      });
     } catch (error) {
       if (error instanceof RoutineWebhookConflict)
         reply(409, { error: error.message, code: "idempotency-conflict" });

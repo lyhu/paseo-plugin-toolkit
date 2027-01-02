@@ -9,6 +9,12 @@ import { NavigationView } from "./navigation-view";
 import { navigationFixture } from "./navigation-fixture";
 import { clearNavigationMemoryContext } from "./navigation-device";
 import { dismissSessionArchiveUndo, readSessionArchiveUndo } from "../session-title/archive-undo";
+import { configureEntryMarks, resetEntryMarks, setEntryMark } from "../entry-color/store";
+import {
+  projectEntryMarkKeys,
+  sessionEntryMarkKey,
+  workspaceEntryMarkKey,
+} from "../../shared/entry-marks/contracts";
 
 const localAgentRef = { hostId: "a", id: "2", title: "接口文档" };
 const miniAgentRef = { hostId: "b", id: "1", title: "验证发布包" };
@@ -1620,5 +1626,44 @@ describe("NavigationView", () => {
     await search("release");
     expect(button("已归档")).toBeNull();
     await dispose();
+  });
+
+  it("按项目、工作区、会话键为导航树行绘制颜色边框", async () => {
+    configureEntryMarks(undefined);
+    await setEntryMark(projectEntryMarkKeys(projectKey), "blue");
+    await setEntryMark([workspaceEntryMarkKey("a", "w1")], "green");
+    await setEntryMark([sessionEntryMarkKey("a", "1")], "coral");
+    const { container, selectMode, dispose } = await renderView();
+    try {
+      await selectMode("项目");
+      const borders = [...container.querySelectorAll('[data-testid="entry-color-border"]')];
+      expect(borders).toHaveLength(3);
+      const rowTexts = borders.map((border) => border.parentElement?.textContent ?? "");
+      expect(rowTexts.some((text) => text.includes("tom-product"))).toBe(true);
+      expect(rowTexts.some((text) => text.includes("main"))).toBe(true);
+      expect(rowTexts.some((text) => text.includes("申请迁移"))).toBe(true);
+
+      // 修改无关条目（如其他主机上的 bot）颜色标记时，顶层 NavigationView 不应全树重渲染。
+      const sortSpy = vi.spyOn(sorting, "sortWorkspaces");
+      await act(async () => {
+        await setEntryMark(["bot:other:b-1"], "teal");
+      });
+      expect(sortSpy).not.toHaveBeenCalled();
+      expect(container.querySelectorAll('[data-testid="entry-color-border"]')).toHaveLength(3);
+
+      // 修改当前树内另一条会话的颜色标记时，顶层树依然不重渲染，仅该行自身绘制边框。
+      await act(async () => {
+        await setEntryMark([sessionEntryMarkKey("a", "2")], "pink");
+      });
+      expect(sortSpy).not.toHaveBeenCalled();
+      const updated = [...container.querySelectorAll('[data-testid="entry-color-border"]')];
+      expect(updated).toHaveLength(4);
+      expect(
+        updated.some((border) => border.parentElement?.textContent?.includes("接口文档")),
+      ).toBe(true);
+    } finally {
+      await dispose();
+      resetEntryMarks();
+    }
   });
 });

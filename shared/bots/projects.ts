@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { matchesAll, redactSecrets } from "./activity";
+import { LinkPolicySchema } from "./policy";
 
 // Project links and remote dispatches: a bot owns a project that lives on one or
 // more Paseo hosts (dev, test, prod...). The links, the dispatch ledger and the
@@ -62,6 +63,8 @@ export const ProjectLinkSchema = z.object({
   allow: z.array(z.enum(LINK_ACTIONS)).default(["dispatch"]),
   defaultWorkspaceId: z.string().nullable().default(null),
   defaults: LinkDefaultsSchema.default({ provider: null, model: null, modeId: null }),
+  /** Optional distributed policy overrides (`prod` defaults to write_requires_approval when omitted). */
+  policy: LinkPolicySchema.optional(),
   maxConcurrentAgents: z.number().int().min(1).max(8).default(3),
   status: z.enum(LINK_STATUSES).default("unverified"),
   statusReason: z.string().nullable().default(null),

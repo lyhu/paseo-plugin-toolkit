@@ -582,6 +582,27 @@ describe("the routine scheduler", () => {
     }
   });
 
+  it("skips automatic runs of a paused bot but lets the user run it now", async () => {
+    const f = await fixture("rt-paused");
+    const bot = (await f.host.bot("bot-r"))!;
+    bot.paused = true;
+    const scheduler = f.scheduler as unknown as {
+      run(input: unknown): Promise<{ run: { status: string; agentId: string | null } }>;
+    };
+    try {
+      const { run: skipped } = await scheduler.run({
+        bot,
+        routine: bot.routines[0]!,
+        trigger: "schedule",
+        due: new Date(),
+      });
+      expect(skipped).toMatchObject({ status: "skipped-paused", agentId: null });
+      expect((await f.scheduler.runNow("bot-r", "rt-paused")).run.status).toBe("running");
+    } finally {
+      await f.close();
+    }
+  });
+
   it("retains active runs when recording missed scheduled occurrences", async () => {
     const f = await fixture("rt-retain-missed");
     const path = join(home, "plugin-data", "toolkit-bots", "routines.json");

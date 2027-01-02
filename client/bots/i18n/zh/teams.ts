@@ -174,6 +174,7 @@ export const teams: Record<string, string> = {
   Active: "活动",
   "Never run": "从未运行",
   "Failed {{when}}: {{error}}": "{{when}} 失败：{{error}}",
+  "Hit a usage limit {{when}}: {{error}}": "{{when}} 遇到额度或限流：{{error}}",
   "Stopped {{when}}": "{{when}} 停止",
   "Skipped {{when}}, still working": "{{when}} 跳过，仍在工作",
   "Missed {{when}}": "{{when}} 错过",
@@ -183,6 +184,11 @@ export const teams: Record<string, string> = {
   "Tomorrow {{time}}": "明天 {{time}}",
   "Yesterday {{time}}": "昨天 {{time}}",
   "Skipped, still working": "已跳过，仍在工作",
+  "Skipped, bot paused": "已跳过，Bot 已暂停",
+  "This bot is paused": "此 Bot 已暂停",
+  "Scheduled and webhook runs are skipped, other bots can't ask it for help, and completion updates for it wait until you resume it. Run now still works.":
+    "定时和 Webhook 触发的运行会被跳过，其他 Bot 无法向它求助，发给它的完成通知会等到恢复后再送达。「立即运行」仍可使用。",
+  "Skipped {{when}}, bot paused": "{{when}} 跳过，Bot 已暂停",
 
   // Inbox
   "Work items": "工作项",

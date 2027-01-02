@@ -10,6 +10,7 @@ import { BotChatIndex, type BotChatInfo } from "./host/bot-chat-index";
 import type { PaseoApi } from "../platform/paseo/types";
 import { PaseoConnection, type PaseoListener } from "./host/paseo-connection";
 import type { RoutineRecord, RoutineRun } from "../../shared/bots/rpc/routines";
+import type { ControlPlaneRuntime } from "./control-plane/runtime";
 import type { RemoteServices } from "./remote";
 import { HandoffService } from "./handoffs";
 
@@ -60,7 +61,27 @@ export class BotsHost {
   }
 
   private remote: RemoteServices | null = null;
+  private controlPlaneRuntime: ControlPlaneRuntime | null = null;
   private handoffService: HandoffService | null = null;
+
+  /** Unified SQLite control plane + distributed policy engine. */
+  attachControlPlane(runtime: ControlPlaneRuntime): () => void {
+    this.controlPlaneRuntime = runtime;
+    return () => {
+      if (this.controlPlaneRuntime === runtime) this.controlPlaneRuntime = null;
+    };
+  }
+
+  get controlPlane(): ControlPlaneRuntime | null {
+    return this.controlPlaneRuntime;
+  }
+
+  requireControlPlane(): ControlPlaneRuntime {
+    if (!this.controlPlaneRuntime) {
+      throw new Error("The control plane isn't ready yet. Try again in a moment.");
+    }
+    return this.controlPlaneRuntime;
+  }
 
   /** 单宿主共享的 Bot Handoff 深 module（持有唯一 Delegations 写队列与续聊锁）。 */
   get handoffs(): HandoffService {

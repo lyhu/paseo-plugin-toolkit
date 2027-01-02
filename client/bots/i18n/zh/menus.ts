@@ -29,6 +29,8 @@ export const menus: Record<string, string> = {
   "Unarchive bot": "取消归档 Bot",
   "Archive bot": "归档 Bot",
   "Delete bot…": "删除 Bot…",
+  "Pause bot": "暂停 Bot",
+  "Resume bot": "恢复 Bot",
   "Duplicating...": "正在复制…",
   "Deleting...": "正在删除…",
 
@@ -60,6 +62,24 @@ export const menus: Record<string, string> = {
   "Delete bot?": "删除 Bot？",
   'Delete "{{name}}"?\n\nIts chats stay on the host and remain in Paseo\'s history.':
     '删除"{{name}}"？\n\n其聊天仍保留在主机上，并可在 Paseo 历史中找到。',
+  "Chats in Paseo: {{count}}.": "Paseo 中的会话：{{count}} 个。",
+  "Chats in Paseo: {{count}}, {{running}} still running.":
+    "Paseo 中的会话：{{count}} 个，其中 {{running}} 个仍在运行。",
+  "Its folder stays on this computer: {{folder}} ({{files}} files, {{size}}), with its memory history and chat archive. You can move them to the trash next.":
+    "它的文件夹仍保留在本机：{{folder}}（{{files}} 个文件，{{size}}），连同记忆修改记录和会话存档。下一步可以把它们移入回收站。",
+  "Its memory history and chat archive stay on this computer. You can move them to the trash next.":
+    "它的记忆修改记录和会话存档仍保留在本机。下一步可以把它们移入回收站。",
+  "Clean up local data?": "同时清理本机数据？",
+  "Move \"{{name}}\"'s folder, memory history and chat archive to the plugin's trash folder? Its old chats in Paseo will no longer find their working folder.":
+    '把"{{name}}"的文件夹、记忆修改记录和会话存档移入插件回收站？Paseo 中它的旧会话将找不到原工作目录。',
+  "Chats still running must be stopped first, or the cleanup is refused.":
+    "仍在运行的会话需要先停止，否则清理会被拒绝。",
+  "Move to trash": "移入回收站",
+  Keep: "保留",
+  "Moved to {{path}}": "已移入 {{path}}",
+  "Nothing left to clean up": "没有需要清理的数据",
+  "Couldn't clean up: {{error}}": "无法清理：{{error}}",
+  "Couldn't check local data: {{error}}": "无法读取本机数据：{{error}}",
   "Couldn't duplicate: {{error}}": "无法复制：{{error}}",
   "Bot ID copied": "Bot ID 已复制",
   "Saved {{name}} as a preset. It's under New bot.":
@@ -71,4 +91,12 @@ export const menus: Record<string, string> = {
   "Transcript copied": "记录已复制",
   "Couldn't copy the transcript: {{error}}": "无法复制记录：{{error}}",
   "Failed to archive chat: {{error}}": "归档聊天失败：{{error}}",
+  "Stop running chats?": "停止运行中的会话？",
+  '"{{name}}" is paused: routines, requests from other bots and handoff notices wait until you resume it. {{count}} of its chats are still running. Stop them too?':
+    "「{{name}}」已暂停：例程、其他 Bot 的请求和完成通知会等到恢复后再处理。它还有 {{count}} 个会话正在运行，要一并停止吗？",
+  "Stop them": "一并停止",
+  "Let them finish": "让它们跑完",
+  "Stopped {{stopped}} chats; {{failed}} couldn't be stopped.":
+    "已停止 {{stopped}} 个会话，{{failed}} 个未能停止。",
+  "Stopped {{count}} chats.": "已停止 {{count}} 个会话。",
 };

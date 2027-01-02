@@ -9,7 +9,22 @@ import {
   isRenameDraftValid,
   renameValidationMessage,
 } from "./navigation-action-runner";
-import { NavigationActionMenu, type NavigationMenuTarget } from "./navigation-actions";
+import {
+  NavigationActionMenu,
+  navigationMarkKeys,
+  type NavigationMenuTarget,
+} from "./navigation-actions";
+import {
+  configureEntryMarks,
+  getEntryMarkColor,
+  resetEntryMarks,
+  setEntryMark,
+} from "../entry-color/store";
+import {
+  projectEntryMarkKeys,
+  sessionEntryMarkKey,
+  workspaceEntryMarkKey,
+} from "../../shared/entry-marks/contracts";
 import { resetLocalFileManagerCache } from "../platform/web/file-manager";
 import {
   dismissSessionArchiveUndo,
@@ -39,6 +54,7 @@ vi.mock("react-native", async () => {
     disabled,
     accessibilityLabel,
     accessibilityRole,
+    accessibilityState,
     role,
   }: any) =>
     React.createElement(
@@ -48,6 +64,8 @@ vi.mock("react-native", async () => {
         role: role ?? accessibilityRole,
         disabled,
         "aria-label": accessibilityLabel,
+        "aria-selected": accessibilityState?.selected || undefined,
+        "aria-disabled": accessibilityState?.disabled || undefined,
         onClick: disabled ? undefined : onPress,
       },
       children,
@@ -97,11 +115,15 @@ const theme = {
 
 afterEach(() => {
   document.body.innerHTML = "";
+  for (const root of roots.splice(0)) act(() => root.unmount());
   api.getPaseoClient.mockReset();
   dismissSessionArchiveUndo();
   delete (globalThis as { paseoDesktop?: unknown }).paseoDesktop;
   resetLocalFileManagerCache();
+  resetEntryMarks();
 });
+
+const roots: Array<{ unmount(): void }> = [];
 
 /** 模拟 Paseo 桌面端桥接：本机 daemon 为 host-a。 */
 function installDesktop(platform: string, serverId = "host-a") {
@@ -158,6 +180,7 @@ function renderMenu(
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
+  roots.push(root);
   act(() => {
     root.render(
       <NavigationActionMenu
@@ -987,6 +1010,84 @@ describe("NavigationActionMenu", () => {
     expect(removeB).toHaveBeenCalledTimes(2);
     expect(removeB).toHaveBeenLastCalledWith("q", undefined);
     expect(view.onClose).toHaveBeenCalled();
+  });
+
+  it("项目菜单底部显示颜色标记色板，点击颜色写入项目键并在选择后关闭菜单", async () => {
+    configureEntryMarks(undefined);
+    const aliases = ['["project","single","repo-tom"]'];
+    const view = renderMenu({ ...projectTarget, aliases });
+    expect(view.container.textContent).toContain("颜色标记");
+    expect(view.button("标记为蓝色")).not.toBeNull();
+    expect(view.button("清除颜色标记")).not.toBeNull();
+    await view.click("标记为蓝色");
+    expect(getEntryMarkColor(projectEntryMarkKeys(projectTarget.pinKey, aliases))).toBe("blue");
+    expect(view.onClose).toHaveBeenCalledTimes(1);
+    await view.click("清除颜色标记");
+    expect(getEntryMarkColor(projectEntryMarkKeys(projectTarget.pinKey, aliases))).toBeUndefined();
+  });
+
+  it("工作区菜单显示颜色标记色板，点击颜色按工作区键写入", async () => {
+    configureEntryMarks(undefined);
+    const view = renderMenu(workspaceTarget);
+    await view.click("标记为绿色");
+    expect(getEntryMarkColor([workspaceEntryMarkKey("host-a", "ws-1")])).toBe("green");
+  });
+
+  it("会话菜单显示颜色标记色板，点击颜色按会话键写入", async () => {
+    configureEntryMarks(undefined);
+    const view = renderMenu(sessionTarget);
+    await view.click("标记为橙色");
+    expect(getEntryMarkColor([sessionEntryMarkKey("host-a", "agent-1")])).toBe("orange");
+  });
+
+  it("分组等其他菜单不显示颜色标记色板", () => {
+    configureEntryMarks(undefined);
+    const view = renderMenu(groupTarget);
+    expect(view.button("标记为蓝色")).toBeNull();
+    expect(view.container.textContent).not.toContain("颜色标记");
+  });
+
+  it("打开菜单时色板反映已保存颜色，并在其他视图修改后同步选中态", async () => {
+    configureEntryMarks(undefined);
+    const key = [workspaceEntryMarkKey("host-a", "ws-1")];
+    await setEntryMark(key, "green");
+    const view = renderMenu(workspaceTarget);
+    expect(view.button("标记为绿色")?.getAttribute("aria-selected")).toBe("true");
+    expect(view.button("标记为蓝色")?.getAttribute("aria-selected")).toBeNull();
+
+    await act(async () => {
+      await setEntryMark(key, "coral");
+    });
+    expect(view.button("标记为珊瑚红")?.getAttribute("aria-selected")).toBe("true");
+    expect(view.button("标记为绿色")?.getAttribute("aria-selected")).toBeNull();
+  });
+});
+
+describe("navigationMarkKeys", () => {
+  it("按目标类型计算标记键：项目含历史别名，工作区与会话为单个键，其他为空", () => {
+    expect(navigationMarkKeys(null)).toEqual([]);
+    expect(navigationMarkKeys(workspaceTarget)).toEqual([workspaceEntryMarkKey("host-a", "ws-1")]);
+    expect(navigationMarkKeys(sessionTarget)).toEqual([sessionEntryMarkKey("host-a", "agent-1")]);
+    expect(navigationMarkKeys(groupTarget)).toEqual([]);
+    expect(
+      navigationMarkKeys({
+        kind: "group-tools",
+        name: "管理分组",
+        enabled: true,
+        anchor: { x: 0, y: 0 },
+      }),
+    ).toEqual([]);
+
+    const single = '["project","single","old"]';
+    const aliased: NavigationMenuTarget = {
+      ...projectTarget,
+      originalName: "repo-tom",
+      aliases: [projectTarget.pinKey, single],
+    };
+    expect(navigationMarkKeys(aliased)).toEqual(
+      projectEntryMarkKeys(aliased.pinKey, aliased.aliases),
+    );
+    expect(navigationMarkKeys(projectTarget)).toEqual(projectEntryMarkKeys(projectTarget.pinKey));
   });
 });
 

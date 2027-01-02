@@ -1,6 +1,7 @@
 import type { PluginHookEvents } from "@getpaseo/plugin/server";
 import { lastTurn, logLine } from "../../shared/bots/activity";
 import type { BotsHost } from "./host";
+import type { GivenLedger } from "./given-ledger";
 import type { MemoryJournal } from "./journal";
 import { appendDailyLog } from "./memory";
 import type { RoutineScheduler } from "./scheduler";
@@ -15,9 +16,18 @@ export async function turnStarted(
   host: BotsHost,
   journal: MemoryJournal,
   { agent }: { agent: Pick<PluginHookEvents["agent.turn.before"]["agent"], "id"> },
+  given?: GivenLedger,
 ): Promise<void> {
   const botId = await host.botIdOf(agent.id);
-  if (botId) await journal.begin(botId);
+  if (!botId) return;
+  await journal.begin(botId, agent.id);
+  const bot = given ? await host.bot(botId) : null;
+  if (given && bot)
+    await given
+      .observe(agent.id, bot)
+      .catch((error: unknown) =>
+        console.error("toolkit-bots: couldn't note what a chat was given", error),
+      );
 }
 
 export async function turnEnded(
@@ -33,6 +43,7 @@ export async function turnEnded(
     turnId?: string | null;
     timeline?: unknown;
   },
+  given?: GivenLedger,
 ): Promise<void> {
   const chat = await host.chatOf(agent.id);
   if (!chat) return;
@@ -55,6 +66,13 @@ export async function turnEnded(
     .catch((error: unknown) =>
       console.error("toolkit-bots: couldn't journal a turn's memory changes", error),
     );
+  const bot = given ? await host.bot(botId) : null;
+  if (given && bot)
+    await given
+      .absorbMemory(agent.id, bot)
+      .catch((error: unknown) =>
+        console.error("toolkit-bots: couldn't note what a chat was given", error),
+      );
   if (outcome.kind === "canceled") return;
   const line = logLine({
     at: new Date(),

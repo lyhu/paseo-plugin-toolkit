@@ -1,10 +1,12 @@
 import { createElement, type ComponentProps, type ReactNode } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { BotSidebar } from "../../client/bots/BotSidebar";
+import { configureEntryMarks, resetEntryMarks, setEntryMark } from "../../client/entry-color/store";
 import { navMetrics } from "../../client/ui/sidebar/style";
 import { SessionStatusDot } from "../../client/ui/sidebar/tree-status";
 import { BotSchema, DEFAULT_BOT_LIST_UI } from "../../shared/bots/bot";
+import { botEntryMarkKey, sessionEntryMarkKey } from "../../shared/entry-marks/contracts";
 
 const chatMocks = vi.hoisted(() => {
   const now = Date.now();
@@ -91,6 +93,10 @@ vi.mock("../../client/ui/tooltip", () => ({ tooltip: () => ({}) }));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
   true;
+
+afterEach(() => {
+  resetEntryMarks();
+});
 
 function sidebarProps(): ComponentProps<typeof BotSidebar> {
   const bot = BotSchema.parse({
@@ -311,6 +317,44 @@ it("未读筛选只显示未读会话和包含它们的机器人，关闭后恢�
     expect(tree.root.findAllByProps({ testID: "bot-row-bot-2" })).toHaveLength(1);
   } finally {
     chatMocks.chatsByBot.delete("bot-2");
+    act(() => tree.unmount());
+  }
+});
+
+it("为设置了颜色标记的机器人行与会话行渲染边框，置顶会话同样生效", () => {
+  configureEntryMarks(undefined);
+  setEntryMark([botEntryMarkKey("remote", "bot-1")], "blue");
+  setEntryMark([sessionEntryMarkKey("remote", "regular")], "green");
+  setEntryMark([sessionEntryMarkKey("remote", "pinned")], "pink");
+  const props = sidebarProps();
+  props.ui = { ...props.ui, pinnedChats: [{ botId: "bot-1", chatId: "pinned" }] };
+  let tree!: ReactTestRenderer;
+  act(() => {
+    tree = create(<BotSidebar {...props} />);
+  });
+  try {
+    const borders = (testID: string) =>
+      tree.root.findByProps({ testID }).findAllByProps({ testID: "entry-color-border" });
+    expect(borders("bot-row-bot-1")).toHaveLength(1);
+    expect(borders("bot-row-bot-1")[0]!.props.style).toMatchObject({
+      position: "absolute",
+      borderRadius: 8,
+      borderWidth: 1,
+      borderColor: "#6EA8FE",
+    });
+    expect(borders("bot-chat-regular")).toHaveLength(1);
+    expect(borders("bot-chat-regular")[0]!.props.style).toMatchObject({
+      borderRadius: 6,
+      borderColor: "#8CE99A",
+    });
+    expect(borders("bot-chat-pinned")).toHaveLength(1);
+    expect(borders("bot-chat-pinned")[0]!.props.style).toMatchObject({
+      borderRadius: 6,
+      borderColor: "#F783AC",
+    });
+    // 未设置颜色标记的会话不渲染边框。
+    expect(borders("bot-chat-unread")).toHaveLength(0);
+  } finally {
     act(() => tree.unmount());
   }
 });

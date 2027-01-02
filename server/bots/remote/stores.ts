@@ -209,11 +209,21 @@ export class DispatchStore {
   constructor(
     private readonly path = projectsDataPath("dispatches.json"),
     onChange?: () => void,
+    onSaved?: (rows: readonly Dispatch[]) => void,
   ) {
     this.store = new DocumentStore(
       () => readJsonDocument(this.path, LEDGER_LIMIT, () => ({ dispatches: [] }), parseDispatches),
-      (state) =>
-        writeJsonDocument(this.path, { version: 1, dispatches: trimDispatches(state.dispatches) }),
+      async (state) => {
+        const trimmed = trimDispatches(state.dispatches);
+        await writeJsonDocument(this.path, { version: 1, dispatches: trimmed });
+        if (onSaved) {
+          try {
+            onSaved(trimmed);
+          } catch (error) {
+            console.error("toolkit-bots: couldn't project dispatches to control plane", error);
+          }
+        }
+      },
       onChange,
     );
   }

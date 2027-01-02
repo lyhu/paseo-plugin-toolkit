@@ -10,6 +10,10 @@ import { SessionStatusDot, type StatusColors } from "../../ui/sidebar/tree-statu
 import { tr } from "../../platform/i18n";
 import { eventMenuAnchor } from "../menu-anchor";
 import { WorkspacePin, type NavigationMenuAnchor } from "../navigation-actions";
+import { EntryColorBorder } from "../../entry-color/EntryColorBorder";
+import { useEntryMarkColor } from "../../entry-color/store";
+
+const EMPTY_MARK_KEYS: readonly string[] = [];
 
 /**
  * 仅支持触摸的原生端没有悬停：项目行「+」与「…」在原生端保持常驻，
@@ -142,18 +146,22 @@ export function ProjectLine({
   trailing,
   palette,
   menuOpen,
+  markKeys,
 }: {
   children: React.ReactNode;
   trailing?: (active: boolean) => React.ReactNode;
   palette: Palette;
   menuOpen?: boolean;
+  markKeys?: readonly string[];
 }) {
   const row = useRowActivity(menuOpen);
+  const markColor = useEntryMarkColor(markKeys ?? EMPTY_MARK_KEYS);
   return (
     <View
       {...row.props}
       style={{
         ...hoverTransition,
+        position: "relative",
         flexDirection: "row",
         alignItems: "center",
         gap: 2,
@@ -164,6 +172,7 @@ export function ProjectLine({
     >
       {children}
       {trailing?.(row.active)}
+      <EntryColorBorder color={markColor} radius={6} />
     </View>
   );
 }
@@ -185,6 +194,7 @@ export function WorkspaceLine({
   onArchive,
   onOpenMenu,
   menuOpen,
+  markKeys,
   children,
 }: {
   name: string;
@@ -204,9 +214,11 @@ export function WorkspaceLine({
   onArchive: (anchor: NavigationMenuAnchor) => void;
   onOpenMenu: (anchor: NavigationMenuAnchor) => void;
   menuOpen?: boolean;
+  markKeys?: readonly string[];
   children: React.ReactNode;
 }) {
   const row = useRowActivity(menuOpen);
+  const markColor = useEntryMarkColor(markKeys ?? EMPTY_MARK_KEYS);
   const lineRef = useRef<View>(null);
   // 离线工作区仍允许打开操作菜单（复制路径、管理所属分组等），仅禁用需要在线 Host 的操作。
   const over = row.active || row.menuOpen;
@@ -225,6 +237,7 @@ export function WorkspaceLine({
       }}
       style={{
         ...hoverTransition,
+        position: "relative",
         flexDirection: "row",
         alignItems: "center",
         gap: 2,
@@ -307,6 +320,7 @@ export function WorkspaceLine({
         </NavButton>
       )}
       {!over ? <AgeText value={lastActiveAt} color={muted} /> : null}
+      <EntryColorBorder color={markColor} radius={6} />
     </View>
   );
 }
@@ -326,6 +340,7 @@ export function SessionLine({
   menuOpen,
   onHoverIn,
   onHoverOut,
+  markKeys,
   children,
 }: {
   label: string;
@@ -346,9 +361,11 @@ export function SessionLine({
   /** 指针进入 / 离开行：用于显示会话悬停摘要卡片，参数为行节点。 */
   onHoverIn?: (anchor: unknown) => void;
   onHoverOut?: () => void;
+  markKeys?: readonly string[];
   children: React.ReactNode;
 }) {
   const row = useRowActivity(menuOpen);
+  const markColor = useEntryMarkColor(markKeys ?? EMPTY_MARK_KEYS);
   const lineRef = useRef<View>(null);
   const over = row.active;
   const highlighted = (enabled && row.hovered) || row.menuOpen;
@@ -366,6 +383,7 @@ export function SessionLine({
       }}
       style={{
         ...hoverTransition,
+        position: "relative",
         minHeight: navMetrics.height.session,
         flexDirection: "row",
         alignItems: "center",
@@ -418,6 +436,7 @@ export function SessionLine({
           <Icon name="MoreHorizontal" size={15} color={muted} />
         </NavButton>
       )}
+      <EntryColorBorder color={markColor} radius={6} />
     </View>
   );
 }

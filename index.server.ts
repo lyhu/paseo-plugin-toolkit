@@ -16,6 +16,7 @@ import { registerDshPlanModeMetadataCleanup } from "./server/dsh-plan-mode/clean
 import { registerComposerPrediction } from "./server/composer-prediction/register";
 import type { PaseoApi } from "./server/platform/paseo/types";
 import { hostPaseo } from "./server/platform/paseo/host-client";
+import { entryMarkSettings } from "./shared/entry-marks/contracts";
 
 export default function contribute(server: PluginServerContext) {
   let latestPaseo: PaseoApi | null = null;
@@ -65,6 +66,8 @@ export default function contribute(server: PluginServerContext) {
   registerBranchChat(sharedServer);
   const disposeDshPlanMode = registerDshPlanModeMetadataCleanup(sharedServer);
   const disposeTitles = registerSessionTitle(sharedServer, models, disposeSearch.removeSession);
+  // 条目颜色标记只由客户端读写，服务端仅负责登记与持久化。
+  sharedServer.registerSettings(entryMarkSettings);
   const settings = sharedServer.registerSettings(toolkitSettings);
   const readFeatures = async () => {
     const state = await settings.read();

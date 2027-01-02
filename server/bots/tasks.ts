@@ -37,7 +37,9 @@ const TASKS_FILE_LIMIT = 32 * 1024 * 1024;
 const INBOX_FILE_LIMIT = 32 * 1024 * 1024;
 
 export function tasksEnabled(): boolean {
-  return process.env.PASEO_BOTS_TASKS === "1";
+  const raw = process.env.PASEO_BOTS_TASKS?.trim().toLowerCase();
+  if (raw === "0" || raw === "false" || raw === "off" || raw === "no") return false;
+  return true;
 }
 
 let sharedStore: Tasks | null = null;
@@ -146,6 +148,9 @@ export interface InboxFilter {
   kinds?: InboxDeliveryKind[];
 }
 
+/** 任务落盘后的统一回调：接收发生变化的任务及其全部 receipts，供控制面投影等消费。 */
+export type TaskSavedListener = (task: Task, receipts: readonly Receipt[]) => void;
+
 function nowIso(): string {
   return new Date().toISOString();
 }
@@ -181,13 +186,13 @@ function deliveryIdFor(input: DeliveryKeyInput): string {
 
 export class Tasks {
   private listeners = new Set<() => void>();
+  private readonly savedListeners = new Set<TaskSavedListener>();
+  /** 当前正在执行的写操作中发生变化的任务 id；DocumentStore 写队列串行执行，无需跨写共享。 */
+  private activeDirtyTaskIds: Set<string> | null = null;
   /** 两个文件同属一个事务：任何修改都经过同一个写队列。 */
   private readonly document = new DocumentStore<State>(
     () => this.readState(),
-    (state) => {
-      this.trim(state);
-      return this.writeState(state);
-    },
+    (state) => this.persistState(state),
     () => this.notify(),
   );
 
@@ -306,6 +311,45 @@ export class Tasks {
     await writeJsonDocument(this.inboxPath, { version: 1, deliveries: state.deliveries });
   }
 
+  /** 写入后触发统一的任务持久化回调；回调异常只记录日志，不影响已落盘结果。 */
+  private async persistState(state: State): Promise<void> {
+    try {
+      this.trim(state);
+      await this.writeState(state);
+    } catch (error) {
+      this.activeDirtyTaskIds = null;
+      throw error;
+    }
+    const dirty = this.activeDirtyTaskIds;
+    this.activeDirtyTaskIds = null;
+    if (!dirty || dirty.size === 0) return;
+    for (const taskId of dirty) {
+      const task = state.tasks.find((candidate) => candidate.taskId === taskId);
+      if (!task) continue;
+      const receipts = state.receipts.filter((receipt) => receipt.taskId === taskId);
+      for (const listener of this.savedListeners) {
+        try {
+          listener(task, receipts);
+        } catch (error) {
+          console.error("toolkit-bots: task saved listener failed", error);
+        }
+      }
+    }
+  }
+
+  /** 标记本次写入变更了某个任务，落盘后统一通知 savedListeners。 */
+  private markTaskChanged(task: Task): void {
+    this.activeDirtyTaskIds?.add(task.taskId);
+  }
+
+  /** 订阅任务落盘后的变更通知；返回取消订阅函数。 */
+  onTaskSaved(listener: TaskSavedListener): () => void {
+    this.savedListeners.add(listener);
+    return () => {
+      this.savedListeners.delete(listener);
+    };
+  }
+
   /**
    * Evicts the oldest terminal tasks and already-acked deliveries when a store
    * grows past its cap. Anything over the cap that cannot be evicted is an
@@ -357,7 +401,16 @@ export class Tasks {
   }
 
   private change<T>(work: (state: State) => T | Promise<T>): Promise<T> {
-    return this.document.change(work);
+    return this.document.change(async (state) => {
+      const dirty = new Set<string>();
+      this.activeDirtyTaskIds = dirty;
+      try {
+        return await work(state);
+      } catch (error) {
+        if (this.activeDirtyTaskIds === dirty) this.activeDirtyTaskIds = null;
+        throw error;
+      }
+    });
   }
 
   private notify(): void {
@@ -471,6 +524,7 @@ export class Tasks {
           `Cannot create this task: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`).join("; ")}`,
         );
       state.tasks.push(parsed.data);
+      this.markTaskChanged(parsed.data);
       return parsed.data;
     });
   }
@@ -560,6 +614,7 @@ export class Tasks {
           task.status = "failed";
           task.activeDispatchId = null;
           task.updatedAt = at;
+          this.markTaskChanged(task);
           const last = task.attempts[task.attempts.length - 1];
           if (last)
             this.escalation(state, task, last, "No attempts remain after the last failure.");
@@ -603,6 +658,7 @@ export class Tasks {
       task.status = "dispatched";
       task.activeDispatchId = parsed.data.dispatchId;
       task.updatedAt = at;
+      this.markTaskChanged(task);
       return { task, attempt: parsed.data };
     });
   }
@@ -617,6 +673,7 @@ export class Tasks {
       attempt.state = "running";
       attempt.heartbeatAt = at;
       task.updatedAt = at;
+      this.markTaskChanged(task);
     });
   }
 
@@ -743,6 +800,7 @@ export class Tasks {
     attempt.settledAt = input.at;
     task.activeDispatchId = null;
     task.updatedAt = input.at;
+    this.markTaskChanged(task);
     if (input.outcome === "succeeded") {
       task.status = "completed";
       task.result = {
@@ -812,6 +870,7 @@ export class Tasks {
         );
       task.acceptance = parsed.data;
       task.updatedAt = at;
+      this.markTaskChanged(task);
       return { task, acceptance: parsed.data };
     });
   }
@@ -825,6 +884,7 @@ export class Tasks {
       if (!attempt) return;
       attempt.heartbeatAt = at;
       task.updatedAt = at;
+      this.markTaskChanged(task);
       this.deliver(state, {
         kind: "heartbeat",
         taskId: task.taskId,
@@ -874,6 +934,7 @@ export class Tasks {
       task.activeDispatchId = null;
       task.status = "waiting-gate";
       task.updatedAt = at;
+      this.markTaskChanged(task);
       this.deliver(state, {
         kind: "question",
         taskId: task.taskId,
@@ -924,6 +985,7 @@ export class Tasks {
       )
         task.status = "ready";
       task.updatedAt = at;
+      this.markTaskChanged(task);
       const delivery = this.deliver(state, {
         kind: "gate_resolved",
         taskId: task.taskId,
@@ -949,6 +1011,7 @@ export class Tasks {
       task.status = "cancelled";
       task.blockedReason = null;
       task.updatedAt = at;
+      this.markTaskChanged(task);
       return task;
     });
   }
@@ -968,6 +1031,7 @@ export class Tasks {
       task.status = "blocked";
       task.blockedReason = trimmed;
       task.updatedAt = at;
+      this.markTaskChanged(task);
       return task;
     });
   }
@@ -986,6 +1050,7 @@ export class Tasks {
       task.status = "ready";
       task.blockedReason = null;
       task.updatedAt = at;
+      this.markTaskChanged(task);
       return task;
     });
   }

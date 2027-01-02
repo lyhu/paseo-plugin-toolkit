@@ -13,10 +13,57 @@ const BRIEF_LINES = 10;
 const BRIEF_CHARS = 1_400;
 const BRIEF_QUOTE_MAX = 160;
 
+const graphemes =
+  typeof Intl !== "undefined" && "Segmenter" in Intl
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    : null;
+
+/**
+ * 截到最多 `max` 个 UTF-16 码元，但不切断字素簇（emoji 组合、国旗、带变音符的字母），
+ * 避免标题、日志与通知里出现半个表情或 `�`。无 Intl.Segmenter 时至少不切断代理对。
+ */
+export function cutText(text: string, max: number): string {
+  if (!(max > 0)) return "";
+  if (!Number.isFinite(max) || text.length <= max) return text;
+  if (graphemes) {
+    let end = 0;
+    for (const { index, segment } of graphemes.segment(text)) {
+      if (index + segment.length > max) break;
+      end = index + segment.length;
+    }
+    return text.slice(0, end);
+  }
+  const code = text.charCodeAt(max - 1);
+  return text.slice(0, code >= 0xd800 && code <= 0xdbff ? max - 1 : max);
+}
+
 /** One line of whitespace-collapsed text, cut to `max` characters. */
 export function foldText(text: string, max: number): string {
   const line = text.replace(/\s+/g, " ").trim();
-  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+  return line.length > max ? `${cutText(line, max - 1).trimEnd()}…` : line;
+}
+
+// 中日韩界面里的凭据标签（参考 Orca bot-text-scan 的规则与反例）。只在标签后紧跟分隔符，
+// 或「是 / 为 / は」后接含数字的 ASCII 值时才遮蔽，避免误伤「密码是必填项」「修改密码：增加确认框」这类正文。
+const CJK_SECRET_LABEL = String.raw`(?:API\s?(?:密钥|密鑰|キー|키)|访问令牌|訪問令牌|密[码碼钥鑰]|秘[钥鑰]|金[钥鑰]|私[钥鑰]|口令|令牌|パスワード|パスフレーズ|トークン|비밀번호|암호|토큰)`;
+const CJK_LABEL_END = String.raw`[\s*"'\x60）)】」』]*`;
+const CJK_IS = String.raw`[是为為は]\s*`;
+/** 「密码：abc」「密码为："a b"」「令牌=abc」：支持引号包裹含空格凭据与连续可打印 ASCII 值，中文说明不算值。 */
+const CJK_SECRET_AFTER_SEPARATOR = new RegExp(
+  String.raw`(${CJK_SECRET_LABEL}${CJK_LABEL_END}(?:${CJK_IS})?[:：=＝]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[!-~]+)`,
+  "giu",
+);
+/** 「密码是 abc123」：值须是含数字的 ASCII 串，且不是「8位」这类 1–3 位数字加中文的说明。 */
+const CJK_SECRET_AFTER_IS = new RegExp(
+  String.raw`(${CJK_SECRET_LABEL}${CJK_LABEL_END}${CJK_IS})(?!\d{1,3}(?![!-~]))([!-~]*\d[!-~]*)`,
+  "giu",
+);
+/** 日韩界面把用量写作「トークン: 1,234k」，这不是凭据。 */
+const TOKEN_COUNT = /^(?:\d{1,5}|\d{1,3}(?:,\d{3})+)(?:\.\d+)?[kKmM]?[,.;:]?$/;
+
+function redactCjkSecret(match: string, label: string, value: string): string {
+  if (/(?:トークン|토큰)/u.test(label) && TOKEN_COUNT.test(value)) return match;
+  return `${label}[redacted]`;
 }
 
 /** Hides common credential formats before text is written to disk. */
@@ -24,9 +71,11 @@ export function redactSecrets(text: string): string {
   return text
     .replace(/(\b[a-z][\w+.-]*:\/\/)(?!git@)[^\s/@]+@/gi, "$1[redacted]@")
     .replace(
-      /\b((?:\w+_)?(?:token|secret|password|passwd|api[_-]?key)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&#]+)/gi,
+      /\b((?:\w+_)?(?:token|secret|password|passwd|api[_-]?key)["']?\s*[:=：＝]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&#，；]+)/gi,
       "$1[redacted]",
     )
+    .replace(CJK_SECRET_AFTER_SEPARATOR, redactCjkSecret)
+    .replace(CJK_SECRET_AFTER_IS, redactCjkSecret)
     .replace(/\b(sk|ak|pk|rk)[-_][A-Za-z0-9_-]{16,}/g, "[redacted]")
     .replace(/\bgh[pousr]_[A-Za-z0-9]{20,}/g, "[redacted]")
     .replace(/\bxox[abprs]-[A-Za-z0-9-]{10,}/g, "[redacted]")
@@ -220,7 +269,7 @@ export function whenLabel(at: Date, now: Date): string {
 interface JournalRowLike {
   file: string;
   actor: "bot" | "you";
-  via: "chat" | "app" | "disk" | "undo";
+  via: "chat" | "app" | "disk" | "undo" | "merge";
   chat: { title: string } | null;
   kind: "created" | "edited" | "deleted";
   added: number;
@@ -248,6 +297,23 @@ export function journalSummary(
       : localize("the {{topic}} topic", { topic: row.file.replace(/\.md$/, "") });
   const lines = (count: number) =>
     localize(count === 1 ? "{{count}} line" : "{{count}} lines", { count });
+  // 并行会话补救：放回被旧副本覆盖的行，或再删掉被旧副本带回的行。
+  if (row.via === "merge") {
+    if (row.added && !row.removed)
+      return localize("Put back {{lines}} in {{target}} that a parallel chat overwrote", {
+        target,
+        lines: lines(row.added),
+      });
+    if (row.removed && !row.added)
+      return localize("Kept {{lines}} out of {{target}} that a parallel chat brought back", {
+        target,
+        lines: lines(row.removed),
+      });
+    return localize("Fixed {{lines}} in {{target}} after a parallel chat's write", {
+      target,
+      lines: lines(Math.max(row.added, row.removed)),
+    });
+  }
   if (row.kind === "created") {
     return row.added
       ? localize("{{who}} created {{target}} with {{lines}}", {
@@ -277,11 +343,12 @@ export function journalSummary(
   });
 }
 
-/** Where a change came from. */
+/** 变更来源说明。 */
 export function journalSource(row: JournalRowLike, localize: Translate = plain): string {
   if (row.via === "undo") return localize("undo");
   if (row.via === "disk") return localize("changed outside the app");
   if (row.chat) return localize('from chat "{{title}}"', { title: row.chat.title });
+  if (row.via === "merge") return localize("merged from a parallel chat");
   return localize("in the bot's settings");
 }
 

@@ -24,6 +24,7 @@ import { sidebarMenuIconSize, sidebarMenuStyles } from "../../ui/sidebar/menu";
 import { nativeTokens, useHover } from "../../ui/native";
 import { useT } from "../i18n";
 import { ui } from "../../ui/typography";
+import { ENTRY_COLOR_PALETTE_WIDTH, EntryColorPalette } from "../../entry-color/EntryColorPalette";
 
 // Paseo's DropdownMenu (components/ui/menu): an anchored popover on desktop and a
 // bottom sheet on compact. Plugins get no menu component inside a surface, so this
@@ -64,6 +65,8 @@ export interface MenuSpec {
   /** 显示在侧栏快捷菜单顶部的对象名称。 */
   heading?: string;
   entries: MenuEntry[];
+  /** 菜单底部的颜色标记调色板；`keys` 为条目键列表（主键在前）。 */
+  colorMark?: { keys: readonly string[] };
 }
 
 interface MenuApi {
@@ -161,6 +164,11 @@ export function MenuProvider({
         <Modal title={spec.title} open onOpenChange={(value) => !value && close()}>
           <Modal.Content contentContainerStyle={{ padding: 8, gap: 0 }}>
             <Entries colors={colors} entries={spec.entries} compact onClose={close} />
+            {spec.colorMark && spec.colorMark.keys.length > 0 ? (
+              <View style={{ paddingHorizontal: 4 }}>
+                <EntryColorPalette colors={colors} keys={spec.colorMark.keys} onSelected={close} />
+              </View>
+            ) : null}
           </Modal.Content>
         </Modal>
       ) : null}
@@ -183,7 +191,10 @@ function Popover({
   const tokens = nativeTokens(colors);
   const sidebar = spec.heading !== undefined;
   const [height, setHeight] = useState(0);
-  const desiredWidth = spec.width ?? 220;
+  // 带颜色标记的菜单至少留出色板一行宽度（201px）+ 面板左右内边距与边框，避免色板被裁切；
+  // 窗口更窄时弹层宽度受窗口约束，色板自身会换行。
+  const minColorMarkWidth = spec.colorMark ? ENTRY_COLOR_PALETTE_WIDTH + 16 : 0;
+  const desiredWidth = Math.max(spec.width ?? 220, minColorMarkWidth);
   const width =
     origin.width > 0 ? Math.min(desiredWidth, Math.max(0, origin.width - 16)) : desiredWidth;
   const anchor = { ...spec.anchor, x: spec.anchor.x - origin.x, y: spec.anchor.y - origin.y };
@@ -238,6 +249,11 @@ function Popover({
             heading={spec.heading}
             onClose={onClose}
           />
+          {spec.colorMark && spec.colorMark.keys.length > 0 ? (
+            <View style={sidebar ? undefined : { paddingHorizontal: 4 }}>
+              <EntryColorPalette colors={colors} keys={spec.colorMark.keys} onSelected={onClose} />
+            </View>
+          ) : null}
         </ScrollView>
       </View>
     </View>

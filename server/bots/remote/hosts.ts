@@ -1,16 +1,16 @@
 import type { BotsHost } from "../host";
+import type { CircuitBreakerCheck, HostPresenceService } from "../control-plane/presence";
 import type { PaseoApi } from "../../platform/paseo/types";
 
-// Every call to another host goes through here: which hosts exist and are
-// online, a cached client per host, and one place that tells a host going away
-// from this plugin's own connection closing (spike E2/E6/E7, K9, F6).
+// 所有跨主机调用的统一入口：维护已知主机目录、在线状态、每台主机的缓存客户端，
+// 以及因本插件自身连接关闭而导致的离线识别与恢复。
 
 export type RemoteErrorKind =
-  | "host_offline" // the other host disconnected or isn't online
-  | "local_disconnected" // this plugin's own connection to its daemon closed
-  | "transport" // a cached host channel went stale; drop it and retry
-  | "outcome_unknown" // sent, but whether it happened is unknown
-  | "key_conflict" // an idempotency key reused with other content
+  | "host_offline" // 对端主机已断开或不在线
+  | "local_disconnected" // 本插件与本地 Paseo daemon 的连接已关闭
+  | "transport" // 缓存的主机通道已失效；丢弃后重试
+  | "outcome_unknown" // 请求已发出，但远端是否已受理未知
+  | "key_conflict" // 幂等键被用于不同内容的请求
   | "not_found"
   | "other";
 
@@ -22,7 +22,7 @@ export interface HostEntry {
   error: string | null;
 }
 
-/** A tool error with a stable code the model can act on. */
+/** 带有稳定错误码的工具异常，便于调用方与模型据此决策。 */
 export class RemoteError extends Error {
   constructor(
     readonly code: string,
@@ -40,7 +40,7 @@ export function withHostTimeout<T>(
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(new RemoteError("host_offline", timeoutMessage));
+      reject(new RemoteError("HOST_OFFLINE", timeoutMessage));
     }, timeoutMs);
     timer.unref?.();
     work.then(
@@ -78,8 +78,17 @@ export function isTransientRemoteError(kind: RemoteErrorKind): boolean {
   );
 }
 
+/** 只有主机不可达、传输中断或结果未知才计入主机熔断；本机断开与应用/本机错误不算。 */
+export function countsTowardHostBreaker(kind: RemoteErrorKind): boolean {
+  return kind === "host_offline" || kind === "transport" || kind === "outcome_unknown";
+}
+
 export function classifyRemoteError(error: unknown): RemoteErrorKind {
-  if (error instanceof RemoteError && error.code === "HOST_OFFLINE") return "host_offline";
+  if (
+    error instanceof RemoteError &&
+    (error.code === "HOST_OFFLINE" || error.code === "host_offline")
+  )
+    return "host_offline";
   const text = message(error);
   const code = (error as { code?: unknown } | null)?.code;
   if (code === "agent_request_key_conflict" || /agent_request_key_conflict/.test(text))
@@ -115,12 +124,53 @@ export class RemoteHosts {
   private readonly clients = new Map<string, Promise<PaseoApi>>();
   /** Settled value of each cached client promise, so a failed call drops only the client it used. */
   private readonly resolved = new WeakMap<Promise<PaseoApi>, PaseoApi>();
+  /** 已由 `use` 记录过 presence 失败的错误对象，供外层 catch 避免重复计数。 */
+  private readonly recordedFailures = new WeakSet<object>();
   private self: { serverId: string; label: string } | null = null;
   private readonly detach: () => void;
 
-  constructor(private readonly host: Pick<BotsHost, "requirePaseo" | "onAttach">) {
+  constructor(
+    private readonly host: Pick<BotsHost, "requirePaseo" | "onAttach">,
+    private readonly presence?: HostPresenceService,
+  ) {
     // A borrowed API replacing the fallback (or the reverse) invalidates every derived client.
     this.detach = host.onAttach(() => this.reset());
+  }
+
+  /** Checks the host's circuit breaker state when `HostPresenceService` is attached. */
+  canScan(serverId: string): CircuitBreakerCheck {
+    return (
+      this.presence?.canScan(serverId) ?? {
+        allowed: true,
+        consecutiveFailures: 0,
+        nextScanAfter: null,
+        status: "unknown",
+        lastError: null,
+      }
+    );
+  }
+
+  /** Records an external timeout/offline failure (e.g. `withHostTimeout`) into the host circuit breaker. */
+  recordHostFailure(serverId: string, error: unknown, offline = true): void {
+    this.presence?.recordFailure({ serverId, error, offline });
+  }
+
+  /** 记录一次主机采样成功（例如整组巡检全部成功时只记一次），关闭已打开的熔断。 */
+  recordHostSuccess(serverId: string, latencyMs?: number): void {
+    this.presence?.recordSuccess({ serverId, latencyMs });
+  }
+
+  /**
+   * 判断该错误是否已由 `use` 记录为 presence 失败。
+   * 外层 catch 只在返回 false 时补记，避免同一次失败被重复计数导致熔断提前打开。
+   */
+  hasRecordedFailure(error: unknown): boolean {
+    return typeof error === "object" && error !== null && this.recordedFailures.has(error);
+  }
+
+  /** Updates cached active remote agent counts per server. */
+  updateActiveRemoteAgents(countsByServer: ReadonlyMap<string, number>): void {
+    this.presence?.updateActiveRemoteAgents(countsByServer);
   }
 
   dispose(): void {
@@ -181,6 +231,7 @@ export class RemoteHosts {
         error: entry.error?.message ?? null,
       });
     }
+    this.presence?.syncFromDirectory(entries);
     return entries;
   }
 
@@ -211,8 +262,22 @@ export class RemoteHosts {
   async use<T>(
     serverId: string,
     work: (api: PaseoApi) => Promise<T>,
-    options: { checkOnline?: boolean } = {},
+    options: {
+      checkOnline?: boolean;
+      respectBreaker?: boolean;
+      /** 设为 false 时由调用方自行记录 presence 结果（例如 probeHost 自己记录探测成败）。 */
+      recordPresence?: boolean;
+    } = {},
   ): Promise<T> {
+    if (options.respectBreaker && this.presence) {
+      const check = this.presence.canScan(serverId);
+      if (!check.allowed) {
+        throw new RemoteError(
+          "HOST_OFFLINE",
+          `Host ${serverId} circuit breaker is open until ${check.nextScanAfter ?? "later"}${check.lastError ? ` (${check.lastError})` : ""}.`,
+        );
+      }
+    }
     if (options.checkOnline !== false) {
       const entry = await this.entry(serverId);
       if (!entry)
@@ -227,13 +292,26 @@ export class RemoteHosts {
         );
     }
     let used: PaseoApi | undefined;
+    const started = Date.now();
     try {
       used = await this.api(serverId);
-      return await work(used);
+      const value = await work(used);
+      if (options.recordPresence !== false) {
+        this.presence?.recordSuccess({ serverId, latencyMs: Date.now() - started });
+      }
+      return value;
     } catch (error) {
       const kind = classifyRemoteError(error);
       // Only drop the client this call used, not a fresh one another call already reconnected.
       if (kind === "transport" || kind === "host_offline") this.drop(serverId, used);
+      if (options.recordPresence !== false && countsTowardHostBreaker(kind)) {
+        this.presence?.recordFailure({
+          serverId,
+          error,
+          offline: kind === "host_offline",
+        });
+        if (typeof error === "object" && error !== null) this.recordedFailures.add(error);
+      }
       throw error;
     }
   }

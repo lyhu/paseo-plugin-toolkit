@@ -3,6 +3,7 @@ import { readdir, readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { redactSecrets } from "../../shared/bots/activity";
 import { lineDiff } from "../../shared/bots/diff";
+import { mergeConcurrentLines } from "../../shared/bots/memory-merge";
 import { pluginDataPath } from "./bot-home";
 import {
   MAIN_MEMORY,
@@ -29,7 +30,8 @@ export interface JournalEntry {
   /** "MEMORY.md" or a topic file's name, as the memory RPCs name them. */
   file: string;
   actor: "bot" | "you";
-  via: "chat" | "app" | "disk" | "undo";
+  /** "merge"：并行会话按旧副本写回后，回合结束时放回被覆盖的行或再删掉被带回的行。 */
+  via: "chat" | "app" | "disk" | "undo" | "merge";
   chat: { id: string; title: string } | null;
   kind: "created" | "edited" | "deleted";
   /** The text before the change; null for a new file or one too large to keep. */
@@ -67,10 +69,23 @@ async function snapshot(botId: string): Promise<Snapshot> {
 }
 
 const MAX_SEEN_BOTS = 64;
+/** 每个 Bot 最多记住这么多个进行中的回合；再多就丢掉最早的。 */
+const MAX_OPEN_TURNS = 32;
+/** 超过这个时长仍未结束的回合视为已丢失（例如守护进程崩溃后没有收到结束事件）。 */
+const OPEN_TURN_TTL_MS = 6 * 60 * 60 * 1000;
+
+/** 一个进行中的回合：开始时磁盘上的记忆（start）和 journal 当时已记下的状态（base）。 */
+interface OpenTurn {
+  at: number;
+  start: Snapshot;
+  base: Snapshot;
+}
 
 export class MemoryJournal {
   /** What each bot's memory looked like when the journal last checked. */
   private readonly seen = new Map<string, Snapshot>();
+  /** 每个 Bot 正在进行的回合，按会话 id；用于并行会话的归属和写丢补救。 */
+  private readonly open = new Map<string, Map<string, OpenTurn>>();
   private readonly queues = new Map<string, Promise<unknown>>();
 
   private rememberSeen(botId: string, snap: Snapshot): void {
@@ -80,7 +95,20 @@ export class MemoryJournal {
       const oldest = this.seen.keys().next().value;
       if (oldest === undefined) break;
       this.seen.delete(oldest);
+      this.open.delete(oldest);
     }
+  }
+
+  /** 该 Bot 仍在进行的回合；顺手清掉超时的。 */
+  private openTurns(botId: string): Map<string, OpenTurn> {
+    let turns = this.open.get(botId);
+    if (!turns) {
+      turns = new Map();
+      this.open.set(botId, turns);
+    }
+    const now = Date.now();
+    for (const [chatId, turn] of turns) if (now - turn.at > OPEN_TURN_TTL_MS) turns.delete(chatId);
+    return turns;
   }
 
   /** Runs one change per bot at a time. */
@@ -95,27 +123,88 @@ export class MemoryJournal {
     return next;
   }
 
-  /** A turn is starting: anything that changed since the last look was done outside the app. */
-  begin(botId: string): Promise<void> {
+  /**
+   * A turn is starting: anything that changed since the last look was done outside the app.
+   * 同一个 Bot 还有其他回合在进行时不这样记：那些改动更可能是它们做的，
+   * 留给它们的回合结束时记（归属是近似的：记到最先结束的那个会话上）。
+   * 传入 chatId 时记下本回合开始时的快照，回合结束时据此补救并行写丢。
+   */
+  begin(botId: string, chatId?: string): Promise<void> {
     return this.serial(botId, async () => {
       const current = await snapshot(botId);
+      const turns = this.openTurns(botId);
+      const othersOpen = [...turns.keys()].some((id) => id !== chatId);
       const previous = this.seen.get(botId);
-      if (previous)
+      if (previous && !othersOpen)
         await this.record(botId, previous, current, { actor: "you", via: "disk", chat: null });
-      this.rememberSeen(botId, current);
+      if (!previous || !othersOpen) this.rememberSeen(botId, current);
+      if (chatId === undefined) return;
+      turns.delete(chatId);
+      turns.set(chatId, {
+        at: Date.now(),
+        start: new Map(current),
+        base: new Map(this.seen.get(botId) ?? current),
+      });
+      while (turns.size > MAX_OPEN_TURNS) {
+        const oldest = turns.keys().next().value;
+        if (oldest === undefined) break;
+        turns.delete(oldest);
+      }
     });
   }
 
-  /** A turn ended: what changed during it was the bot's doing in that chat. */
+  /**
+   * A turn ended: what changed during it was the bot's doing in that chat.
+   * 若这期间其他会话或应用改过同一个文件，而本会话按旧副本写回抹掉了它们，
+   * 就把被抹掉的行放回、把被带回的已删行再删掉，并单独记一条 via: "merge"。
+   */
   end(botId: string, chat: { id: string; title: string }): Promise<void> {
     return this.serial(botId, async () => {
+      const turns = this.openTurns(botId);
+      const turn = turns.get(chat.id);
+      turns.delete(chat.id);
       const current = await snapshot(botId);
       const previous = this.seen.get(botId);
       // After a restart there's nothing to compare with until the next turn.
-      if (previous)
-        await this.record(botId, previous, current, { actor: "bot", via: "chat", chat });
-      this.rememberSeen(botId, current);
+      if (!previous) {
+        this.rememberSeen(botId, current);
+        return;
+      }
+      await this.record(botId, previous, current, { actor: "bot", via: "chat", chat });
+      const settled = new Map(current);
+      if (turn) await this.mergeConcurrent(botId, turn, previous, settled, chat);
+      this.rememberSeen(botId, settled);
     });
+  }
+
+  /** 逐个文件补救并行写丢；只处理回合结束时仍存在的文件（整个删掉算有意为之）。 */
+  private async mergeConcurrent(
+    botId: string,
+    turn: OpenTurn,
+    seen: Snapshot,
+    current: Snapshot,
+    chat: { id: string; title: string },
+  ): Promise<void> {
+    // 循环里会改写 current，先取一份快照再遍历。
+    for (const [file, text] of Array.from(current)) {
+      const base = turn.base.get(file) ?? "";
+      const latest = seen.get(file) ?? "";
+      if (base === latest) continue;
+      const merged = mergeConcurrentLines({
+        base,
+        start: turn.start.get(file) ?? "",
+        seen: latest,
+        current: text,
+      });
+      if (merged.text === text) continue;
+      if (Buffer.byteLength(merged.text, "utf8") > MAX_MEMORY_FILE_BYTES) continue;
+      const path = memoryFilePath(botId, file);
+      // 文件在快照之后又被改过就不动它，留给下一次比对。
+      if ((await readRegularText(path, MAX_MEMORY_FILE_BYTES)) !== text) continue;
+      await atomicWrite(path, merged.text);
+      current.set(file, merged.text);
+      await this.append(botId, file, text, merged.text, { actor: "bot", via: "merge", chat });
+    }
   }
 
   /** The app is about to write or delete a memory file (null) for the person. */

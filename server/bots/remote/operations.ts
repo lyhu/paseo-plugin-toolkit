@@ -171,6 +171,7 @@ export async function updateLinkNotesOperation(
   const link = resolveLink(await remote.links.forBot(bot.id), input.project);
   const limits = {
     ...(input.maxAgents ? { maxConcurrentAgents: input.maxAgents } : {}),
+    ...(input.env !== undefined ? { env: input.env } : {}),
     defaults: {
       ...(input.provider !== undefined ? { provider: input.provider } : {}),
       ...(input.model !== undefined ? { model: input.model } : {}),

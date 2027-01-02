@@ -28,6 +28,7 @@ import {
 } from "../../../shared/bots/attachments";
 import type { Bot } from "../../../shared/bots/bot";
 import { uploadRpc } from "../../../shared/bots/rpc/share";
+import { chatContextNoteAckRpc, chatContextNoteRpc } from "../../../shared/bots/rpc/core";
 import { LEARN_COMMAND } from "../../../shared/bots/skills";
 import { AttachmentPill, PendingAttachmentPill } from "../AttachmentPill";
 import type { BotHost } from "../data";
@@ -160,6 +161,8 @@ function ChatComposer({
   const toast = useToast();
   const menu = useMenu();
   const upload = useRpc(uploadRpc);
+  const loadContextNote = useRpc(chatContextNoteRpc);
+  const acknowledgeContextNote = useRpc(chatContextNoteAckRpc);
   const tokens = nativeTokens(colors);
   const hostSettings = useHostSettingsRaw();
   const contentWidth = useMemo(
@@ -458,6 +461,14 @@ function ChatComposer({
       message,
       sendBehavior,
       onStart,
+      contextNote: async (id) => {
+        const result = await loadContextNote({ agentId: id, defer: true });
+        // 旧服务端不返回 token：它已按旧语义推进账本，这里不触发 ack。
+        return { note: result.note, token: result.token ?? null };
+      },
+      contextNoteAck: async (id, token) => {
+        await acknowledgeContextNote({ agentId: id, token });
+      },
     });
 
   const errorMessage = (error: unknown) =>

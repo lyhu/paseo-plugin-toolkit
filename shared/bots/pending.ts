@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Interaction } from "./interaction";
 import type { Proposal } from "./proposals";
-import type { Gate, Task } from "./tasks";
+import type { Gate, Requester, Task } from "./tasks";
 
 // 跨 Bot 的只读待处理列表：把需要用户回答的事实归一化成同一行形状。
 // 这里集中定义“什么算需要关注”“已删除 Bot 剔除”和“排序/去重”，
@@ -11,7 +11,7 @@ export const PENDING_KINDS = ["permission", "proposal", "interaction", "task", "
 export type PendingKind = (typeof PENDING_KINDS)[number];
 
 /** 同一时刻的固定顺序：宿主权限最急，任务与 Gate 排在最后。 */
-const KIND_ORDER: Record<PendingKind, number> = {
+export const PENDING_KIND_ORDER: Record<PendingKind, number> = {
   permission: 0,
   proposal: 1,
   interaction: 2,
@@ -30,6 +30,11 @@ export const PendingItemSchema = z.object({
   status: z.string().nullable().default(null),
   /** 次要说明，例如 Gate 所属任务的目标；没有时为空。 */
   detail: z.string().nullable().default(null),
+  /**
+   * 点击该行时的去向：缺省为 `chat`（回到原聊天由卡片完成决定）；
+   * `control-plane` 用于原聊天中没有可操作卡片的控制面策略门禁，点击切到「控制面」页签审批。
+   */
+  action: z.enum(["chat", "control-plane"]).optional(),
 });
 export type PendingItem = z.infer<typeof PendingItemSchema>;
 
@@ -107,7 +112,18 @@ function timeOf(iso: string | null): number | null {
   return Number.isNaN(value) ? null : value;
 }
 
-function compare(a: PendingItem, b: PendingItem): number {
+/**
+ * 统一待处理行身份键：`botId + agentId + kind + requestId`，
+ * 确保不同聊天里偶然相同的请求 ID 不会互相覆盖。
+ */
+export function pendingItemKey(
+  item: Pick<PendingItem, "botId" | "agentId" | "kind" | "requestId">,
+): string {
+  return `${item.botId}\0${item.agentId}\0${item.kind}\0${item.requestId}`;
+}
+
+/** 统一排序约定：创建时间新的在前、无时间排最后，同时间按 Kind 固定顺序与身份键稳定排序。 */
+export function comparePendingItems(a: PendingItem, b: PendingItem): number {
   const at = timeOf(a.createdAt);
   const bt = timeOf(b.createdAt);
   if (at !== bt) {
@@ -115,11 +131,9 @@ function compare(a: PendingItem, b: PendingItem): number {
     if (bt === null) return -1;
     return bt - at;
   }
-  const kind = KIND_ORDER[a.kind] - KIND_ORDER[b.kind];
+  const kind = PENDING_KIND_ORDER[a.kind] - PENDING_KIND_ORDER[b.kind];
   if (kind !== 0) return kind;
-  return `${a.botId}\0${a.agentId}\0${a.requestId}`.localeCompare(
-    `${b.botId}\0${b.agentId}\0${b.requestId}`,
-  );
+  return pendingItemKey(a).localeCompare(pendingItemKey(b));
 }
 
 function allowed(botId: string, policy: PendingPolicy): boolean {
@@ -128,9 +142,34 @@ function allowed(botId: string, policy: PendingPolicy): boolean {
   return true;
 }
 
-interface ChatTarget {
+export interface ChatTarget {
   botId: string;
   agentId: string;
+}
+
+/**
+ * 推导 `policy_approval` 工单在界面打开或待办列表中应归属的聊天目标 `{ botId, agentId }`。
+ * 优先取发起请求的 Bot（跨 Bot 操作时它不同于目标 Bot）；非 Bot 发起时回退到 `targetBotId`（`agentId` 为空串）；
+ * 均无法确定有效 Bot 时返回 `null`。
+ */
+export function approvalChatTarget(order: {
+  requester: Requester;
+  targetBotId?: string | null;
+}): ChatTarget | null {
+  if (order.requester.kind === "bot") {
+    const botId = order.requester.botId.trim();
+    if (botId) {
+      return {
+        botId,
+        agentId: (order.requester.agentId ?? "").trim(),
+      };
+    }
+  }
+  const targetBotId = order.targetBotId?.trim();
+  if (targetBotId) {
+    return { botId: targetBotId, agentId: "" };
+  }
+  return null;
 }
 
 /**
@@ -168,7 +207,7 @@ export function pendingItems(sources: PendingSources, policy: PendingPolicy = {}
   const seen = new Set<string>();
   const items: PendingItem[] = [];
   const add = (item: PendingItem) => {
-    const key = `${item.botId}\0${item.agentId}\0${item.kind}\0${item.requestId}`;
+    const key = pendingItemKey(item);
     if (seen.has(key)) return;
     seen.add(key);
     items.push(item);
@@ -247,5 +286,5 @@ export function pendingItems(sources: PendingSources, policy: PendingPolicy = {}
       });
     }
   }
-  return items.sort(compare);
+  return items.sort(comparePendingItems);
 }

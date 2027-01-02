@@ -21,6 +21,7 @@ import {
   type RoutineRunCard,
 } from "../../../../shared/bots/rpc/routines";
 import { isBotPlugin } from "../../../../shared/bots/version";
+import { stripContextNote } from "../../../../shared/bots/context-note";
 import {
   INTERACTION_CARD,
   InteractionSchema,
@@ -198,7 +199,8 @@ export function buildRows(entries: readonly StreamEntry[], running: boolean): St
     const isLast = index === entries.length - 1;
     switch (item.type) {
       case "user_message": {
-        const text = String(item.text ?? "");
+        // 应用加在消息前的上下文更新不属于用户写的内容，显示时去掉。
+        const text = stripContextNote(String(item.text ?? ""));
         const ids = {
           messageId: typeof item.messageId === "string" ? item.messageId : null,
           clientMessageId: typeof item.clientMessageId === "string" ? item.clientMessageId : null,

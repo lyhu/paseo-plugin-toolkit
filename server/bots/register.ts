@@ -5,11 +5,13 @@ import { toolkitSettings } from "../../shared/settings/plugin";
 import * as botRpcApps from "../../shared/bots/rpc/apps";
 import * as botRpcChatRecords from "../../shared/bots/rpc/chat-records";
 import * as botRpcCommands from "../../shared/bots/rpc/commands";
+import * as botRpcControlPlane from "../../shared/bots/rpc/control-plane";
 import * as botRpcCore from "../../shared/bots/rpc/core";
 import * as botRpcFleet from "../../shared/bots/rpc/fleet";
 import * as botRpcLibrary from "../../shared/bots/rpc/library";
 import * as botRpcMemory from "../../shared/bots/rpc/memory";
 import * as botRpcPending from "../../shared/bots/rpc/pending";
+import * as botRpcPolicy from "../../shared/bots/rpc/policy";
 import * as botRpcProjects from "../../shared/bots/rpc/projects";
 import * as botRpcProposals from "../../shared/bots/rpc/proposals";
 import * as botRpcRoutines from "../../shared/bots/rpc/routines";
@@ -24,6 +26,7 @@ import { CommandAllowlist } from "./commands";
 import { legacyChatRecordsDir } from "./chat-archive/store";
 import { BotChatArchive } from "./chat-archive/service";
 import { MemoryJournal } from "./journal";
+import { GivenLedger } from "./given-ledger";
 import { RoutineScheduler } from "./scheduler";
 import { migrateBotSkills } from "./library";
 import { McpOAuth } from "./mcp-oauth";
@@ -31,9 +34,11 @@ import { McpOAuthProxy } from "./mcp-oauth-proxy";
 import { turnEnded, turnStarted } from "./activity";
 import { registerBotsLifecycle } from "./lifecycle";
 import { BotsHost } from "./host";
+import { ControlPlaneRuntime } from "./control-plane/runtime";
+import { onDelegationsSaved } from "./delegations";
 import { RemoteServices } from "./remote";
 import { registerInteractions } from "./interactions";
-import { registerTaskRpc } from "./task-rpc";
+import { attachTaskControlPlaneProjection, registerTaskRpc } from "./task-rpc";
 import { startTaskRuntime } from "./task-runtime";
 import { registerHandoffs } from "./handoffs";
 import { Relay } from "./relay";
@@ -46,6 +51,7 @@ import { clearChatContinuations } from "./tools/chats";
 import { botSettings } from "../../shared/bots/bot";
 import { registerApps } from "./registration/apps";
 import { registerCommands } from "./registration/commands";
+import { registerControlPlane } from "./registration/control-plane";
 import { registerCore } from "./registration/core";
 import { registerMcp } from "./registration/mcp";
 import { registerMemory } from "./registration/memory";
@@ -94,6 +100,8 @@ export default function registerBots(
     ...botRpcTasks,
     ...botRpcPending,
     ...botRpcCommands,
+    ...botRpcControlPlane,
+    ...botRpcPolicy,
     ...botRpcFleet,
     ...botRpcProjects,
     ...botRpcChatRecords,
@@ -194,10 +202,57 @@ function startBots(
   const interactionsHandle = registerInteractions(server, host);
   const handoffsHandle = registerHandoffs(server, host);
   const proposalsHandle = registerProposalNotifications(host);
-  // Project links on other Paseo machines: dispatch watcher and activity observer.
-  const remote = new RemoteServices(host);
+  // 统一 SQLite 控制面与分布式策略引擎（启动期支持失败记录并在后续操作按需重试一次）。
+  const controlPlane = new ControlPlaneRuntime();
+  const detachControlPlane = host.attachControlPlane(controlPlane);
+  // 任务存储的所有写入路径（RPC、MCP 工具、自动结算）统一投影到控制面。
+  const detachTaskProjection = attachTaskControlPlaneProjection(host);
+  let stopping = false;
+  let controlPlaneStarted = false;
+  let controlPlaneInFlight = false;
+  let controlPlaneRetryUsed = false;
+  let migrateControlPlane: Promise<unknown> = Promise.resolve();
+  const runControlPlaneStart = (isRetry = false): Promise<unknown> => {
+    if (stopping || controlPlaneStarted || controlPlaneInFlight) return migrateControlPlane;
+    if (isRetry && controlPlaneRetryUsed) return migrateControlPlane;
+    if (isRetry) controlPlaneRetryUsed = true;
+    controlPlaneInFlight = true;
+    const run = controlPlane
+      .start()
+      .then(
+        (result) => {
+          controlPlaneStarted = true;
+          return result;
+        },
+        (error: unknown) => {
+          console.error("toolkit-bots: 控制面初始化迁移失败", error);
+          return undefined;
+        },
+      )
+      .finally(() => {
+        controlPlaneInFlight = false;
+      });
+    migrateControlPlane = run;
+    return run;
+  };
+  void runControlPlaneStart(false);
+  // 运行期 ask_bot 委派写盘后实时投影到控制面。
+  const detachDelegationProjection = onDelegationsSaved((records) => {
+    if (!controlPlaneStarted) void runControlPlaneStart(true);
+    controlPlane.syncDelegations(Object.values(records));
+  });
+  // Project links on other Paseo machines: dispatch watcher, policy gate, presence cache, and live control-plane projection.
+  const remote = new RemoteServices(host, {
+    policy: controlPlane.policy,
+    presence: controlPlane.presence,
+    onDispatchSaved: (rows) => {
+      if (!controlPlaneStarted) void runControlPlaneStart(true);
+      controlPlane.syncRemoteDispatches(rows);
+    },
+  });
   const detachRemote = host.attachRemote(remote);
   remote.start();
+  controlPlane.startPresenceProbe(remote.hosts, () => host.paseo !== null);
   // Bots' tools and connected apps go through this relay; it reads the saved settings on every call.
   const relay = new Relay(host, BOT_TOOLS);
   const oauth = new McpOAuth(host, () => relay.start());
@@ -209,6 +264,7 @@ function startBots(
   const stopTaskRuntime = startTaskRuntime(host);
   const scheduler = new RoutineScheduler(host, relay);
   const journal = new MemoryJournal();
+  const given = new GivenLedger();
   const commands = new CommandAllowlist();
   const stopController = new AbortController();
   // 会话存档：归属账本始终保存；正文副本可在设置中关闭（默认开启）。
@@ -220,31 +276,36 @@ function startBots(
     .catch((error: unknown) =>
       console.error("toolkit-bots: couldn't migrate the v1 chat archive", error),
     );
-  // Every handler and hook receives the plugin's Paseo API; features that start chats need it.
-  const attach = ({ paseo }: PluginHandlerContext) => host.attach(paseo);
+  // 每个处理函数与钩子都会携带插件 Paseo API；当首次控制面启动失败时，在后续操作按需重试一次。
+  const attach = ({ paseo }: PluginHandlerContext) => {
+    host.attach(paseo);
+    if (!controlPlaneStarted) void runControlPlaneStart(true);
+  };
 
   registerBotsLifecycle(server, {
     host,
     oauthProxy,
     commands,
-    onTurnStarted: (event) => turnStarted(host, journal, event),
-    onTurnEnded: (event) => turnEnded(host, journal, scheduler, event),
+    onTurnStarted: (event) => turnStarted(host, journal, event, given),
+    onTurnEnded: (event) => turnEnded(host, journal, scheduler, event, given),
     recoverInteractions: interactionsHandle.recover,
     retryProposals: proposalsHandle.retryForAgent,
     notifyHandoff: handoffsHandle.onTurnAfter,
     chatArchive,
   });
 
-  registerCore(server, { host, scheduler, library, attach });
+  registerCore(server, { host, scheduler, library, attach, given });
   registerMemory(server, { journal });
   registerMcp(server, { oauth, oauthProxy });
   registerApps(server, { host, relay });
   registerTaskRpc(server, host, relay, attach, stopController.signal);
   registerCommands(server, { commands });
+  registerControlPlane(server, { host, attach });
   registerProjects(server, { host, attach });
   registerSimpleRoutes(server, { host, scheduler, library, attach, chatArchive });
 
   return async () => {
+    stopping = true;
     stopController.abort();
     unsubscribeHostApi?.();
     oauthProxy.stop();
@@ -256,6 +317,11 @@ function startBots(
     stopTaskRuntime();
     await remote.stop();
     detachRemote();
+    await migrateControlPlane;
+    detachDelegationProjection();
+    detachTaskProjection();
+    detachControlPlane();
+    await controlPlane.close();
     await startRelay;
     await relay.stop();
     await migrateArchive;

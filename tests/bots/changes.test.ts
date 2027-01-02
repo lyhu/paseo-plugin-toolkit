@@ -344,7 +344,7 @@ describe("setup changes", () => {
       "**New team Studio**: led by Juno; with Mika",
       "**Scout**: approval mode plan; may use gmail (read-only tools); uses github/search without asking",
       "**New MCP server files**: runs `npx files-mcp`; off until it passes a test in Skills & Tools",
-      "**Delete bot Chief**; its chats stay in Paseo's history",
+      "**Delete bot Chief**; its chats stay in Paseo's history, and its folder, memory history and chat archive stay on this computer",
     ]);
     expect(changeWarnings(changes)).toEqual([
       'Scout runs in approval mode "plan".',

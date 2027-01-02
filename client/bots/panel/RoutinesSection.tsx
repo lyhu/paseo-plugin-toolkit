@@ -40,7 +40,8 @@ import {
   routineWebhookRpc,
   type RoutineRun,
 } from "../../../shared/bots/rpc/routines";
-import { formatRelativeTime, translate, useI18n, useT, type Translate } from "../i18n";
+import { translate, useI18n, useT, type Translate } from "../i18n";
+import { formatRelativeTime } from "../i18n/format";
 import { useBotChats, useBotHost, type BotHost } from "../data";
 import { confirmDialog, errorText } from "../../ui/native";
 import { useMenu } from "../ui/Menu";
@@ -104,6 +105,13 @@ function routineMeta(
   if (attention && run?.status !== "skipped-missed") parts.unshift(attention);
   const when = formatRelativeTime(run?.startedAt, locale);
   if (!run) parts.push(tr("Never run"));
+  else if (run.status === "failed" && run.limited)
+    parts.push(
+      tr("Hit a usage limit {{when}}: {{error}}", {
+        when,
+        error: run.error ?? translate(locale, "unknown error"),
+      }),
+    );
   else if (run.status === "failed")
     parts.push(
       tr("Failed {{when}}: {{error}}", {
@@ -115,6 +123,8 @@ function routineMeta(
   else if (run.status === "skipped-busy")
     parts.push(tr("Skipped {{when}}, still working", { when }));
   else if (run.status === "skipped-missed") parts.push(tr("Missed {{when}}", { when }));
+  else if (run.status === "skipped-paused")
+    parts.push(tr("Skipped {{when}}, bot paused", { when }));
   else parts.push(tr("Last run {{when}}", { when }));
   if (routine.enabled && next)
     parts.push(tr("Next run {{when}}", { when: formatNextRun(next, tr) }));
@@ -132,6 +142,7 @@ const RUN_LABELS: Record<RoutineRun["status"], string> = {
   canceled: "Stopped",
   "skipped-busy": "Skipped, still working",
   "skipped-missed": "Missed",
+  "skipped-paused": "Skipped, bot paused",
 };
 const TRIGGER_LABELS: Record<RoutineRun["trigger"], string> = {
   schedule: "on schedule",
@@ -316,6 +327,20 @@ export function RoutinesSection({
   return (
     <>
       {records.isError ? <Alert colors={colors} description={errorText(records.error)} /> : null}
+      {bot.paused ? (
+        <View style={{ marginBottom: 24 }}>
+          <Alert
+            colors={colors}
+            variant="warning"
+            title={tr("This bot is paused")}
+            description={tr(
+              "Scheduled and webhook runs are skipped, other bots can't ask it for help, and completion updates for it wait until you resume it. Run now still works.",
+            )}
+            actionLabel={tr("Resume bot")}
+            onAction={() => onPatch({ paused: false })}
+          />
+        </View>
+      ) : null}
       {records.data?.scheduler === false ? (
         <View style={{ marginBottom: 24 }}>
           <Alert

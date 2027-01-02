@@ -2,13 +2,23 @@ import { linkLabel, type LinkDefaults, type ProjectLink } from "../../../shared/
 import { RemoteError } from "./hosts";
 
 /**
- * Settings the user chose for a link that a bot (other than a fleet admin) may not loosen or replace:
- * it can lower the agent limit and fill in an empty provider or model, not raise or overwrite them.
+ * 守卫用户为项目链接设置的受保护默认参数与环境标签（仅用户或 Fleet Admin 可放宽或改写）：
+ * 普通 Bot 仅可下调并发上限、在 provider/model 为空时补全默认值，不得上调上限、覆盖已有模型或改写 env 标签。
  */
 export function guardDefaults(
   current: ProjectLink,
-  change: { maxConcurrentAgents?: number; defaults?: Partial<LinkDefaults> },
+  change: { maxConcurrentAgents?: number; defaults?: Partial<LinkDefaults>; env?: string },
 ): void {
+  if (change.env !== undefined) {
+    const nextEnv = change.env.trim();
+    const currentEnv = current.env.trim();
+    if (nextEnv !== currentEnv) {
+      throw new RemoteError(
+        "NOT_ALLOWED",
+        `Only the user (in the bot's Projects settings) or a fleet admin can change the env label of ${linkLabel(current)}.`,
+      );
+    }
+  }
   if (
     change.maxConcurrentAgents !== undefined &&
     change.maxConcurrentAgents > current.maxConcurrentAgents

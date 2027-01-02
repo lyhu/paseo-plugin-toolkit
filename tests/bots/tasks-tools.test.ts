@@ -672,13 +672,14 @@ describe("task orchestration tools", () => {
     const askedCaller = { bot: worker, agentId: "asked-chat", host, relay: null as never };
     expect(await botTools.askBot.available!(askedCaller)).toBe(false);
     expect(await tools.createTask.available!(askedCaller)).toBe(false);
-    // With the feature off, the worker label no longer hides ask_bot.
+    // With the feature explicitly disabled, the worker label no longer hides ask_bot.
     const previous = process.env.PASEO_BOTS_TASKS;
-    delete process.env.PASEO_BOTS_TASKS;
+    process.env.PASEO_BOTS_TASKS = "0";
     try {
       expect(await botTools.askBot.available!(workerCaller)).toBe(true);
     } finally {
-      process.env.PASEO_BOTS_TASKS = previous;
+      if (previous === undefined) delete process.env.PASEO_BOTS_TASKS;
+      else process.env.PASEO_BOTS_TASKS = previous;
     }
   });
 
@@ -686,11 +687,12 @@ describe("task orchestration tools", () => {
     const { scout, host } = setup();
     const caller = { bot: scout, agentId: "availability", host, relay: null as never };
     const previous = process.env.PASEO_BOTS_TASKS;
-    delete process.env.PASEO_BOTS_TASKS;
+    process.env.PASEO_BOTS_TASKS = "0";
     try {
       for (const tool of tools.TASK_TOOLS) expect(await tool.available!(caller)).toBe(false);
     } finally {
-      process.env.PASEO_BOTS_TASKS = previous;
+      if (previous === undefined) delete process.env.PASEO_BOTS_TASKS;
+      else process.env.PASEO_BOTS_TASKS = previous;
     }
     const off = {
       bot: makeBot({ id: "scout", name: "Scout", contactBots: "off" }),
@@ -702,5 +704,79 @@ describe("task orchestration tools", () => {
     expect(await tools.dispatchTaskTool.available!(off)).toBe(false);
     expect(await tools.gateCreate.available!(off)).toBe(false);
     expect(await tools.listTasks.available!(off)).toBe(true);
+  });
+  it("projects non-RPC tool writes to the control plane through the store callback", async () => {
+    const { scout, host } = setup();
+    const { ControlPlaneRuntime } = await import("../../server/bots/control-plane/runtime");
+    const { attachTaskControlPlaneProjection } = await import("../../server/bots/task-rpc");
+    const cpDir = await mkdtemp(join(home, "cp-projection-"));
+    const cp = new ControlPlaneRuntime({ dataDir: cpDir });
+    await cp.start();
+    host.attachControlPlane(cp);
+    const detach = attachTaskControlPlaneProjection(host);
+    const caller = { bot: scout, agentId: "requester-projection", host, relay: null as never };
+    try {
+      const created = JSON.parse(
+        await tools.createTask.run(
+          { objective: "Project tool write", target_bot: "Worker", request_key: "projection-key" },
+          caller,
+        ),
+      ) as { taskId: string };
+      expect(cp.store.getOrder(created.taskId)?.status).toBe("ready");
+
+      await tools.blockTask.run(
+        { task_id: created.taskId, reason: "Needs user approval before running." },
+        caller,
+      );
+      expect(cp.store.getOrder(created.taskId)).toMatchObject({
+        status: "blocked",
+        blockedReason: "Needs user approval before running.",
+      });
+
+      await tools.unblockTask.run({ task_id: created.taskId }, caller);
+      expect(cp.store.getOrder(created.taskId)).toMatchObject({
+        status: "ready",
+        blockedReason: null,
+      });
+    } finally {
+      detach();
+      await cp.close();
+    }
+  });
+
+  it("Delegations 每次写入保存通过 onSaved 实时投影到控制面", async () => {
+    const { ControlPlaneRuntime } = await import("../../server/bots/control-plane/runtime");
+    const { Delegations } = await import("../../server/bots/delegations");
+    const dir = await mkdtemp(join(home, "delegations-proj-"));
+    const cp = new ControlPlaneRuntime({ dataDir: dir });
+    await cp.start();
+    try {
+      const ledger = new Delegations(join(dir, "delegations.json"), (records) =>
+        cp.syncDelegations(Object.values(records)),
+      );
+      const claim = await ledger.claim({
+        requesterBotId: "scout",
+        requesterAgentId: "chat-scout",
+        targetBotId: "worker",
+        requestKey: "ask-key-1",
+        digest: "a".repeat(64),
+        agentId: "chat-worker-1",
+      });
+      expect(claim.kind).toBe("new");
+      const orderId = `ho_${claim.binding.key.slice(0, 16)}`;
+      expect(cp.store.getOrder(orderId)).toMatchObject({
+        kind: "handoff",
+        status: "ready",
+        targetBotId: "worker",
+      });
+
+      await ledger.mark(claim.binding.key, "dispatched");
+      expect(cp.store.getOrder(orderId)?.status).toBe("running");
+
+      await ledger.mark(claim.binding.key, "failed");
+      expect(cp.store.getOrder(orderId)?.status).toBe("failed");
+    } finally {
+      await cp.close();
+    }
   });
 });

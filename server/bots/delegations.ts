@@ -74,13 +74,47 @@ function parseLedger(raw: unknown): Record<string, DelegationBinding> {
   );
 }
 
+const delegationSavedListeners = new Set<(records: Record<string, DelegationBinding>) => void>();
+
+/**
+ * 订阅运行期委派账本落盘事件，返回取消订阅函数。
+ * 供启动入口将 `ask_bot` 委派变更实时投影到控制面，而不引入模块间反向依赖。
+ */
+export function onDelegationsSaved(
+  listener: (records: Record<string, DelegationBinding>) => void,
+): () => void {
+  delegationSavedListeners.add(listener);
+  return () => {
+    delegationSavedListeners.delete(listener);
+  };
+}
+
 export class Delegations {
   private readonly store: DocumentStore<Record<string, DelegationBinding>>;
 
-  constructor(private readonly path = join(pluginDataPath(), "delegations.json")) {
+  constructor(
+    private readonly path = join(pluginDataPath(), "delegations.json"),
+    onSaved?: (records: Record<string, DelegationBinding>) => void,
+  ) {
     this.store = new DocumentStore(
       () => readJsonDocument(this.path, MAX_LEDGER_BYTES, () => ({}), parseLedger),
-      (records) => writeJsonDocument(this.path, records),
+      async (records) => {
+        await writeJsonDocument(this.path, records);
+        if (onSaved) {
+          try {
+            onSaved(records);
+          } catch (error) {
+            console.error("toolkit-bots: 委派记录写入后回调执行失败", error);
+          }
+        }
+        for (const listener of delegationSavedListeners) {
+          try {
+            listener(records);
+          } catch (error) {
+            console.error("toolkit-bots: 委派记录实时投影失败", error);
+          }
+        }
+      },
     );
   }
 

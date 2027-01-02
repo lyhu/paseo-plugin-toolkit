@@ -117,6 +117,12 @@ describe("例程关注提示", () => {
     expect(routineAttention(routine({ enabled: false }), failures)).toBeNull();
   });
 
+  it("额度或限流导致的失败既不计数也不中断连续失败", () => {
+    const limited = { status: "failed", limited: true } as const;
+    expect(routineAttention(hourly, [limited, limited, limited, limited])).toBeNull();
+    expect(routineAttention(hourly, [failed, failed, limited, failed])).toBe("3 failures in a row");
+  });
+
   it("错过执行即提示，恢复成功后解除，后续连续失败时优先提示新故障", () => {
     const missed = { status: "skipped-missed" } as const;
     expect(routineAttention(hourly, [missed])).toBe("Missed run");

@@ -34,7 +34,10 @@ type DispatchCoreResult =
   | { ok: false; kind: "absent"; task: Task; attempt: Attempt; message: string; error: unknown };
 
 function requireTasks(): void {
-  if (!tasksEnabled()) throw new Error("Task orchestration is disabled. Set PASEO_BOTS_TASKS=1.");
+  if (!tasksEnabled())
+    throw new Error(
+      "Task orchestration is disabled (PASEO_BOTS_TASKS=0). Unset PASEO_BOTS_TASKS or set PASEO_BOTS_TASKS=1 to enable.",
+    );
 }
 
 function resolvedGateNotes(task: Task): string {

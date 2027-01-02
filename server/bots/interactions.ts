@@ -37,8 +37,15 @@ export class InteractionStore {
   /**
    * 轻量目录指纹 + 关联 agentId 索引：
    * 绝大多数常规会话从未产生过交互卡片，turn.before / turn.after 只需一次目录 lstat 即可 O(1) 跳过全目录扫描。
+   * `allAgents` 供 restore 判断会话是否有任何卡片（含已结算与任务 Gate）；
+   * `openChatAgents` 仅收录存在 pending/submitting 普通卡的会话，避免历史卡片让每次回合结束都退化成全目录扫描。
    */
-  private agentIndex: { dir: string; stamp: string; agents: Set<string> } | null = null;
+  private agentIndex: {
+    dir: string;
+    stamp: string;
+    allAgents: Set<string>;
+    openChatAgents: Set<string>;
+  } | null = null;
 
   constructor(
     private readonly directory: () => string = () => join(pluginDataPath(), "interactions"),
@@ -59,23 +66,70 @@ export class InteractionStore {
     }
   }
 
-  private async agentMayHaveCards(agentId: string): Promise<boolean> {
+  /** 普通聊天互动卡是否仍在等待回答或提交中；任务 Gate 卡与旧卡不计入。 */
+  private isOpenChatCard(card: Interaction): boolean {
+    return card.taskId === null && (card.status === "pending" || card.status === "submitting");
+  }
+
+  private indexFromRecords(records: Interaction[]): {
+    allAgents: Set<string>;
+    openChatAgents: Set<string>;
+  } {
+    const allAgents = new Set<string>();
+    const openChatAgents = new Set<string>();
+    for (const card of records) {
+      allAgents.add(card.agentId);
+      if (this.isOpenChatCard(card)) openChatAgents.add(card.agentId);
+    }
+    return { allAgents, openChatAgents };
+  }
+
+  /**
+   * 取得当前目录指纹对应的 agentId 索引。
+   * 读取期间可能有新卡片写入（invalidateIndex 先于赋值）：只有读前读后的指纹一致才写入缓存，
+   * 否则丢弃结果并重读，避免把缺少新 agentId 的旧集合配到新指纹上造成长期误判。
+   */
+  private async loadAgentIndex(): Promise<{
+    allAgents: Set<string>;
+    openChatAgents: Set<string>;
+  }> {
     const dir = this.directory();
     const stamp = await this.dirStamp(dir);
     if (stamp === "ENOENT") {
-      this.agentIndex = { dir, stamp, agents: new Set() };
-      return false;
+      this.agentIndex = { dir, stamp, allAgents: new Set(), openChatAgents: new Set() };
+      return this.agentIndex;
     }
     if (stamp !== null && this.agentIndex?.dir === dir && this.agentIndex.stamp === stamp) {
-      return this.agentIndex.agents.has(agentId);
+      return this.agentIndex;
     }
-    const records = await this.records();
-    const agents = new Set(records.map((card) => card.agentId));
-    const afterStamp = await this.dirStamp(dir);
-    if (afterStamp !== null) {
-      this.agentIndex = { dir, stamp: afterStamp, agents };
+    // 无法取指纹（例如路径异常）时读取一次但不使用缓存。
+    if (stamp === null) return this.indexFromRecords(await this.records());
+
+    let last: { allAgents: Set<string>; openChatAgents: Set<string> } | null = null;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const before = await this.dirStamp(dir);
+      if (before === null) break;
+      if (before === "ENOENT") {
+        this.agentIndex = { dir, stamp: before, allAgents: new Set(), openChatAgents: new Set() };
+        return this.agentIndex;
+      }
+      if (this.agentIndex?.dir === dir && this.agentIndex.stamp === before) {
+        return this.agentIndex;
+      }
+      const snapshot = this.indexFromRecords(await this.records());
+      last = snapshot;
+      const after = await this.dirStamp(dir);
+      if (after !== null && after === before) {
+        this.agentIndex = { dir, stamp: after, ...snapshot };
+        return this.agentIndex;
+      }
     }
-    return agents.has(agentId);
+    if (last) return last;
+    return { allAgents: new Set(), openChatAgents: new Set() };
+  }
+
+  private async agentMayHaveCards(agentId: string): Promise<boolean> {
+    return (await this.loadAgentIndex()).allAgents.has(agentId);
   }
 
   private path(id: string): string {
@@ -149,6 +203,20 @@ export class InteractionStore {
   /** 只读：仍在等待用户回答的交互卡片，复用 `records()` 的解析与容错。 */
   async listPending(): Promise<Interaction[]> {
     return (await this.records()).filter((card) => card.status === "pending");
+  }
+
+  /**
+   * 会话是否还有待回答（或提交中）的普通互动卡。任务 Gate 卡的回答写入任务存储，
+   * 不会唤醒会话，因此不计入；缺少 taskId 字段的旧卡无法确定类型，也不计入，
+   * 宁可沿用旧行为提前通知，也不让委派永远挂起。无卡会话走目录指纹快路径。
+   */
+  async hasOpenChatCard(agentId: string): Promise<boolean> {
+    const index = await this.loadAgentIndex();
+    if (!index.openChatAgents.has(agentId)) return false;
+    // 索引给出肯定线索后再核对磁盘记录，防止指纹异常时误判。
+    return (await this.records()).some(
+      (card) => card.agentId === agentId && this.isOpenChatCard(card),
+    );
   }
 
   /** Deleted bots cannot receive a response; do not let their pending cards exhaust retention. */

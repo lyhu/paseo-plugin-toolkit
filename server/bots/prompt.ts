@@ -18,7 +18,7 @@ import {
 import { teamOf, teamPrompt } from "../../shared/bots/groups";
 import { linkBotSkills, skillSha } from "./library";
 import {
-  injectedMemory,
+  memoryForPrompt,
   MAIN_MEMORY,
   memoryFolder,
   memoryTopicNames,
@@ -103,8 +103,10 @@ export async function promptContext(
     bot.id,
     skills.map((skill) => skill.id),
   );
+  const memory = await memoryForPrompt(bot.id);
   return {
-    memory: await injectedMemory(bot.id),
+    memory: memory.text,
+    memoryLeftOut: memory.leftOut,
     memoryPath: join(memoryFolder(bot.id), MAIN_MEMORY),
     memoryTopics: await memoryTopicNames(bot.id),
     recentWork: recentWork(await recentLogEntries(bot.id, 3), new Date()),

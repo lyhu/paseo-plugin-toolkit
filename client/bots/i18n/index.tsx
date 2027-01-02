@@ -9,11 +9,13 @@ import { botPanel } from "./zh/bot-panel";
 import { chat } from "./zh/chat";
 import { library } from "./zh/library";
 import { teams } from "./zh/teams";
+import { controlPlane } from "./zh/control-plane";
 
 export type { Translate, TranslateValues } from "../../../shared/bots/translate";
-export { formatRelativeTime } from "./format";
+// formatRelativeTime 需要从 "./format" 直接引入：format 依赖本模块的 translate，
+// 在这里再导出会形成模块级循环引用。
 
-export const zhModules = { common, shell, menus, botPanel, chat, library, teams };
+export const zhModules = { common, shell, menus, botPanel, chat, library, teams, controlPlane };
 
 let mergedZhResources: Record<string, string> | null = null;
 
@@ -28,6 +30,7 @@ function getZhResources(): Record<string, string> {
       ...chat,
       ...library,
       ...teams,
+      ...controlPlane,
     };
   }
   return mergedZhResources;

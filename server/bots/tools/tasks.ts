@@ -27,7 +27,10 @@ const TaskId = z.string().regex(TASK_ID_PATTERN);
 const DispatchId = z.string().regex(DISPATCH_ID_PATTERN);
 
 function requireTasks(): void {
-  if (!tasksEnabled()) throw new Error("Task orchestration is disabled. Set PASEO_BOTS_TASKS=1.");
+  if (!tasksEnabled())
+    throw new Error(
+      "Task orchestration is disabled (PASEO_BOTS_TASKS=0). Unset PASEO_BOTS_TASKS or set PASEO_BOTS_TASKS=1 to enable.",
+    );
 }
 
 /**

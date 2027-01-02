@@ -66,6 +66,17 @@ export function registerBotsLifecycle(server: PluginServerContext, deps: BotsLif
   server.addHook("agent.open.before", async ({ request }, context) => {
     host.attach(context.paseo);
     const botId = host.rememberFromLabels(request.agentId, request.labels);
+    if (botId && host.controlPlane) {
+      try {
+        host.controlPlane.chatCache.onAgentOpened(botId, {
+          agentId: request.agentId,
+          title: request.title,
+          labels: request.labels,
+        });
+      } catch {
+        // Non-fatal: cache miss falls back to live Paseo scan.
+      }
+    }
     if (botId && chatArchive) {
       // 只登记归属（本地写入、不等待、不访问 Paseo），不拖慢会话打开。
       void chatArchive
@@ -88,10 +99,23 @@ export function registerBotsLifecycle(server: PluginServerContext, deps: BotsLif
     host.attach(context.paseo);
     const isClaudeTool = request.provider === "claude" && request.kind === "tool";
     const shell = shellCommand(request, agent.cwd);
-    if (!isClaudeTool && !shell) return;
+    if (!isClaudeTool && !shell && !host.controlPlane) return;
 
     const botId = await host.botIdOf(agent.id);
     if (!botId) return;
+
+    if (host.controlPlane) {
+      try {
+        host.controlPlane.chatCache.onPermissionRequested(botId, agent.id, {
+          id: request.id,
+          title: request.title,
+          name: request.name,
+          description: request.description,
+        });
+      } catch {
+        // Non-fatal cache update.
+      }
+    }
 
     if (isClaudeTool) {
       const values = await host.values();
@@ -100,6 +124,11 @@ export function registerBotsLifecycle(server: PluginServerContext, deps: BotsLif
         await context.paseo.agents
           .ref(agent.id)
           .respondToPermission({ requestId: request.id, response: { behavior: "allow" } });
+        try {
+          host.controlPlane?.chatCache.onPermissionResolved(botId, agent.id, request.id);
+        } catch {
+          // Non-fatal cache update.
+        }
         return;
       }
     }
@@ -108,6 +137,13 @@ export function registerBotsLifecycle(server: PluginServerContext, deps: BotsLif
       await context.paseo.agents
         .ref(agent.id)
         .respondToPermission({ requestId: request.id, response: { behavior: "allow" } })
+        .then(() => {
+          try {
+            host.controlPlane?.chatCache.onPermissionResolved(botId, agent.id, request.id);
+          } catch {
+            // Non-fatal cache update.
+          }
+        })
         .catch((error: unknown) =>
           console.error("toolkit-bots: couldn't approve an allowed command", error),
         );
@@ -118,6 +154,11 @@ export function registerBotsLifecycle(server: PluginServerContext, deps: BotsLif
     host.attach(context.paseo);
     const botId = await host.botIdOf(event.agent.id);
     if (!botId) return;
+    try {
+      host.controlPlane?.chatCache.onTurnStarted(botId, event.agent);
+    } catch {
+      // Non-fatal cache update.
+    }
     await onTurnStarted(event).catch((error: unknown) =>
       console.error("toolkit-bots: couldn't check memory before a turn", error),
     );
@@ -129,6 +170,11 @@ export function registerBotsLifecycle(server: PluginServerContext, deps: BotsLif
     const botId = await host.botIdOf(event.agent.id);
     if (!botId) return;
     host.invalidateChatInfo(event.agent.id);
+    try {
+      host.controlPlane?.chatCache.onTurnEnded(botId, event.agent);
+    } catch {
+      // Non-fatal cache update.
+    }
     await onTurnEnded(event).catch((error: unknown) =>
       console.error("toolkit-bots: couldn't record a turn", error),
     );
@@ -155,6 +201,11 @@ export function registerBotsLifecycle(server: PluginServerContext, deps: BotsLif
     host.attach(context.paseo);
     const botId = (await host.botIdOf(agent.id)) ?? (await chatArchive.botOf(agent.id));
     if (!botId) return;
+    try {
+      host.controlPlane?.chatCache.onAgentArchived(botId, agent.id, archivedAt);
+    } catch {
+      // Non-fatal cache update.
+    }
     await chatArchive
       .captureArchived(context.paseo, botId, agent, archivedAt)
       .catch((error: unknown) =>
